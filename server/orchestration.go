@@ -752,7 +752,7 @@ func (s *Server) seedReporterAgent() {
 		log.Printf("[reporter] 创建 agent 失败: %v", err)
 		return
 	}
-	if err := s.m.pg.SeedPromptIfEmpty(a.ID, agent.ReporterDefaultPrompt); err != nil {
+	if err := s.m.pg.SeedPromptIfEmpty(a.ID, agent.KoreanPrompt("reporter", agent.ReporterDefaultPrompt)); err != nil {
 		log.Printf("[reporter] seed prompt 失败: %v", err)
 	}
 	// 触发运行策略：parallel + none —— 一漏洞一报告、多个 finding 并发各写各的。

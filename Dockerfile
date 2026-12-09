@@ -23,6 +23,7 @@ RUN git clone --depth 1 --branch v2.4.1 https://github.com/Ackites/KillWxapkg /t
     && go build -trimpath -ldflags="-s -w" -o /go/bin/killwxapkg .
 
 FROM python:3.11-slim-bookworm
+ENV TZ=Asia/Seoul
 ARG TARGETARCH
 # 构建源（默认官方；国内/受限网络用 --build-arg 覆盖）：
 #   docker build --build-arg DEBIAN_MIRROR=mirrors.aliyun.com \

@@ -30,6 +30,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { EFFORT_LEVELS, fromStore, toStore } from "@/lib/effort";
 import type { Agent, AgentDetail, AgentTrigger, AgentEffortProfile, MCPServer, PromptVar, PromptVersion, Settings, SkillItem, Tool } from "@/lib/types";
+import { formatDateTime, formatShortDateTime } from "@/lib/datetime";
 
 // Traffic tools are host tools gated by the global 流量捕获 switch: bindable, but
 // only usable when capture is on. Keep this list in sync with traffic.SeedToolMetas.
@@ -557,7 +558,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
                   <span className="flex-1 truncate text-muted-foreground">{ver.note}</span>
                   {ver.ts && (
                     <span className="shrink-0 text-muted-foreground/60 tabular-nums">
-                      {new Date(ver.ts).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                      {formatShortDateTime(ver.ts)}
                     </span>
                   )}
                   <Button variant="ghost" size="icon-sm" className="size-6 shrink-0" onClick={() => setViewVer(ver)}>
@@ -590,7 +591,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
                   {viewVer?.note || "（无备注）"}
                   {viewVer?.ts && (
                     <span className="ml-2 text-muted-foreground/60">
-                      {new Date(viewVer.ts).toLocaleString("zh-CN")}
+                      {formatDateTime(viewVer.ts)}
                     </span>
                   )}
                 </DialogDescription>

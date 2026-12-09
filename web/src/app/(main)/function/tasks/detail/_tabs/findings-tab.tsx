@@ -20,6 +20,7 @@ import { useStoredSortPreference } from "@/lib/sort-preference";
 import { statusMeta } from "@/lib/status";
 import type { Finding, FindingStatus, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatDateTime } from "@/lib/datetime";
 
 type FindingSortField = "time";
 
@@ -116,7 +117,7 @@ function Row({
             <StatusBadge domain="finding" value={f.status} dot />
           )}
           <span className="hidden shrink-0 text-muted-foreground text-xs md:block">
-            {new Date(f.ts).toLocaleString("zh-CN")}
+            {formatDateTime(f.ts)}
           </span>
           {f.finding_id && (
             <Link

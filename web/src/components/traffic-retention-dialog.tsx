@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { TrafficRetentionResult, TrafficRetentionStatus } from "@/lib/types";
+import { formatDateTime } from "@/lib/datetime";
 
 function fmt(n: number) {
   return n.toLocaleString("zh-CN");
@@ -36,7 +37,7 @@ function fmt(n: number) {
 function cutoffText(ts: number) {
   if (!ts) return "未开启";
   const d = new Date(ts * 1000);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("zh-CN");
+  return Number.isNaN(d.getTime()) ? "—" : formatDateTime(d);
 }
 
 export function TrafficRetentionDialog({

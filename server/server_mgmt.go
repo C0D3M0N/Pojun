@@ -283,7 +283,7 @@ func (s *Server) pgCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// starter prompt so the editor shows something editable from the start.
-	if err := pg.SeedPromptIfEmpty(a.ID, agent.DefaultAssistantPrompt); err != nil {
+	if err := pg.SeedPromptIfEmpty(a.ID, agent.KoreanPrompt("DefaultAssistantPrompt", agent.DefaultAssistantPrompt)); err != nil {
 		log.Printf("[agents] seed starter prompt for %s 失败: %v", a.Key, err)
 	}
 	writeJSON(w, 200, agentDTO(a))

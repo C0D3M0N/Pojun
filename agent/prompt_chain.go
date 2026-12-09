@@ -59,6 +59,9 @@ type TailOptions struct {
 // DefaultPromptFor returns the built-in editable body used when an agent has no
 // saved DB prompt. Custom chat agents fall back to the assistant starter prompt.
 func DefaultPromptFor(agentKey string) string {
+	if t, ok := koreanPromptSeeds[agentKey]; ok {
+		return t
+	}
 	if t, ok := BuiltinPromptSeeds()[agentKey]; ok {
 		return t
 	}

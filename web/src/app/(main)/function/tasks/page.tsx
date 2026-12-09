@@ -139,6 +139,7 @@ import type {
   TaskStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatDateTime, formatShortDateTime } from "@/lib/datetime";
 import { BatchCreateDialog } from "./_components/batch-create-dialog";
 
 // fmtBytes renders a human file size for the upload manifest.
@@ -321,9 +322,7 @@ function CleanupBanner({
 // (MM-DD HH:mm), or "—" when unset.
 function fmtDateTime(unix?: number): string {
   if (!unix || unix <= 0) return "—";
-  const d = new Date(unix * 1000);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return formatShortDateTime(unix * 1000);
 }
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
@@ -2006,9 +2005,7 @@ function archiveDataTotal(archive: TaskArchive): number {
 
 function archiveDate(value?: string): string {
   if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString();
+  return formatDateTime(value);
 }
 
 function ArchiveDeleteDialog({

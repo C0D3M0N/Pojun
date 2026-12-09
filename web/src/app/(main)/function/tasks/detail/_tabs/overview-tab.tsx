@@ -53,6 +53,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { formatDateTime } from "@/lib/datetime";
 import type {
   AuthCheckResult,
   AssetInterceptKind,
@@ -969,7 +970,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               <div className="text-muted-foreground text-xs">完成时间</div>
               <div className="mt-1 inline-flex items-center gap-1 text-sm">
                 <ClockIcon className="size-3.5" />
-                {new Date(task.completed_unix * 1000).toLocaleString("zh-CN")}
+                {formatDateTime(task.completed_unix * 1000)}
               </div>
             </div>
           ) : null}
@@ -1690,7 +1691,7 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
   const fixedValues = Array.from(new Set(fixedUAs.map((s) => s.value).filter(Boolean)));
   const singleFixedUA = fixedValues.length === 1 ? fixedValues[0] ?? "" : "";
   const chrome = singleFixedUA ? singleFixedUA.match(/Chrome\/[\d.]+/)?.[0] ?? singleFixedUA : "";
-  const capturedAt = snapshot?.captured_at ? new Date(snapshot.captured_at).toLocaleString("zh-CN") : "";
+  const capturedAt = snapshot?.captured_at ? formatDateTime(snapshot.captured_at) : "";
   const captureLabel = !snapshot
     ? "—"
     : snapshot.capture.enabled

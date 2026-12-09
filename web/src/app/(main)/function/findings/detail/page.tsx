@@ -32,6 +32,7 @@ import { statusMeta } from "@/lib/status";
 import type { Finding, FindingRegressionResponse, FindingStatus, Severity, TaskArtifact } from "@/lib/types";
 
 import { FindingLineageView } from "./lineage";
+import { formatDateTime } from "@/lib/datetime";
 
 // 确定性回归检查（v0.4.119）：只回放 finding 已绑定的 proof 流量；POST 等
 // 状态变更请求需显式勾选 allow_write，避免点一下按钮就重复提交副作用。
@@ -126,7 +127,7 @@ const FINDING_STATUSES: FindingStatus[] = [
 ];
 
 function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN");
+  return formatDateTime(ts);
 }
 
 // FieldRow is one label/value line in the right-hand status panel.

@@ -67,6 +67,7 @@ import type {
   KnowledgeRetrievalStats,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatShortDateTime } from "@/lib/datetime";
 
 const PAGE_SIZES = [10, 20, 50, 100];
 
@@ -204,12 +205,7 @@ function statusBadge(status: string) {
 
 function fmtTime(ts?: string) {
   if (!ts) return "-";
-  return new Date(ts).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatShortDateTime(ts);
 }
 
 function qualityBadge(score?: number) {

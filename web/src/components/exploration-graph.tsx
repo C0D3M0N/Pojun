@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/sheet";
 import { toneClasses, type Tone } from "@/lib/status";
 import type { Edge, ExploreKind, TaskNode } from "@/lib/types";
+import { formatDateTime } from "@/lib/datetime";
 
 export const relLabel: Record<string, string> = {
   spawns: "派生",
@@ -451,7 +452,7 @@ function NodeDetailSheet({
                       <span className="font-mono text-xs">#{node.source_task_id}（继承，只读）</span>
                     </DetailRow>
                   )}
-                  <DetailRow label="时间">{new Date(node.ts).toLocaleString("zh-CN")}</DetailRow>
+                  <DetailRow label="时间">{formatDateTime(node.ts)}</DetailRow>
                 </section>
 
                 {node.type === "digest" && (

@@ -33,6 +33,7 @@ import { type Tone, toneClasses, toneDot } from "@/lib/status";
 import { taskAssetTypeLabel } from "@/lib/task-assets";
 import type { Edge, ExploreKind, FindingAsset, NewAssetType, TaskNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatDateTime } from "@/lib/datetime";
 
 const PAGE_SIZES = [20, 50, 100];
 const POLL_MS = 8000;
@@ -260,7 +261,7 @@ function RelatedNodeCard({ node, assets }: { node: TaskNode; assets: FindingAsse
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
         <span>类型 {meta.label}</span>
         <span>来源 {node.origin || "system"}</span>
-        <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString("zh-CN")}</span>
+        <span>{Number.isNaN(ts) ? node.ts : formatDateTime(ts)}</span>
       </div>
       <p className="line-clamp-4 break-words text-xs">{summary || "（无摘要）"}</p>
       <AssetList assets={assets} dense />
@@ -403,7 +404,7 @@ function BroadcastRow({
               </span>
               <span>类型 {meta.label}</span>
               <span>来源 {node.origin || "system"}</span>
-              <span>{Number.isNaN(ts) ? node.ts : new Date(ts).toLocaleString("zh-CN")}</span>
+              <span>{Number.isNaN(ts) ? node.ts : formatDateTime(ts)}</span>
             </div>
             {node.state === "deleted" && node.delete_reason && (
               <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">

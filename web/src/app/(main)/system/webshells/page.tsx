@@ -34,6 +34,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type { WebShellRow, WebShellStats } from "@/lib/types";
+import { formatDateTime } from "@/lib/datetime";
 
 // WebShell 台账（S2）：管理员手工登记/执行/探活；必须绑定任务并勾选已授权；
 // 全量审计。探活口径：HTTP 2xx/3xx 且响应含随机探活标记才算存活。
@@ -523,7 +524,7 @@ export default function WebShellsPage() {
               <TableBody>
                 {(audit ?? []).map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell className="text-xs">{a.at ? new Date(a.at).toLocaleString("zh-CN") : "—"}</TableCell>
+                    <TableCell className="text-xs">{a.at ? formatDateTime(a.at) : "—"}</TableCell>
                     <TableCell className="font-mono text-xs">{a.command}</TableCell>
                     <TableCell className="text-xs">{a.status}</TableCell>
                   </TableRow>

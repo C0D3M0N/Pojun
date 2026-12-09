@@ -416,8 +416,8 @@ func resetPrompts(pg *db.DB, force bool) {
 	seeds := agent.BuiltinPromptSeeds()
 	// reporter / retester 不在 BuiltinPromptSeeds 里（它们由 server 在
 	// first-insert 时 seed 自己的常量），维护时一并纳入比对与写回。
-	seeds["reporter"] = agent.ReporterDefaultPrompt
-	seeds["retester"] = agent.RetesterDefaultPrompt
+	seeds["reporter"] = agent.KoreanPrompt("reporter", agent.ReporterDefaultPrompt)
+	seeds["retester"] = agent.KoreanPrompt("retester", agent.RetesterDefaultPrompt)
 	list, err := pg.ListAgents()
 	if err != nil {
 		fail(fmt.Errorf("读取 agents 失败：%w", err))

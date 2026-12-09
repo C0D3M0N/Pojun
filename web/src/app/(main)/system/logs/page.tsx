@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { formatLogTimestamp } from "@/lib/datetime";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { sseUrl } from "@/lib/api";
@@ -30,10 +31,7 @@ const levelDot: Record<LogLine["level"], string> = {
 };
 
 function fmtTime(ts: string) {
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return "";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  return formatLogTimestamp(ts);
 }
 
 export default function LogsPage() {
