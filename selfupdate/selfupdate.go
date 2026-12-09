@@ -150,6 +150,10 @@ func CompareVersions(a, b string) (int, bool) {
 func parseVersion(s string) ([3]int, bool) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(s, "v")
+	// Local Korean builds carry a "-ko" suffix (e.g. 0.4.133-ko). They are
+	// based on the same upstream tag, so compare the base semantic version.
+	// Other git-describe suffixes (0.3.7-2-gabc, -dirty) stay non-comparable.
+	s = strings.TrimSuffix(s, "-ko")
 	if s == "" {
 		return [3]int{}, false
 	}
