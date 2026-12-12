@@ -1,18 +1,18 @@
 package server
 
-// 超时任务重启（issue #110：超时任务无法重新开始，只能新开任务关联旧任务）。
+// 시간 초과 작업 재시작(issue #110: 시간 초과 작업은 다시 시작할 수 없고, 새 작업을 열어 이전 작업과 연결하는 방법뿐입니다).
 //
-// POST /api/tasks/{id}/restart 把 status=timeout 的任务复位为可运行状态并重新
-// 启动引擎循环。与「新增目标/重跑意图顺带复活」(goals.go admitTask 终态分支)
-// 的差异：重启是显式的一等操作，要求
-//   - 只允许 timeout 状态（done/failed 不走这里，它们有各自的语义）；
-//   - 复位 queued/peak_hold 等全部挂起标记（对齐设计字段清单）；
-//   - 重启前把旧 timeout_seconds + 已完成轮次写入任务描述与探索图 fact，
-//     让 planner 知道这是同一任务的延续而不是新任务；
-//   - 残留 running 意图复位为 open（复用 Store.ResetRunningIntents）；
-//   - 写审计事件（activity），幂等（DB 原子守卫，重复点击无副作用）。
+// POST /api/tasks/{id}/restart는 status=timeout인 작업을 실행 가능한 상태로 재설정하고 다시
+// 엔진 루프 시작. '새 목표 추가/의도 재실행에 따라 함께 부활'(goals.go admitTask 종료 상태 분기)과 함께.
+// 차이점: 재시작은 명시적 일급 작업이며, 다음을 요구합니다
+//   - timeout 상태만 허용합니다(done/failed는 여기를 거치지 않으며 각자의 의미가 있습니다);
+//   - queued/peak_hold 등 모든 대기 표시를 리셋(설계 필드 목록과 정렬);
+//   - 재시작 전에 기존 timeout_seconds + 완료된 라운드를 작업 설명과 탐색 그래프 fact에 기록합니다,
+//     planner가 이것이 같은 작업의 연속이며 새 작업이 아님을 알게 함;
+//   - 남아 있는 running 의도를 open으로 재설정합니다(Store.ResetRunningIntents 재사용);
+//   - 감사 이벤트(activity) 기록, 멱등(DB 원자 가드, 중복 클릭에 부작용 없음).
 //
-// 鉴权：与其它 /api 路由一致，整条 mux 在 s.requireAuth 之后挂载，无需单独包装。
+// 인증: 다른 /api 라우트와 마찬가지로 전체 mux가 s.requireAuth 뒤에 마운트되므로 별도 래핑이 필요 없습니다.
 
 import (
 	"fmt"
@@ -31,8 +31,8 @@ func timeoutBudgetLabel(seconds int) string {
 	return "시간 제한 없음"
 }
 
-// buildRestartNote 生成写入任务描述与探索图 fact 的重启说明。包含旧预算、
-// 结束时刻、已完成规划轮数与图谱产出规模，planner 据此判断「延续而非新任务」。
+// buildRestartNote는 작업 설명과 탐색 그래프 fact에 기록할 재시작 설명을 생성합니다. 이전 예산을 포함하며,
+// 종료 시각, 완료된 계획 라운드 수, 그래프 산출 규모를 통해 planner는 "새 작업이 아닌 연속"이라고 판단합니다.
 func buildRestartNote(t *Task, completedUnix int64, rounds int64, facts, findings int64) string {
 	finishedAt := "알 수 없는 시각"
 	if completedUnix > 0 {
@@ -43,10 +43,10 @@ func buildRestartNote(t *Task, completedUnix int64, rounds int64, facts, finding
 		finishedAt, timeoutBudgetLabel(t.TimeoutSeconds), rounds, facts, findings)
 }
 
-// restartTask 实现 POST /api/tasks/{id}/restart。
+// restartTask는 POST /api/tasks/{id}/restart를 구현합니다.
 //
-// 幂等契约：db.RestartTimeoutTask 的 UPDATE 带 status='timeout' 守卫，并发重复
-// 点击只有一个赢家；输家拿到 409，不再产生描述追加/fact/activity 等副作用。
+// 멱등 계약: db.RestartTimeoutTask의 UPDATE에는 status='timeout' 가드가 있어 동시 중복
+// 클릭은 승자가 하나뿐이며, 패자는 409를 받고 설명 추가/fact/activity 등의 부수 효과를 더 이상 생성하지 않습니다.
 func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -65,15 +65,15 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 重启历史（写入描述/fact 的素材）要在复位前采集：ResetTaskProgress 会把
-	// 规划轮号归零，重启后就再也读不到旧值了。
+	// 재시작 이력(설명/fact 작성 소재)은 리셋 전에 수집해야 함: ResetTaskProgress는
+	// 계획 라운드 번호가 0으로 초기화되면 재시작 후에는 이전 값을 다시 읽을 수 없습니다.
 	rounds := int64(0)
 	if p, err := s.m.pg.GetTaskProgress(t.ID); err == nil && p != nil {
 		rounds = p.RoundNo
 	}
 	facts, findings, err := s.m.pg.CountExplorationProgress(t.ExpID)
 	if err != nil {
-		facts, findings = 0, 0 // 统计失败不阻塞重启，历史记录降级为空
+		facts, findings = 0, 0 // 통계 실패는 재시작을 막지 않으며, 이력은 빈 값으로 저하됩니다
 	}
 	note := buildRestartNote(t, lifecycle.CompletedAt, rounds, facts, findings)
 
@@ -83,12 +83,12 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !won {
-		// 并发重复点击（或状态已被其它路径改变）：任务已不是 timeout。
+		// 동시 중복 클릭(또는 상태가 다른 경로에 의해 이미 변경됨): 작업이 더 이상 timeout이 아닙니다.
 		writeErr(w, 409, "작업이 시간 초과 상태가 아니므로 다시 재시작할 필요가 없습니다")
 		return
 	}
 
-	// 图谱侧：留一条 fact 让 planner 在上下文里看到重启背景（复用任务根 spawns 链）。
+	// 그래프 측: fact 하나를 남겨 planner가 컨텍스트에서 재시작 배경을 볼 수 있게 함(작업 루트 spawns 체인 재사용).
 	factID, factErr := t.Store.AddNode(db.KindFact, map[string]any{
 		"summary": note, "event": "task_restart",
 	}, 0, "confirmed", "system", nil)
@@ -98,33 +98,33 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 		_ = t.Store.Link(of, db.RelSpawns, factID)
 	}
 
-	// 残留 running 意图复位为 open（服务重启/收尾中断的遗留物），worker 重新认领。
+	// 남아 있는 running 의도를 open으로 재설정(서비스 재시작/마무리 중단의 잔여물), worker가 다시 클레임합니다.
 	resetIntents, err := t.Store.ResetRunningIntents()
 	if err != nil {
 		log.Printf("[restart] task %s의 잔여 running 의도 초기화 실패: %v", t.ID, err)
 	}
-	// 终态复活的配套复位：清 Engine per-run 闸门（settling/deadline/stamped/
-	// coordStarted/plannerRound）、上一轮挂起的收尾请求与 idle 计数。
+	// 최종 상태 부활에 대응하는 리셋: Engine per-run 게이트 해제(settling/deadline/stamped/
+	// coordStarted/plannerRound), 이전 라운드에서 보류된 마무리 요청 및 idle 카운트.
 	s.engine.resetTerminalRevival(t.ID)
 	t.clearSettle()
 	if err := s.m.pg.ResetTaskProgress(t.ID); err != nil {
 		log.Printf("[restart] task %s 진행도 재설정 실패: %v", t.ID, err)
 	}
 
-	// 审计事件（activity）：重启动作 + 幂等重置的意图数留痕。
+	// 감사 이벤트(activity): 재시작 동작 + 멱등 재설정 의도 수 기록.
 	s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
 		Summary: fmt.Sprintf("작업이 시간 초과 상태에서 다시 시작되었습니다: 이전 예산 %s, 이전에 완료된 계획 %d회; 잔여 running 의도 %d개를 미할당으로 재설정했으며, 탐색 그래프와 발견 사항은 모두 유지됩니다",
 			timeoutBudgetLabel(t.TimeoutSeconds), rounds, resetIntents)})
 	log.Printf("[restart] task %s timeout에서 재시작(이전 예산 %ds, %d회 완료, 잔여 의도 %d개 초기화)",
 		t.ID, t.TimeoutSeconds, rounds, resetIntents)
 
-	// 引擎启动：与 startAdmittedTask 的 resume 分支同款 —— Run（已启动则只唤醒）、
-	// Resume（清残留暂停屏障 + Notify）、重启 deadline 协调器（resetTerminalRevival
-	// 已清掉旧标记，必须重新登记，否则新预算不会被强制执行）。
+	// 엔진 시작: startAdmittedTask의 resume 분기와 동일 — Run(이미 시작됐으면 깨우기만 함),
+	// Resume(잔여 일시정지 장벽 정리 + Notify), deadline 코디네이터 재시작(resetTerminalRevival
+	// 이전 마커를 지웠으므로 반드시 다시 등록해야 한다. 그렇지 않으면 새 예산이 강제 실행되지 않는다).
 	s.engine.Run(s.ctx, t)
 	s.engine.Resume(t)
 	s.engine.startDeadlineCoordinator(s.ctx, t)
-	// 复用既有并发治理流程：LLM 不可用时把重启任务按队列语义停靠（reconcileConcurrency）。
+	// 기존 동시성 거버넌스 흐름을 재사용합니다: LLM을 사용할 수 없을 때 재시작 작업을 큐 의미론으로 대기시킵니다(reconcileConcurrency).
 	go s.reconcileConcurrency()
 
 	writeJSON(w, 200, map[string]any{

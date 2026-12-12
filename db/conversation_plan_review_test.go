@@ -2,7 +2,7 @@ package db
 
 import "testing"
 
-// 规划纠偏抽屉每次打开都会 GET，必须复用同一条任务会话，不能每点一次就新建。
+// 계획 교정 드로어는 열 때마다 GET을 수행하므로, 동일한 작업 세션을 재사용해야 하며 클릭할 때마다 새로 생성해서는 안 됩니다.
 func TestFindTaskConversationReusesPlanReviewThread(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -33,7 +33,7 @@ func TestFindTaskConversationReusesPlanReviewThread(t *testing.T) {
 	if got == nil || got.ID != c.ID {
 		t.Fatalf("应复用会话 #%d，实际 %+v", c.ID, got)
 	}
-	// 不同 origin / agent 不得串线。
+	// 서로 다른 origin / agent는 섞이면 안 됩니다.
 	if other, _ := d.FindTaskConversation(task.ID, "planreview", "expert_manual"); other != nil {
 		t.Fatalf("不同 origin 不应命中同一会话: %+v", other)
 	}

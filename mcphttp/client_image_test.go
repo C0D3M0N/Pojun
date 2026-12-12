@@ -7,8 +7,8 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// MCP 的 image content 以前被静默丢弃（只拼 text），截图类工具看起来“空”。
-// 现在图片保留成 image 块，并补一条文本标记，保证不可信包装器仍有文本可包。
+// MCP의 image content는 이전에 조용히 버려져(텍스트만 결합) 캡처 도구가 '비어' 보였습니다.
+// 이제 이미지는 image 블록으로 유지되고, 텍스트 표식을 하나 추가하여 신뢰할 수 없는 래퍼도 여전히 감쌀 텍스트가 있도록 보장합니다.
 func TestMCPResultBlocksKeepsImages(t *testing.T) {
 	res := mcpResultBlocks(nil, []mcpContentBlock{
 		{Type: "text", Text: "screenshot taken"},
@@ -35,7 +35,7 @@ func TestMCPResultBlocksKeepsImages(t *testing.T) {
 	}
 }
 
-// 缺 mimeType 时按 image/png 兜底；空 data 记入省略计数。
+// mimeType이 없으면 image/png로 대체하고, data가 비어 있으면 생략 카운트에 기록합니다.
 func TestMCPResultBlocksDefaultsAndSkips(t *testing.T) {
 	res := mcpResultBlocks(nil, []mcpContentBlock{
 		{Type: "image", Data: "AAAA"},
@@ -52,7 +52,7 @@ func TestMCPResultBlocksDefaultsAndSkips(t *testing.T) {
 	}
 }
 
-// 单次最多保留 4 张；超出部分记入标记，不影响文本。
+// 한 번에 최대 4장만 보관하며, 초과분은 마킹에 기록되고 텍스트에는 영향을 주지 않습니다.
 func TestMCPResultBlocksCapsImages(t *testing.T) {
 	var content []mcpContentBlock
 	for i := 0; i < 6; i++ {

@@ -6,16 +6,16 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// reporter 的 seed 走 settings flag 守卫「一次性」。flag=true 时直接 return，
-// 意味着**agent 存在而触发器缺失**的情况下永远补不回来。
+// reporter의 seed는 settings flag의 「일회성」 가드를 따릅니다. flag=true이면 바로 return합니다,
+// **agent는 존재하나 트리거가 없는** 경우 영원히 복구할 수 없음을 뜻합니다.
 //
-// 实测踩过（2026-10-21 全量重置）：TRUNCATE ... CASCADE 连带清了
-// agent_triggers，reporter 的 report_finding 触发器消失，而 flag 还在 true。
-// 结果：漏洞上报后不再自动触发报告 Agent → 流量证据没人去核对绑定 →
-// 报告里的 HTTP 证据全缺（traffic_evidence_snapshots /
-// finding_traffic_bindings 全是 0 条）。
+// 실측에서 겪음(2026-10-21 전체 재설정): TRUNCATE ... CASCADE가 연쇄적으로 지워 버렸습니다
+// agent_triggers, reporter의 report_finding 트리거가 사라졌는데 flag는 여전히 true.
+// 결과: 취약점 보고 후 보고서 Agent가 더 이상 자동 트리거되지 않음 → 트래픽 증거의 바인딩을 확인할 사람이 없음 →
+// 보고서의 HTTP 증거가 모두 누락됨(traffic_evidence_snapshots /
+// finding_traffic_bindings가 전부 0건).
 //
-// 修法：flag=true 时也走一遍「补齐缺失项」，已存在的部分不覆盖。
+// 수정: flag=true일 때도 '누락 항목 보완'을 한 번 수행하며, 이미 존재하는 부분은 덮어쓰지 않습니다.
 func TestSeedReporterAgentRepairsMissingTrigger(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -27,7 +27,7 @@ func TestSeedReporterAgentRepairsMissingTrigger(t *testing.T) {
 	}
 	defer pg.Close()
 
-	// 隔离：备份 reporter 的触发器与 flag，测完还原。
+	// 격리: reporter의 트리거와 flag를 백업하고, 테스트 후 복원합니다.
 	origTriggers, err := pg.ListTriggersFor("reporter")
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestSeedReporterAgentRepairsMissingTrigger(t *testing.T) {
 		_ = pg.SetSetting("reporter_agent_seed_v1", origFlag)
 	})
 
-	// 前置：reporter agent 存在、flag=true、触发器全部删掉
+	// 전제: reporter agent 존재, flag=true, 트리거 전부 삭제
 	if _, err := pg.GetAgentByKey("reporter"); err != nil {
 		t.Skipf("reporter agent missing (%v) — skipping", err)
 	}
@@ -66,7 +66,7 @@ func TestSeedReporterAgentRepairsMissingTrigger(t *testing.T) {
 		t.Fatalf("precondition: triggers should be empty, got %d", len(list))
 	}
 
-	// 跑 seed —— flag 已是 true，旧实现会直接 return（触发器补不回来）
+	// seed 실행 —— flag가 이미 true이면 기존 구현은 바로 return합니다(트리거를 되살릴 수 없음)
 	s := &Server{m: &Manager{pg: pg}}
 	s.seedReporterAgent()
 

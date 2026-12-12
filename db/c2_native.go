@@ -7,11 +7,11 @@ import (
 	"time"
 )
 
-// 原生 C2（公开版）。这些方法只做持久化；监听器生命周期在 c2/native 包，
-// HTTP 鉴权在 c2/protocol。表结构见 schema.sql。
+// 네이티브 C2(공개 버전). 이 메서드들은 영속화만 담당하고, 리스너 생명주기는 c2/native 패키지에 있으며,
+// HTTP 인증은 c2/protocol에 있습니다. 테이블 구조는 schema.sql을 참조하세요.
 //
-// 与内部版的差异（公开版安全边界）：植入体注册落 pending 状态，由管理员
-// 审批（ApproveC2Session / RejectC2Session）后才 online；拒绝是终态。
+// 내부 버전과의 차이(공개 버전 보안 경계): 임플란트 등록은 pending 상태가 되며, 관리자가
+// 승인(ApproveC2Session / RejectC2Session) 후에야 online 상태가 됩니다; 거부는 종료 상태입니다.
 
 type C2Listener struct {
 	ID        int64           `json:"id"`
@@ -20,7 +20,7 @@ type C2Listener struct {
 	Kind      string          `json:"kind"`
 	BindHost  string          `json:"bind_host"`
 	Port      int             `json:"port"`
-	PathToken string          `json:"path_token,omitempty"` // 只在创建时返回给前端/Agent
+	PathToken string          `json:"path_token,omitempty"` // 생성 시에만 프런트엔드/Agent에 반환됩니다.
 	BaseURL   string          `json:"base_url"`
 	Status    string          `json:"status"`
 	Config    json.RawMessage `json:"config,omitempty"`
@@ -164,7 +164,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at`,
 		p.ListenerID, p.TokenHash, p.SecretRef, p.OS, p.Format, p.CreatedBy, exp).Scan(&p.ID, &p.CreatedAt)
 }
 
-// C2PayloadByToken 找到未吊销、未过期的载荷，并带出监听器（task/path_token）。
+// C2PayloadByToken은 해지되지 않고 만료되지 않은 페이로드를 찾고 리스너를 함께 가져옵니다(task/path_token).
 func (d *DB) C2PayloadByToken(tokenHash string) (*C2Payload, *C2Listener, error) {
 	var p C2Payload
 	var l C2Listener
@@ -191,8 +191,8 @@ func (d *DB) RevokeC2Payloads(listenerID int64) error {
 	return err
 }
 
-// UpsertC2Session 写入注册行。公开版注册是 pending（审批边界），status 随
-// struct 传入而不是写死 online；冲突（同 session_id 重推）时也保持传入状态。
+// UpsertC2Session은 등록 행을 기록한다. 공개 버전 등록은 pending(승인 경계)이며, status는
+// struct로 전달하며 online을 하드코딩하지 않음; 충돌(같은 session_id 재푸시) 시에도 전달된 상태를 유지함.
 func (d *DB) UpsertC2Session(s *C2Session) error {
 	meta := s.Meta
 	if len(meta) == 0 {
@@ -258,12 +258,12 @@ first_seen,last_seen,meta FROM c2_sessions WHERE id=$1`, id).
 	return &s, err
 }
 
-// ErrC2SessionNotPending 表示会话不存在或已不在待审批状态（审批是单次状态迁移，
-// 不给调用方「已批准」的假回执）。
+// ErrC2SessionNotPending은 세션이 없거나 더 이상 승인 대기 상태가 아님을 나타냅니다 (승인은 단회 상태 전이,
+// 호출자에게 '승인됨'이라는 가짜 확인 응답을 주지 않습니다).
 var ErrC2SessionNotPending = errors.New("c2 session not pending")
 
-// ApproveC2Session 把 pending 会话置 online 并返回（listener_id, "user@host"）。
-// 只接受 pending：任务不存在/已审批/已拒绝都返回 ErrC2SessionNotPending。
+// ApproveC2Session은 pending 세션을 online으로 설정하고 (listener_id, "user@host")를 반환한다.
+// pending만 허용: 작업이 없음/이미 승인됨/이미 거부됨은 모두 ErrC2SessionNotPending을 반환합니다.
 func (d *DB) ApproveC2Session(id int64) (listenerID int64, who string, err error) {
 	err = d.QueryRow(`UPDATE c2_sessions SET status='online' WHERE id=$1 AND status='pending'
 RETURNING listener_id, username || '@' || host`, id).Scan(&listenerID, &who)
@@ -273,8 +273,8 @@ RETURNING listener_id, username || '@' || host`, id).Scan(&listenerID, &who)
 	return listenerID, who, err
 }
 
-// RejectC2Session 把 pending 会话置 rejected（终态）并返回 (listener_id, host)。
-// 拒绝必须推出 pending：留在 pending 等于还能被再次批准，也永远挂在待办列表。
+// RejectC2Session은 pending 세션을 rejected(종료 상태)로 설정하고 (listener_id, host)를 반환한다.
+// 거부 시 반드시 pending에서 제거해야 합니다: pending에 남으면 다시 승인될 수 있고, 영구히 대기 목록에 남습니다.
 func (d *DB) RejectC2Session(id int64) (listenerID int64, host string, err error) {
 	err = d.QueryRow(`UPDATE c2_sessions SET status='rejected' WHERE id=$1 AND status='pending'
 RETURNING listener_id, host`, id).Scan(&listenerID, &host)
@@ -363,8 +363,8 @@ func (d *DB) SetC2TaskApproval(id int64, approval string) error {
 	return err
 }
 
-// ApproveC2Task 只批准仍在 pending 的任务；任务不存在或已终态返回 sql.ErrNoRows，
-// 避免调用方拿到「已批准」的假回执但实际什么都没发生。
+// ApproveC2Task는 아직 pending인 작업만 승인함; 작업이 없거나 이미 종료 상태면 sql.ErrNoRows 반환,
+// 호출자가 '승인됨' 가짜 영수증을 받지만 실제로는 아무 일도 일어나지 않는 상황을 방지합니다.
 func (d *DB) ApproveC2Task(id int64) error {
 	res, err := d.Exec(`UPDATE c2_tasks SET approval_status='approved' WHERE id=$1 AND status='pending'`, id)
 	if err != nil {
@@ -376,9 +376,9 @@ func (d *DB) ApproveC2Task(id int64) error {
 	return nil
 }
 
-// RejectC2Task 拒绝待审批任务：置终态 cancelled（beacon 只取 approved 的 pending，
-// 不会再下发），并返回会话/监听器供调用方写事件。任务不存在或已不在待审批状态
-// 返回 sql.ErrNoRows。
+// RejectC2Task는 승인 대기 작업을 거부합니다: 최종 상태를 cancelled로 설정합니다(beacon은 approved인 pending만 가져오며,
+// 더 이상 내려보내지 않는다), 세션/리스너를 반환해 호출자가 이벤트를 쓰게 한다. 작업이 없거나 더 이상 승인 대기 상태가 아니면
+// sql.ErrNoRows를 반환합니다.
 func (d *DB) RejectC2Task(id int64) (sessionID, listenerID int64, err error) {
 	err = d.QueryRow(`UPDATE c2_tasks t SET status='cancelled', approval_status='rejected', finished_at=now()
 FROM c2_sessions s
@@ -387,7 +387,7 @@ RETURNING t.session_id, s.listener_id`, id).Scan(&sessionID, &listenerID)
 	return sessionID, listenerID, err
 }
 
-// C2TaskExists 供 HTTP 层区分「任务不存在」(404) 与「存在但不在待审批状态」(409)。
+// C2TaskExists는 HTTP 계층이 '작업 없음'(404)과 '존재하지만 승인 대기 상태 아님'(409)을 구분하도록 함.
 func (d *DB) C2TaskExists(id int64) (bool, error) {
 	var ok bool
 	err := d.QueryRow(`SELECT EXISTS(SELECT 1 FROM c2_tasks WHERE id=$1)`, id).Scan(&ok)
@@ -457,8 +457,8 @@ func strconvItoa(n int) string {
 	return string(b[i:])
 }
 
-// ListC2EventsForTask 直接按任务过滤事件（JOIN 监听器），避免「取全局最新 N 条再
-// 过滤」在高事件量下丢掉本任务较早的事件。
+// ListC2EventsForTask는 작업별로 이벤트를 직접 필터링한다(JOIN 리스너), 「전역 최신 N개를 가져온 뒤
+// 필터」는 이벤트 양이 많을 때 이 작업의 더 이른 이벤트를 버린다.
 func (d *DB) ListC2EventsForTask(taskID int64, limit int) ([]C2Event, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
@@ -481,7 +481,7 @@ WHERE l.task_id=$1 ORDER BY e.id DESC LIMIT $2`, taskID, limit)
 	return out, rows.Err()
 }
 
-// ApproveC2TaskRefs 与 ApproveC2Task 语义一致，只是额外返回会话/监听器以便写审批事件。
+// ApproveC2TaskRefs는 ApproveC2Task와 의미가 같으며, 단지 승인 이벤트를 쓰기 위해 세션/리스너를 추가로 반환합니다.
 func (d *DB) ApproveC2TaskRefs(id int64) (sessionID, listenerID int64, err error) {
 	err = d.QueryRow(`UPDATE c2_tasks t SET approval_status='approved'
 FROM c2_sessions s

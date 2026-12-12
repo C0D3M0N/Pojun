@@ -1,103 +1,88 @@
-# AI 交接指南（接手本项目的 AI 请先完整读完）
+# AI 인수인계 가이드(이 프로젝트를 이어받는 AI는 먼저 끝까지 읽어 주세요)
 
-> 最后更新：2026-11-07（v0.4.62 已发布并部署测试机）
-> 读者：接手破军 Pojun 项目的 AI 助手。本文假设你会读代码、跑测试、操作 Linux。
-> 凭据（SSH/数据库密码/LLM key）**不写入本仓库**（它是公开仓库），只存在于维护者本地记忆文件中——需要时向维护者要。
+> 최종 업데이트: 2026-11-07(v0.4.62 릴리스 및 테스트 머신 배포 완료)
+> 독자: 파군 Pojun 프로젝트를 이어받는 AI 어시스턴트. 이 문서는 당신이 코드를 읽고, 테스트를 실행하고, Linux를 다룰 수 있다고 가정합니다.
+> 자격 증명(SSH/데이터베이스 비밀번호/LLM key)은 **이 저장소에 작성하지 않습니다**(공개 저장소이므로) — 유지 관리자의 로컬 메모 파일에만 존재하며, 필요할 때 유지 관리자에게 요청하세요.
 
-## 1. 项目是什么
+## 1. 프로젝트란 무엇인가
 
-**破军 Pojun**（`github.com/chu0119/Pojun`，2026-11-02 前名 ARTEX）是一套 **LLM 多 Agent 自主渗透测试平台**：给一句话目标，自动完成「目标拆解 → 侦察 → 漏洞挖掘 → 利用 → 后渗透 → 报告」全流程，人随时插手纠偏。
+**파군 Pojun**(`github.com/chu0119/Pojun`, 2026-11-02 이전 이름 ARTEX)은 **LLM 멀티 에이전트 자율 침투 테스트 플랫폼**으로, 한 문장의 목표를 주면 「목표 분해 → 정찰 → 취약점 발굴 → 익스플로잇 → 후속 침투 → 보고서」 전 과정을 자동으로 수행하며, 사람이 언제든 개입해 방향을 교정할 수 있습니다.
 
-- **Go 单体后端**（`github.com/chu0119/pojun`，内嵌 Next.js 静态前端 `-tags embedui`）
-- **PostgreSQL** 是唯一持久层（schema.sql 幂等迁移）
-- Agent 引擎基于 **norma SDK**（fork：`go.mod` replace 到 `github.com/chu0119/Norma`）
-- 定位：Linux 服务器常驻部署，仅用于授权渗透测试/SRC
-- 历史：fork 自已删除的 Autumn-27/ARTEX（v0.3.15 基线），此后 700+ 提交为现维护者独立演进；对外叙事一律按**独立新项目**
+- **Go 모놀리식 백엔드**(`github.com/chu0119/pojun`, Next.js 정적 프런트엔드 `-tags embedui` 내장)
+- **PostgreSQL**이 유일한 영속 계층(schema.sql 멱등 마이그레이션)
+- Agent 엔진은 **norma SDK** 기반(fork: `go.mod` replace가 `github.com/chu0119/Norma`를 가리킴)
+- 포지셔닝: Linux 서버 상주 배포, 승인된 침투 테스트/SRC 전용
+- 이력: 삭제된 Autumn-27/ARTEX(v0.3.15 기준선)에서 fork되었으며, 이후 700+ 커밋은 현 유지보수자가 독립적으로 발전시킨 것임; 대외 설명은 일관되게 **독립 신규 프로젝트**로 함
 
-**完整版本史看 [CHANGELOG.md](../CHANGELOG.md)**（每版都有详录）；本文只讲「现在是什么状态、东西在哪、怎么干活」。
+**전체 버전 역사는 [CHANGELOG.md](../CHANGELOG.md) 참고**(각 버전마다 상세 기록 있음); 본문은 「현재 어떤 상태인지, 구성 요소가 어디에 있는지, 어떻게 작업하는지」만 다룹니다.
 
-## 2. 仓库与环境地图
+## 2. 저장소와 환경 지도
 
-| 位置 | 内容 |
+| 위치 | 내용 |
 |---|---|
-| `D:\xiangmu\aiai\ARTEX` | 主仓工作区（Windows，Git Bash） |
-| `github.com/chu0119/Pojun` | 主仓（PUBLIC，ghcr.io/chu0119/pojun 镜像随 tag 自动发布） |
-| `D:\xiangmu\ARTEX-SKILL` → `chu0119/pojun-skill` | 单技能可移植版（v2.0，与平台方法论同源，改动要双向同步） |
-| `github.com/chu0119/Norma` | agent harness SDK fork（go.mod replace 指向它；改 SDK 要单独发版并 bump replace 版本） |
-| **Kali 测试机** | 真实运行实例（内网地址与 SSH 用户见本地记忆，paramiko 直连）|服务：`systemctl {pojun,pojun-hostd}`，目录 `/opt/pojun`，DB 是 PostgreSQL 库 **`artex`**（历史残留名），实例以 `pojun` 用户运行 |
-| 本机 Docker | 测试 PG：容器 `pojun-audit-pg`（端口 15432，跑测试前 `docker start`） |
-| 公网机 | 半部署交接态（IP 见本地记忆；用户自管，v0.3.85+nginx），不要主动动 |
+| `D:\xiangmu\aiai\ARTEX` | 주 저장소 작업 공간(Windows, Git Bash) |
+| `github.com/chu0119/Pojun` | 주 저장소(PUBLIC, ghcr.io/chu0119/pojun 이미지는 tag에 따라 자동 배포) |
+| `D:\xiangmu\ARTEX-SKILL` → `chu0119/pojun-skill` | 단일 스킬 이식판(v2.0, 플랫폼 방법론과 동일 소스, 변경은 양방향 동기화 필요) |
+| `github.com/chu0119/Norma` | 에이전트 하네스 SDK fork(go.mod replace가 이를 가리킴; SDK 변경 시 별도 릴리스 후 replace 버전 bump 필요) |
+| **Kali 테스트 머신** | 실제 실행 인스턴스(내부망 주소와 SSH 사용자는 로컬 메모리 참조, paramiko 직접 연결)|서비스: `systemctl {pojun,pojun-hostd}`, 디렉터리 `/opt/pojun`, DB는 PostgreSQL 데이터베이스 **`artex`**(과거 잔재 이름), 인스턴스는 `pojun` 사용자로 실행 |
+| 로컬 Docker | 테스트 PG: 컨테이너 `pojun-audit-pg`(포트 15432, 테스트 실행 전 `docker start`) |
+| 공인망 머신 | 반배포 인수인계 상태(IP는 로컬 메모리 참조; 사용자 자체 관리, v0.3.85+nginx), 주도적으로 건드리지 말 것 |
 
-**测试数据库**：本机 `POJUN_PG_DSN='postgres://pojun:pojuntest@127.0.0.1:15432/pojun_ci?sslmode=disable'`；跑测试前 `docker exec pojun-audit-pg psql -U pojun -d postgres -c "DROP DATABASE IF EXISTS pojun_ci; CREATE DATABASE pojun_ci;"`（共享库残留数据会造成假失败）。
+**테스트 데이터베이스**: 로컬 `POJUN_PG_DSN='postgres://pojun:pojuntest@127.0.0.1:15432/pojun_ci?sslmode=disable'`; 테스트 실행 전 `docker exec pojun-audit-pg psql -U pojun -d postgres -c "DROP DATABASE IF EXISTS pojun_ci; CREATE DATABASE pojun_ci;"`(공유 DB의 잔여 데이터가 가짜 실패를 유발할 수 있음).
 
-## 3. 核心机制 → 代码位置（改哪里）
+## 3. 핵심 메커니즘 → 코드 위치(어디를 수정할지)
 
-| 机制 | 代码 | 要点 |
+| 메커니즘 | 코드 | 요점 |
 |---|---|---|
-| 多 Agent 编排闭环 | `server/engine.go`（plannerLoop/workerLoop/runIntent）、`agent/planner.go`、`agent/worker.go`、`agent/mainagent.go` | 图变更防抖唤醒 planner → add_intent 派发 → worker 领取执行写回；**改编排逻辑前先读 engine.go 头部与各分支注释（全是实测踩坑记录）** |
-| 双图架构 | `db/exploration*.go`（探索图）、`db/task_scope.go`+`db/assets*.go`（资产图） | 节点表 `exploration_nodes`（kind=goal/intent/fact/finding/hint/digest），payload 是 JSONB——**没有 summary 列，取 `payload->>'summary'`**；`activity` 表**没有 task_id 列，用 `exploration_id`** |
-| 意图终态与停因 | `server/engine.go` runIntent 末尾分流、`db/task_context.go` 常量 | 原因码写 `blocked_reason` 列：max_turns/timeout/error/task_timeout/shutdown/killed/**idle_stop**；`ReasonStopHookPrevented` 也有专门分支（v0.4.62） |
-| idle-stop（无增量收场） | `agent/idlestop.go` | nudge 3 轮 → prevent 5 轮 → **取消 run context**（`AbortIdleStop` cause）真收场；写回类工具（record_fact/insert_assets/report_finding/save_evidence）既不拦也不计轮；收场原因落 `blocked_reason=idle_stop`（v0.4.62 修复了此前不可见的问题） |
-| 任务终态收尾 | `server/engine_timeout.go`（settleTaskWithReason/runFinalPlannerRound/TaskClock）、`server/auto_finish.go` | goal_met/timeout/auto_idle/auto_coverage/auto_rounds；goalless 任务（无 open goal）frontier 抽干直接 done；收尾前 `warnFindingsWithoutReport` 点名空报告漏洞 |
-| 终态复活 | `server/goals.go` admitTaskWhen + `server/engine_timeout.go` resetTerminalRevival | 任何终态（done/failed/timeout）复活：清 first_run_at/deadline_at（新预算）+ 清引擎闸门 + 清挂起收尾 + **重开 canceled blocked 意图**；回归测试 `server/task_revival_deadline_test.go` |
-| 证据分级与机械验证 | `agent/finding_recorder.go`（validateFindingEvidence/validateMechanicalEvidence）、`agent/tools.go` addFinding（ToolOutputLedger 证据源核验） | critical/high 必须有可机械复现凭据（HTTP 状态码/curl 输出/工具命中），纯版本匹配会被打回；上报时自动回溯绑定同意图产物、自动锚定资产 |
-| 技能体系 | `skills/` 目录（21 个）、`agent/assembly.go`+`server/assembly.go`（wireAgentAugment + SkillIndexBlock 注入 renderSystem）、`db/db.go` builtinSkillVisibility | **新 skill 必须做三件事**：①SKILL.md frontmatter（name/description，缺一加载即空）②加进 builtinSkillVisibility 默认绑定（否则守门测试红）③发布包/镜像含它（build.sh 已 `cp -R skills`）。守门测试：`db/skill_visibility_test.go`（每个 skill 必须绑定或有 optOut；src-hunting 知识库完整性） |
-| Skill 元工具调用率 | `server/assembly.go`（SkillIndexBlock → renderSystem 注入速查块） | **教训**：Skill 是元工具，模型不被 system prompt 显式提醒几乎不会调（曾 56k 调用仅 8 次）。任何「希望 agent 主动用的东西」都要进 system prompt |
-| MCP | `server/server_mgmt.go`（pgSaveMCP 等）、`mcphttp/client.go`（HTTP/SSE）、norma `mcp` 包（stdio）、前端预设 `web/src/app/(main)/system/mcp/page.tsx` mcpPresets | 内置 FOFA MCP 在 `mcp-servers/fofa/`（uv 拉起，相对路径靠服务 cwd=/opt/pojun 或 /app）；**预设 9 个**；新增预设改 mcpPresets 数组 |
-| js_audit（SPA 源码泄露） | `agent/tools_jsaudit.go` | 检测链：HTML→script/chunk→sourceMappingURL+`.map` 兜底→sourcesContent 还原落盘→密钥/接口扫描；**SPA fallback 200≠命中**（要 JSON+sources 才算） |
-| http_probe / auth_request / diff_responses / api_contract | `agent/tools_probe.go` 等 | 模式统一：**只落脚本+组命令，不自己发请求**——流量照常过 MITM 留证、审批照常生效。新领域工具照这个模式写 |
-| 漏洞情报 | `vulnintel/`、`agent/tools_vulnintel.go`（search_vulns/get_vuln/get_poc/scan_with_nuclei） | NVD+KEV+GHSA+PoC 同步；版本区间三态判定；「版本匹配≠漏洞」 |
-| 拦截三层闸门 | `intercept/`、`guard/`、`db/intercept_builtin_rules.go` | deny/judge/ask；规则分批种子（settings flag 记批次，用户删改不复活） |
-| 任务 Playbook | `db/task_playbook_seed.go` | 4 个内置模板（Web 全流程/内网域/APP+API/纯侦察）；settings flag `task_playbooks_v1` |
-| Word 报告 | `report/`（手写 OOXML 零依赖）、`report/fonts/` 公文字体 | 字体内嵌 odttf；docx→PDF 渲染验证配方见记忆「docx 渲染验证配方」 |
-| 前端 | `web/src/`（Next.js 静态导出），构建 `NEXT_EXPORT=1 npx next build` → 拷 `web/out` → `server/webui/dist` | 图片缩放 ZoomableImageDialog；数据查看器 ArtifactDataViewerDialog；MCP 预设在 system/mcp/page.tsx |
+| 다중 에이전트 오케스트레이션 폐루프 | `server/engine.go`(plannerLoop/workerLoop/runIntent), `agent/planner.go`, `agent/worker.go`, `agent/mainagent.go` | 그래프 변경 디바운스로 planner 깨우기 → add_intent 디스패치 → worker가 가져가 실행 후 쓰기 회신; **오케스트레이션 로직을 수정하기 전에 engine.go 머리말과 각 분기 주석을 먼저 읽을 것(전부 실측 삽질 기록임)** |
+| 이중 그래프 아키텍처 | `db/exploration*.go`(탐색 그래프), `db/task_scope.go`+`db/assets*.go`(자산 그래프) | 노드 테이블 `exploration_nodes`(kind=goal/intent/fact/finding/hint/digest), payload는 JSONB——**summary 컬럼은 없고 `payload->>'summary'`로 가져옴**; `activity` 테이블은 **task_id 컬럼이 없고 `exploration_id`를 사용** |
+| 인텐트 종료 상태와 중단 원인 | `server/engine.go` runIntent 끝부분 분기, `db/task_context.go` 상수 | 원인 코드는 `blocked_reason` 컬럼에 기록: max_turns/timeout/error/task_timeout/shutdown/killed/**idle_stop**; `ReasonStopHookPrevented`도 전용 분기가 있음(v0.4.62) |
+| idle-stop(증분 없음 종료) | `agent/idlestop.go` | nudge 3회 → prevent 5회 → **run context 취소**(`AbortIdleStop` cause)로 실제 종료; 쓰기 회신 계열 도구(record_fact/insert_assets/report_finding/save_evidence)는 막지도 않고 라운드도 세지 않음; 종료 원인은 `blocked_reason=idle_stop`에 기록(v0.4.62에서 이전에 보이지 않던 문제 수정) |
+| 작업 종료 상태 마무리 | `server/engine_timeout.go`(settleTaskWithReason/runFinalPlannerRound/TaskClock), `server/auto_finish.go` | goal_met/timeout/auto_idle/auto_coverage/auto_rounds; goalless 작업(open goal 없음)은 frontier를 모두 소진하면 바로 done; 마무리 전 `warnFindingsWithoutReport`가 빈 보고서 누락을 지목 |
+| 종료 상태 부활 | `server/goals.go` admitTaskWhen + `server/engine_timeout.go` resetTerminalRevival | 모든 종료 상태(done/failed/timeout) 부활: first_run_at/deadline_at 초기화(새 예산) + 엔진 게이트 초기화 + 대기 중 마무리 초기화 + **canceled blocked 인텐트 재개**; 회귀 테스트 `server/task_revival_deadline_test.go` |
+| 증거 등급과 기계적 검증 | `agent/finding_recorder.go`(validateFindingEvidence/validateMechanicalEvidence), `agent/tools.go` addFinding(ToolOutputLedger 증거 출처 검증) | critical/high는 반드시 기계적으로 재현 가능한 증빙(HTTP 상태 코드/curl 출력/도구 적중)이 있어야 하며, 순수 버전 매칭은 반려됨; 보고 시 동일 인텐트 산출물에 자동 역추적 바인딩, 자산 자동 앵커링 |
+| 스킬 체계 | `skills/` 디렉터리(21개), `agent/assembly.go`+`server/assembly.go`(wireAgentAugment + SkillIndexBlock를 renderSystem에 주입), `db/db.go` builtinSkillVisibility | **새 skill은 반드시 세 가지를 해야 함**: ①SKILL.md frontmatter(name/description, 하나라도 없으면 로드 시 비어 있음) ②builtinSkillVisibility 기본 바인딩에 추가(그렇지 않으면 가드 테스트 실패) ③배포 패키지/이미지에 포함(build.sh가 이미 `cp -R skills`). 가드 테스트: `db/skill_visibility_test.go`(각 skill은 바인딩되거나 optOut이 있어야 함; src-hunting 지식베이스 무결성) |
+| Skill 메타 도구 호출률 | `server/assembly.go`(SkillIndexBlock → renderSystem에 빠른 참조 블록 주입) | **교훈**: Skill은 메타 도구라서 system prompt에서 명시적으로 알려주지 않으면 모델이 거의 호출하지 않음(과거 56k 호출 중 단 8회). 어떤 「agent가 주도적으로 쓰길 바라는 것」이든 system prompt에 넣어야 함 |
+| MCP | `server/server_mgmt.go`(pgSaveMCP 등), `mcphttp/client.go`(HTTP/SSE), norma `mcp` 패키지(stdio), 프런트엔드 프리셋 `web/src/app/(main)/system/mcp/page.tsx` mcpPresets | 내장 FOFA MCP는 `mcp-servers/fofa/`에 있음(uv로 기동, 상대 경로는 서비스 cwd=/opt/pojun 또는 /app에 의존); **프리셋 9개**; 새 프리셋 추가 시 mcpPresets 배열 수정 |
+| js_audit（SPA 소스 유출） | `agent/tools_jsaudit.go` | 탐지 체인: HTML→script/chunk→sourceMappingURL+`.map` 폴백→sourcesContent 복원 후 디스크 저장→키/인터페이스 스캔; **SPA fallback 200≠적중**（JSON+sources여야만 인정） |
+| http_probe / auth_request / diff_responses / api_contract | `agent/tools_probe.go` 등 | 패턴 통일: **스크립트만 생성+명령 조립, 직접 요청 보내지 않음**——트래픽은 평소처럼 MITM을 거쳐 증거 남기고, 승인도 평소대로 적용. 새 도메인 도구도 이 패턴으로 작성 |
+| 취약점 정보 | `vulnintel/`, `agent/tools_vulnintel.go`（search_vulns/get_vuln/get_poc/scan_with_nuclei） | NVD+KEV+GHSA+PoC 동기화; 버전 구간 삼상태 판정; 「버전 일치≠취약점」 |
+| 차단 3계층 게이트 | `intercept/`, `guard/`, `db/intercept_builtin_rules.go` | deny/judge/ask; 규칙 배치별 시드（settings flag에 배치 기록, 사용자가 삭제/수정하면 부활 안 함） |
+| 작업 Playbook | `db/task_playbook_seed.go` | 내장 템플릿 4개（Web 전체 프로세스/내부망 도메인/APP+API/순수 정찰）; settings flag `task_playbooks_v1` |
+| Word 보고서 | `report/`（수제 OOXML 제로 의존성）, `report/fonts/` 공문서 글꼴 | 글꼴 odttf 내장; docx→PDF 렌더링 검증 레시피는 메모리 「docx 렌더링 검증 레시피」 참조 |
+| 프런트엔드 | `web/src/`（Next.js 정적 내보내기）, 빌드 `NEXT_EXPORT=1 npx next build` → `web/out` 복사 → `server/webui/dist` | 이미지 확대 ZoomableImageDialog; 데이터 뷰어 ArtifactDataViewerDialog; MCP 프리셋은 system/mcp/page.tsx |
 
-## 4. 发版流程（标准动作，别跳步）
+## 4. 릴리스 절차（표준 동작, 단계 생략 금지）
 
-1. **改代码 + 测试**：`go build ./... && go vet ./...`；测试库刷新（见 §2）；`go test ./... -count=1`（已知并行 flake 见 §6，单跑复验判定）；前端改动跑 `cd web && npx tsc --noEmit && NEXT_EXPORT=1 npx next build`。
-2. **同步前端**：`rm -rf server/webui/dist && cp -r web/out/. server/webui/dist/`（**改了前端必须重做**，否则二进制内嵌旧前端）。
-3. **CHANGELOG.md** 加条目（锚点用 `assert` 防 replace 静默失败）。
-4. **commit + tag + push**：`git add -A && git commit && git tag v0.4.x && git push origin main v0.4.x`。版本号小步递增（用户明确要求不提大版本）。本机网络对 GitHub 不稳：push 失败先重试，再走仓库级代理（已配 `git config http.proxy http://127.0.0.1:7897`）。
-5. **CI（release.yml）自动**：交叉编译 linux amd64+arm64 → zip+SHA256SUMS → GitHub Release → **docker 多架构镜像推 ghcr**。⚠️ CI 会用自己的打包覆盖手动上传的同名资产（属正常，最终自洽）；CI 的 SHA256SUMS 若内容陈旧要手动覆盖。
-6. **部署 Kali**（paramiko 配方）：sftp 上传 `dist/pojun-linux-amd64/pojun` → `systemctl stop pojun`（hostd 一并）→ `install -m 0755 /tmp/pojun /opt/pojun/.pojun.new && mv -f ... /opt/pojun/pojun`（ETXTBSY 安全换装）→ `chown pojun:pojun` → start → `journalctl -u pojun | grep POJUN` 核对版本行 → `/api/health` 200。若改了 skills/mcp-servers/前端，这些也要同步（或直接跑 install.sh 走 file:// 本地源）。
+1. **코드 수정 + 테스트**: `go build ./... && go vet ./...`; 테스트 DB 갱신（§2 참조）; `go test ./... -count=1`（알려진 병렬 flake는 §6 참조, 단독 실행 재검증으로 판정）; 프런트엔드 변경 시 `cd web && npx tsc --noEmit && NEXT_EXPORT=1 npx next build` 실행。
+2. **프런트엔드 동기화**: `rm -rf server/webui/dist && cp -r web/out/. server/webui/dist/`（**프런트엔드를 수정했으면 반드시 다시 해야 함**, 아니면 바이너리에 구 프런트엔드가 내장됨）。
+3. **CHANGELOG.md** 항목 추가（앵커에 `assert`를 써서 replace 조용한 실패 방지）。
+4. **commit + tag + push**: `git add -A && git commit && git tag v0.4.x && git push origin main v0.4.x`. 버전 번호는 소폭 증가（사용자가 명시적으로 메이저 버전 올리지 말 것을 요구）. 본기 네트워크가 GitHub에 불안정: push 실패 시 먼저 재시도, 그다음 저장소 수준 프록시 사용（`git config http.proxy http://127.0.0.1:7897` 설정됨）。
+5. **CI（release.yml）자동**: 크로스 컴파일 linux amd64+arm64 → zip+SHA256SUMS → GitHub Release → **docker 멀티 아키텍처 이미지 ghcr 푸시**. ⚠️ CI는 자체 패키징으로 수동 업로드한 동명 자산을 덮어씀（정상, 최종적으로 자기 일관성 유지）; CI의 SHA256SUMS 내용이 오래되었으면 수동으로 덮어써야 함。
+6. **Kali 배포**（paramiko 레시피）: sftp로 `dist/pojun-linux-amd64/pojun` 업로드 → `systemctl stop pojun`（hostd 포함）→ `install -m 0755 /tmp/pojun /opt/pojun/.pojun.new && mv -f ... /opt/pojun/pojun`（ETXTBSY 안전 교체）→ `chown pojun:pojun` → start → `journalctl -u pojun | grep POJUN`으로 버전 라인 확인 → `/api/health` 200. skills/mcp-servers/프런트엔드를 수정했다면 이것들도 동기화해야 함（또는 install.sh를 직접 실행해 file:// 로컬 소스 사용）。
 
-## 5. 测试纪律
+## 5. 테스트 규율
 
-- **并行 flake 名单**（全量偶发挂、单跑必过，非代码问题）：`TestChatMentionWorkerReceivesServerDetails`、`TestConversationBatchDeleteReportsMissing`、`TestNotifyDeliveriesHistoryAndRetry`、`TestNotifyChannelAPICreateValidation`、`TestTaskTemplateHTTPCRUD` 等——判定法：单跑复验。**新代码导致的新失败必须修，不许拿 flake 当挡箭牌**。
-- Windows 本机 `go test ./docpreview` 偶发被 Defender 锁 exe——`go test -c -o` 手动编译执行。
-- Git Bash 中文 curl 会 GBK 乱码：JSON body 写 UTF-8 文件 `--data-binary @file`。
-- paramiko 的 shell 不认 bash 数组；多步脚本用 `bash -s` 写 stdin。
-- Kali 上 psql：`activity` 用 `exploration_id`、`exploration_nodes` 用 `payload->>'summary'`；复杂 SQL 写文件 base64 投递 `psql -f`。
+- **병렬 flake 목록**（전체 실행 시 간헐적 실패, 단독 실행 시 반드시 통과, 코드 문제 아님）: `TestChatMentionWorkerReceivesServerDetails`, `TestConversationBatchDeleteReportsMissing`, `TestNotifyDeliveriesHistoryAndRetry`, `TestNotifyChannelAPICreateValidation`, `TestTaskTemplateHTTPCRUD` 등——판정법: 단독 실행 재검증. **새 코드로 인한 새 실패는 반드시 수정, flake를 핑계로 삼지 말 것**. 
+- Windows 로컬에서 `go test ./docpreview`가 간헐적으로 Defender에 exe 잠김——`go test -c -o`로 수동 컴파일 후 실행. 
+- Git Bash에서 중국어 curl은 GBK 깨짐: JSON body를 UTF-8 파일로 작성 후 `--data-binary @file`. 
+- paramiko의 shell은 bash 배열을 인식 못 함; 다단계 스크립트는 `bash -s`에 stdin으로 작성. 
+- Kali에서 psql: `activity`는 `exploration_id` 사용, `exploration_nodes`는 `payload->>'summary'` 사용; 복잡한 SQL은 파일로 작성해 base64 전송 후 `psql -f`.
 
-## 6. 已知问题与未决事项（接手后可做的方向）
+## 6. 알려진 문제 및 미결 사항(인수 후 할 수 있는 방향)
 
-1. **skill 使用率观测**（v0.4.60 速查注入后待验证）：跑一个任务看 activity 里 `Skill` tool_use 是否出现。
-2. **compactor 降本**：压缩输出 9.4M token 是最贵单项（复盘 docs/复盘-2026-11-06.md）；候选=调低 compaction_max_tokens + 工具输出早裁剪。
-3. **Metasploit RPC 桥**（PentAGI 思路）：HexStrike 预设已给（v0.4.60），观察接入效果再决定是否原生桥。
-4. **SecLists 未装 Kali**（2.5G，GitHub 大文件下载被墙）——网络好时装。
-5. **Docker Hub 未发布**：需维护者配 DOCKERHUB_USERNAME/TOKEN secrets；README 只宣传 ghcr。
-6. **历史任务 paused**（19 条 open 意图）：用户示意后恢复；恢复时会走终态复活全流程（v0.4.57 修复）。
-7. **低产目标预期管理**：开局窄面提示已做（<10 资产）；可进一步做「预期产出 vs 实际」差距提示。
-8. **并行测试 flake 加固**：共享 PG 库的测试隔离（当前靠刷新库绕）。
+1. **skill 사용률 관측**(v0.4.60 빠른 참조 주입 후 검증 대기): 작업 하나를 실행해 activity에 `Skill` tool_use가 나타나는지 확인한다.
 
-## 7. 用户偏好速记（违者返工，详见记忆文件）
+## 7. 사용자 선호 속기(위반 시 재작업, 자세한 내용은 메모리 파일 참조)
 
-- **小版本小步走**，不提大版本；每批独立发版。
-- **目标数据明文保真**（第一方递交官方，不打码）；**平台自身凭据仍掩码**。
-- **复测纯手动**，禁止自动复测/提醒。
-- **SQL 注入报告必须带实测跑通的 sqlmap 复测命令**。
-- **任务该结束就结束**，禁止无限扫描（自动收尾判据已内置，设置页可调）。
-- **GitHub 门面**：只发 Linux、README 一条命令安装、Contributors 只留维护者。
-- **外部资产融合**：整包迁入 + 分发链路打通 + 分层验证（单测/端到端/部署侧）全绿才打包。
-- **线上 bug 走标准流程**：数据实证根因 → 代码修复 → 回归测试 → 发版部署。
-- 中文交流；Kali 可随意操作但**升级/重启前查非终态任务**；未经明确指示不替用户重跑真实扫描。
+3. **Metasploit RPC 브리지**(PentAGI 아이디어): HexStrike 프리셋이 이미 제공됨(v0.4.60), 연동 효과를 관찰한 뒤 네이티브 브리지 여부를 결정한다.
 
-## 8. 文档索引
+4. **Kali에 SecLists 미설치**(2.5G, GitHub 대용량 파일 다운로드 차단) —— 네트워크가 좋을 때 설치.
 
-- [CHANGELOG.md](../CHANGELOG.md) — 全部版本详录（权威）
-- [复盘-2026-11-06.md](复盘-2026-11-06.md) — 12 任务效率/成本/通道数据基线
-- [同类工具对比-2026-11-06.md](同类工具对比-2026-11-06.md) — 14 项目对比与融合清单
-- [01-双图架构.md](01-双图架构.md) ~ [04-审批与拦截.md](04-审批与拦截.md) — 架构设计
-- [部署手册.md](部署手册.md) — 部署/升级/排障踩坑全录
-- [公网部署安全加固-2026-10-29.md](公网部署安全加固-2026-10-29.md) — 公网基线
-- [模型路由策略.md](模型路由策略.md) — 按角色配模型
+- [CHANGELOG.md](../CHANGELOG.md) — 모든 버전 상세 기록(권위)
+- [회고-2026-11-06.md](复盘-2026-11-06.md) — 12개 작업 효율/비용/채널 데이터 기준선
+- [유사 도구 비교-2026-11-06.md](同类工具对比-2026-11-06.md) — 14개 프로젝트 비교 및 통합 체크리스트
+- [01-이중 다이어그램 아키텍처.md](01-双图架构.md) ~ [04-승인과 차단.md](04-审批与拦截.md) — 아키텍처 설계
+- [배포 매뉴얼.md](部署手册.md) — 배포/업그레이드/장애 대응 시행착오 총정리
+- [공인망 배포 보안 강화-2026-10-29.md](公网部署安全加固-2026-10-29.md) — 공인망 기준선
+- [모델 라우팅 전략.md](模型路由策略.md) — 역할별 모델 배정

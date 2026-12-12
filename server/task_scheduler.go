@@ -1,12 +1,12 @@
 package server
 
-// 峰谷价调度与重启自动恢复（#99）。
+// 피크·오프피크 요금 스케줄링과 재시작 시 자동 복구(#99).
 //
-// 两个功能共用一个调度 goroutine：
-//   1. peak_valley_enabled=true 时，在高峰时段自动暂停所有非用户暂停的运行中
-//      任务（写 peak_hold=true），退出高峰时自动恢复（清 peak_hold）。
-//   2. auto_resume_on_restart=true 时，服务启动后自动恢复之前处于 running
-//      状态的任务（restoreTaskRuntimes 已重置残留意图，这里补 Engine.Resume）。
+// 두 기능은 하나의 스케줄링 goroutine을 공유합니다:
+//   1. peak_valley_enabled=true일 때, 피크 시간대에 사용자가 일시정지하지 않은 모든 실행 중인 작업을 자동으로 일시정지합니다
+//      작업(peak_hold=true 기록), 피크 종료 시 자동 복구(peak_hold 해제).
+//   2. auto_resume_on_restart=true이면 서비스 시작 후 이전에 running 상태였던 항목을 자동 복구한다
+//      상태 작업(restoreTaskRuntimes가 잔여 의도를 재설정했고, 여기서 Engine.Resume를 보완합니다).
 
 import (
 	"context"

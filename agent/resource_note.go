@@ -7,15 +7,15 @@ import (
 	"github.com/chu0119/pojun/resource"
 )
 
-// ResourceCapabilityNote 把当前生效的资源计划翻译成给模型看的命令参数建议，
-// 追加到 Bash 工具描述。与 EnvCapabilityNote 不同，它每次调用都重新读取计划
-// （设置页改完/每小时重算后无需重启），且计划未启用时返回空串——默认部署的
-// Bash 描述与升级前逐字一致。
+// ResourceCapabilityNote는 현재 적용 중인 리소스 계획을 모델이 볼 명령 인자 제안으로 변환하며,
+// Bash 도구 설명에 추가. EnvCapabilityNote와 달리 매 호출마다 계획을 다시 읽음
+// (설정 페이지 수정 후/매시간 재계산 후 재시작 불필요), 계획이 활성화되지 않았으면 빈 문자열 반환—기본 배포의
+// Bash 설명은 업그레이드 전과 글자 그대로 일치합니다.
 //
-// 这里只做「建议」不做命令改写：公开版没有内部版的 opsec 命令重写层，硬改用户
-// 手敲的命令会影响审计与可复现性，也容易踩坏工具参数。真正强制的闸门是
-// job_start 的全局/单任务上限（resource.AcquireJob），以及 scan_with_nuclei
-// 自动带的 -rate-limit。
+// 여기서는 '제안'만 하고 명령 재작성은 하지 않습니다. 공개 버전에는 내부 버전의 opsec 명령 재작성 계층이 없어, 사용자를
+// 직접 입력한 명령은 감사와 재현성에 영향을 주고 도구 파라미터를 망가뜨리기 쉽습니다. 진짜 강제 게이트는
+// job_start의 전역/단일 작업 상한(resource.AcquireJob), 그리고 scan_with_nuclei
+// 자동으로 함께 제공되는 -rate-limit.
 func ResourceCapabilityNote() string {
 	p := resource.PlanNow()
 	if !p.Enabled {

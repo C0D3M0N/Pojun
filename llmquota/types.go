@@ -1,11 +1,11 @@
-// Package llmquota 查询各家 LLM 供应商的额度/余额，供配置卡片展示。
+// Package llmquota는 각 LLM 공급자의 할당량/잔액을 조회해 구성 카드에 표시합니다.
 //
-// 设计边界：
-//   - 只读展示：不参与路由、不改变请求，查询失败只影响卡片文案；
-//   - 端点/响应形态来自 CC Switch 的实测实现（v4.x），多为未文档化路由，
-//     解析一律逐窗口防御，形态不认识就明确报错，绝不渲染空卡；
-//   - 错误信息只保留状态码/分类，不回传上游 body（可能含账号信息）；
-//   - 令牌不落快照、不进日志，由调用方从 vault 取出后只在内存中使用。
+// 설계 경계:
+//   - 읽기 전용 표시: 라우팅에 참여하지 않고 요청을 변경하지 않으며, 조회 실패는 카드 문구에만 영향을 줍니다;
+//   - 엔드포인트/응답 형태는 CC Switch의 실측 구현(v4.x)에서 나왔으며, 대부분 문서화되지 않은 라우트입니다,
+//     파싱은 항상 윈도우별로 방어적으로 처리하며, 형태를 인식하지 못하면 명확히 오류를 내고, 절대 빈 카드를 렌더링하지 않는다;
+//   - 오류 정보에는 상태 코드/분류만 유지하고, 업스트림 body는 반환하지 않습니다(계정 정보가 포함될 수 있음);
+//   - 토큰은 스냅샷에 남지 않고 로그에도 들어가지 않으며, 호출자가 vault에서 꺼낸 뒤 메모리에서만 사용합니다.
 package llmquota
 
 import (
@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Window 是一个额度窗口（5 小时 / 周 / 月 …）。Utilization 是已用百分比
-// （0–100），卡片按 CC Switch 的口径展示「剩余 = 100 - utilization」。
+// Window는 할당량 창(5시간 / 주 / 월 …). Utilization은 사용 백분율
+// (0–100), 카드는 CC Switch 기준에 따라 '잔여 = 100 - utilization'을 표시합니다.
 type Window struct {
 	Key           string     `json:"key"`
 	Label         string     `json:"label"`
@@ -24,7 +24,7 @@ type Window struct {
 	LimitValueUSD *float64   `json:"limit_value_usd,omitempty"`
 }
 
-// Balance 是账户余额（DeepSeek/OpenRouter/NewAPI 等按量付费供应商）。
+// Balance는 계정 잔액입니다(DeepSeek/OpenRouter/NewAPI 등 사용량 기반 과금 공급자).
 type Balance struct {
 	Remaining *float64 `json:"remaining,omitempty"`
 	Used      *float64 `json:"used,omitempty"`
@@ -32,14 +32,14 @@ type Balance struct {
 	Unit      string   `json:"unit,omitempty"`
 }
 
-// Snapshot 是一次成功查询的脱敏结果，直接作为 JSONB 存库并原样下发前端。
+// Snapshot은 성공한 쿼리 한 번의 마스킹 결과로, JSONB로 그대로 DB에 저장하고 원본 그대로 프런트엔드에 내려준다.
 type Snapshot struct {
 	Plan    string   `json:"plan,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
 	Balance *Balance `json:"balance,omitempty"`
 }
 
-// Profile 是识别与查询所需的配置视图（不含真实 Key 之外的隐私字段）。
+// Profile은 식별 및 조회에 필요한 구성 뷰입니다(실제 Key 이외의 개인정보 필드는 포함하지 않습니다).
 type Profile struct {
 	ID       int64
 	Name     string
@@ -49,8 +49,8 @@ type Profile struct {
 	Proxy    string
 }
 
-// Credentials 是运行时凭据：APIKey 来自 profile 本身；Token/AccountID 来自
-// 额度设置里的可选覆盖（OAuth / NewAPI）。
+// Credentials는 런타임 자격 증명: APIKey는 profile 자체에서; Token/AccountID는 다음에서
+// 할당량 설정의 선택적 재정의(OAuth / NewAPI).
 type Credentials struct {
 	APIKey    string
 	Token     string
@@ -58,7 +58,7 @@ type Credentials struct {
 	Proxy     string
 }
 
-// Meta 描述一个模板，供前端下拉与管理接口使用。
+// Meta는 템플릿을 설명하며, 프런트엔드 드롭다운과 관리 인터페이스에서 사용됩니다.
 type Meta struct {
 	ID                 string `json:"id"`
 	Label              string `json:"label"`
@@ -72,7 +72,7 @@ type Meta struct {
 	CredentialRequired bool   `json:"credential_required"`
 }
 
-// Template 是一个额度查询实现。
+// Template은 할당량 조회 구현입니다.
 type Template struct {
 	Meta
 	Detect func(Profile) bool
@@ -83,7 +83,7 @@ var registry []*Template
 
 func register(t *Template) { registry = append(registry, t) }
 
-// List 返回全部模板的元数据（固定顺序，前端下拉稳定）。
+// List는 모든 템플릿의 메타데이터를 반환합니다(고정 순서, 프런트엔드 드롭다운 안정).
 func List() []Meta {
 	out := make([]Meta, 0, len(registry))
 	for _, t := range registry {
@@ -92,7 +92,7 @@ func List() []Meta {
 	return out
 }
 
-// Find 按模板 ID 查找，空/未知返回 nil。
+// Find는 템플릿 ID로 조회하며, 비어 있거나 알 수 없으면 nil을 반환합니다.
 func Find(id string) *Template {
 	for _, t := range registry {
 		if t.ID == id {
@@ -102,7 +102,7 @@ func Find(id string) *Template {
 	return nil
 }
 
-// Detect 按 preset/base_url 自动识别模板；识别不到返回空串。
+// Detect는 preset/base_url에 따라 템플릿을 자동 식별한다; 식별하지 못하면 빈 문자열을 반환한다.
 func Detect(p Profile) string {
 	if id := presetTemplate(p.PresetID); id != "" && Find(id) != nil {
 		return id
@@ -115,7 +115,7 @@ func Detect(p Profile) string {
 	return ""
 }
 
-// WindowLabel 给通用窗口键一个中文名（前端也可覆盖）。
+// WindowLabel은 일반 창 키에 중국어 이름을 부여한다(프론트엔드에서도 덮어쓸 수 있음).
 func WindowLabel(key string) string {
 	switch key {
 	case "five_hour", "rolling", "session":

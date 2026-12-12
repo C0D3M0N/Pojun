@@ -5,25 +5,25 @@ import (
 	"strings"
 )
 
-// ═══ v0.4.63：授权边界守卫（跨任务串资产的四层防线之第④层硬化）═══
+// ═══ v0.4.63: 권한 경계 가드(작업 간 자산 혼용 방지 4계층 방어선의 ④번째 계층 강화)═══
 //
-// 现网复盘（客户环境，任务 4）：task 1/2/3 在打 dkfvtg.cn，新任务 4 在打 aibuji.com，
-// 但 worker 把并行任务上下文里的 JeecgBoot 线索安到了 aibuji.com 头上（fact #1901 写成
-// observed/confirmed），planner 又基于这条未复核事实级联派发，最后 finding 的 asset_ids
-// 挂上了 dkfvtg 的资产——授权边界从头到尾都是软约束。
+// 현장 회고(고객 환경, 작업 4): task 1/2/3은 dkfvtg.cn을 공격 중이고, 새 작업 4는 aibuji.com을 공격 중이며,
+// 하지만 worker가 병렬 작업 컨텍스트의 JeecgBoot 단서를 aibuji.com에 갖다 붙였습니다(fact #1901에 그렇게 기록
+// observed/confirmed), planner는 이 미검증 사실을 기반으로 연쇄 파견하고, 최종 finding의 asset_ids
+// dkfvtg가 연결된 자산 — 권한 경계는 처음부터 끝까지 소프트 제약입니다.
 //
-// 这组查询把「资产对某任务是什么关系」变成确定性答案，供写回闸门使用：
-//   own    —— 匹配本任务自己的 task_scope，或资产本就由本任务发现/登记（task_ids 包含本任务）
-//   source —— 只匹配来源/继承任务（task_relations）的 scope，或只被来源任务登记
-//   foreign—— 两边都不沾（完全越界）
+// 이 쿼리 그룹은 '자산이 특정 작업과 어떤 관계인지'를 결정적 답으로 바꾸어 쓰기 게이트에 사용합니다:
+//   own    —— 이 작업 자체의 task_scope와 일치하거나, 자산이 원래 이 작업에서 발견/등록된 경우(task_ids에 이 작업이 포함됨)
+//   source —— 출처/상속 작업(task_relations)의 scope만 매칭하거나, 출처 작업에 의해서만 등록되는
+//   foreign——어느 쪽에도 속하지 않음(완전히 범위 밖)
 //
-// 语义（写回闸门，见 server/asset_scope_guard.go）：
-//   own    → 可写；
-//   source → 默认拒绝（继承范围只读是双图设计的一贯口径；确属本任务授权时用
-//            add_task_scope 显式纳入，或由用户开启 scope_inherit_writes）；
-//   foreign→ 一律拒绝。
+// 의미(쓰기 반영 게이트, server/asset_scope_guard.go 참조):
+//   own    → 쓰기 가능;
+//   source → 기본 거부(상속 범위 읽기 전용은 이중 그래프 설계의 일관된 기준; 실제로 이 작업의 권한일 때는 사용
+//            add_task_scope로 명시적으로 포함하거나, 사용자가 scope_inherit_writes를 활성화해야 합니다);
+//   foreign→ 은 전부 거부.
 
-// ownScopeTargetCTE 只看本任务自己声明的 scope（不含来源任务）。
+// ownScopeTargetCTE는 이 작업 자체가 선언한 scope만 본다(출처 작업은 포함하지 않음).
 const ownScopeTargetCTE = `
 own_scope_assets AS (
   SELECT DISTINCT a.id
@@ -41,7 +41,7 @@ own_scope_assets AS (
   WHERE ts.task_id=$1
 )`
 
-// sourceScopeTargetCTE 只看来源/继承任务（task_relations）声明的 scope。
+// sourceScopeTargetCTE 는 출처/상속 작업(task_relations)이 선언한 scope 만 봅니다.
 const sourceScopeTargetCTE = `
 source_scope_assets AS (
   SELECT DISTINCT a.id
@@ -60,7 +60,7 @@ source_scope_assets AS (
   WHERE relation.task_id=$1
 )`
 
-// AssetScopeClass 是单个资产对某任务的归属分类。
+// AssetScopeClass는 단일 자산이 특정 작업에 속하는 분류입니다.
 type AssetScopeClass string
 
 const (
@@ -69,8 +69,8 @@ const (
 	ScopeClassForeign AssetScopeClass = "foreign"
 )
 
-// ClassifyAssetsForTask 把 ids 按 own/source/foreign 分类。查询失败时返回错误，
-// 调用方决定失败策略（闸门建议 fail-open 但打日志，避免把正常任务全部卡死）。
+// ClassifyAssetsForTask는 ids를 own/source/foreign으로 분류함. 조회 실패 시 오류를 반환하며,
+// 호출자가 실패 정책을 결정합니다(게이트는 정상 작업이 모두 막히지 않도록 fail-open을 권장하되 로그를 남김).
 func (s *AssetStore) ClassifyAssetsForTask(taskID int64, ids []int64) (own, source, foreign []int64, err error) {
 	if len(ids) == 0 {
 		return nil, nil, nil, nil
@@ -119,10 +119,10 @@ FROM assets WHERE id IN (` + strings.Join(ph, ",") + `)`
 	return own, source, foreign, rows.Err()
 }
 
-// FindForeignAssetForTask 在「插入/认领资产」前用身份字段（域名/IP/URL 前缀）反查：
-// 是否存在一个【不属于本任务】（task_ids 不含本任务）且【不在本任务自有 scope】的既有资产。
-// 命中说明这次插入会把别人的资产悄悄认领进本任务（客户环境串资产的第④层漏洞），
-// 返回该资产的 id 与归属任务 ids；未命中返回 nil。
+// FindForeignAssetForTask는 '자산 삽입/인수' 전에 식별 필드(도메인/IP/URL 접두사)로 역검색:
+// 본 작업에 속하지 않고(task_ids에 본 작업 미포함) 본 작업 자체 scope에 없는 기존 자산이 있는지 여부.
+// 적중하면 이 삽입이 남의 자산을 이 작업에 몰래 귀속시킨다는 뜻입니다(고객 환경 자산 혼입의 ④계층 취약점),
+// 해당 자산의 id와 소속 태스크 ids를 반환하며, 없으면 nil을 반환합니다.
 func (s *AssetStore) FindForeignAssetForTask(taskID int64, domains, ips, urls []string) (id int64, ownerTasks string, err error) {
 	if len(domains) == 0 && len(ips) == 0 && len(urls) == 0 {
 		return 0, "", nil
@@ -153,7 +153,7 @@ WHERE NOT ($1::bigint = ANY(a.task_ids))
 ORDER BY a.id LIMIT 1`
 	err = s.db.QueryRow(q, taskID, domains, ips, urls).Scan(&id, &ownerTasks)
 	if err != nil {
-		return 0, "", nil // no row → 未命中，不视为错误
+		return 0, "", nil // no row → 매칭 없음, 오류로 보지 않음
 	}
 	return id, ownerTasks, nil
 }

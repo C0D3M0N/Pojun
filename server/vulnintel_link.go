@@ -1,5 +1,5 @@
-// 资产图联动的 server 侧接线:vulnintel 同步完成后,把新 CVE 对资产指纹的命中
-// 以 hint 形式挂进受影响任务的探索图。放独立文件,不混进 manager.go。
+// 자산 그래프 연동의 서버 측 배선: vulnintel 동기화가 끝나면 새 CVE의 자산 지문 일치를
+// hint 형태로 영향을 받은 작업의 탐색 그래프에 추가합니다. 별도 파일에 두고 manager.go에 섞지 않습니다.
 package server
 
 import (
@@ -27,7 +27,7 @@ func (m *Manager) linkVulnIntelAssets() {
 		return
 	}
 	ctx := context.Background()
-	since := time.Now().Add(-7 * 24 * time.Hour) // 与增量窗口重叠,防漏
+	since := time.Now().Add(-7 * 24 * time.Hour) // 증분 윈도와 중첩, 누락 방지
 	res, err := vi.LinkAssetsToVulns(ctx, since)
 	if err != nil {
 		log.Printf("[vulnintel] 자산 연동 조회 실패: %v", err)
@@ -36,7 +36,7 @@ func (m *Manager) linkVulnIntelAssets() {
 	if len(res.Matches) == 0 {
 		return
 	}
-	// task → asset → matches 聚合;exploration id 批量取。
+	// task → asset → matches 집계; exploration id는 일괄 조회.
 	perTask := map[int64]map[int64][]vulnintel.AssetVulnMatch{}
 	taskIDs := []int64{}
 	seenTask := map[int64]bool{}
@@ -74,8 +74,8 @@ func (m *Manager) linkVulnIntelAssets() {
 			continue
 		}
 		ts := m.pg.Exploration(exp)
-		// 防抖:每 6h 同步一轮都会重复命中同一资产——最近 24h 的 hint 里已含
-		// 同资产段("资产(id=N)")的不再挂。hint 数量按任务可控(上限 500)。
+		// 디바운스: 6h마다 동기화 한 라운드가 동일 자산을 반복 적중합니다 — 최근 24h hint에 이미 포함됨
+		// 동일 자산 세그먼트("자산(id=N)")에는 더 이상 연결하지 않는다. hint 수는 작업별로 제어 가능(최대 500).
 		recent, err := ts.ListByKind(db.KindHint, 500)
 		if err != nil {
 			log.Printf("[vulnintel] 작업 %d에서 hint 읽기 실패(디바운스 건너뜀): %v", taskID, err)
@@ -105,7 +105,7 @@ func (m *Manager) linkVulnIntelAssets() {
 				continue
 			}
 			text := intelHintPrefix + vulnintel.FormatHint(ms, assetID)
-			// "human" 作者位 = 平台注入的提示,与 UI 手工 add_hint 同源可见。
+			// "human" 작성자 슬롯 = 플랫폼이 주입한 힌트이며, UI에서 수동으로 add_hint한 것과 동일한 출처로 보입니다.
 			if _, err := ts.AddNode(db.KindHint, map[string]any{"text": text}, 0, "active", "human", []int64{assetID}); err != nil {
 				log.Printf("[vulnintel] 작업 %d에 인텔 hint 연결 실패: %v", taskID, err)
 				continue
@@ -117,8 +117,8 @@ func (m *Manager) linkVulnIntelAssets() {
 		res.MatchedAssets, added, len(perTask))
 }
 
-// intelHintPrefix 是联动 hint 的判重前缀(FormatHint 正文以 "[情报联动]" 开头,
-// 前缀加在同一处,防抖匹配走它)。
+// intelHintPrefix는 연동 hint의 중복 판정 접두사입니다(FormatHint 본문은 "[정보 연동]"로 시작하며,
+// 접두사를 같은 곳에 추가하고, 디바운스 매칭은 그것을 사용).
 const intelHintPrefix = "[인텔리전스 연동]"
 
 // assetTag returns the substring FormatHint writes for one asset, used for

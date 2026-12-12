@@ -6,9 +6,9 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 规则级适用工具：同一段文字出现在写文件工具的正文里是数据，出现在 shell 工具的
-// 命令字段里才是命令。加这层范围之前，tool_input 对整段入参 JSON 做匹配，两者无法
-// 区分——一条针对命令的规则会被报告正文触发。
+// 규칙 수준 적용 도구: 같은 텍스트가 파일 쓰기 도구의 본문에 있으면 데이터이고, shell 도구의
+// 명령 필드에 있는 것만 명령임. 이 범위 레이어를 추가하기 전에는 tool_input이 전체 인자 JSON을 대상으로 매칭해 둘을 구분할 수 없었음
+// 구분——명령을 대상으로 한 규칙 하나가 보고서 본문에 의해 트리거된다.
 func TestRuleMatchesToolScope(t *testing.T) {
 	mk := func(scope []string) db.InterceptRule {
 		return db.InterceptRule{
@@ -46,8 +46,8 @@ func TestRuleMatchesToolScope(t *testing.T) {
 	}
 }
 
-// 被工具范围排除的高优先级规则不能短路低优先级的同工具规则：
-// 一条只针对 shell 的 allow 不该顺带豁免写文件工具。
+// 도구 범위에서 제외된 높은 우선순위 규칙이 낮은 우선순위의 동일 도구 규칙을 단락시켜서는 안 됩니다:
+// shell만 대상으로 한 allow가 파일 쓰기 도구까지 면제해서는 안 됩니다.
 func TestToolScopeDoesNotShortCircuitOtherRules(t *testing.T) {
 	ic := New(nil)
 	ic.SetRulesInMemory([]db.InterceptRule{
@@ -62,14 +62,14 @@ func TestToolScopeDoesNotShortCircuitOtherRules(t *testing.T) {
 	if !hit || d.Action != "deny" {
 		t.Fatalf("写文件应落到全局禁止规则，实际 hit=%v action=%q", hit, d.Action)
 	}
-	// shell 命中高优先级那条 allow，语义不变。
+	// shell이 높은 우선순위의 allow에 매칭되어도 의미는 같습니다.
 	d2, hit2 := ic.Match("Bash", []byte(`{"command":"example-dump"}`))
 	if !hit2 || d2.Action != "allow" {
 		t.Fatalf("shell 应命中高优先级 allow，实际 hit=%v action=%q", hit2, d2.Action)
 	}
 }
 
-// tool_name 目标同样受工具范围约束（引擎不因 match_target 而区别对待）。
+// tool_name 대상도 마찬가지로 도구 범위의 제약을 받습니다(엔진은 match_target 때문에 다르게 취급하지 않음).
 func TestToolScopeAppliesToToolNameTarget(t *testing.T) {
 	ic := New(nil)
 	ic.SetRulesInMemory([]db.InterceptRule{{
@@ -80,7 +80,7 @@ func TestToolScopeAppliesToToolNameTarget(t *testing.T) {
 	if _, hit := ic.Match("Bash", []byte(`{}`)); !hit {
 		t.Fatal("Bash 应命中")
 	}
-	// 即便 toolName 是 "Bash"，只要不在范围里就不命中——本用例验证过滤先于匹配。
+	// toolName이 "Bash"여도 범위에 없으면 매칭되지 않는다—이 테스트 케이스는 필터링이 매칭보다 먼저임을 검증한다.
 	ic2 := New(nil)
 	ic2.SetRulesInMemory([]db.InterceptRule{{
 		ID: 1, Name: "仅 shell", Enabled: true, Priority: 10,

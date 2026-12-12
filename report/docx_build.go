@@ -1,8 +1,8 @@
 package report
 
-// 报告导出的 docx 组装:任务总报告 + 单漏洞报告。
-// 数据从 findings 表(ListFindingsForExport/GetFinding,含 report 正文与证据)来,
-// 这里只负责排版;内置模板的两套版式见 BuildTaskDocx / BuildFindingDocx。
+// 보고서 내보내기 docx 조립: 작업 종합 보고서 + 단일 취약점 보고서.
+// 데이터는 findings 테이블(ListFindingsForExport/GetFinding, report 본문과 증거 포함)에서 가져옵니다,
+// 여기서는 레이아웃만 담당합니다; 내장 템플릿의 두 가지 레이아웃은 BuildTaskDocx / BuildFindingDocx를 참고하세요.
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// TaskDocxInput 是总报告的输入。
+// TaskDocxInput은 종합 보고서의 입력이다.
 type TaskDocxInput struct {
 	TaskID      int64
 	Title       string
@@ -23,26 +23,26 @@ type TaskDocxInput struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.DBFinding
-	// Goals 是逐条任务目标及其达成状态（红队版 v0.6.31 下放）；nil = 报告省略「目标达成情况」。
+	// Goals는 항목별 작업 목표 및 달성 상태입니다(레드팀 버전 v0.6.31에서 하달); nil = 보고서에서 「목표 달성 상황」 생략.
 	Goals []GoalLine
-	// AssetNames 资产 id → 可读名（域名/IP/URL）。nil/缺项回退 "id:N"（A8）。
+	// AssetNames 자산 id → 읽을 수 있는 이름(도메인/IP/URL). nil/누락 항목은 "id:N"으로 폴백(A8).
 	AssetNames map[int64]string
-	// Retests finding id → 复测记录（最新在前）。报告带「复测记录」小节（A9）。
+	// Retests finding id → 재검증 기록(최신순). 보고서에는 '재검증 기록' 섹션(A9)이 포함됨.
 	Retests map[int64][]*db.FindingRetest
-	// Customer 委托方（企业名，逗号连接；空 = 封面省略该行）。A12
+	// Customer 위탁자 (기업명, 쉼표 연결; 비어 있음 = 표지에서 해당 행 생략). A12
 	Customer string
-	// TestWindow 测试窗口描述（如「2026-10-29 ~ 2026-10-31」；空 = 只给生成时间）。A12
+	// TestWindow 테스트 윈도 설명(예: 「2026-10-29 ~ 2026-10-31」; 비어 있음 = 생성 시간만 제공). A12
 	TestWindow string
-	// AppendixAssets 附录资产清单：类型 → 可读名列表（A16；nil = 无附录）。
+	// AppendixAssets 부록 자산 목록: 유형 → 읽기 가능한 이름 목록(A16; nil = 부록 없음).
 	AppendixAssets map[string][]string
-	// Classification 密级/用途占位（空 = 默认「内部资料 · 仅限授权方」）。A12
+	// Classification 보안 등급/용도 자리표시자(비어 있음 = 기본 「내부 자료 · 승인된 주체만」). A12
 	Classification string
-	// PageHeader 页眉文字（空 = 「渗透测试报告」）。
+	// PageHeader 헤더 텍스트(빈 값 = 「침투 테스트 보고서」).
 	PageHeader string
-	// ArtifactImage 证据附件图片解析器（v0.5.0）：Markdown 里
-	// ![说明](artifact:<id>) 会内嵌为图片；nil = 降级为文字说明。
+	// ArtifactImage 증거 첨부 이미지 파서(v0.5.0): Markdown 안에
+	// ![설명](artifact:<id>)는 이미지로 포함됩니다. nil = 텍스트 설명으로 대체됩니다.
 	ArtifactImage func(id int64) (data []byte, caption string, ok bool)
-	// Coverage 是「覆盖与排除」小节（v0.4.100）；nil = 省略。
+	// Coverage는 '커버리지 및 제외' 섹션(v0.4.100); nil = 생략.
 	Coverage *CoverageSection
 }
 
@@ -61,22 +61,22 @@ func sevRankKey(f *db.DBFinding) int {
 	}
 }
 
-// BuildTaskDocx 渲染任务总报告:
-// 封面页（居中标题/委托方/密级/日期）→ 目录页（TOC 字段）→ 一、评估概览 →
-// 二、测试范围与方法论 → 三、漏洞明细（按类别折叠分组+着色+复测+流量证据）→
-// 四、修复优先级路线图 → 附录 A 资产清单。
-// 同类漏洞×多主机的重复上报在类别层折叠呈现。
+// BuildTaskDocx 작업 총 보고서 렌더링:
+// 표지 페이지(가운데 제목/의뢰자/기밀 등급/날짜) → 목차 페이지(TOC 필드) → 1. 평가 개요 →
+// 2. 테스트 범위와 방법론 → 3. 취약점 상세(카테고리별 접기 그룹화+색상 표시+재테스트+트래픽 증거) →
+// 4. 수정 우선순위 로드맵 → 부록 A 자산 목록.
+// 동일 유형 취약점×다중 호스트의 중복 보고는 카테고리 계층에서 접혀 표시됩니다.
 func BuildTaskDocx(in TaskDocxInput) *Docx {
 	d := NewDocx()
-	embedGongwenFonts(d) // 公文字体随文档嵌入（GB/T 9704 全链路）
+	embedGongwenFonts(d) // 공문서 글꼴을 문서와 함께 임베드(GB/T 9704 전 구간)
 	d.SetArtifactImageResolver(in.ArtifactImage)
 	if in.PageHeader != "" {
 		d.SetHeaderText(in.PageHeader)
 	}
 
-	// ── 封面页（A3）：居中大标题 + 元信息，替代原来的首行 H1 ──
+	// ── 표지 페이지(A3): 중앙 큰 제목 + 메타 정보, 기존 첫 줄 H1을 대체 ──
 	for i := 0; i < 6; i++ {
-		d.CoverLine("", 0, false) // 垂直下压
+		d.CoverLine("", 0, false) // 수직 아래로 누르기
 	}
 	d.CoverLine(in.Title, 52, true)
 	d.CoverLine("", 0, false)
@@ -95,11 +95,11 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 		countSev(in.Findings, "medium"), countSev(in.Findings, "low")), 24, false)
 	d.PageBreak()
 
-	// ── 目录页（A4）：TOC 字段，settings.xml updateFields 打开自动刷新 ──
+	// ── 목차 페이지(A4): TOC 필드, settings.xml updateFields 자동 새로 고침 켜기 ──
 	d.TOC()
 	d.PageBreak()
 
-	// ── 一、评估概览 ──
+	// ── 1. 평가 개요 ──
 	d.H1("1. 평가 개요")
 	if len(in.AssetCounts) > 0 {
 		types := make([]string, 0, len(in.AssetCounts))
@@ -116,7 +116,7 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 		d.Table([]string{"자산 유형", "수량"}, rows)
 		d.P(fmt.Sprintf("자산 합계:%d", total))
 	}
-	// 严重度分布表（行底色随严重度，A2）
+	// 심각도 분포 표(행 배경색은 심각도에 따름, A2)
 	d.H2("취약점 심각도 분포")
 	rows := make([][]string, 0, 4)
 	fills := make([]string, 0, 4)
@@ -129,8 +129,8 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	}
 	d.TableFills([]string{"심각도", "수량"}, rows, fills)
 
-	// 漏洞类别分布(同类别多主机上报在这里折叠成一行——"永恒之蓝×16 主机"
-	// 在总览就是一个数字,不用翻 16 页明细)
+	// 취약점 유형 분포(같은 유형의 다중 호스트 보고는 여기서 한 줄로 접힘—'이터널블루×16 호스트'
+	// 개요에서는 숫자 하나이며, 16페이지 세부 내역을 넘길 필요가 없다)
 	if groups := groupByClass(in.Findings); len(groups) > 0 {
 		d.H2("취약점 유형 분포")
 		rows := make([][]string, 0, len(groups))
@@ -141,13 +141,13 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	}
 	d.PageBreak()
 
-	// ── 二、测试范围与方法论（A14：数据都在，组章即可）──
+	// ── 2. 테스트 범위와 방법론(A14: 데이터는 모두 있으니 장만 구성하면 됨)──
 	d.H1("2. 테스트 범위 및 방법론")
 	if in.Goal != "" {
 		d.H2("작업 목표")
 		d.P(in.Goal)
 	}
-	// 目标达成情况（红队版 v0.6.31 下放）：逐条列出是否被证明，未全部达成时明确标注。
+	// 목표 달성 상황(레드팀 버전 v0.6.31 하향): 항목별로 증명 여부를 나열하고, 전부 달성되지 않았을 때 명확히 표시한다.
 	if len(in.Goals) > 0 {
 		met, total := GoalTally(in.Goals)
 		d.H2("목표 달성 현황")
@@ -171,7 +171,7 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 		d.P("테스트 실행 창:" + in.TestWindow)
 	}
 	d.P("보고서 생성 시간:" + FormatTimeUTC(in.GeneratedAt))
-	// 覆盖与排除（v0.4.100）：与 planner 态势/引擎提醒同源，明确“没测什么”。
+	// 커버리지와 제외(v0.4.100): planner 상황/엔진 알림과 같은 소스로, "무엇을 테스트하지 않았는지"를 명확히 합니다.
 	if c := in.Coverage; c != nil {
 		d.H2("커버리지 및 제외")
 		d.P(fmt.Sprintf("범위 내 자산 %d개, 도달 %d개, 진행 중 %d개, 확인된 취약점 %d개.", c.Assets, c.Tested, c.InProgress, c.Findings))
@@ -208,13 +208,13 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	d.P("심각도 평가는 CVSS v3.1을 참조하고 비즈니스 영향과 함께 수동 보정; 수정 우선순위 제안은 4장 참조.")
 	d.PageBreak()
 
-	// ── 三、漏洞明细:按类别分组折叠(类内按严重度降序),类别按条数降序──
+	// ── 3. 취약점 상세: 카테고리별 그룹 접기(카테고리 내 심각도 내림차순), 카테고리는 건수 내림차순 ──
 	d.H1("3. 취약점 상세")
 	groups := groupByClass(in.Findings)
 	for gi, g := range groups {
 		d.H2(fmt.Sprintf("3.%d %s(총 %d건)", gi+1, g.class, len(g.items)))
 		for fi, f := range g.items {
-			// 严重度着色（A2）：标题颜色随级别，一眼分诊
+			// 심각도 색상 표시(A2): 제목 색상이 등급에 따라 달라져 한눈에 분류
 			if hex := SeverityHex(f.Severity); hex != "" {
 				d.headingColored(fmt.Sprintf("3.%d.%d [%s] %s", gi+1, fi+1, SeverityCN(f.Severity), findingTitle(f)), 3, hex)
 			} else {
@@ -244,11 +244,11 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	}
 	d.PageBreak()
 
-	// ── 四、修复优先级路线图（A15：立即/计划/择机三档）──
+	// ── 4. 수정 우선순위 로드맵(A15: 즉시/계획/적기 3단계) ──
 	d.H1("4. 수정 우선순위 로드맵")
 	writeRemediationRoadmap(d, in.Findings)
 
-	// ── 附录 A：资产清单（A16）──
+	// ── 부록 A: 자산 목록(A16) ──
 	if len(in.AppendixAssets) > 0 {
 		d.PageBreak()
 		d.H1("부록 A 자산 목록")
@@ -257,7 +257,7 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 			types = append(types, k)
 		}
 		sort.Strings(types)
-		const appendixCap = 200 // 单类型最多列 200 条,超出提示去平台查看
+		const appendixCap = 200 // 단일 유형은 최대 200개까지 나열하며, 초과 시 플랫폼에서 확인하라는 안내를 표시
 		for _, ty := range types {
 			names := in.AppendixAssets[ty]
 			if len(names) == 0 {
@@ -281,9 +281,9 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	return d
 }
 
-// writeRemediationRoadmap 修复优先级三档表（A15）。
-// v1 用「清单+通用指引」形态——每条漏洞的专项修复建议已在详细报告正文的
-// 「修复建议」节，这里解决的是“先修哪个”的排序问题。
+// writeRemediationRoadmap은 수정 우선순위 3단계 표(A15)를 작성합니다.
+// v1은 「목록+공통 가이드」 형태를 사용합니다—각 취약점별 전용 수정 권고는 상세 보고서 본문의
+// '수정 권장' 섹션에서는 '무엇을 먼저 고칠지'의 순서 문제를 해결합니다.
 func writeRemediationRoadmap(d *Docx, fs []*db.DBFinding) {
 	tiers := []struct {
 		title  string
@@ -325,7 +325,7 @@ func writeRemediationRoadmap(d *Docx, fs []*db.DBFinding) {
 	}
 }
 
-// statusCN 分拣状态中文（路线图表用）。
+// statusCN 분류 상태 중국어(로드맵 차트용).
 func statusCN(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "pending":
@@ -351,7 +351,7 @@ func statusCN(s string) string {
 	}
 }
 
-// assetNames 资产 id 列表 → 可读名（A8）。缺映射的回退 "id:N"。
+// assetNames 자산 id 목록 → 읽을 수 있는 이름(A8). 매핑이 없으면 "id:N"으로 폴백.
 func assetNames(ids []int64, names map[int64]string) string {
 	parts := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -364,7 +364,7 @@ func assetNames(ids []int64, names map[int64]string) string {
 	return strings.Join(parts, ", ")
 }
 
-// retestVerdictCN 复测结论中文（A9）。
+// retestVerdictCN 재검증 결론 중국어(A9).
 func retestVerdictCN(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "reproduced":
@@ -378,7 +378,7 @@ func retestVerdictCN(v string) string {
 	}
 }
 
-// writeRetestDocx 复测记录小节（A9）：最新一次结论在前，历史条数附注。
+// writeRetestDocx 재테스트 기록 하위 섹션(A9): 최신 결론을 먼저 두고, 과거 건수는 주석으로 표기합니다.
 func writeRetestDocx(d *Docx, f *db.DBFinding, retests map[int64][]*db.FindingRetest) {
 	rs := retests[f.ID]
 	if len(rs) == 0 {
@@ -396,7 +396,7 @@ func writeRetestDocx(d *Docx, f *db.DBFinding, retests map[int64][]*db.FindingRe
 	}
 }
 
-// trafficRoleCN 流量证据角色中文（A10）。
+// trafficRoleCN 트래픽 증거 역할 중국어(A10).
 func trafficRoleCN(role string) string {
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "baseline":
@@ -412,9 +412,9 @@ func trafficRoleCN(role string) string {
 	}
 }
 
-// writeTrafficEvidenceDocx 流量证据小节（A10）：md 导出（report/findings.go）已有
-// 此逻辑，这里在 Word 侧同构呈现——绑定元信息 + 请求/响应头代码块。报文正文
-// 体积大且含二进制形态，交付件保留头部与快照元信息（正文走 md 导出的附件文件）。
+// writeTrafficEvidenceDocx 트래픽 증거 섹션(A10): md 내보내기(report/findings.go)는 이미 있음
+// 이 로직은 여기서 Word 측에 동형으로 표시됩니다. 바인딩 메타정보 + 요청/응답 헤더 코드 블록. 메시지 본문
+// 부피가 크고 바이너리 형태를 포함하므로, 전달물은 헤더와 스냅샷 메타정보를 유지합니다(본문은 md로 내보낸 첨부 파일로 전달).
 func writeTrafficEvidenceDocx(d *Docx, f *db.DBFinding) {
 	if len(f.TrafficBindings) == 0 {
 		return
@@ -442,9 +442,9 @@ func writeTrafficEvidenceDocx(d *Docx, f *db.DBFinding) {
 	}
 }
 
-// classGroup 同一漏洞类别的发现聚合(含去重资产集合)。
-// 归一用 db.NormalizeVulnClass:写入层已归一新记录,历史变体(SQLi vs 注入)
-// 在读取侧同样折叠,总报告不因旧数据开天窗。
+// classGroup은 같은 취약점 카테고리의 발견 항목을 집계합니다(중복 제거된 자산 집합 포함).
+// 정규화에는 db.NormalizeVulnClass를 사용합니다: 쓰기 계층에서는 새 레코드가 이미 정규화됨, 과거 변형(SQLi vs 인젝션)
+// 읽기 측에서도 동일하게 접어, 전체 보고서가 오래된 데이터 때문에 빈 구멍이 생기지 않게 합니다.
 type classGroup struct {
 	class  string
 	items  []*db.DBFinding
@@ -472,7 +472,7 @@ func groupByClass(fs []*db.DBFinding) []classGroup {
 	}
 	sort.SliceStable(order, func(i, j int) bool {
 		gi, gj := idx[order[i]], idx[order[j]]
-		// 条数降序,同条数按类别名字典序保证稳定
+		// 개수 내림차순, 같은 개수는 범주명 사전순으로 정렬하여 안정성 보장
 		if len(gi.items) != len(gj.items) {
 			return len(gi.items) > len(gj.items)
 		}
@@ -487,30 +487,30 @@ func groupByClass(fs []*db.DBFinding) []classGroup {
 	return out
 }
 
-// FindingDocxInput 是单漏洞报告的输入（v0.4.0：与总报告同级的封面/页眉）。
+// FindingDocxInput는 단일 취약점 보고서의 입력입니다(v0.4.0: 총 보고서와 같은 수준의 표지/머리글).
 type FindingDocxInput struct {
 	Finding *db.DBFinding
-	// ArtifactImage 证据附件图片解析器（v0.5.0，见 TaskDocxInput.ArtifactImage）。
+	// ArtifactImage 증거 첨부 이미지 파서(v0.5.0, TaskDocxInput.ArtifactImage 참조).
 	ArtifactImage  func(id int64) (data []byte, caption string, ok bool)
 	GeneratedAt    time.Time
 	AssetNameMap   map[int64]string
 	Retests        []*db.FindingRetest
-	Customer       string // 委托方（空 = 省略该行）
-	Classification string // 密级占位（空 = 默认「内部资料 · 仅限授权方」）
+	Customer       string // 의뢰자 (비어 있으면 해당 행 생략)
+	Classification string // 보안 등급 자리표시자(비어 있음 = 기본 '내부 자료 · 승인된 사용자만')
 }
 
-// BuildFindingDocx 渲染单漏洞报告(复现步骤/证据/修复建议的自包含文档)。
-// v0.4.0：补真封面页（居中标题/委托方/密级/日期）+ 页眉（漏洞名）——与总报告
-// 同一交付标准；正文里的请求/响应/复测章节沿用 v0.3.93 的渲染。
+// BuildFindingDocx는 단일 취약점 보고서(재현 단계/증거/수정 제안을 포함하는 자체 포함 문서)를 렌더링합니다.
+// v0.4.0: 실제 표지 페이지 추가(가운데 제목/의뢰자/기밀 등급/날짜) + 머리글(취약점명) — 종합 보고서와
+// 동일한 전달 기준; 본문의 요청/응답/재테스트 섹션은 v0.3.93 렌더링을 따릅니다.
 func BuildFindingDocx(in FindingDocxInput) *Docx {
 	f := in.Finding
 	generatedAt := in.GeneratedAt
 	d := NewDocx()
-	embedGongwenFonts(d) // 公文字体随文档嵌入（GB/T 9704 全链路）
+	embedGongwenFonts(d) // 공문서 글꼴을 문서와 함께 임베드(GB/T 9704 전 구간)
 	d.SetArtifactImageResolver(in.ArtifactImage)
 	d.SetHeaderText("침투 테스트 보고서 — " + findingTitle(f))
 
-	// 封面页（与总报告同版式）
+	// 표지 페이지(총 보고서와 동일한 레이아웃)
 	for i := 0; i < 6; i++ {
 		d.CoverLine("", 0, false)
 	}
@@ -532,7 +532,7 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 	d.CoverLine("보고서 생성 시간:"+FormatTimeUTC(generatedAt), 24, false)
 	d.PageBreak()
 
-	// 目录页（与总报告一致：TOC 字段，settings updateFields 打开自动刷新）
+	// 목차 페이지(전체 보고서와 일치: TOC 필드, settings updateFields에서 자동 새로고침 켜기)
 	d.TOC()
 	d.PageBreak()
 
@@ -553,7 +553,7 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 		d.Hei1("3. 증거 / PoC")
 		d.Code(ev)
 	}
-	// 四、流量证据 / 五、复测记录 —— 与总报告同源（A9/A10）
+	// 4. 트래픽 증거 / 5. 재측정 기록 — 종합 보고서와 동일 출처(A9/A10)
 	writeTrafficEvidenceDocx(d, f)
 	if len(in.Retests) > 0 {
 		d.Hei1("재검증 기록")
@@ -567,8 +567,8 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 			d.P(fmt.Sprintf("과거 재테스트 총 %d회.", len(in.Retests)))
 		}
 	} else {
-		// 未复测标注（v0.4.27）：pending 且没有任何复测记录的漏洞，报告里明确标出
-		// 「待人工复核」，避免读报告的人把模型结论当成已验证事实。
+		// 재검 미실시 표시(v0.4.27): pending이며 재검 기록이 전혀 없는 취약점은 보고서에 명확히 표시
+		// 「수동 검토 대기」로, 보고서를 읽는 사람이 모델 결론을 검증된 사실로 착각하지 않도록 합니다.
 		if strings.EqualFold(f.Status, "pending") {
 			d.P("재테스트 기록: 미실시(수동 검토 대기)")
 		}
@@ -576,17 +576,17 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 	return d
 }
 
-// writeMarkdownish 把 finding.report 的 Markdown 排进 Word（A5 富渲染）：
-// - '# '/'## '/'### ' → H3/H4/H4（漏洞标题已是 H3，正文小节不再压平）
-// - '- '/'* ' → 项目符号（numbering.xml 修复后真实渲染）
-// - '```' 围栏 → 代码块
-// - '| |' 表格块 → 真 OOXML 表格（第二行分隔行自动剔除）
-// - '**加粗**' → 富文本 run（段落与列表项都支持）
-// 其余按段落。不追求 Markdown 完整性——报告正文是模型产物，覆盖常用子集即可。
+// writeMarkdownish는 finding.report의 Markdown을 Word에 배치합니다(A5 리치 렌더링):
+// - '# '/'## '/'### ' → H3/H4/H4(취약점 제목은 이미 H3이므로 본문 소절은 더 이상 평탄화하지 않음)
+// - '- '/'* ' → 불릿(numbering.xml 수정 후 실제 렌더링)
+// - '```' 펜스 → 코드 블록
+// - '| |' 표 블록 → 실제 OOXML 표(둘째 행 구분 행은 자동 제거)
+// - '**굵게**' → 리치 텍스트 run(단락과 목록 항목 모두 지원)
+// 나머지는 문단 단위로. Markdown 완전성을 추구하지 않음—보고서 본문은 모델 산출물이므로 일반적인 하위 집합만 커버하면 됩니다.
 func writeMarkdownish(d *Docx, md string) {
 	lines := strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n")
 	inCode := false
-	// 表格块收集：连续的 | 开头行
+	// 표 블록 수집: 연속된 |로 시작하는 행
 	var tableBuf []string
 	flushTable := func() {
 		if len(tableBuf) == 0 {
@@ -596,7 +596,7 @@ func writeMarkdownish(d *Docx, md string) {
 		for _, ln := range tableBuf {
 			cells := splitMarkdownRow(ln)
 			if isTableSeparator(cells) {
-				continue // |---|---| 分隔行
+				continue // |---|---| 구분 행
 			}
 			rows = append(rows, cells)
 		}
@@ -604,7 +604,7 @@ func writeMarkdownish(d *Docx, md string) {
 			header := rows[0]
 			body := rows[1:]
 			if len(body) == 0 {
-				// 只有表头一行的退化表格按普通段落打出来
+				// 헤더 행만 있는 비정상 표는 일반 문단으로 출력됩니다.
 				d.P(strings.Join(header, " | "))
 			} else {
 				d.Table(header, body)
@@ -612,8 +612,8 @@ func writeMarkdownish(d *Docx, md string) {
 		}
 		tableBuf = tableBuf[:0]
 	}
-	// 围栏代码块收集：整块一个 Code 段落（行间 w:br）——逐行成段会让长
-	// JSON/curl 被拆成几十个独立段落堆成一片（v0.4.1）。
+	// 펜스 코드 블록 수집: 전체 블록이 하나의 Code 문단(줄 사이 w:br) — 줄마다 문단으로 만들면 긴
+	// JSON/curl이 수십 개의 독립 단락으로 쪼개져 한 덩어리로 쌓였다(v0.4.1).
 	var codeBuf []string
 	flushCode := func() {
 		if len(codeBuf) > 0 {
@@ -638,7 +638,7 @@ func writeMarkdownish(d *Docx, md string) {
 			continue
 		}
 		flushTable()
-		// 证据附件图片：![说明](artifact:<id>) → 内嵌截图 + 图注（v0.5.0）。
+		// 증거 첨부 이미지: ![설명](artifact:<id>) → 내장 스크린샷 + 캡션(v0.5.0).
 		if artRe.MatchString(trimmed) {
 			m := artRe.FindStringSubmatch(trimmed)
 			alt, rawID := strings.TrimSpace(m[1]), m[2]
@@ -653,7 +653,7 @@ func writeMarkdownish(d *Docx, md string) {
 				}
 			}
 			if !inserted {
-				// 附件缺失/非图片/环境不支持：降级成一行说明，不中断报告。
+				// 첨부 누락/이미지 아님/환경 미지원: 한 줄 설명으로 강등하고 보고서를 중단하지 않음.
 				d.P("(증거 이미지:" + alt + ", 첨부 파일 누락 또는 임베드 불가)")
 			}
 			continue
@@ -662,14 +662,14 @@ func writeMarkdownish(d *Docx, md string) {
 		case strings.HasPrefix(trimmed, "### "):
 			d.H4(strings.TrimPrefix(trimmed, "### "))
 		case strings.HasPrefix(trimmed, "## "):
-			// 公文二级标题：楷体三号（v0.4.3 对齐参考件）
+			// 공문 2급 제목: 카이체 3호(v0.4.3 정렬 참조본)
 			d.Kai2(strings.TrimPrefix(trimmed, "## "))
 		case strings.HasPrefix(trimmed, "# "):
-			// 公文一级标题：黑体三号（v0.4.3 对齐参考件）
+			// 공문 1급 제목: 흑체 3호(v0.4.3 참조 문서 정렬)
 			d.Hei1(strings.TrimPrefix(trimmed, "# "))
 		case strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* "):
-			// 嵌套列表：行首每 2 个空格一级（reporter 常写二级清单），ilvl 交给
-			// numbering.xml 的多级定义；压平会让层级关系全丢（v0.4.0）。
+			// 중첩 목록: 줄 앞의 공백 2칸마다 한 단계(reporter는 흔히 2단계 목록을 작성), ilvl은 ...에 맡깁니다
+			// numbering.xml의 다단계 정의; 평탄화하면 계층 관계가 전부 사라집니다(v0.4.0).
 			indent := len(ln) - len(strings.TrimLeft(ln, " 	"))
 			lvl := indent / 2
 			if lvl > 2 {
@@ -679,11 +679,11 @@ func writeMarkdownish(d *Docx, md string) {
 			d.buf.WriteString(runsXML(parseRich(strings.TrimPrefix(strings.TrimPrefix(trimmed, "- "), "* "))))
 			d.buf.WriteString(`</w:p>`)
 		case trimmed == "":
-			// 段间空行,段落间距已由样式给,跳过
+			// 단락 사이 빈 줄, 단락 간격은 스타일이 제공하므로 건너뜀
 		default:
-			// 公文序号标题识别（v0.4.3 对齐参考件）：reporter 正文里常出现
-			// 「一、排查经过」（黑体一级）与「（一）现场证据采集。」（楷体二级），
-			// 短行按标题排版，长行仍按正文（避免误伤带内容的段落）。
+			// 공문 일련번호 제목 인식(v0.4.3 정렬 참조본): reporter 본문에 자주 나타남
+			// 「1. 조사 경과」(고딕체 1급)와 「(1) 현장 증거 수집.」(해서체 2급),
+			// 짧은 줄은 제목으로 조판하고, 긴 줄은 여전히 본문으로(내용이 있는 문단을 잘못 건드리지 않도록).
 			if gongwenHeiRe.MatchString(trimmed) && len([]rune(trimmed)) <= 40 {
 				d.Hei1(trimmed)
 				continue
@@ -699,16 +699,16 @@ func writeMarkdownish(d *Docx, md string) {
 	flushCode()
 }
 
-// 公文序号标题识别：一、/二、… 开头（黑体一级）、（一）/（二）… 开头（楷体二级）。
-// 只对【整行短语】生效——带正文内容的段落不误伤。
+// 공문 번호 제목 인식: 1、/2、…로 시작(흑체 1급), (1)/(2)…로 시작(해서체 2급).
+// 【전체 줄 구문】에만 적용됩니다——본문 내용이 있는 단락에는 영향을 주지 않습니다.
 var (
 	gongwenHeiRe = regexp.MustCompile(`^[一二三四五六七八九十]{1,3}、`)
 	gongwenKaiRe = regexp.MustCompile(`^（[一二三四五六七八九十]{1,3}）`)
-	// artRe 匹配报告里的证据图片引用：![说明](artifact:12)
+	// artRe가 보고서 내 증거 이미지 참조를 매칭: ![설명](artifact:12)
 	artRe = regexp.MustCompile(`^!\[(.*?)\]\(artifact:(\d+)\)$`)
 )
 
-// splitMarkdownRow 拆一行 | a | b | → [a, b]。
+// splitMarkdownRow는 한 줄 | a | b | → [a, b]를 분리합니다.
 func splitMarkdownRow(ln string) []string {
 	trimmed := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(ln), "|"), "|")
 	parts := strings.Split(trimmed, "|")
@@ -719,7 +719,7 @@ func splitMarkdownRow(ln string) []string {
 	return out
 }
 
-// isTableSeparator 识别 |---|:---:| 分隔行。
+// isTableSeparator는 |---|:---:| 구분 행을 인식한다.
 func isTableSeparator(cells []string) bool {
 	if len(cells) == 0 {
 		return false
@@ -748,7 +748,7 @@ func countSev(fs []*db.DBFinding, sev string) int {
 	return n
 }
 
-// assetTypeCN 资产类型中文(概览表用)。
+// assetTypeCN 자산 유형 중국어(개요 표용).
 func assetTypeCN(ty string) string {
 	switch ty {
 	case "root_domain":

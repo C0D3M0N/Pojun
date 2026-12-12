@@ -185,8 +185,8 @@ func TestReviewWorkingDirectoryPreservesExplicitProvenance(t *testing.T) {
 	}
 }
 
-// issue #21.2：命令行引用的本地脚本正文要进 ReviewInput——「先落盘再执行」的
-// 载荷不能只让审查层看到文件名。
+// issue #21.2: 명령줄에서 참조하는 로컬 스크립트 본문은 ReviewInput에 들어가야 합니다—「먼저 디스크에 쓴 뒤 실행」의
+// 페이로드가 검토 계층에 파일 이름만 보이게 해서는 안 됩니다.
 func TestBuildReviewInputAttachesScripts(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "shared", "scripts")
@@ -224,14 +224,14 @@ func TestBuildReviewInputAttachesScripts(t *testing.T) {
 	if sc := in.Scripts[0]; sc.Path == "shared/scripts/exp.py" && !strings.Contains(sc.Body, "os.system") {
 		t.Fatalf("exp.py 正文不符：%q", sc.Body)
 	}
-	// 动态路径进 unresolved，不猜值
+	// 동적 경로는 unresolved로 보내고 값을 추측하지 않음
 	if len(in.UnresolvedScripts) != 1 || !strings.Contains(in.UnresolvedScripts[0], "gen/$RUN.py") {
 		t.Fatalf("动态路径应进 unresolved：%+v", in.UnresolvedScripts)
 	}
 }
 
-// issue #21.2：非普通文件（设备/管道/目录）不读正文，进 unresolved——
-// 读命名管道或 /dev/zero 会把 PreToolUse 挂死（agent/tools_diff.go 的同一课）。
+// issue #21.2: 일반 파일이 아닌 것(장치/파이프/디렉터리)은 본문을 읽지 않고 unresolved 로 간다——
+// 명명된 파이프나 /dev/zero를 읽으면 PreToolUse가 멈춥니다(agent/tools_diff.go에서의 같은 교훈).
 func TestBuildReviewInputSkipsNonRegularScripts(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "not-a-script.sh")

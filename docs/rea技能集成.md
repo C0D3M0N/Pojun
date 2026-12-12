@@ -1,91 +1,91 @@
-# rea 技能集成：评估与方案（issue #119）
+# rea 스킬 통합: 평가 및 방안(issue #119)
 
-> 关联 issue：#119「集成 rea 工具及配套 Skills，支持独立适配与脚本化更新」
-> 上游：https://github.com/morluto/rea（TypeScript/Node，MIT License，desc:
-> "Reverse engineer anything with agents, from app behavior down to native binaries."）
-> 侦查基准：上游 main @ eac728f39d5daa45654ba29363b13fe45a383973（2026-12-01）
+> 관련 issue: #119 「rea 도구 및 부속 Skills 통합, 독립적 적응과 스크립트 기반 업데이트 지원」
+> 업스트림: https://github.com/morluto/rea (TypeScript/Node, MIT License, desc:
+> "Reverse engineer anything with agents, from app behavior down to native binaries.")
+> 정찰 기준: 업스트림 main @ eac728f39d5daa45654ba29363b13fe45a383973 (2026-12-01)
 
-## 0. 结论（TL;DR）
+## 0. 결론(TL;DR)
 
-**采用「技能层集成」**：不整体搬运 rea（248MB Node 重仓、与 Pojun Go 单体架构不匹配），
-而是把 rea 最有价值的逆向方法论固化成 3 个 Pojun 内置技能
-（`rea-binary-reversing` / `rea-app-behavior-analysis` / `rea-vuln-verification`），
-工具侧全部复用 Pojun 已有能力（Bash + 宿主工具 + code_audit/js_audit/流量/资产/证据体系），
-并配套 `scripts/sync-rea-skills.sh` 做按 pin 的脚本化更新。
-rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**，理由见 §4。
+**「스킬 계층 통합」 채택**: rea를 통째로 이식하지 않고(248MB Node 대형 리포지토리, Pojun Go 모놀리식 아키텍처와 불일치),
+대신 rea의 가장 가치 있는 리버싱 방법론을 3개의 Pojun 내장 스킬로 고정한다
+(`rea-binary-reversing` / `rea-app-behavior-analysis` / `rea-vuln-verification`),
+도구 측은 모두 Pojun 기존 역량(Bash + 호스트 도구 + code_audit/js_audit/트래픽/자산/증거 체계)을 재사용하며,
+`scripts/sync-rea-skills.sh`를 함께 두어 pin 기준의 스크립트 기반 업데이트를 수행한다.
+rea의 bridge 분석기(Ghidra/IDA/Cutter/pwndbg 등)는 **Go 래핑을 하지 않는다**, 이유는 §4 참조.
 
-## 1. rea 能力清单（上游实测）
+## 1. rea 역량 목록(업스트림 실측)
 
-| rea 资产 | 内容 | 与渗透测试的相关性 |
+| rea 자산 | 내용 | 침투 테스트와의 관련성 |
 |---|---|---|
-| `.agents/skills/reverse-engineer-anything/SKILL.md`（34KB）+ 8 个 references | 核心方法论：先路由目标类型、摘要优先、Evidence 台账、静态/动态对照、观察-推断-未知三分 | **高**：方法论可移植 |
-| `bridge/ghidra` `bridge/ida` `bridge/cutter` `hopper_bridge.py` | 外部反汇编器的 MCP/Python 桥 | 中：本质是把 GUI 工具暴露给 Agent 调 |
-| `bridge/android` `bridge/mitmproxy` | APK 拆解/流量捕获桥 | 中：Pojun 已有同能力（apk-reverse skill + 平台 traffic） |
-| `bridge/pwndbg` `bridge/pwntools` | 调试/利用开发桥 | 中：宿主 gdb/pwntools 可直接替代 |
-| `bridge/native` `bridge/nativeaot` `bridge/process` `bridge/agentenv` | 原生分析/进程捕获/环境打包 | 中低：Bash 原生命令等价；AgentEnv 是 rea 独有产品形态 |
-| `docs/guides/native/*`（ELF/PE/Mach-O/Go/Rust/固件）、`docs/guides/runtime/*`（frida/process-capture）、`docs/guides/web/*` | 分格式深挖手册（native-investigation 141KB 等） | 高：知识密度大，按需翻译 |
-| `.agents/skills/rea-*`（bug-fix/changelog/ci-tests-audit/tool-design/analysis-optimization） | rea 开发者自用技能 | 无：与渗透目标无关，不搬 |
+| `.agents/skills/reverse-engineer-anything/SKILL.md`(34KB) + 8개 references | 핵심 방법론: 먼저 대상 유형 라우팅, 요약 우선, Evidence 원장, 정적/동적 대조, 관찰-추론-미지 삼분 | **높음**: 방법론 이식 가능 |
+| `bridge/ghidra` `bridge/ida` `bridge/cutter` `hopper_bridge.py` | 외부 디스어셈블러의 MCP/Python 브리지 | 중간: 본질적으로 GUI 도구를 Agent가 호출할 수 있게 노출 |
+| `bridge/android` `bridge/mitmproxy` | APK 분해/트래픽 캡처 브리지 | 중간: Pojun에 이미 동일 역량 있음(apk-reverse skill + 플랫폼 traffic) |
+| `bridge/pwndbg` `bridge/pwntools` | 디버깅/익스플로잇 개발 브리지 | 중간: 호스트 gdb/pwntools로 직접 대체 가능 |
+| `bridge/native` `bridge/nativeaot` `bridge/process` `bridge/agentenv` | 네이티브 분석/프로세스 캡처/환경 패키징 | 중저: Bash 네이티브 명령과 동등; AgentEnv는 rea 고유 제품 형태 |
+| `docs/guides/native/*`(ELF/PE/Mach-O/Go/Rust/펌웨어), `docs/guides/runtime/*`(frida/process-capture), `docs/guides/web/*` | 포맷별 심층 분석 매뉴얼(native-investigation 141KB 등) | 높음: 지식 밀도 높음, 필요 시 번역 |
+| `.agents/skills/rea-*`(bug-fix/changelog/ci-tests-audit/tool-design/analysis-optimization) | rea 개발자 자체 사용 스킬 | 없음: 침투 목표와 무관, 이식하지 않음 |
 
-## 2. 能力映射表（决策依据）
+## 2. 역량 매핑 표(의사결정 근거)
 
-### A. 直接映射（不搬代码，Pojun 已有等价能力）
+### A. 직접 매핑(코드를 옮기지 않음, Pojun에 이미 동등한 역량 있음)
 
-| rea 能力 | Pojun 现有等价 | 说明 |
+| rea 역량 | Pojun 기존 동등 항목 | 설명 |
 |---|---|---|
-| APK 拆解/Jadx/apktool/Frida 桥（bridge/android） | `apk-reverse`（自带 decode/frida-run/rebuild-sign-install 脚本）+ 宿主工具 | 已有，且比桥更贴合平台证据链 |
-| 流量捕获（bridge/mitmproxy） | 平台 traffic 捕获（默认开）+ mitmproxy 宿主 | 已有，平台捕获带 MITM 留痕 |
-| 浏览器场景回放（capture_browser_scenario） | `playwright-cli` skill | 已有 |
-| Electron/JS 静态面 | `js_audit` + `binary-mobile-reversing`（asar 解包节） | 已有 |
-| 组件/依赖 → CVE（inspect_go_binary/rust 依赖清单思路） | `go version -m` + `search_vulns`/`scan_with_nuclei` | 已有工具链 |
-| 二进制加固检查（inspect_binary_hardening） | Bash `checksec`/`readelf -lW` | 命令级等价 |
-| 进程观察（bridge/process） | Bash `strace`/`gdb`/`frida attach` | 命令级等价 |
-| 证据/结论台账（Evidence 体系） | `save_evidence` + `record_fact` + `report_finding` | 平台原生，映射关系见 evidence-workflows.zh.md |
+| APK 분해/Jadx/apktool/Frida 브리지(bridge/android) | `apk-reverse`(decode/frida-run/rebuild-sign-install 스크립트 내장) + 호스트 도구 | 이미 있음, 브리지보다 플랫폼 증거 체인에 더 부합 |
+| 트래픽 캡처(bridge/mitmproxy) | 플랫폼 traffic 캡처(기본 활성화) + mitmproxy 호스트 | 이미 있음, 플랫폼 캡처는 MITM 흔적을 남김 |
+| 브라우저 시나리오 재생(capture_browser_scenario) | `playwright-cli` skill | 이미 있음 |
+| Electron/JS 정적 표면 | `js_audit` + `binary-mobile-reversing`(asar 언패킹 절) | 이미 있음 |
+| 컴포넌트/의존성 → CVE(inspect_go_binary/rust 의존성 목록 아이디어) | `go version -m` + `search_vulns`/`scan_with_nuclei` | 기존 도구 체인 있음 |
+| 바이너리 보호 기법 검사(inspect_binary_hardening) | Bash `checksec`/`readelf -lW` | 명령 수준 동등 |
+| 프로세스 관찰(bridge/process) | Bash `strace`/`gdb`/`frida attach` | 명령 수준 동등 |
+| 증거/결론 원장(Evidence 체계) | `save_evidence` + `record_fact` + `report_finding` | 플랫폼 네이티브, 매핑 관계는 evidence-workflows.zh.md 참조 |
 
-### B. 需要新 skill（本 PR 落地）
+### B. 새 skill 필요 (이 PR에서 구현)
 
-| rea 方法论 | 新 skill | 原因 |
+| rea 방법론 | 새 skill | 이유 |
 |---|---|---|
-| 原生二进制/固件/打包产物的「先路由-再拆解」工作流 + 分格式手册 | `rea-binary-reversing` | 现有 `binary-mobile-reversing` 以移动端为主、原生二进制只有 4 行；rea 的 native 手册是同类里最全的 |
-| 运行时观察（谁执行-观察谁、静态↔动态对照、hook/捕获纪律） | `rea-app-behavior-analysis` | Pojun 没有独立的「动态行为分析」方法论技能；frida/strace/playwright 散在各处 |
-| 逆向结论 → 可复算最小验证（复算/实调/差异对照/台账收口） | `rea-vuln-verification` | `pentest-verification` 是落库前影响阶梯自检，缺「逆向→验证」的技术执行链 |
+| 네이티브 바이너리/펌웨어/패키징 산출물의 「먼저 라우팅-다음 분해」 워크플로 + 포맷별 매뉴얼 | `rea-binary-reversing` | 기존 `binary-mobile-reversing`은 모바일 중심이고 네이티브 바이너리는 4줄뿐; rea의 native 매뉴얼은 동류 중 가장 완전함 |
+| 런타임 관찰(누가 실행-누구를 관찰, 정적↔동적 대조, hook/캡처 규율) | `rea-app-behavior-analysis` | Pojun에는 독립된 「동적 행위 분석」 방법론 스킬이 없음; frida/strace/playwright가 곳곳에 흩어져 있음 |
+| 역공학 결론 → 재계산 가능한 최소 검증(재계산/실측 조정/차이 대조/대장 마감) | `rea-vuln-verification` | `pentest-verification`은 DB 기록 전 영향 사다리 자체 점검이며, 「역공학→검증」의 기술 실행 체인이 빠져 있음 |
 
-### C. 工具封装评估（评估后不做）
+### C. 도구 래핑 평가 (평가 후 미수행)
 
-| 候选 | 决策 | 理由 |
+| 후보 | 결정 | 이유 |
 |---|---|---|
-| bridge/ghidra、ida、cutter、hopper 的 Go 封装 | **不做** | 这些桥依赖宿主的 GUI/服务端（Ghidra/IDA 进程），封装只是再包一层协议；Bash 直调 headless 命令等价且零维护 |
-| rea MCP server 整体接入 | **不做** | 与 Pojun Go 单体 + norma 技能体系不匹配；引入 Node 运行时与 MCP 注册复杂度，收益低于技能层集成 |
-| AgentEnv 环境打包（environments/desktop-build） | **不做** | rea 独有产品形态，Pojun 无对应概念（无 AgentEnv 消费者） |
-| 固件抽取（extract_firmware） | **不封装，命令直用** | `binwalk -e`/`unblob` 一行命令，技能里写清即可 |
+| bridge/ghidra, ida, cutter, hopper의 Go 래핑 | **미수행** | 이 브리지들은 호스트의 GUI/서버(Ghidra/IDA 프로세스)에 의존하며, 래핑은 프로토콜을 한 겹 더 감싸는 것일 뿐; Bash로 headless 명령을 직접 호출하는 것이 동등하고 유지보수도 없음 |
+| rea MCP server 전체 연동 | **미수행** | Pojun Go 모놀리식 + norma 스킬 체계와 맞지 않음; Node 런타임과 MCP 등록 복잡성을 도입하는 것이 스킬 계층 통합보다 이득이 적음 |
+| AgentEnv 환경 패키징(environments/desktop-build) | **미수행** | rea 고유의 제품 형태로, Pojun에 대응 개념이 없음(AgentEnv 소비자 없음) |
+| 펌웨어 추출(extract_firmware) | **래핑하지 않고 명령 직접 사용** | `binwalk -e`/`unblob` 한 줄 명령이며, 스킬에 명확히 적으면 됨 |
 
-### D. 后续可选（记入演进项，不在本 PR）
+### D. 후속 선택 사항 (진화 항목에 기록, 이 PR 아님)
 
-- 若现场频繁出现「需要 Ghidra headless 批处理」的诉求，可评估一个轻量
-  `scripts/ghidra_headless.sh` 包装（非 Go 工具），先收集用量再决定。
+- 현장에서 「Ghidra headless 배치 처리가 필요하다」는 요구가 자주 제기된다면, 경량
+  `scripts/ghidra_headless.sh` 래퍼(Go 도구 아님)를 검토할 수 있으며, 먼저 사용량을 수집한 뒤 결정한다.
 
-## 3. 取舍理由（为什么不整体搬运）
+## 3. 선택 이유(왜 전체를 그대로 옮기지 않는가)
 
-1. **体积与形态**：rea 仓库 ~248MB，Node/TypeScript，含多 agent 框架适配层
-   （.claude-plugin/.cursor-plugin/.codex-plugin）。Pojun 是 Go 单体 + PostgreSQL，
-   skills 是 norma 从 `skills/` 目录加载的 SKILL.md——整体搬运意味着引入一整套
-   无关运行时，且大部分内容（框架适配、npm 发布、CI）对渗透任务零价值。
-2. **能力重叠**：rea 的 APK/流量/浏览器能力 Pojun 已有更贴合自身证据链的实现
-   （§2-A），搬运只会制造双通道与维护负担。
-3. **方法论才是核心资产**：rea 真正稀缺的是「逆向工作流纪律」——先路由、
-   摘要优先、观察/推断/未知三分、静态≠运行、证据台账。这些以 SKILL.md 形式
-   翻译成本地技能，成本最低、对模型提示最直接。
-4. **许可与可持续**：rea 为 MIT，翻译+注明出处即合规；技能文本随仓库版本化，
-   上游更新通过 pin 脚本可控引入（§5），避免「追上游 main」的漂移。
+1. **크기와 형태**: rea 저장소는 ~248MB, Node/TypeScript이며 멀티 agent 프레임워크 어댑터 계층
+   (.claude-plugin/.cursor-plugin/.codex-plugin)을 포함한다. Pojun은 Go 모놀리식 + PostgreSQL이고,
+   skills는 norma가 `skills/` 디렉터리에서 로드하는 SKILL.md이다——전체를 그대로 옮긴다는 것은 무관한
+   런타임 일체를 도입한다는 뜻이며, 대부분의 내용(프레임워크 어댑터, npm 배포, CI)은 침투 작업에 가치가 없다.
+2. **능력 중복**: rea의 APK/트래픽/브라우저 능력은 Pojun에 이미 자체 증거 체인에 더 적합한 구현이
+   있으며(§2-A), 옮기기만 하면 이중 채널과 유지보수 부담만 생긴다.
+3. **방법론이야말로 핵심 자산**: rea에서 진짜 희소한 것은 「역공학 워크플로 규율」——라우팅 우선,
+   요약 우선, 관찰/추론/미지의 3분법, 정적≠실행, 증거 원장이다. 이를 SKILL.md 형식으로
+   로컬 스킬로 번역하면 비용이 가장 낮고 모델 프롬프트에 가장 직접적이다.
+4. **라이선스와 지속가능성**: rea는 MIT이므로 번역하고 출처를 명시하면 준수된다; 스킬 텍스트는 저장소와 함께 버전 관리되며,
+   업스트림 업데이트는 pin 스크립트를 통해 통제 가능하게 도입하고(§5), 「업스트림 main 추종」 드리프트를 피한다.
 
-## 4. 三条技能线设计（本 PR 交付）
+## 4. 세 가지 스킬 라인 설계(본 PR에서 제공)
 
-| skill | 角色 | 绑定（builtinSkillVisibility） | 触发场景 |
+| skill | 역할 | 바인딩(builtinSkillVisibility) | 트리거 시나리오 |
 |---|---|---|---|
-| `rea-binary-reversing` | 执行类 | pentest, worker | ELF/PE/Mach-O/.so、固件、Go/Rust/NativeAOT、打包可执行 |
-| `rea-app-behavior-analysis` | 方向+执行 | planner, pentest, worker | 动态 Hook、进程/网络行为、静态↔动态对照（planner 据此判方向） |
-| `rea-vuln-verification` | 执行类 | pentest, worker | 签名复算、密钥实调、接口实打、最小 PoC、版本差异对照 |
+| `rea-binary-reversing` | 실행 계열 | pentest, worker | ELF/PE/Mach-O/.so, 펌웨어, Go/Rust/NativeAOT, 패키징된 실행 파일 |
+| `rea-app-behavior-analysis` | 방향+실행 | planner, pentest, worker | 동적 Hook, 프로세스/네트워크 동작, 정적↔동적 대조(planner가 이에 따라 방향 판단) |
+| `rea-vuln-verification` | 실행 계열 | pentest, worker | 서명 재계산, 키 실제 호출, 인터페이스 실제 테스트, 최소 PoC, 버전 차이 대조 |
 
-每个 skill 结构统一：
+각 skill의 구조는 통일되어 있습니다:
 
 ```
 skills/rea-*/
@@ -95,52 +95,52 @@ skills/rea-*/
 skills/rea-version.json       # 版本记录：pin/commit/fetched_at/文件-bloб sha 映射
 ```
 
-## 5. 脚本化更新（scripts/sync-rea-skills.sh）
+## 5. 스크립트화된 업데이트(scripts/sync-rea-skills.sh)
 
-- **pin**：默认 pin 固化在脚本（当前 eac728f3…），`--pin <commit|tag>` 更新；
-  无覆盖时优先读 `skills/rea-version.json` 里的现存 pin。
-- **拉取**：blobless 浅克隆（`--filter=blob:none`，248MB 仓库只取选中路径的 blob），
-  失败按 `REA_RETRIES`（默认 3）次平方退避重试。
-- **转换**：上游 references 原文 + 出处头注（来源/提交/blob sha1）→ 本地
-  `references/upstream/` 镜像；**手写 SKILL.md 与 *.zh.md 永不触碰**。
-- **diff 后更新**：逐文件 `cmp`，变了才写；`--check` 模式只报告待更新（退出码 2）。
-- **幂等**：pin 与上游均不变时，重复运行零文件改动、不重写版本文件
-  （fetched_at 只在实际变化时刷新）。
-- **映射白名单**：只同步与三条技能线强相关的 5 个 references；
-  environments/desktop-build/connection-and-recovery 明确不搬（§2-C 理由）。
-- 使用方式与缓存目录（默认 `~/.cache/pojun/rea-upstream`）见脚本头注释与
-  `skills/rea-version.json` 的 note 字段。
+- **pin**: 기본 pin은 스크립트에 고정되어 있으며(현재 eac728f3…), `--pin <commit|tag>`로 업데이트합니다;
+  오버라이드가 없으면 `skills/rea-version.json`의 기존 pin을 우선 읽습니다.
+- **가져오기**: blobless 얕은 클론(`--filter=blob:none`, 248MB 저장소에서 선택한 경로의 blob만 가져옴),
+  실패 시 `REA_RETRIES`(기본 3)회 제곱 백오프로 재시도합니다.
+- **변환**: 업스트림 references 원문 + 출처 헤더 주석(출처/커밋/blob sha1) → 로컬
+  `references/upstream/` 미러; **수작성 SKILL.md와 *.zh.md는 절대 건드리지 않습니다**.
+- **diff 후 업데이트**: 파일별 `cmp`, 변경된 경우에만 기록; `--check` 모드에서는 업데이트 대상만 보고합니다(종료 코드 2).
+- **멱등성**: pin과 업스트림이 모두 변하지 않으면 반복 실행 시 파일 변경이 없고 버전 파일을 다시 쓰지 않습니다
+  (fetched_at은 실제 변경 시에만 갱신).
+- **매핑 화이트리스트**: 세 가지 skill 라인과 강하게 관련된 5개 references만 동기화합니다;
+  environments/desktop-build/connection-and-recovery는 명시적으로 가져오지 않습니다(§2-C 이유).
+- 사용 방법과 캐시 디렉터리(기본 `~/.cache/pojun/rea-upstream`)는 스크립트 상단 주석과
+  `skills/rea-version.json`의 note 필드를 참고하세요.
 
-## 6. 提示词与注册调整
+## 6. 프롬프트 및 등록 조정
 
-- `db/db.go` `builtinSkillVisibility`：新增 3 条绑定（§4），启动时
-  `seedBuiltinSkillVisibility` 自动插入（ON CONFLICT DO NOTHING，不复活用户开关）。
-- `agent/ops_tails.go` `skillRoutingGuidance`（prompt_chain.go 注册的
-  `skill_routing` 硬尾巴）：新增二进制/行为分析/逆向后验证三条路由条目，
-  并标注「非 APK」边界，与 `binary-mobile-reversing`/`apk-reverse` 不重叠。
-- planner 侧无需改尾巴：绑定进表后，planner 的 `skill_index` 块
-  （server/assembly.go `SkillIndexBlock`）自动列出其绑定的技能。
+- `db/db.go` `builtinSkillVisibility`: 바인딩 3개 추가(§4), 시작 시
+  `seedBuiltinSkillVisibility`가 자동 삽입(ON CONFLICT DO NOTHING, 사용자 토글을 되살리지 않음).
+- `agent/ops_tails.go` `skillRoutingGuidance`(prompt_chain.go에 등록된
+  `skill_routing` 하드 테일): 바이너리/행위 분석/리버싱 후 검증의 라우팅 항목 3개를 추가하고,
+  「비 APK」 경계를 표시하여 `binary-mobile-reversing`/`apk-reverse`와 겹치지 않게 합니다.
+- planner 측은 테일을 수정할 필요가 없습니다: 바인딩이 테이블에 들어가면 planner의 `skill_index` 블록
+  (server/assembly.go `SkillIndexBlock`)이 바인딩된 skill을 자동으로 나열합니다.
 
-## 7. 许可合规
+## 7. 라이선스 준수
 
-rea 为 MIT License。三个 SKILL.md 与 *.zh.md 头部均注明
-「方法论翻译并适配自 morluto/rea（MIT），上游提交 eac728f3…」；
-上游原文镜像文件头注含来源/提交/blob sha1；`skills/rea-version.json`
-记录 source/license。无代码复制，无二次分发许可风险。
+rea는 MIT License입니다. 세 개의 SKILL.md와 *.zh.md 상단에는 모두
+「방법론은 morluto/rea(MIT)에서 번역 및 각색되었으며, 업스트림 커밋 eac728f3…」이라고 명시되어 있습니다;
+업스트림 원문 미러 파일의 헤더 주석에는 출처/커밋/blob sha1이 포함되어 있으며, `skills/rea-version.json`
+에는 source/license가 기록되어 있습니다. 코드 복사가 없고 재배포 라이선스 위험도 없습니다.
 
-## 8. 质量验证
+## 8. 품질 검증
 
-- `db/rea_skill_integration_test.go`：norma 加载、可见性绑定、出处标注、
-  参考件/镜像齐全、版本记录可解析且与镜像一致。
-- `agent/rea_skill_routing_test.go`：路由尾巴含三条引导与场景线索，
-  rea 条目与移动端技能边界共存。
-- 现有守门测试（`TestEveryShippedSkillIsBoundOrExplicitlyOptOut` 等）
-  对本 PR 新增目录自动生效：新技能未绑定会直接红。
-- 构建门禁：`go build ./...`、`go vet ./db ./agent`、`gofmt -l` 全绿（见 PR 描述）。
+- `db/rea_skill_integration_test.go`: norma 로딩, 가시성 바인딩, 출처 표기,
+  참고 파일/미러 완비, 버전 기록 파싱 가능 및 미러와 일치.
+- `agent/rea_skill_routing_test.go`: 라우팅 꼬리에 세 가지 안내와 시나리오 단서가 포함되며,
+  rea 항목과 모바일 스킬 경계가 공존.
+- 기존 가드 테스트(`TestEveryShippedSkillIsBoundOrExplicitlyOptOut` 등)는
+  이 PR의 신규 디렉터리에 자동 적용됩니다: 새 스킬이 바인딩되지 않으면 바로 실패합니다.
+- 빌드 게이트: `go build ./...`, `go vet ./db ./agent`, `gofmt -l` 모두 통과(PR 설명 참조).
 
-## 9. 后续演进
+## 9. 후속 진화
 
-1. 观察三个技能的实际加载率（skill 使用统计），低加载率的条目在
-   `skillRoutingGuidance` 里收紧触发词；
-2. 上游 rea 更新后按 `--pin` 升级并 review diff（脚本输出已按文件列出变化）；
-3. 现场高频需求出现后再评估 §2-D 的 headless 包装。
+1. 세 스킬의 실제 로드율(skill 사용 통계)을 관찰하고, 로드율이 낮은 항목은
+   `skillRoutingGuidance`에서 트리거 단어를 조입니다;
+2. 업스트림 rea가 업데이트되면 `--pin`에 따라 업그레이드하고 diff를 review합니다(스크립트 출력은 이미 파일별로 변경 사항을 나열합니다);
+3. 현장에서 고빈도 요구가 나타난 뒤 §2-D의 headless 래핑을 평가합니다.

@@ -8,7 +8,7 @@ import (
 )
 
 func TestTriageCorePass(t *testing.T) {
-	ev := strings.Repeat("curl -s http://x/a?id=2 -> 200 用户B订单数据 ", 6) // ≥120 字
+	ev := strings.Repeat("curl -s http://x/a?id=2 -> 200 用户B订单数据 ", 6) // ≥120자
 	f := &db.DBFinding{ID: 7, Severity: "high", Evidence: ev, Status: db.FindingPending}
 	res := triageCore(f, map[string]any{"verification_strategy": "http_diff"}, 2, nil)
 	if res.Verdict != TriagePass {

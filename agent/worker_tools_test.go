@@ -7,11 +7,11 @@ import (
 	"github.com/chu0119/pojun/hosttools"
 )
 
-// worker 的 system prompt 里必须带宿主工具清单。
+// worker의 system prompt에는 호스트 도구 목록이 반드시 포함되어야 합니다.
 //
-// 回归背景：工具清单原本只进 planner 的唤醒提示（用于「派意图选手段」），
-// 而真正动手的 worker 看不到它——实测新装的一批工具（dalfox/feroxbuster/
-// chisel/gitleaks…）一次都没被用起来，agent 只会 python3 + curl + ssh。
+// 회귀 배경: 도구 목록은 원래 planner의 웨이크업 프롬프트에만 들어갔다(「의도 파견 시 수단 선택」용),
+// 그런데 실제로 작업하는 worker는 그것을 볼 수 없습니다—실측으로 새로 설치된 도구 세트(dalfox/feroxbuster/
+// chisel/gitleaks…) 한 번도 활용되지 않았고, agent는 python3 + curl + ssh만 사용합니다.
 func TestWorkerSystemIncludesHostTools(t *testing.T) {
 	sys := workerSystem("127.0.0.1:8788", "", "/opt/pojun/data", "/tmp/run")
 	if !strings.Contains(sys, "本机可用工具") {
@@ -19,7 +19,7 @@ func TestWorkerSystemIncludesHostTools(t *testing.T) {
 	}
 }
 
-// 清单不能把 prompt 撑爆——它每次 worker run 都在 system prompt 里。
+// 목록이 prompt를 과도하게 부풀리면 안 됩니다—매 worker run마다 system prompt에 들어갑니다.
 func TestWorkerToolListStaysCompact(t *testing.T) {
 	txt := hosttools.SummaryText()
 	if txt == "" {
@@ -28,7 +28,7 @@ func TestWorkerToolListStaysCompact(t *testing.T) {
 	if len(txt) > 4000 {
 		t.Errorf("工具清单 %d 字节,太大（每轮都进 system prompt）", len(txt))
 	}
-	// 每行都要带用途
+	// 각 줄에는 용도를 포함해야 합니다
 	for _, line := range strings.Split(txt, "\n") {
 		if !strings.HasPrefix(line, "✓ ") {
 			continue
@@ -39,7 +39,7 @@ func TestWorkerToolListStaysCompact(t *testing.T) {
 	}
 }
 
-// mainagent 也有 Bash 工具、会自己动手查证，所以同样需要工具清单。
+// mainagent에도 Bash 도구가 있어 직접 확인하므로, 마찬가지로 도구 목록이 필요합니다.
 func TestMainAgentSystemIncludesHostTools(t *testing.T) {
 	sys := mainAgentSystem("拿下目标", "/opt/pojun/data", "/tmp/run")
 	if !strings.Contains(sys, "本机可用工具") {

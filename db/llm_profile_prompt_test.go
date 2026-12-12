@@ -82,8 +82,8 @@ SELECT count(*) FROM information_schema.columns
 	if err := insert(base+"-len", strings.Repeat("a", 65536), "append"); err == nil {
 		t.Fatal("65536-char prompt must be rejected")
 	}
-	// 用 CJK 钉住「按字符」而不是「按字节」：65535 个三字节字符约 196KB，
-	// 若 CHECK 改成 octet_length，这条会失败。
+	// CJK로 「문자 기준」이지 「바이트 기준」이 아님을 고정: 65535개의 3바이트 문자는 약 196KB,
+	// CHECK를 octet_length로 바꾸면 이 항목은 실패합니다.
 	if err := insert(base+"-max", strings.Repeat("好", 65535), "append"); err != nil {
 		t.Fatalf("65535-char (CJK) prompt must pass: %v", err)
 	}

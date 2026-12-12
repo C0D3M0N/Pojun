@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// v0.4.99：miniapp_audit 只做路径校验与命令组装，扫描复用 js_audit.py 的 --dir 分支。
+// v0.4.99: miniapp_audit는 경로 검증과 명령 조립만 수행하며, 스캔은 js_audit.py의 --dir 분기를 재사용한다.
 func TestMiniappAuditComposesCommand(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "miniapp", "wx1234567890abcdef", "source")
@@ -75,7 +75,7 @@ func TestMiniappAuditRequiresRunDir(t *testing.T) {
 	}
 }
 
-// 真正跑一遍 Python --dir 分支（无 python3 时跳过），验证输出契约。
+// Python --dir 분기를 실제로 한 번 실행하고(python3가 없으면 건너뜀), 출력 계약을 검증합니다.
 func TestMiniappAuditDirScan(t *testing.T) {
 	py, err := exec.LookPath("python3")
 	if err != nil {

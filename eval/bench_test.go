@@ -120,7 +120,7 @@ VALUES ($1,'XSS','xss','low','s','short','pending','[]')`, task.ID); err != nil 
 		t.Fatalf("unexpected = %d, want 0", res.UnexpectedN)
 	}
 
-	// 新增一条未预期的发现 + 必得项缺失 → fail，并列出缺失项。
+	// 예상치 못한 발견 하나 추가 + 필수 항목 누락 → fail, 누락 항목을 나열합니다.
 	if _, err := d.Exec(`INSERT INTO findings(task_id,vulnclass,name,severity,summary,evidence,status,asset_ids)
 VALUES ($1,'信息泄露','leak','medium','s','`+longEvidence+`','pending','[]')`, task.ID); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ VALUES ($1,'信息泄露','leak','medium','s','`+longEvidence+`','pending','[]')
 	}
 }
 
-// 内置场景必须随二进制可用（release zip 不带 eval/scenarios 目录）。
+// 내장 시나리오는 바이너리와 함께 사용할 수 있어야 한다(release zip에는 eval/scenarios 디렉터리가 없음).
 func TestBuiltinScenarios(t *testing.T) {
 	scs, err := BuiltinScenarios()
 	if err != nil {
@@ -165,8 +165,8 @@ func TestBuiltinScenarios(t *testing.T) {
 	}
 }
 
-// 暂停/运行中的任务可能闲置几十天；耗时不能直接和 max_minutes 比较，否则
-// 一次中间快照会被误判为“超时”。
+// 일시정지/실행 중인 작업은 수십 일 동안 유휴 상태일 수 있다; 소요 시간을 max_minutes와 직접 비교할 수 없다, 그렇지 않으면
+// 중간 스냅샷 한 번이 “타임아웃”으로 오판될 수 있습니다.
 func TestScoreNonTerminalDurationNotComparable(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {

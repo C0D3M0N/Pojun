@@ -6,56 +6,56 @@ import (
 	"strings"
 )
 
-// semver 区间判定：把 GHSA 的 `vulnerable_version_range` 表达式与目标版本比较。
+// semver 범위 판정: GHSA의 `vulnerable_version_range` 표현식을 대상 버전과 비교.
 //
-// ## 为什么自己写而不是用库
+// ## 왜 라이브러리를 쓰지 않고 직접 작성하는가
 //
-// 1) 宿主环境不保证有 semver 工具链（这是 agent 跑在里面的最小镜像）；
-// 2) 表达式形态其实很窄：GHSA 只用逗号分隔的 AND 条件，每条是
-//    `<op> <version>`（op ∈ {<, <=, >, >=, =}），**没有** `||` 析取、
-//    **没有** `^`/`~` 范围简写（实测 GitHub 的数据里都是显式边界）。
-// 3) 判定错了的代价不对称：**误判「不受影响」会让模型直接跳过漏洞**——
-//    这正是新披露 CVE 最容易丢的地方。所以拿不准时一律判「可能受影响」。
+// 1) 호스트 환경에 semver 도구 체인이 있다고 보장되지 않습니다(이것은 agent가 실행되는 최소 이미지입니다);
+// 2) 표현식 형태는 실제로 매우 좁습니다: GHSA는 쉼표로 구분된 AND 조건만 사용하며, 각 조건은
+//    `<op> <version>`(op ∈ {<, <=, >, >=, =}), **`||` 논리합 없음**,
+//    **`^`/`~` 범위 축약은 없습니다**(실제 GitHub 데이터에서는 모두 명시적 경계입니다).
+// 3) 잘못 판정할 때의 비용은 비대칭적입니다: **'영향 없음'으로 오판하면 모델이 취약점을 바로 건너뛰게 됩니다**—
+//    바로 이 부분이 새로 공개된 CVE를 가장 쉽게 놓치는 지점입니다. 따라서 확실하지 않을 때는 항상 '영향 가능'으로 판정합니다.
 //
-// ## 保守策略
+// ## 보수적 전략
 //
-// - 目标版本解析不出来（带后缀的预发布版、自定义版本号）→ 判 **不受影响**是错的，
-//   判「可能受影响」才对。所以解析失败 → Affected=true，Reason 写明「无法解析」。
-// - 区间表达式里有不认识的算子 → 同样 Affected=true（保守）。
-// - 区间为空（GHSA 给了包但没给区间）→ Affected=true + 明确说明「GHSA 未给区间」。
+// - 대상 버전을 파싱할 수 없음(접미사가 붙은 프리릴리스, 사용자 지정 버전 번호) → **영향 없음** 판정은 틀림,
+//   「영향받을 수 있음」으로 판단해야 합니다. 따라서 파싱 실패 → Affected=true, Reason에 「파싱 불가」를 명시합니다.
+// - 구간 표현식에 알 수 없는 연산자가 있으면 → 마찬가지로 Affected=true(보수적).
+// - 범위가 비어 있음(GHSA가 패키지는 제공했지만 범위는 제공하지 않음) → Affected=true + 'GHSA가 범위를 제공하지 않음'을 명확히 설명.
 
-// semverRange 是一条已解析的版本约束。
+// semverRange는 이미 파싱된 버전 제약입니다.
 type semverRange struct {
-	// Op 是比较算子：< <= > >= =。
+	// Op는 비교 연산자: < <= > >= =.
 	Op string
-	// Ver 是比较目标版本。
+	// Ver는 비교 대상 버전입니다.
 	Ver semver
-	// Raw 是原始文本（错误说明用）。
+	// Raw는 원시 텍스트(오류 설명용)이다.
 	Raw string
 }
 
-// semver 是一个可比较的版本号。
+// semver는 비교 가능한 버전 번호입니다.
 type semver struct {
 	Major, Minor, Patch int
-	// Pre 是预发布标识（1.0.0-alpha → "alpha"）。空 = 正式版。
+	// Pre는 사전 릴리스 식별자입니다(1.0.0-alpha → "alpha"). 비어 있음 = 정식 버전.
 	Pre string
-	// Valid 为 false 表示解析失败。
+	// Valid가 false이면 파싱 실패를 의미합니다.
 	Valid bool
-	// Comparable 为 false 表示「解析出来了但不该拿它跟稳定版比大小」。
+	// Comparable가 false이면 '파싱은 되었지만 안정 버전과 크기를 비교해서는 안 됨'을 뜻합니다.
 	//
-	// 例：8.3.1-dev-build、1.0.0-SNAPSHOT、2.0.0-patch1——这些是**开发/构建
-	// 版本**，版本号本身不稳定（下次构建可能还是 8.3.1-dev-build，但内容不同）。
-	// 拿它们跟 GHSA 的「< 3.10.0」比大小得到的是**假结论**。
+	// 예: 8.3.1-dev-build, 1.0.0-SNAPSHOT, 2.0.0-patch1——이들은 **개발/빌드
+	// 버전**, 버전 번호 자체가 불안정(다음 빌드도 8.3.1-dev-build일 수 있지만 내용은 다름).
+	// 이것들을 GHSA의 「< 3.10.0」과 크기 비교하면 **거짓 결론**을 얻게 됩니다.
 	//
-	// 判错方向不对称：误判「不受影响」会让模型直接跳过漏洞，所以这种情况
-	// 一律按「可能受影响」处理。
+	// 오판 방향은 비대칭적이다: 「영향 없음」으로 잘못 판단하면 모델이 취약점을 바로 건너뛰므로, 이런 경우
+	// 일괄적으로 '영향받을 수 있음'으로 처리한다.
 	Comparable bool
 }
 
-// parseSemver 解析版本号。
+// parseSemver는 버전 번호를 파싱합니다.
 //
-// 支持：`1`、`1.2`、`1.2.3`、`1.2.3-alpha.1`、`v1.2.3`、`1.2.3-rc1`。
-// 只取前 3 段数字，后面的忽略（PHP 的 8.3.1、.NET 的 4.8.1 都够用）。
+// 지원: `1`, `1.2`, `1.2.3`, `1.2.3-alpha.1`, `v1.2.3`, `1.2.3-rc1`.
+// 앞의 숫자 3개 세그먼트만 사용하고 뒤는 무시합니다(PHP의 8.3.1, .NET의 4.8.1이면 충분).
 func parseSemver(s string) semver {
 	v := semver{}
 	s = strings.TrimSpace(s)
@@ -64,7 +64,7 @@ func parseSemver(s string) semver {
 	if s == "" {
 		return v
 	}
-	// 预发布：拆出 - 之后的部分。
+	// 프리릴리스: - 이후 부분을 추출합니다.
 	pre := ""
 	if i := strings.IndexAny(s, "-+"); i >= 0 {
 		pre = s[i+1:]
@@ -76,7 +76,7 @@ func parseSemver(s string) semver {
 		if len(nums) >= 3 {
 			break
 		}
-		// 段里可能有非数字后缀（8.3.1RC1）——取数字前缀。
+		// 세그먼트에는 숫자가 아닌 접미사(8.3.1RC1)가 있을 수 있습니다 — 숫자 접두사를 취합니다.
 		digits := leadingDigits(p)
 		if digits == "" {
 			break
@@ -99,16 +99,16 @@ func parseSemver(s string) semver {
 	}
 	v.Pre = pre
 	v.Valid = true
-	// 预发布/开发后缀 → 解析出来了但不可比（见 semver.Comparable 的说明）。
+	// 프리릴리스/개발 접미사 → 파싱은 되지만 비교 불가(semver.Comparable 설명 참고).
 	v.Comparable = isComparablePre(pre)
 	return v
 }
 
-// isComparablePre 判断预发布标识是否可与稳定版比大小。
+// isComparablePre는 프리릴리스 식별자가 안정 버전과 크기 비교가 가능한지 판단합니다.
 //
-// 规范里的预发布（alpha/beta/rc）**有确定的顺序**（1.0.0-alpha < 1.0.0），
-// 可以比。但开发/构建标识（dev、snapshot、build、rc1、patch1…）没有这种保证——
-// 版本号不稳定，比出来的结论是假的。
+// 사양의 프리릴리스(alpha/beta/rc)는 **확정된 순서**가 있습니다(1.0.0-alpha < 1.0.0),
+// 비교할 수 있음. 그러나 개발/빌드 식별자(dev, snapshot, build, rc1, patch1…)에는 이런 보장이 없음——
+// 버전 번호가 불안정해서 비교 결론은 거짓이다.
 func isComparablePre(pre string) bool {
 	if pre == "" {
 		return true
@@ -119,17 +119,17 @@ func isComparablePre(pre string) bool {
 			return false
 		}
 	}
-	// 规范预发布：alpha / beta / rc（可带数字后缀）。
+	// 규격 사전 릴리스: alpha / beta / rc(숫자 접미사 포함 가능).
 	normalized := strings.TrimRight(p, "0123456789")
 	switch normalized {
 	case "alpha", "beta", "rc", "pre", "preview":
 		return true
 	}
-	// 认不出来的形态 → 不可比（保守）。
+	// 인식할 수 없는 형태 → 비교 불가(보수적).
 	return false
 }
 
-// leadingDigits 取一段开头的连续数字。
+// leadingDigits는 문자열 앞부분의 연속된 숫자를 추출합니다.
 func leadingDigits(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
@@ -139,9 +139,9 @@ func leadingDigits(s string) string {
 	return s
 }
 
-// compareSemver 比较两个版本：-1 / 0 / 1。
+// compareSemver는 두 버전을 비교한다: -1 / 0 / 1.
 //
-// 预发布版本**小于**同号正式版（semver 规范：1.0.0-alpha < 1.0.0）。
+// 프리릴리스 버전은 같은 번호의 정식 버전보다 **작습니다**(semver 규정: 1.0.0-alpha < 1.0.0).
 func compareSemver(a, b semver) int {
 	if a.Major != b.Major {
 		if a.Major < b.Major {
@@ -165,7 +165,7 @@ func compareSemver(a, b semver) int {
 	case a.Pre == "" && b.Pre == "":
 		return 0
 	case a.Pre == "":
-		return 1 // 正式版 > 预发布
+		return 1 // 정식 버전 > 프리릴리스
 	case b.Pre == "":
 		return -1
 	case a.Pre < b.Pre:
@@ -176,10 +176,10 @@ func compareSemver(a, b semver) int {
 	return 0
 }
 
-// String 把版本还原成字符串（用于写进 CPE 区间列）。
+// String은 버전을 문자열로 복원합니다(CPE 범위 컬럼에 기록하는 데 사용).
 //
-// 还原成「补零到三段」的形式（1 → 1.0.0），因为 VersionInRange 的
-// cmpVersions 按段比大小，段数不同不影响结果，但写全三段更便于展示。
+// 「0으로 채워 세 부분으로」 형식으로 복원합니다(1 → 1.0.0). VersionInRange의
+// cmpVersions는 세그먼트별로 크기를 비교하며, 세그먼트 수가 달라도 결과에는 영향이 없지만 세 세그먼트를 모두 쓰면 표시하기 더 편합니다.
 func (v semver) String() string {
 	if !v.Valid {
 		return ""
@@ -191,10 +191,10 @@ func (v semver) String() string {
 	return s
 }
 
-// ParseGhsaRange 解析 GHSA 的版本区间表达式。
+// ParseGhsaRange는 GHSA의 버전 범위 표현식을 파싱합니다.
 //
-// 支持形态：逗号分隔的 AND 条件，每条 `<op> <version>`。
-// 解析不了的条目会被跳过并记在 unknown 里——调用方据此走保守路径。
+// 지원 형태: 쉼표로 구분된 AND 조건, 각 항목은 `<op> <version>`.
+// 파싱할 수 없는 항목은 건너뛰고 unknown에 기록됩니다. 호출자는 이에 따라 보수적 경로를 선택합니다.
 func ParseGhsaRange(expr string) (conds []semverRange, unknown []string) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -210,7 +210,7 @@ func ParseGhsaRange(expr string) (conds []semverRange, unknown []string) {
 			continue
 		}
 		if len(fields) == 1 {
-			// 裸版本号：当作「= 该版本」。
+			// 맨 버전 번호: 「= 해당 버전」으로 간주합니다.
 			if v := parseSemver(fields[0]); v.Valid {
 				conds = append(conds, semverRange{Op: "=", Ver: v, Raw: part})
 				continue
@@ -226,14 +226,14 @@ func ParseGhsaRange(expr string) (conds []semverRange, unknown []string) {
 			continue
 		}
 		verStr := fields[1]
-		// 处理 `<= 2.0` 这种带空格的，也处理 `<=2.0`（已被 Fields 拆开）。
+		// `<= 2.0`처럼 공백이 있는 것도 처리하고, `<=2.0`도 처리합니다(이미 Fields에서 분리됨).
 		v := parseSemver(verStr)
 		if !v.Valid {
 			unknown = append(unknown, part)
 			continue
 		}
 		if !v.Comparable {
-			// 区间端点本身是开发版 → 这条条件没法判，交给调用方走保守路径。
+			// 구간 끝점 자체가 개발 버전 → 이 조건은 판단할 수 없어 호출자가 보수적 경로를 타도록 넘깁니다.
 			unknown = append(unknown, part)
 			continue
 		}
@@ -242,13 +242,13 @@ func ParseGhsaRange(expr string) (conds []semverRange, unknown []string) {
 	return conds, unknown
 }
 
-// GhsaVersionAffected 判断目标版本是否落在 GHSA 给的受影响区间里。
+// GhsaVersionAffected는 대상 버전이 GHSA에서 제공한 영향 범위에 속하는지 판단합니다.
 //
-// 返回值：
-//   - Affected=false：**确定**不在区间内（区间可解析且目标版本可解析）。
-//   - Affected=true：可能受影响——要么确实在区间内，要么**拿不准**
-//     （版本解析不出、区间有不懂的算子、区间为空）。保守方向是「宁可误报」。
-//   - Reason：给人/模型看的判定依据。
+// 반환값:
+//   - Affected=false: **확실히** 범위 내에 없음(범위 및 대상 버전 파싱 가능).
+//   - Affected=true: 영향을 받을 수 있음——실제로 범위 안에 있거나 **확실하지 않음**
+//     (버전 해석 불가, 구간에 알 수 없는 연산자 존재, 구간 비어 있음). 보수적 방향은 「오탐을 감수」.
+//   - Reason: 사람/모델이 보는 판정 근거.
 func GhsaVersionAffected(pkg GhsaPackage, targetVersion string) GhsaAffected {
 	res := GhsaAffected{Package: pkg}
 	target := parseSemver(targetVersion)
@@ -274,7 +274,7 @@ func GhsaVersionAffected(pkg GhsaPackage, targetVersion string) GhsaAffected {
 			"GHSA 범위가 %q입니다——영향을 받을 수 있는 것으로 처리합니다(수동 확인 필요)", targetVersion, pkg.Range)
 		return res
 	}
-	// 区间内所有条件都要满足（AND）。
+	// 범위 내 모든 조건을 충족해야 함(AND).
 	for _, c := range conds {
 		cmp := compareSemver(target, c.Ver)
 		ok := false
@@ -304,14 +304,14 @@ func GhsaVersionAffected(pkg GhsaPackage, targetVersion string) GhsaAffected {
 	return res
 }
 
-// GhsaRangeUndetermined 判断一条 GHSA 条目的版本信息是否「未确认」。
+// GhsaRangeUndetermined는 GHSA 항목의 버전 정보가 「미확인」인지 판단합니다.
 //
-// 两种「未确认」：
-//  1. 根本没有包信息（GHSA 条目没给 affected）——不是包级漏洞（比如是仓库级 advisory）；
-//  2. 有包但区间为空——GHSA 自己也还没定范围。
+// 두 가지 '미확인':
+//  1. 패키지 정보가 전혀 없음(GHSA 항목에 affected가 없음)—패키지 수준 취약점이 아님(예: 저장소 수준 advisory);
+//  2. 패키지는 있지만 범위가 비어 있음—GHSA 자체도 아직 범위를 정하지 못했습니다.
 //
-// 与 NVD 的 VersionRangeUndetermined 是同一件事的两个来源——**任一来源能确定
-// 就算确定**。
+// NVD의 VersionRangeUndetermined와 동일한 사안의 두 출처입니다——**어느 한 출처라도 판별할 수 있으면
+// **확정이라도.
 func GhsaRangeUndetermined(f GhsaFinding) bool {
 	if len(f.Packages) == 0 {
 		return true

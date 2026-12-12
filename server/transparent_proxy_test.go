@@ -1,7 +1,7 @@
 package server
 
-// 透明代理转发的 ProxyAddr 接线测试：开启且就绪时返回本地 SOCKS5；
-// 开启但启动失败时 fail-closed（哨兵），绝不回退直连。
+// 투명 프록시 전달의 ProxyAddr 배선 테스트: 활성화되고 준비되면 로컬 SOCKS5를 반환합니다;
+// 활성화했지만 시작에 실패하면 fail-closed(센티널)로 처리하고, 절대 직접 연결로 폴백하지 않습니다.
 
 import (
 	"encoding/binary"
@@ -12,8 +12,8 @@ import (
 	"github.com/chu0119/pojun/egress"
 )
 
-// startFakeSocks5Upstream 起一个最小假上游：完成 greeting/no-auth + CONNECT
-// 握手并保持连接（不校验目标，只保证 Open 后的链可用）。
+// startFakeSocks5Upstream은 최소한의 가짜 업스트림을 시작합니다: greeting/no-auth + CONNECT 완료
+// 핸드셰이크하고 연결 유지(대상은 검증하지 않고 Open 이후 체인이 사용 가능한지만 보장).
 func startFakeSocks5Upstream(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -73,8 +73,8 @@ func startFakeSocks5Upstream(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-// 透明代理就绪：ProxyAddr 返回本地 SOCKS5 地址（socks5 scheme，兼容
-// Go http.Transport 等消费方）。
+// 투명 프록시 준비됨: ProxyAddr은 로컬 SOCKS5 주소를 반환합니다(socks5 scheme, 호환
+// Go http.Transport 등 소비자).
 func TestProxyAddrTransparentRunning(t *testing.T) {
 	up := startFakeSocks5Upstream(t)
 	tp := egress.NewTransparent(egress.TransparentConfig{
@@ -94,12 +94,12 @@ func TestProxyAddrTransparentRunning(t *testing.T) {
 	}
 }
 
-// 透明代理开启但启动失败：fail-closed 哨兵，绝不直连（身份隐藏优先）。
+// 투명 프록시가 켜졌지만 시작 실패: fail-closed 센티널, 절대 직접 연결하지 않음(신원 숨김 우선).
 func TestProxyAddrTransparentFailClosed(t *testing.T) {
 	tp := egress.NewTransparent(egress.TransparentConfig{
 		Enabled:      true,
 		ListenSocks5: "127.0.0.1:0",
-		Upstream:     "", // 无上游：Open 必败
+		Upstream:     "", // 업스트림 없음: Open은 반드시 실패
 	})
 	if err := tp.Open(); err == nil {
 		t.Fatal("无上游应启动失败")
@@ -111,7 +111,7 @@ func TestProxyAddrTransparentFailClosed(t *testing.T) {
 	}
 }
 
-// 未启用透明代理：行为不变（回退全局代理等原有分支）。
+// 투명 프록시 미사용: 동작 불변(전역 프록시로 폴백하는 등 기존 분기).
 func TestProxyAddrWithoutTransparentUnchanged(t *testing.T) {
 	m := &Manager{globalProxy: "http://10.0.0.1:3128"}
 	if got := m.ProxyAddr(); got != "http://10.0.0.1:3128" {

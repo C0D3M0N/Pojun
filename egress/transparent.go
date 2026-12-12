@@ -1,25 +1,25 @@
 package egress
 
-// 透明代理转发（出站身份隐藏核心）：移植自 ARTEX-CC 的 traffic/socks5.go 与
-// traffic/transparent.go 设计（原仓库代码完整但无调用方），在 Pojun egress
-// 链路上重新实现并接线。
+// 투명 프록시 전달(아웃바운드 신원 숨김 핵심): ARTEX-CC 의 traffic/socks5.go 와
+// traffic/transparent.go 설계(원 저장소 코드는 완전하지만 호출자가 없음), Pojun egress에서
+// 체인 상에서 다시 구현하고 배선한다.
 //
-// 组成（Transparent.Open 依次拉起）：
-//  1. 本地 SOCKS5 服务器（socks5.go）——承接工具代理流量（curl/sqlmap/ALL_PROXY
-//     等），CONNECT 目标域名不在本地解析，原样交给上游链（socks5h 语义）；
-//  2. 透明 TCP REDIRECT 监听（tproxy_*.go，仅 Linux）——iptables 把本机出站
-//     TCP SYN 强塞进来，SO_ORIGINAL_DST 还原原始目标后经链拨出；nmap 半连接
-//     这类裸 socket 不认代理环境变量，只有这一层能截住；
-//  3. DNS 转发器（dnsproxy.go）——53/udp 被 REDIRECT 进来后，查询经链用 TCP
-//     DNS 转发到远端解析服务器，本地解析器泄漏面归零；
-//  4. 上游链（chain.go）——以上三者唯一的出站通道，指向用户代理池入口
-//     （mihomo 本机 mixed-port 或外部 SOCKS5）。
+// 구성(Transparent.Open이 순차적으로 기동):
+//  1. 로컬 SOCKS5 서버(socks5.go) — 도구 프록시 트래픽(curl/sqlmap/ALL_PROXY
+//     등), CONNECT 대상 도메인은 로컬에서 해석하지 않고 원형 그대로 업스트림 체인에 전달(socks5h 의미);
+//  2. 투명 TCP REDIRECT 수신(tproxy_*.go, Linux 전용) — iptables가 로컬 아웃바운드를
+//     TCP SYN이 강제로 들어오면 SO_ORIGINAL_DST로 원래 목적지를 복원한 뒤 체인을 통해 다이얼아웃; nmap 반연결
+//     이런 원시 socket은 프록시 환경 변수를 인식하지 않으므로 이 계층만이 가로챌 수 있습니다;
+//  3. DNS 포워더(dnsproxy.go) — 53/udp가 REDIRECT되어 들어오면 쿼리는 체인을 통해 TCP를 사용
+//     DNS를 원격 리졸버로 전달, 로컬 리졸버 누출 면은 0이 됨;
+//  4. 업스트림 체인(chain.go)—위 세 가지의 유일한 아웃바운드 채널로, 사용자 에이전트 풀 진입점을 가리킵니다
+//     (mihomo 로컬 mixed-port 또는 외부 SOCKS5).
 //
-// 平台兼容：透明 TCP 与 iptables 仅 Linux（tproxySupported）；Windows/macOS
-// 自动退化为「SOCKS5 + DNS 转发」模式——HTTP 类与支持 SOCKS5 的工具仍走链，
-// 但裸 socket 无法强制拦截（文档有说明）。开启失败 fail-closed：调用方
-// （server.Manager.ProxyAddr）在 Running()=false 时注入哨兵代理让请求失败，
-// 绝不回退直连。
+// 플랫폼 호환성: 투명 TCP 및 iptables는 Linux 전용(tproxySupported); Windows/macOS
+// 자동으로 「SOCKS5 + DNS 포워딩」 모드로 퇴화합니다—HTTP 계열과 SOCKS5 지원 도구는 여전히 체인을 타고,
+// 하지만 원시 socket은 강제로 가로챌 수 없음(문서에 설명됨). 활성화 실패 시 fail-closed: 호출자
+// (server.Manager.ProxyAddr)는 Running()=false일 때 센티널 프록시를 주입해 요청을 실패시킵니다,
+// 절대 직접 연결로 폴백하지 않습니다.
 
 import (
 	"errors"
@@ -33,32 +33,32 @@ import (
 	"time"
 )
 
-// TransparentConfig 是透明代理转发的完整配置（对应 config.json 的
-// egress.transparent 段；字段语义见 config.example.json 内注释）。
+// TransparentConfig는 투명 프록시 포워딩의 전체 설정입니다(config.json의
+// egress.transparent 섹션; 필드 의미는 config.example.json 내 주석 참조).
 type TransparentConfig struct {
-	// Enabled 由 server 侧读取 config.json 时使用；egress 包内 Open 即启用。
+	// Enabled는 server 측에서 config.json을 읽을 때 사용되며; egress 패키지 내 Open이면 활성화됩니다.
 	Enabled bool
-	// ListenSocks5 本地 SOCKS5 监听（默认 127.0.0.1:1080）。
+	// ListenSocks5 로컬 SOCKS5 수신(기본 127.0.0.1:1080).
 	ListenSocks5 string
-	// ListenTCP 透明 TCP REDIRECT 监听（默认 127.0.0.1:1081，仅 Linux）。
+	// ListenTCP 투명 TCP REDIRECT 리스닝(기본 127.0.0.1:1081, Linux 전용).
 	ListenTCP string
-	// ListenDNS DNS 转发 UDP 监听（默认 127.0.0.1:1053）。
+	// ListenDNS DNS 포워딩 UDP 리스너(기본 127.0.0.1:1053).
 	ListenDNS string
-	// Upstream 上游代理链入口：socks5://[user:pass@]host:port（mihomo
-	// mixed-port 或外部 socks5）。空值 → Open 失败（fail-closed）。
+	// Upstream 업스트림 프록시 체인 진입점: socks5://[user:pass@]host:port (mihomo
+	// mixed-port 또는 외부 socks5). 빈 값 → Open 실패(fail-closed).
 	Upstream string
-	// RemoteDNS 远端 DNS 服务器 host:port（默认 1.1.1.1:53，可填域名）。
+	// RemoteDNS 원격 DNS 서버 host:port(기본값 1.1.1.1:53, 도메인 입력 가능).
 	RemoteDNS string
-	// NetNS 可选：iptables 规则应用到的网络命名空间（Linux，空=本机）。
+	// NetNS 선택 사항: iptables 규칙이 적용될 네트워크 네임스페이스(Linux, 비어 있음=로컬).
 	NetNS string
-	// ApplyIPTables 是否由平台自动挂载/清理 REDIRECT 规则（默认关；关闭时
-	// 启动日志会打印等效规则供手工执行）。仅 Linux 生效。
+	// ApplyIPTables가 플랫폼에서 REDIRECT 규칙을 자동으로 마운트/정리하는지 여부(기본값 꺼짐; 꺼져 있을 때
+	// 시작 로그가 수동 실행용 등가 규칙을 출력한다). Linux에서만 적용된다.
 	ApplyIPTables bool
-	// ExcludeCIDRs REDIRECT 豁免网段（默认含回环与 RFC1918 私网，见 withDefaults）。
+	// ExcludeCIDRs REDIRECT 예외 대역(기본값에 루프백 및 RFC1918 사설망 포함, withDefaults 참조).
 	ExcludeCIDRs []string
-	// MaxConcurrent 各监听器的并发上限（默认 64）。
+	// MaxConcurrent 각 리스너의 동시성 상한(기본값 64).
 	MaxConcurrent int
-	// HandshakeTimeout / DialTimeout / IdleTimeout / DNSTimeout（默认 10s/30s/2m/10s）。
+	// HandshakeTimeout / DialTimeout / IdleTimeout / DNSTimeout(기본값 10s/30s/2m/10s).
 	HandshakeTimeout time.Duration
 	DialTimeout      time.Duration
 	IdleTimeout      time.Duration
@@ -94,15 +94,15 @@ func (c TransparentConfig) withDefaults() TransparentConfig {
 		c.DNSTimeout = defaultDNSTimeout
 	}
 	if c.ExcludeCIDRs == nil {
-		// 默认豁免回环与 RFC1918 私网：内网目标（典型授权测试对象）不被强截，
-		// 公网目标全量走链。需要全量强截时显式配置 exclude_cidrs: []。
+		// 기본적으로 루프백과 RFC1918 사설망은 면제: 내부망 대상(대표적인 승인 테스트 대상)은 강제로 가로채지 않으며,
+		// 공인망 대상은 전부 체인 경유. 전체 강제 차단이 필요하면 exclude_cidrs: []를 명시 설정.
 		c.ExcludeCIDRs = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
 	}
 	return c
 }
 
-// Transparent 是透明代理转发的运行时句柄。Open 之后各监听器并行服务，
-// Close 反序回收（含 iptables 规则清理，best-effort）。
+// Transparent는 투명 프록시 전달의 런타임 핸들입니다. Open 이후 각 리스너는 병렬로 서비스하며,
+// Close 역순 회수(iptables 규칙 정리 포함, best-effort).
 type Transparent struct {
 	cfg   TransparentConfig
 	chain *upstreamChain
@@ -111,17 +111,17 @@ type Transparent struct {
 	dns   *dnsForwarder
 
 	mu      sync.Mutex
-	lastErr error // Open 失败原因（fail-closed 状态展示用）
+	lastErr error // Open 실패 원인(fail-closed 상태 표시용)
 }
 
-// NewTransparent 构造句柄（不监听任何端口；Open 才生效）。
+// NewTransparent는 핸들을 생성합니다(어떤 포트도 리슨하지 않으며, Open에서만 유효합니다).
 func NewTransparent(cfg TransparentConfig) *Transparent {
 	return &Transparent{cfg: cfg.withDefaults()}
 }
 
-// Open 解析上游并依次拉起 SOCKS5、透明 TCP（Linux）、DNS 转发器；
-// ApplyIPTables 时（仅 Linux）挂载 REDIRECT 规则。任一步失败即回滚已启动的
-// 监听器并记录错误——调用方须 fail-closed。
+// Open은 업스트림을 파싱하고 SOCKS5, 투명 TCP(Linux), DNS 포워더를 순서대로 기동합니다;
+// ApplyIPTables 시(Linux만) REDIRECT 규칙을 마운트합니다. 어느 단계든 실패하면 이미 시작된 것을 롤백합니다
+// 리스너 및 오류 기록—호출자는 fail-closed여야 한다.
 func (t *Transparent) Open() error {
 	if t == nil {
 		return errors.New("투명 프록시 핸들이 비어 있습니다")
@@ -205,7 +205,7 @@ func (t *Transparent) Open() error {
 	return nil
 }
 
-// Close 停止全部监听器并清理 iptables 规则（best-effort，可重复调用）。
+// Close는 모든 리스너를 중지하고 iptables 규칙을 정리합니다(best-effort, 반복 호출 가능).
 func (t *Transparent) Close() error {
 	if t == nil {
 		return nil
@@ -242,7 +242,7 @@ func (t *Transparent) closeLocked() error {
 	return firstErr
 }
 
-// Running 报告是否启动成功且在服务（false 时调用方必须 fail-closed）。
+// Running은 시작에 성공해 서비스 중인지 보고합니다(false이면 호출자는 반드시 fail-closed해야 합니다).
 func (t *Transparent) Running() bool {
 	if t == nil {
 		return false
@@ -252,7 +252,7 @@ func (t *Transparent) Running() bool {
 	return t.socks != nil && t.lastErr == nil
 }
 
-// LastError 返回 Open 失败原因（nil = 正常）。
+// LastError는 Open 실패 원인을 반환합니다(nil = 정상).
 func (t *Transparent) LastError() error {
 	if t == nil {
 		return nil
@@ -262,7 +262,7 @@ func (t *Transparent) LastError() error {
 	return t.lastErr
 }
 
-// Socks5Addr 返回本地 SOCKS5 监听地址（如 127.0.0.1:1080；未启动返回空）。
+// Socks5Addr는 로컬 SOCKS5 수신 주소를 반환합니다(예: 127.0.0.1:1080; 시작되지 않으면 빈 값 반환).
 func (t *Transparent) Socks5Addr() string {
 	if t == nil {
 		return ""
@@ -275,9 +275,9 @@ func (t *Transparent) Socks5Addr() string {
 	return t.socks.addr()
 }
 
-// Socks5URL 返回可直接注入 ALL_PROXY / EGRESS_PROXY 的本地 SOCKS5 地址。
-// 本地 SOCKS5 服务器本身即 socks5h 语义（域名远端解析），scheme 用 socks5
-// 以兼容 Go http.Transport 等只认 socks5 的消费方。
+// Socks5URL은 ALL_PROXY / EGRESS_PROXY에 바로 주입할 수 있는 로컬 SOCKS5 주소를 반환합니다.
+// 로컬 SOCKS5 서버 자체가 socks5h 의미(도메인 원격 해석), scheme은 socks5 사용
+// Go http.Transport 등 socks5만 인식하는 소비자와 호환되도록 합니다.
 func (t *Transparent) Socks5URL() string {
 	if a := t.Socks5Addr(); a != "" {
 		return "socks5://" + a
@@ -285,9 +285,9 @@ func (t *Transparent) Socks5URL() string {
 	return ""
 }
 
-// loopGuard 生成透明 TCP 的防自环判定：还原出的原始目标若指向三个监听端口
-// 或上游自身（iptables 豁免漏配时），一律丢弃——否则拨号会重新撞进 REDIRECT
-// 形成环。上游为域名时在构建期解析一次（仅元数据用途，不参与目标流量）。
+// loopGuard는 투명 TCP의 자체 루프 방지 판정을 생성합니다: 복원된 원래 대상이 세 개의 리스닝 포트를 가리키면
+// 또는 업스트림 자체(iptables 예외 설정 누락 시)인 경우 모두 폐기합니다. 그렇지 않으면 다이얼이 다시 REDIRECT로 들어갑니다
+// 순환을 형성한다. 업스트림이 도메인일 때 빌드 시 한 번 해석한다(메타데이터 용도로만 사용하며 대상 트래픽에는 관여하지 않음).
 func (t *Transparent) loopGuard() func(ip net.IP, port int) bool {
 	drop := map[string]bool{}
 	add := func(addr string) {
@@ -328,8 +328,8 @@ func tcpAddr(s *tcpRedirectServer) string {
 	return s.addr()
 }
 
-// upstreamHostPort 从上游配置提取 host:port（socks5://user:pass@host:port →
-// host:port；关键字如 "mihomo" 原样返回，由调用方决定是否可解析）。
+// upstreamHostPort는 업스트림 구성에서 host:port를 추출합니다(socks5://user:pass@host:port →
+// host:port; "mihomo" 같은 키워드는 그대로 반환되며, 호출자가 해석 가능 여부를 결정합니다).
 func upstreamHostPort(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if u, err := url.Parse(raw); err == nil && u.Host != "" {

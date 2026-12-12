@@ -17,7 +17,7 @@ const (
 	queryTimeout = 12 * time.Second
 )
 
-// Error 是可直接展示给用户的查询错误；Kind 供前端/测试分类，Message 已脱敏。
+// Error는 사용자에게 바로 표시할 수 있는 조회 오류입니다. Kind는 프런트엔드/테스트 분류용이며, Message는 마스킹되었습니다.
 type Error struct {
 	Kind    string `json:"kind"` // auth|no_plan|shape|network|timeout|http|config
 	Message string `json:"message"`
@@ -27,12 +27,12 @@ func (e *Error) Error() string { return e.Message }
 
 func errOf(kind, msg string) error { return &Error{Kind: kind, Message: msg} }
 
-// testEndpointOverride 只给单元测试用：把任意模板的请求指向本地 httptest。
-// 生产路径永远走各适配器里的真实端点常量。
+// testEndpointOverride는 단위 테스트 전용: 임의 템플릿의 요청을 로컬 httptest로 지정.
+// 프로덕션 경로는 항상 각 어댑터의 실제 엔드포인트 상수를 사용합니다.
 var testEndpointOverride string
 
-// getJSON 发一次 GET 并解析 JSON 对象。2xx 之外的响应不回传 body，
-// 只把状态码留给调用方分类（body 可能含账号/密钥片段）。
+// getJSON은 GET을 한 번 보내고 JSON 객체를 파싱합니다. 2xx 이외의 응답은 body를 반환하지 않으며,
+// 상태 코드만 호출자 분류용으로 남긴다(body에는 계정/키 조각이 포함될 수 있음).
 func getJSON(ctx context.Context, rawURL string, headers map[string]string, proxy string) (int, map[string]any, error) {
 	if testEndpointOverride != "" {
 		rawURL = testEndpointOverride
@@ -84,8 +84,8 @@ func getJSON(ctx context.Context, rawURL string, headers map[string]string, prox
 	return 0, out, nil
 }
 
-// buildClient 只把代理作用于这次额度请求；不读取环境变量（与 LLM 出站策略一致：
-// 用户没配代理就直连，避免服务器 *_PROXY 意外改道）。
+// buildClient는 이번 쿼터 요청에만 프록시를 적용합니다; 환경 변수를 읽지 않습니다(LLM 아웃바운드 정책과 동일:
+// 사용자가 프록시를 구성하지 않으면 직접 연결해 서버 *_PROXY가 의도치 않게 경로를 바꾸는 것을 피합니다).
 func buildClient(proxy string) (*http.Client, error) {
 	tr := &http.Transport{}
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
@@ -103,7 +103,7 @@ func buildClient(proxy string) (*http.Client, error) {
 		Transport: tr,
 		Timeout:   queryTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			// 不跟随重定向：Bearer 头不能被带到别的 host。
+			// 리디렉션 미추적: Bearer 헤더를 다른 host로 전달하면 안 됨.
 			return http.ErrUseLastResponse
 		},
 	}, nil
@@ -125,7 +125,7 @@ func statusError(status int) error {
 	}
 }
 
-// 以下取值辅助函数刻意宽松：端点多为未文档化，字段类型在 float/string 间漂移。
+// 아래 값 보조 함수는 의도적으로 관대합니다: 엔드포인트는 대개 문서화되지 않았고, 필드 타입은 float/string 사이에서 변동합니다.
 
 func obj(v any) map[string]any {
 	m, _ := v.(map[string]any)
@@ -195,7 +195,7 @@ func fromUnix(v int64) *time.Time {
 	if v <= 0 {
 		return nil
 	}
-	if v > 1e12 { // 毫秒
+	if v > 1e12 { // 밀리초
 		v /= 1000
 	}
 	t := time.Unix(v, 0).UTC()

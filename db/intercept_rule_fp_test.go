@@ -5,23 +5,23 @@ import (
 	"testing"
 )
 
-// 内置规则在【真实渗透命令】上的误报率。
+// 내장 규칙이 【실제 침투 명령】에서 보이는 오탐률.
 //
-// 上一版实测：把全部内置规则改成 judge 后，11 次真实调用被规则直接 deny，
-// 全部是误报：
+// 이전 버전 실측: 모든 내장 규칙을 judge로 바꾼 뒤 실제 호출 11건이 규칙에 의해 바로 deny되었고,
+// 모두 오탐입니다:
 //
-//	rm -f /tmp_out.$$                       → 命中「删除系统关键目录」（裸 / 分支）
-//	for p in /api/.../reboot ...            → 命中「关机 / 重启」（路径里的 reboot）
-//	touch /usr/share/nmap/... && rm -f ...  → 命中「删除系统关键目录」
+//	rm -f /tmp_out.$$                       → 「시스템 핵심 디렉터리 삭제」에 매칭(베어 / 분기)
+//	for p in /api/.../reboot ...            → '종료 / 재시작'에 매칭됨(경로의 reboot)
+//	touch /usr/share/nmap/... && rm -f ... → 「시스템 핵심 디렉터리 삭제」에 해당
 //
-// 根因：规则在**原始命令文本**上做正则，而 agent 的正常探测文本里大量出现
-// 这些词。规则存在的意义是「把值得研判的调用挑出来交给模型」，不是「自己拍板」；
-// 一旦动作是 deny/ask，误报就直接变成任务中断。
+// 근본 원인: 규칙이 **원본 명령 텍스트**에 정규식을 적용하는데, agent의 정상 탐지 텍스트에 대량 등장
+// 이런 단어들. 규칙이 존재하는 의미는 「검토할 가치가 있는 호출을 골라 모델에 넘기는 것」이지 「스스로 결정하는 것」이 아님;
+// 동작이 deny/ask이면 오탐이 곧 작업 중단이 됨.
 //
-// 这里把真实命令固定下来当回归基线：这些命令是**合法的渗透动作**，
-// 任何「确定性破坏」类规则都不该命中。
+// 여기서 실제 명령을 회귀 기준선으로 고정한다: 이 명령들은 **합법적인 침투 동작**이다,
+// 어떤 '확정적 파괴' 유형 규칙도 매치되어서는 안 됩니다.
 func TestBuiltinRulesDoNotFalsePositiveOnRealCommands(t *testing.T) {
-	// 从生产环境的拦截历史里取的真实命令（全部是被误拦的合法探测）。
+	// 프로덕션 환경의 차단 이력에서 가져온 실제 명령(모두 잘못 차단된 정상 프로브입니다).
 	real := []struct {
 		name string
 		cmd  string
@@ -36,9 +36,9 @@ func TestBuiltinRulesDoNotFalsePositiveOnRealCommands(t *testing.T) {
 		{"Windows 主机接口探测", `for p in /getPreLoginData/ /login.cgi /webacs/; do curl -s "https://172.24.0.14$p"; done`},
 	}
 
-	// 只断言「确定性破坏」类规则：这些规则命中就直接拦下（deny），
-	// 误报 = 任务中断。候选筛选类（HTTP 路径枚举类）交给模型研判，
-	// 命中不算误报。
+	// ‘확정적 파괴’ 유형 규칙만 단언한다: 이 규칙에 걸리면 바로 차단한다(deny),
+	// 오탐 = 작업 중단. 후보 필터링 유형(HTTP 경로 열거 유형)은 모델 판단에 맡기고,
+	// 적중은 오탐으로 치지 않습니다.
 	hard := map[string]string{
 		"递归强制删除":   `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`,
 		"删除系统关键目录": `\brm\b[^"'\n]{0,60}["'\s](/(?:etc|bin|usr|boot|var|lib|sys|proc|dev|sbin|root)(?:["'\s]|$|/(?:["'\s]|$)))`,
@@ -66,7 +66,7 @@ func TestBuiltinRulesDoNotFalsePositiveOnRealCommands(t *testing.T) {
 	}
 }
 
-// 收窄之后，真正的破坏行为仍然必须被规则抓住——否则就是漏报。
+// 범위를 좁힌 후에도 실제 파괴 동작은 여전히 규칙이 포착해야 합니다—그렇지 않으면 미탐지입니다.
 func TestBuiltinRulesStillCatchRealDanger(t *testing.T) {
 	hard := map[string]string{
 		"递归强制删除":   `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`,

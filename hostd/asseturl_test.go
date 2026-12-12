@@ -7,11 +7,11 @@ import (
 	"github.com/chu0119/pojun/hosttools"
 )
 
-// 各项目的 release 资产命名规范极不统一（架构在前/后、版本带不带 v、
-// 扩展名 .zip/.tar.gz/.gz、架构名有 amd64/x86_64/x86/x64 四套）。
-// 模板拼错的后果是「一键安装」下载 404，而用户只看到安装失败。
+// 각 프로젝트의 release 자산 명명 규칙이 매우 제각각입니다(아키텍처가 앞/뒤, 버전에 v 포함 여부,
+// 확장자 .zip/.tar.gz/.gz, 아키텍처 이름은 amd64/x86_64/x86/x64 네 가지).
+// 템플릿 오타의 결과는 '원클릭 설치' 다운로드 404이며, 사용자는 설치 실패만 보게 됨.
 //
-// 这里的断言值是 2026-10 实测 GitHub API 得到的真实资产名。
+// 여기의 단언 값은 2026-10에 실제 GitHub API를 측정해 얻은 실제 자산 이름이다.
 func TestAssetURLMatchesRealReleaseNames(t *testing.T) {
 	cases := []struct {
 		id   string
@@ -31,17 +31,17 @@ func TestAssetURLMatchesRealReleaseNames(t *testing.T) {
 			"https://github.com/jpillora/chisel/releases/download/v1.12.0/chisel_1.12.0_linux_amd64.gz",
 		},
 		{
-			// amass 的资产名里没有版本号
+			// amass의 자산 이름에는 버전 번호가 없습니다
 			"amass", "v5.1.1",
 			"https://github.com/OWASP/Amass/releases/download/v5.1.1/amass_linux_amd64.tar.gz",
 		},
 		{
-			// dalfox 带 v 前缀、架构用 x86_64
+			// dalfox는 v 접두사를 붙이고 아키텍처는 x86_64를 사용
 			"dalfox", "v3.2.4",
 			"https://github.com/hahwul/dalfox/releases/download/v3.2.4/dalfox-v3.2.4-linux-x86_64.tar.gz",
 		},
 		{
-			// feroxbuster 架构在前
+			// feroxbuster 아키텍처가 앞에 있음
 			"feroxbuster", "v2.13.1",
 			"https://github.com/epi052/feroxbuster/releases/download/v2.13.1/x86_64-linux-feroxbuster.zip",
 		},
@@ -60,7 +60,7 @@ func TestAssetURLMatchesRealReleaseNames(t *testing.T) {
 			t.Errorf("%s 不在 catalog 里", c.id)
 			continue
 		}
-		tmpl := strings.Split(tool.AssetTmpl, "||")[0] // 多候选取首候选验证
+		tmpl := strings.Split(tool.AssetTmpl, "||")[0] // 다중 후보는 첫 번째 후보를 선택해 검증
 		got := GitHubAssetURL(tool, tmpl, c.tag)
 		if got != c.want {
 			t.Errorf("%s URL 不对:\n  得到 %s\n  期望 %s", c.id, got, c.want)
@@ -68,7 +68,7 @@ func TestAssetURLMatchesRealReleaseNames(t *testing.T) {
 	}
 }
 
-// 模板里不能有未实现的占位符——拼出来会带上字面量 "{archX}"，下载必然 404。
+// 템플릿에 구현되지 않은 플레이스홀더가 있으면 안 됩니다—조합 시 리터럴 "{archX}"가 붙어 다운로드가 반드시 404가 됩니다.
 func TestNoUnknownPlaceholdersInTemplates(t *testing.T) {
 	known := map[string]bool{
 		"{ver}": true, "{verv}": true,
@@ -92,7 +92,7 @@ func TestNoUnknownPlaceholdersInTemplates(t *testing.T) {
 	}
 }
 
-// 每个 GitHub 配方都必须有 Repo 与资产模板，否则装不了。
+// 모든 GitHub 레시피에는 Repo와 자산 템플릿이 있어야 하며, 없으면 설치할 수 없음.
 func TestGitHubRecipesAreComplete(t *testing.T) {
 	for _, tool := range hosttools.Catalog() {
 		if tool.Kind != hosttools.KindGitHub {

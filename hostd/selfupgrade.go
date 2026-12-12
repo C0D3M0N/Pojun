@@ -10,13 +10,13 @@ import (
 	"github.com/chu0119/pojun/selfupdate"
 )
 
-// ValidVersionTag 报告 tag 是否是允许的版本号形态。校验实现放在 selfupdate，
-// 与「按版本号取 Release」的逻辑待在一起，避免两处规则漂移。
+// ValidVersionTag는 tag가 허용된 버전 번호 형식인지 보고합니다. 검증 구현은 selfupdate에 두며,
+// 「버전 번호로 Release 가져오기」 로직과 함께 두어 두 곳의 규칙이 달라지는 것을 방지합니다.
 func ValidVersionTag(tag string) bool { return selfupdate.ValidVersionTag(tag) }
 
-// sanitizeMirrors 收口主程序递来的镜像前缀清单：仅 https 前缀、去空白、去重、
-// 上限 5 个。镜像只影响下载路径（内容仍由官方 SHA256SUMS 兜底），这里防的是
-// 形态滥用而不是内容篡改。
+// sanitizeMirrors는 메인 프로그램이 넘긴 미러 접두사 목록을 정리: https 접두사만, 공백 제거, 중복 제거,
+// 상한 5개. 미러는 다운로드 경로에만 영향을 주며(내용은 여전히 공식 SHA256SUMS가 보증), 여기서 방지하는 것은
+// 형태 악용이며 내용 변조가 아닙니다.
 func sanitizeMirrors(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))
@@ -37,15 +37,15 @@ func sanitizeMirrors(in []string) []string {
 	return out
 }
 
-// UpgradeSelf 把助手自己换装到指定 Release 版本。
+// UpgradeSelf는 어시스턴트 자신을 지정된 Release 버전으로 교체 설치한다.
 //
-// 为什么必须由助手自己做：它装在 root 拥有的 /usr/local/bin，而主服务受
-// ProtectSystem=strict 限制写不进去。
+// 왜 도우미가 직접 해야 하는가: 도우미는 root가 소유한 /usr/local/bin에 설치되어 있고, 메인 서비스는
+// ProtectSystem=strict 제한으로 인해 쓸 수 없음.
 //
-// 为什么是「自己下载」而不是「接收主服务递来的文件」：主服务只以运行业务用户的
-// 权限跑，一旦它被攻破，让助手安装它指定的任意二进制就等于把 root 执行权交出去。
-// 这里坚持自己从官方 Release 拉包、自己按 SHA256SUMS 校验、自己冒烟测试，
-// 主服务能影响的只有「装哪个已发布版本」，影响不到「装什么内容」。
+// 왜 '직접 다운로드'이며 '메인 서비스가 건네는 파일 수신'이 아닌가: 메인 서비스는 오직 비즈니스 사용자를 실행하는
+// 권한으로 실행되며, 한 번 뚫리면 어시스턴트가 지정한 임의의 바이너리를 설치하게 하는 것은 root 실행 권한을 넘기는 것과 같습니다.
+// 여기서는 직접 공식 Release에서 패키지를 받고, 직접 SHA256SUMS로 검증하고, 직접 스모크 테스트하며,
+// 주 서비스가 영향을 줄 수 있는 것은 「어떤 배포된 버전을 설치할지」뿐이며, 「무엇을 설치할지」에는 영향을 줄 수 없습니다.
 func (s *Server) UpgradeSelf(ctx context.Context, tag, proxy string, mirrors []string) error {
 	tag = strings.TrimSpace(tag)
 	if !ValidVersionTag(tag) {
@@ -64,9 +64,9 @@ func (s *Server) UpgradeSelf(ctx context.Context, tag, proxy string, mirrors []s
 	if err != nil {
 		return err
 	}
-	// zip 与临时二进制都落在目标目录：跨文件系统 rename 会失败，
-	// 而 /tmp 常常是独立挂载点。mirrors 只影响下载路径，内容仍由官方
-	// SHA256SUMS 兜底。
+	// zip 과 임시 바이너리 모두 대상 디렉터리에 위치합니다: 파일 시스템 간 rename 은 실패하므로,
+	// /tmp는 흔히 독립 마운트 지점이다. mirrors는 다운로드 경로에만 영향을 주며, 내용은 여전히 공식에서 제공된다.
+	// SHA256SUMS 최후 수단.
 	zipPath, err := selfupdate.FetchVerifiedZip(ctx, c, rel, mirrors, dir, nil)
 	if err != nil {
 		return err

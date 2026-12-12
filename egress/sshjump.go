@@ -1,12 +1,12 @@
 package egress
 
-// SSH 跳板（v0.7.1）：用一台已授权的主机做 SOCKS5 出口。
+// SSH 점프 호스트(v0.7.1): 이미 승인된 호스트 한 대를 SOCKS5 출구로 사용합니다.
 //
-// 做法：x/crypto/ssh 连上跳板机 → 本地监听 127.0.0.1:随机端口 → 实现最小
-// SOCKS5 服务 → 每个 CONNECT 经 ssh.Client.Dial 转发。这样扫描器/worker 只要把
-// 代理指向 127.0.0.1:port，流量就从跳板机出去，不需要在跳板上装任何东西。
+// 방법: x/crypto/ssh로 점프 호스트에 연결 → 127.0.0.1:임의 포트 로컬 수신 → 최소 구현
+// SOCKS5 서비스 → 각 CONNECT는 ssh.Client.Dial을 통해 전달된다. 이렇게 하면 스캐너/worker는 그저
+// 프록시가 127.0.0.1:port를 가리키면 트래픽이 점프 호스트를 통해 나가며, 점프 호스트에 아무것도 설치할 필요가 없습니다.
 //
-// 边界：只接受显式配置的跳板；不保存明文密钥（密钥在凭据保险库）；监听仅回环。
+// 경계: 명시적으로 구성된 점프 호스트만 허용; 평문 키 저장 안 함(키는 자격 증명 보관소에 있음); 리스닝은 루프백 전용.
 
 import (
 	"context"
@@ -52,7 +52,7 @@ type Auth struct {
 	PrivateKey string
 }
 
-// Start 建立 SSH 连接并在本地起 SOCKS5；返回本地代理地址（socks5://127.0.0.1:port）。
+// Start는 SSH 연결을 수립하고 로컬에서 SOCKS5를 시작; 로컬 프록시 주소(socks5://127.0.0.1:port)를 반환.
 func (m *Manager) Start(ctx context.Context, p Provider, a Auth) (string, error) {
 	if p.Host == "" || p.Port <= 0 || p.User == "" {
 		return "", errors.New("점프 호스트 host/port/user 필수")
@@ -74,7 +74,7 @@ func (m *Manager) Start(ctx context.Context, p Provider, a Auth) (string, error)
 	cfg := &ssh.ClientConfig{
 		User:            p.User,
 		Auth:            methods,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // 跳板由用户显式配置；后续可加指纹固定
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // 점프 호스트는 사용자가 명시적으로 구성하며, 추후 지문 고정을 추가할 수 있다
 		Timeout:         10 * time.Second,
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -140,7 +140,7 @@ func (m *Manager) serve(ln net.Listener, client *ssh.Client) {
 	}
 }
 
-// handleSOCKS 是最小 SOCKS5（无认证、CONNECT、IPv4/域名/IPv6）。
+// handleSOCKS는 최소 SOCKS5입니다(인증 없음, CONNECT, IPv4/도메인/IPv6).
 func handleSOCKS(c net.Conn, dial func(network, addr string) (net.Conn, error)) {
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))

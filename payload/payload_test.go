@@ -102,7 +102,7 @@ func TestScanFlagsPlatformMarkersAndKeys(t *testing.T) {
 	}
 }
 
-// 回归（v0.10.1）：编码链必须同时扫明文，否则 base64/hex 会把平台标识与私钥藏过去。
+// 회귀(v0.10.1): 인코딩 체인은 반드시 평문도 함께 스캔해야 합니다. 그렇지 않으면 base64/hex가 플랫폼 식별자와 개인 키를 숨겨 넘깁니다.
 func TestEncodedPayloadStillScansPlaintext(t *testing.T) {
 	for _, enc := range []string{"base64", "hex"} {
 		res, err := Build(BuildInput{Template: "sh-exec",
@@ -126,7 +126,7 @@ func TestEncodedPayloadStillScansPlaintext(t *testing.T) {
 	}
 }
 
-// 扫描接口必须解开一层 base64/hex 再扫：A6 实测 base64("pojun") 曾被判 clean。
+// 스캔 인터페이스는 base64/hex를 한 겹 풀어낸 뒤 스캔해야 합니다: A6 실측에서 base64("pojun")이 clean으로 판정된 적이 있습니다.
 func TestScanDecodesEncodedPlatformMarker(t *testing.T) {
 	for _, src := range []string{
 		base64.StdEncoding.EncodeToString([]byte("pojun")),

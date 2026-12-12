@@ -162,8 +162,8 @@ func TestPassResetsCounters(t *testing.T) {
 	}
 }
 
-// 审计 F6：中流失败（部分输出已交付、无法转移）也要计入熔断记账——
-// 硬失败（401）中流出现时应立即 trip，而不是因为错过了转移窗口就免记账。
+// 감사 F6: 중간 스트림 실패(일부 출력이 이미 전달되어 전환할 수 없음)도 서킷 브레이커 집계에 포함해야 합니다—
+// 하드 실패（401）중간 스트림에서 발생하면 즉시 trip 해야 하며, 전환 창을 놓쳤다는 이유로 기록을 면제해서는 안 된다.
 func TestMidStreamFailureCountsTowardBreaker(t *testing.T) {
 	mid := &fakeProv{name: "mid", events: [][]llm.StreamEvent{
 		{{Type: llm.SETextDelta, Text: "partial"}},
@@ -184,9 +184,9 @@ func TestMidStreamFailureCountsTowardBreaker(t *testing.T) {
 	}
 }
 
-// 审计 F5：非转移失败（400 确定性 4xx / ctx 取消）不清零累计失败计数。
+// 감사 F5: 비전이 실패(400 확정적 4xx / ctx 취소)는 누적 실패 횟수를 0으로 초기화하지 않습니다.
 func TestCompleteNonFailoverKeepsFailCount(t *testing.T) {
-	bad := failProv("bad", 400) // 400 不转移
+	bad := failProv("bad", 400) // 400은 전환하지 않음
 	reg := NewRegistry(nil, nil)
 	reg.Restore(1, State{Fails: 2})
 	p := New([]*Member{member(1, "bad", 10, bad)}, reg)

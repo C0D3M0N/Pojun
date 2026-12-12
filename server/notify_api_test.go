@@ -17,43 +17,43 @@ import (
 	"github.com/chu0119/pojun/notify"
 )
 
-// 本文件覆盖推送功能的端到端行为：漏洞落库 → 事件 → 分派 → 真发 HTTP。
+// 이 문서는 푸시 기능의 엔드투엔드 동작을 다룸: 취약점 저장 → 이벤트 → 분배 → 실제 HTTP 발송.
 //
-// 一个安全上的注意点：这些用例**不调用全局的 Notifier.step()**，只对自己创建的
-// 渠道调用 stepRealtime/stepDigest。原因是 step() 会遍历库里所有启用渠道——
-// 在一个已配好真实钉钉/企微机器人的开发库上跑测试，全局 step 会把测试期间
-// 产生的漏洞真推到那些群里。逐渠道调用把影响面严格限制在测试自造的假接收端上。
+// 보안상 주의점 하나: 이 테스트 케이스들은 **전역 Notifier.step()를 호출하지 않고**, 자신이 생성한
+// 채널 호출 stepRealtime/stepDigest. 이유는 step()가 DB의 모든 활성 채널을 순회하기 때문——
+// 실제 DingTalk/WeCom 봇이 설정된 개발 DB에서 테스트를 실행하면 전역 step이 테스트 기간에
+// 생성된 취약점을 실제로 해당 그룹들에 푸시한다. 채널별 호출로 영향 범위를 테스트에서 자체 제작한 가짜 수신단으로 엄격히 제한한다.
 //
-// 清理：用例结束时删掉本用例产生的事件（级联删投递）与渠道，不给真实渠道留积压。
+// 정리: 테스트 케이스 종료 시 해당 케이스에서 생성된 이벤트(전달은 연쇄 삭제)와 채널을 삭제하여 실제 채널에 적체가 남지 않도록 합니다.
 //
-// 断言口径：stepRealtime/stepDigest 不返回值、内部记日志，因此这里断言的是
-// **可观测的外部行为**（假接收端收到了什么、投递行落到什么状态），而不是函数的
-// 返回值——这比对返回值打桩更接近真实调用路径。
+// 단언 기준: stepRealtime/stepDigest 는 값을 반환하지 않고 내부에 로그를 기록하므로, 여기서 단언하는 것은
+// **관찰 가능한 외부 동작**(가짜 수신 측이 무엇을 받았는지, 전달 행이 어떤 상태가 되었는지)이지, 함수의
+// 반환값——이는 반환값을 스텁 처리하는 것보다 실제 호출 경로에 더 가깝습니다.
 
-// notifyFixture 是本文件用例的公共装置。
+// notifyFixture는 이 파일 테스트 케이스의 공용 픽스처입니다.
 type notifyFixture struct {
 	s       *Server
 	pg      *db.DB
 	request func(method, path, body string) *httptest.ResponseRecorder
 	n       *Notifier
-	// 自建的 task/exploration：用例把漏洞记到这里，与其它用例的数据隔离。
+	// 자체 구축한 task/exploration: 테스트 케이스가 취약점을 여기에 기록하며, 다른 테스트 케이스 데이터와 격리됨.
 	taskID int64
 	expID  int64
-	// cleanupMark 之后产生的事件在清理时一并删除。
+	// cleanupMark 이후 생성된 이벤트는 정리 시 함께 삭제됩니다.
 	cleanupMark int64
 }
 
 func newNotifyFixture(t *testing.T) *notifyFixture {
 	t.Helper()
-	// 本文件的所有假接收端都跑在 127.0.0.1 上，而投递默认拒绝环回地址
-	// （防 SSRF 打到同机服务与云元数据）。测试显式打开这个开关；
-	// 守卫「默认拒绝」的行为由 notify 包的 ssrf_test.go 覆盖。
+	// 이 파일의 모든 가짜 수신단은 127.0.0.1에서 실행되며, 전달은 기본적으로 루프백 주소를 거부함
+	// (SSRF가 동일 머신 서비스와 클라우드 메타데이터에 닿는 것을 방지). 테스트는 이 스위치를 명시적으로 켭니다;
+	// 가드의 '기본 거부' 동작은 notify 패키지의 ssrf_test.go에서 검증합니다.
 	t.Setenv(notify.AllowLocalTargetsEnv, "1")
 	s, _, request := trafficEvidenceServer(t)
 	pg := s.m.pg
 
-	// 自建一个 task：共享装置 trafficEvidenceServer 造的 task 拿不到 exploration id，
-	// 而记录漏洞必须提供它。
+	// 직접 task를 생성: 공유 장치 trafficEvidenceServer가 만든 task는 exploration id를 얻지 못합니다,
+	// 취약점을 기록하려면 반드시 이를 제공해야 합니다.
 	task, err := s.m.CreateTask("通知推送测试", "推送行为验证", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -68,13 +68,13 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 	if err := pg.QueryRow(`SELECT COALESCE(max(id),0) FROM notification_events`).Scan(&mark); err != nil {
 		t.Fatal(err)
 	}
-	// 让装置自成闭环：把建 fixture 之前就存在的事件一次性标记为已分派。
+	// 장치가 자체적으로 닫힌 루프를 이루게 한다: fixture 생성 전부터 존재한 이벤트를 일괄적으로 디스패치됨으로 표시한다.
 	//
-	// 为什么必须做：FanOutPendingEvents 是**全局**的，会把库里所有未分派事件
-	// 展开到所有匹配渠道上。而共享装置 trafficEvidenceServer 自己就会记一条漏洞
-	// （正是它返回的那个初始 finding），其它用例也可能有残留。不隔离的话，
-	// 这些杂散事件会被分派到本用例的渠道上，让「应有 N 条投递」这类断言
-	// 时对时错——而且错法取决于用例执行顺序，比直接失败更难查。
+	// 반드시 해야 하는 이유: FanOutPendingEvents는 **전역**이며, DB의 모든 미배정 이벤트를
+	// 모든 일치 채널에 전개합니다. 한편 공유 장치 trafficEvidenceServer 자체가 취약점을 한 건 기록합니다
+	// (바로 그것이 반환한 초기 finding), 다른 테스트 케이스에도 잔여물이 있을 수 있습니다. 격리하지 않으면,
+	// 이러한 산발적 이벤트는 이 테스트 케이스의 채널로 디스패치되어 「N건 배달되어야 함」 같은 어서션을
+	// 때때로 맞고 때때로 틀리며—게다가 틀리는 방식이 테스트 케이스 실행 순서에 따라 달라 직접 실패하는 것보다 찾기 어렵습니다.
 	if _, err := pg.Exec(`UPDATE notification_events SET fanned_out = true WHERE id <= $1 AND NOT fanned_out`, mark); err != nil {
 		t.Fatal(err)
 	}
@@ -85,15 +85,15 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 			t.Logf("清理通知事件失败: %v", err)
 		}
 	})
-	// 总开关必须是开的（其它用例可能关过它）。
+	// 마스터 스위치는 반드시 켜져 있어야 합니다(다른 테스트 케이스에서 꺼 두었을 수 있습니다).
 	if err := pg.SetBool(settingNotifyEnabled, true); err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
 
-// record 走真实的证据写入路径落一条漏洞，返回 finding id。
-// 这条路会在**同一事务**里登记推送事件——正是本功能的挂点。
+// record는 실제 증거 쓰기 경로로 취약점 한 건을 기록하고 finding id를 반환합니다.
+// 이 경로는 **동일 트랜잭션**에서 푸시 이벤트를 등록한다 — 바로 이 기능의 연결 지점이다.
 func (f *notifyFixture) record(t *testing.T, vulnclass, severity string) int64 {
 	t.Helper()
 	out, err := f.s.evidenceStore().Record(context.Background(), db.RecordFindingInput{
@@ -112,7 +112,7 @@ func (f *notifyFixture) record(t *testing.T, vulnclass, severity string) int64 {
 	return out.FindingID
 }
 
-// channel 读回渠道配置（供逐渠道调用 stepX 使用）。
+// channel이 채널 설정을 다시 읽어온다(채널별 stepX 호출에 사용).
 func (f *notifyFixture) channel(t *testing.T, id int64) *db.NotificationChannel {
 	t.Helper()
 	ch, err := f.pg.NotificationChannelByID(context.Background(), id)
@@ -122,7 +122,7 @@ func (f *notifyFixture) channel(t *testing.T, id int64) *db.NotificationChannel 
 	return ch
 }
 
-// deliver 分派事件并只对指定渠道跑一轮投递。
+// deliver는 이벤트를 분배하고 지정된 채널에만 한 차례 전달을 실행합니다.
 func (f *notifyFixture) deliver(t *testing.T, chID int64, baseURL string) {
 	t.Helper()
 	ctx := context.Background()
@@ -132,7 +132,7 @@ func (f *notifyFixture) deliver(t *testing.T, chID int64, baseURL string) {
 	f.n.stepRealtime(ctx, f.channel(t, chID), 50, baseURL)
 }
 
-// createChannel 通过 HTTP 接口建渠道，顺带覆盖接口自身的校验路径。
+// createChannel은 HTTP 인터페이스로 채널을 만들고, 덤으로 인터페이스 자체의 검증 경로도 커버함.
 func (f *notifyFixture) createChannel(t *testing.T, payload map[string]any) int64 {
 	t.Helper()
 	raw, _ := json.Marshal(payload)
@@ -150,7 +150,7 @@ func (f *notifyFixture) createChannel(t *testing.T, payload map[string]any) int6
 	return res.ID
 }
 
-// fakeWebhook 是记录收到的请求体的假接收端。
+// fakeWebhook은 수신한 요청 본문을 기록하는 가짜 수신 엔드포인트입니다.
 type fakeWebhook struct {
 	*httptest.Server
 	mu     sync.Mutex
@@ -198,8 +198,8 @@ func (f *fakeWebhook) last(t *testing.T) map[string]any {
 	return f.body(t, f.count()-1)
 }
 
-// markdownText 从请求体里取出正文，兼容各家的字段名差异：
-// 钉钉 markdown 用 `text`、ActionCard 用 `text`、企业微信 markdown 用 `content`。
+// markdownText는 요청 본문에서 본문 내용을 추출하며, 업체별 필드명 차이를 호환합니다:
+// DingTalk markdown은 `text`, ActionCard는 `text`, WeCom markdown은 `content`를 사용합니다.
 func markdownText(t *testing.T, body map[string]any) string {
 	t.Helper()
 	for _, key := range []string{"markdown", "actionCard"} {
@@ -217,7 +217,7 @@ func markdownText(t *testing.T, body map[string]any) string {
 	return ""
 }
 
-// agePendingBatch 把该渠道的待发投递催老，用于测试汇总批次到期。
+// agePendingBatch는 해당 채널의 발송 대기 중인 전달을 노화시켜 집계 배치 만료 테스트에 사용합니다.
 func (f *notifyFixture) agePendingBatch(t *testing.T, chID int64) {
 	t.Helper()
 	if _, err := f.pg.Exec(`UPDATE notification_deliveries SET created_at = now() - interval '2 hours'
@@ -246,7 +246,7 @@ func TestNotifyEndToEndRealtimeDelivery(t *testing.T) {
 			t.Fatalf("消息正文缺少 %q:\n%s", want, text)
 		}
 	}
-	// 投递应流转为 sent。
+	// 전달은 sent로 전환되어야 합니다.
 	var pending int
 	if err := f.pg.QueryRow(`SELECT count(*) FROM notification_deliveries WHERE channel_id=$1 AND state <> $2`,
 		chID, db.NotifyStateSent).Scan(&pending); err != nil {
@@ -302,7 +302,7 @@ func TestNotifyChannelAPIMasksSecretsAndPreservesOnUpdate(t *testing.T) {
 		t.Fatal("接口应告知前端哪些字段是凭据")
 	}
 
-	// PATCH 只改名 + 回传掩码凭据：真凭据必须原样保留。
+	// PATCH는 이름만 변경 + 마스킹된 자격 증명을 반환: 실제 자격 증명은 그대로 유지해야 합니다.
 	body, _ := json.Marshal(map[string]any{
 		"name":   "改名后",
 		"config": map[string]any{"webhook": fmt.Sprint(mine.Config["webhook"]), "secret": fmt.Sprint(mine.Config["secret"])},
@@ -321,7 +321,7 @@ func TestNotifyChannelAPIMasksSecretsAndPreservesOnUpdate(t *testing.T) {
 		t.Fatal("名字未更新")
 	}
 
-	// 显式清空 secret 应生效（区别于「回传掩码=保持不变」）。
+	// secret을 명시적으로 비우는 것은 적용되어야 합니다("반환 마스크=유지"와 구별).
 	body, _ = json.Marshal(map[string]any{"config": map[string]any{"secret": ""}})
 	if r := f.request("PATCH", fmt.Sprintf("/api/notify/channels/%d", chID), string(body)); r.Code != 200 {
 		t.Fatalf("清空 secret 失败 %d: %s", r.Code, r.Body)
@@ -414,13 +414,13 @@ func TestNotifyDigestBatchesMultipleFindingsIntoOneMessage(t *testing.T) {
 	}
 	ch := f.channel(t, chID)
 
-	// 未到期：不发。
+	// 만료 전: 발송하지 않음.
 	f.n.stepDigest(ctx, ch, 50, "")
 	if hook.count() != 0 {
 		t.Fatal("汇总批次未到期就发了")
 	}
 
-	// 催老批次后：三条合成一条消息。
+	// 오래된 배치를 재촉한 뒤: 세 개를 하나의 메시지로 합칩니다.
 	f.agePendingBatch(t, chID)
 	f.n.stepDigest(ctx, ch, 50, "")
 	if got := hook.count(); got != 1 {
@@ -435,7 +435,7 @@ func TestNotifyDigestBatchesMultipleFindingsIntoOneMessage(t *testing.T) {
 			t.Fatalf("汇总消息缺少第 %d 条:\n%s", i, text)
 		}
 	}
-	// 同一批次应共享 batch_id。
+	// 같은 배치는 batch_id를 공유해야 합니다.
 	var distinct, total int
 	if err := f.pg.QueryRow(`SELECT count(DISTINCT batch_id), count(*) FROM notification_deliveries WHERE channel_id=$1`, chID).Scan(&distinct, &total); err != nil {
 		t.Fatal(err)
@@ -483,8 +483,8 @@ func TestNotifyStatusChangeDelivery(t *testing.T) {
 	}
 	f.deliver(t, chID, "")
 
-	// 应有两条：fixed 那一条是状态变更；finding_created 那条也可能在同一轮发出。
-	// 状态变更的实际上更晚创建，但不依赖顺序，全量找。
+	// 두 개여야 합니다: fixed 쪽은 상태 변경이고; finding_created 쪽도 같은 라운드에 발행될 수 있습니다.
+	// 상태 변경은 실제로 더 늦게 생성되지만 순서에 의존하지 않고 전체를 찾는다.
 	found := false
 	for i := 0; i < hook.count(); i++ {
 		text := markdownText(t, hook.body(t, i))
@@ -537,11 +537,11 @@ func TestNotifyTestMessageEndpoint(t *testing.T) {
 	if hook.count() != 1 {
 		t.Fatalf("假接收端应收到 1 条测试消息，得到 %d", hook.count())
 	}
-	// 测试消息必须一眼能看出是测试，不能被误当成真实漏洞。
+	// 테스트 메시지는 한눈에 테스트임을 알 수 있어야 하며, 실제 취약점으로 오인되면 안 됩니다.
 	if text := markdownText(t, hook.last(t)); !strings.Contains(text, "测试") {
 		t.Fatalf("测试消息应标明是测试: %s", text)
 	}
-	// 配置坏掉时应把渠道的原始错误如实回给用户。
+	// 설정이 망가졌을 때는 채널의 원본 오류를 사용자에게 그대로 반환해야 합니다.
 	badID := f.createChannel(t, map[string]any{
 		"name":   "坏地址",
 		"kind":   notify.KindDingTalk,
@@ -554,7 +554,7 @@ func TestNotifyTestMessageEndpoint(t *testing.T) {
 
 func TestNotifyDeliveriesHistoryAndRetry(t *testing.T) {
 	f := newNotifyFixture(t)
-	// 指向必然失败的地址，制造 failed 投递。
+	// 반드시 실패할 주소를 가리켜 failed 전달을 만듭니다.
 	chID := f.createChannel(t, map[string]any{
 		"name":   "失败重试",
 		"kind":   notify.KindDingTalk,
@@ -566,7 +566,7 @@ func TestNotifyDeliveriesHistoryAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch := f.channel(t, chID)
-	// 连投到耗尽重试预算。
+	// 재시도 예산이 소진될 때까지 계속 시도합니다.
 	for i := 0; i < db.MaxNotifyAttempts; i++ {
 		f.n.stepRealtime(ctx, ch, 50, "")
 		if _, err := f.pg.Exec(`UPDATE notification_deliveries SET next_attempt_at = now() - interval '1 minute' WHERE channel_id=$1`, chID); err != nil {
@@ -611,7 +611,7 @@ func TestNotifyDeliveriesHistoryAndRetry(t *testing.T) {
 		t.Fatalf("历史应带出漏洞标题，得到 %q", hist.Deliveries[0].Title)
 	}
 
-	// 手动重发：应回到 pending 且清零计数。
+	// 수동 재전송: pending으로 돌아가고 카운트가 0으로 초기화되어야 합니다.
 	if r := f.request("POST", fmt.Sprintf("/api/notify/deliveries/%d/retry", hist.Deliveries[0].ID), ""); r.Code != 200 {
 		t.Fatalf("重发失败 %d: %s", r.Code, r.Body)
 	}
@@ -648,7 +648,7 @@ func TestNotifyMetaAndSettingsRoundTrip(t *testing.T) {
 		}
 	}
 
-	// 三项全局设置往返。尾部斜杠应被规范化掉，否则回链会拼出 "//function/..."。
+	// 전역 설정 세 항목의 왕복. 끝의 슬래시는 정규화되어 제거되어야 하며, 그렇지 않으면 백링크가 "//function/..."로 합쳐집니다.
 	if r := f.request("PUT", "/api/settings", `{"notify_public_base_url":"https://pojun.example.com/","notify_digest_interval_min":15,"notify_enabled":true}`); r.Code != 200 {
 		t.Fatalf("写设置失败 %d: %s", r.Code, r.Body)
 	}
@@ -663,7 +663,7 @@ func TestNotifyMetaAndSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("汇总周期未生效: %v", payload["notify_digest_interval_min"])
 	}
 
-	// 非法值应被拒。
+	// 잘못된 값은 거부되어야 합니다.
 	for _, body := range []string{
 		`{"notify_public_base_url":"ftp://x"}`,
 		`{"notify_digest_interval_min":0}`,
@@ -675,8 +675,8 @@ func TestNotifyMetaAndSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestNotifyDeepLinkUsesPublicBaseURL 覆盖回链拼接：配了 public_base_url 时
-// 单条消息必须用带按钮的 ActionCard，且链接指向漏洞详情页。
+// TestNotifyDeepLinkUsesPublicBaseURL는 반환 링크 결합을 커버한다: public_base_url이 설정된 경우
+// 단일 메시지는 버튼이 있는 ActionCard를 사용해야 하며, 링크는 취약점 상세 페이지를 가리켜야 합니다.
 func TestNotifyDeepLinkUsesPublicBaseURL(t *testing.T) {
 	f := newNotifyFixture(t)
 	hook := newFakeWebhook(t)
@@ -699,8 +699,8 @@ func TestNotifyDeepLinkUsesPublicBaseURL(t *testing.T) {
 	}
 }
 
-// TestNotifyNoDeepLinkWithoutBaseURL 反向覆盖：没配外部地址时不该产生坏链接
-// （比如指向 localhost 或相对路径），应退回纯 markdown。
+// TestNotifyNoDeepLinkWithoutBaseURL 역방향 커버리지: 외부 주소가 설정되지 않으면 잘못된 링크가 생성되지 않아야 합니다
+// (예: localhost 또는 상대 경로를 가리킴), 순수 markdown으로 되돌아가야 한다.
 func TestNotifyNoDeepLinkWithoutBaseURL(t *testing.T) {
 	f := newNotifyFixture(t)
 	hook := newFakeWebhook(t)
@@ -721,19 +721,19 @@ func TestNotifyNoDeepLinkWithoutBaseURL(t *testing.T) {
 	}
 }
 
-// TestNotifyDigestSegmentsAndDefersRemainder 是「静默丢失」修复的端到端证据。
+// TestNotifyDigestSegmentsAndDefersRemainder는 '조용한 손실' 수정의 엔드투엔드 증거다.
 //
-// 汇总消息受渠道长度上限约束（企微 4096 字节），一批装不下时必须**按整条**切分：
-// 装进本条的那些标记已送达，其余回到队列等下一条。曾经的实现是把整批标记
-// 成功——被截掉的那些既不在消息里、也不在失败列表里，投递历史还显示成功，
-// 漏洞就这么没了。
+// 요약 메시지는 채널 길이 상한(WeCom 4096바이트)의 제약을 받으므로, 한 배치에 다 들어가지 않으면 반드시 **메시지 단위로** 분할해야 합니다:
+// 이 항목에 담긴 표시는 이미 전달되었고, 나머지는 다음 항목을 위해 큐로 돌아갑니다. 과거 구현은 표시 전체 묶음을
+// 성공——잘린 항목은 메시지에도 실패 목록에도 없는데 전달 이력은 성공으로 표시됩니다,
+// 취약점이 그렇게 사라집니다.
 //
-// 断言四件事：① 只标记了实际装下的条数 ② 其余仍是待发 ③ 被推迟的条目
-// **没有消耗重试次数** ④ 再跑一轮能把剩下的发出去（不会卡死）。
+// 네 가지를 검증합니다: ① 실제로 적재된 항목 수만 표시 ② 나머지는 여전히 발송 대기 ③ 지연된 항목
+// **재시도 횟수를 소모하지 않음** ④ 한 라운드 더 실행하면 남은 것을 보낼 수 있다(멈추지 않음).
 func TestNotifyDigestSegmentsAndDefersRemainder(t *testing.T) {
 	f := newNotifyFixture(t)
 	hook := newFakeWebhook(t)
-	// 用企业微信：markdown 上限 4096 字节，是六个渠道里最紧的。
+	// 기업 위챗 사용: markdown 상한은 4096바이트로, 여섯 채널 중 가장 엄격합니다.
 	chID := f.createChannel(t, map[string]any{
 		"name":   "分段汇总",
 		"kind":   notify.KindWeCom,
@@ -741,7 +741,7 @@ func TestNotifyDigestSegmentsAndDefersRemainder(t *testing.T) {
 		"config": map[string]any{"webhook": hook.URL},
 	})
 	const total = 60
-	// 标题取长一点，保证 60 条远超 4096 字节，必然分段。
+	// 제목을 더 길게 잡아 60개가 4096바이트를 크게 넘겨 반드시 분할되게 보장.
 	longName := strings.Repeat("超长漏洞名称", 6)
 	for i := 0; i < total; i++ {
 		f.record(t, longName+strconv.Itoa(i+1), "high")
@@ -775,12 +775,12 @@ func TestNotifyDigestSegmentsAndDefersRemainder(t *testing.T) {
 	if sent+pending != total {
 		t.Fatalf("条目数对不上：sent=%d pending=%d total=%d（既没送达也没待发=丢失）", sent, pending, total)
 	}
-	// 消息正文必须如实告知还有多少条没包含在本条里。
+	// 메시지 본문은 이 항목에 포함되지 않은 항목이 몇 개인지 사실대로 알려야 한다.
 	if text := markdownText(t, hook.last(t)); !strings.Contains(text, "其余") {
 		t.Fatalf("消息应说明还有条目未包含在本条:\n%.400s", text)
 	}
 
-	// 被推迟的条目不得消耗重试预算：领取时 attempts 已乐观 +1，推迟时要减回去。
+	// 연기된 항목은 재시도 예산을 소모하면 안 됩니다: 수령 시 attempts가 낙관적으로 +1 되므로, 연기 시 다시 빼야 합니다.
 	var maxAttempts int
 	if err := f.pg.QueryRow(`SELECT COALESCE(max(attempts),0) FROM notification_deliveries
 WHERE channel_id=$1 AND state=$2`, chID, db.NotifyStatePending).Scan(&maxAttempts); err != nil {
@@ -790,8 +790,8 @@ WHERE channel_id=$1 AND state=$2`, chID, db.NotifyStatePending).Scan(&maxAttempt
 		t.Fatalf("被推迟的条目不该消耗重试次数（否则几条之后就会被判失败），得到 attempts=%d", maxAttempts)
 	}
 
-	// 反复跑直到收敛。断言的是**最终全部送达**且中途确实分了多轮——
-	// 这比「第二轮发完」更强：它证明分段不会卡死、也不会把剩余条目丢掉。
+	// 수렴할 때까지 반복 실행합니다. 검증 대상은 **최종적으로 전부 전달됨**이며 중간에 실제로 여러 라운드로 나뉘었음을 확인하는 것입니다—
+	// 이는 '2라운드에 모두 발송'보다 강하다: 분할이 교착되지 않고 남은 항목을 잃지 않음을 증명한다.
 	rounds := 0
 	for {
 		var undelivered int
@@ -816,7 +816,7 @@ WHERE channel_id=$1 AND state <> $2 AND state <> $3`, chID, db.NotifyStateSent, 
 	if rounds < 2 {
 		t.Fatalf("一条 4096 字节的消息装不下 %d 条长标题漏洞，应分多轮发出，实际只用了 %d 轮", total, rounds)
 	}
-	// 首轮之后的每一轮都应是**纯续发**，不存在被渠道拒绝的条目。
+	// 첫 라운드 이후의 모든 라운드는 **순수 재발송**이어야 하며, 채널에서 거부된 항목은 없습니다.
 	var failed int
 	if err := f.pg.QueryRow(`SELECT count(*) FROM notification_deliveries WHERE channel_id=$1 AND state=$2`,
 		chID, db.NotifyStateFailed).Scan(&failed); err != nil {
@@ -827,19 +827,19 @@ WHERE channel_id=$1 AND state <> $2 AND state <> $3`, chID, db.NotifyStateSent, 
 	}
 }
 
-// TestNotifyBackoffTableMatchesAttemptBudget 是防漂移断言。
+// TestNotifyBackoffTableMatchesAttemptBudget은 드리프트 방지 단언입니다.
 //
-// 重试预算（db.MaxNotifyAttempts）与退避序列表（notifyBackoff）分居两个包：
-// 前者是状态机的策略、后者是引擎的执行节拍。若只改其中一个——比如把预算提到 5
-// 次而忘了加退避档位——代码不会报错，只会让第 4、5 次重试沿用最后一档间隔，
-// 表现为「重试节奏莫名变慢」，排查时很难联想到是这里。
-// 断言两者长度一致，让这种漂移在 CI 里就暴露。
+// 재시도 예산(db.MaxNotifyAttempts)과 백오프 순서 목록(notifyBackoff)은 서로 다른 두 패키지에 있습니다:
+// 전자는 상태 머신의 정책이고, 후자는 엔진의 실행 박자입니다. 둘 중 하나만 바꾸면—예를 들어 예산을 5로 올리면
+// 회차에 백오프 단계를 추가하는 것을 잊으면 — 코드는 오류를 내지 않고, 4번째와 5번째 재시도가 마지막 단계 간격을 그대로 사용하게 합니다,
+// 「재시도 주기가 이상하게 느려짐」으로 나타나며, 문제를 조사할 때 여기 때문이라고 연상하기 어렵습니다.
+// 둘의 길이가 같다고 어서션하여 이런 드리프트가 CI에서 바로 드러나게 합니다.
 func TestNotifyBackoffTableMatchesAttemptBudget(t *testing.T) {
 	if len(notifyBackoff) != db.MaxNotifyAttempts {
 		t.Fatalf("退避档位数(%d)与最大尝试次数(%d)不一致——改一个必须同时改另一个",
 			len(notifyBackoff), db.MaxNotifyAttempts)
 	}
-	// 退避间隔必须单调不减，否则重试会越试越急，反而加剧限流。
+	// 백오프 간격은 단조 비감소여야 합니다. 그렇지 않으면 재시도가 갈수록 급해져 오히려 속도 제한을 악화시킵니다.
 	for i := 1; i < len(notifyBackoff); i++ {
 		if notifyBackoff[i] < notifyBackoff[i-1] {
 			t.Fatalf("退避间隔必须单调不减：第 %d 档 %v < 第 %d 档 %v",
@@ -848,14 +848,14 @@ func TestNotifyBackoffTableMatchesAttemptBudget(t *testing.T) {
 	}
 }
 
-// TestNotifyRateLimitDoesNotConsumeRetryBudget 锁住「先取令牌再领取」的顺序。
-// 若反了（先领后弃），被限流挡下的投递已经计过一次 attempts，
-// 预算会被纯粹的等待耗光，最后落进 failed。
+// TestNotifyRateLimitDoesNotConsumeRetryBudget는 「토큰을 먼저 얻고 그다음 가져오기」 순서를 고정합니다.
+// 만약 순서가 반대라면(먼저 가져온 뒤 버림), 레이트 리밋에 막힌 전달은 이미 attempts가 한 번 집계되어,
+// 예산은 순수한 대기로 소진되어 결국 failed에 빠집니다.
 func TestNotifyRateLimitDoesNotConsumeRetryBudget(t *testing.T) {
-	// 只测令牌桶本身，不需要 Server（也不该为它造一个）。
+	// 토큰 버킷 자체만 테스트하며 Server는 필요 없습니다(Server를 위해 하나 만들지도 말아야 합니다).
 	n := &Notifier{buckets: map[int64]*notifyBucket{}}
 	now := time.Now()
-	// 每分钟 1 条：满桶时最多 1 条。
+	// 분당 1건: 버킷이 가득 차면 최대 1건.
 	if got := n.takeTokens(1, 1, notifyMaxSendsPerChannelPerTick, now); got != 1 {
 		t.Fatalf("满桶时每分钟 1 条应取 1 个令牌，得到 %d", got)
 	}
@@ -868,37 +868,37 @@ func TestNotifyRateLimitDoesNotConsumeRetryBudget(t *testing.T) {
 	if got := n.takeTokens(1, 1, notifyMaxSendsPerChannelPerTick, now.Add(time.Minute)); got != 1 {
 		t.Fatalf("满一个周期应补回 1 个令牌，得到 %d", got)
 	}
-	// 不限流渠道走有限上限，避免单轮被无限积压拖住。
+	// 속도 제한 없는 채널은 유한 상한을 적용해 단일 라운드가 무한 적체로 지연되지 않게 합니다.
 	if got := n.takeTokens(2, 0, notifyUnlimitedBurstPerTick+10, now); got != notifyUnlimitedBurstPerTick {
 		t.Fatalf("不限流应返回每轮上限 %d，得到 %d", notifyUnlimitedBurstPerTick, got)
 	}
-	// 渠道之间的令牌桶互相独立。
+	// 채널 간 토큰 버킷은 서로 독립적입니다.
 	if got := n.takeTokens(1, 1, notifyMaxSendsPerChannelPerTick, now.Add(time.Millisecond)); got != 0 {
 		t.Fatalf("渠道 1 的桶应仍然为空，得到 %d", got)
 	}
 }
 
-// TestNotifyTakeTokensKeepsUnusedTokens 锁住「只取 want 个」的语义。
+// TestNotifyTakeTokensKeepsUnusedTokens는 'want개만 가져온다'는 의미를 고정한다.
 //
-// 曾经的实现把桶整个抽空后才由调用方截断，于是 rate=100/min 的渠道攒满桶、
-// 一轮只用 5 条，剩下 95 个令牌直接丢弃；渠道这一轮没有待发投递时同样照扣。
-// 结果是注释声称的「积压时可以一次性冲 rate_per_min 条」在任何情况下都做不到。
+// 예전 구현은 버킷을 완전히 비운 뒤에야 호출자가 잘라냈으므로, rate=100/min인 채널이 버킷을 가득 채우면,
+// 한 라운드에 5개만 사용하고 남은 95개 토큰은 그대로 버립니다; 채널에 이번 라운드 보낼 대기 중인 전달이 없어도 마찬가지로 차감합니다.
+// 결과적으로 주석이 주장하는 「적체 시 한 번에 rate_per_min개를 밀어넣을 수 있다」는 어떤 경우에도 불가능합니다.
 func TestNotifyTakeTokensKeepsUnusedTokens(t *testing.T) {
 	n := &Notifier{buckets: map[int64]*notifyBucket{}}
 	now := time.Now()
-	// 桶初始为满（100），本轮只要 5 个。
+	// 버킷은 처음에 가득(100) 차 있고, 이번 라운드에는 5개만 필요합니다.
 	if got := n.takeTokens(1, 100, 5, now); got != 5 {
 		t.Fatalf("want=5 时应恰好取 5 个令牌，得到 %d", got)
 	}
-	// 关键断言：余下的 95 个必须还在桶里，而不是被抽空丢弃。
-	// 不推进时间，确保取到的只可能来自存量而非补充。
+	// 핵심 단언: 남은 95개는 반드시 버킷에 여전히 있어야 하며, 비워져 버려지면 안 된다.
+	// 시간을 진행하지 않아 획득한 값이 보충분이 아닌 기존분에서만 나오도록 보장합니다.
 	if got := n.takeTokens(1, 100, 95, now); got != 95 {
 		t.Fatalf("剩余令牌应仍可取用（期望 95），得到 %d——桶被整轮抽空了", got)
 	}
 	if got := n.takeTokens(1, 100, 1, now); got != 0 {
 		t.Fatalf("桶已取尽，应返回 0，得到 %d", got)
 	}
-	// want<=0 不应扣减任何令牌（空轮不收费）。
+	// want<=0이면 토큰을 전혀 차감하지 않아야 함(빈 턴은 무료).
 	n2 := &Notifier{buckets: map[int64]*notifyBucket{}}
 	if got := n2.takeTokens(1, 20, 0, now); got != 0 {
 		t.Fatalf("want=0 应返回 0，得到 %d", got)
@@ -908,16 +908,16 @@ func TestNotifyTakeTokensKeepsUnusedTokens(t *testing.T) {
 	}
 }
 
-// TestDigestTickPlanDecouplesBatchSizeFromSendBudget 钉住汇总模式的两个量纲。
+// TestDigestTickPlanDecouplesBatchSizeFromSendBudget는 집계 모드의 두 차원을 고정합니다.
 //
-// 汇总批次的大小一旦跟每轮请求预算挂上，rate_per_min=20 的渠道就只能在每个
-// 3 秒 tick 里补到 1 个令牌，于是每条汇总消息只装 1 个漏洞——功能上等于没有
-// 汇总，而消息头部还写着「近 30 分钟新增 1 个漏洞」。这个退化不会报错，
-// 现有的端到端用例也看不出来（它们手动给 stepDigest 传一个够大的 limit，
-// 绕过了 step 里的额度计算），所以在这里直接断言决策本身。
+// 집계 배치 크기가 라운드별 요청 예산에 묶이면 rate_per_min=20인 채널은 매
+// 3초 tick에서 토큰 1개로 보충되므로 각 요약 메시지는 취약점 1개만 담습니다—기능적으로는 없는 것과 같습니다
+// 집계되지만 메시지 헤더에는 여전히 「최근 30분간 취약점 1개 추가」라고 적혀 있습니다. 이 저하는 오류를 내지 않고,
+// 기존 엔드투엔드 케이스에서도 드러나지 않습니다(이들은 stepDigest에 충분히 큰 limit을 수동으로 넘기며,
+// step 내의 할당량 계산을 우회했으므로), 여기서 의사결정 자체를 직접 단언합니다.
 func TestDigestTickPlanDecouplesBatchSizeFromSendBudget(t *testing.T) {
 	tokens, claimLimit := digestTickPlan()
-	// 一批 = 一条消息 = 一次请求 = 一个令牌。令牌的单位是消息，不是漏洞。
+	// 한 배치 = 한 메시지 = 한 요청 = 한 토큰. 토큰의 단위는 메시지이지 취약점이 아닙니다.
 	if tokens != 1 {
 		t.Fatalf("汇总一批只发一条消息，应恰好消耗 1 个令牌，得到 %d", tokens)
 	}
@@ -925,8 +925,8 @@ func TestDigestTickPlanDecouplesBatchSizeFromSendBudget(t *testing.T) {
 		t.Fatalf("汇总批次大小应为内存上界 db.MaxDigestBatchSize=%d，得到 %d",
 			db.MaxDigestBatchSize, claimLimit)
 	}
-	// 关键关系：批次大小必须远大于每轮请求预算。两者一旦同量级，
-	// 说明又把「发几条消息」和「一批装几条漏洞」混成了一个数。
+	// 핵심 관계: 배치 크기는 반드시 매 라운드 요청 예산보다 훨씬 커야 합니다. 둘이 같은 규모가 되면,
+	// 설명에서 또 '메시지 몇 개 전송'과 '한 배치에 취약점 몇 개 포함'을 하나의 수로 혼동했다.
 	if claimLimit <= notifyMaxSendsPerChannelPerTick {
 		t.Fatalf("汇总批次大小 %d 不应受每轮请求预算 %d 约束——"+
 			"请求预算是由租约倒推的「发几次请求」，与「一批装几条漏洞」是两个量纲",
@@ -934,12 +934,12 @@ func TestDigestTickPlanDecouplesBatchSizeFromSendBudget(t *testing.T) {
 	}
 }
 
-// TestNotifyTickBudgetFitsWithinLease 是又一条防漂移断言。
+// TestNotifyTickBudgetFitsWithinLease는 또 하나의 드리프트 방지 단언이다.
 //
-// 单渠道每轮的投递条数上限（notifyMaxSendsPerChannelPerTick）是从租约时长倒推的：
-// 一轮里串行投递的最坏耗时必须 < 租约，否则后几条还没发完租约就过期，
-// 多实例部署时对端会把它们重新领走、重复发送。这三个常量分处不同位置，
-// 改任意一个都可能打破关系而不会有任何报错——所以在这里钉死。
+// 단일 채널의 라운드당 전송 건수 상한(notifyMaxSendsPerChannelPerTick)은 리스 기간에서 역산합니다:
+// 한 라운드에서 순차 전달의 최악 소요 시간은 < 리스여야 합니다. 그렇지 않으면 뒤의 몇 개를 다 보내기 전에 리스가 만료되어,
+// 다중 인스턴스 배포 시 상대 측이 이를 다시 가져가 중복 전송합니다. 이 세 상수는 서로 다른 위치에 있고,
+// 어느 하나를 바꿔도 아무 오류 없이 관계가 깨질 수 있습니다—그래서 여기서 고정합니다.
 func TestNotifyTickBudgetFitsWithinLease(t *testing.T) {
 	worst := time.Duration(notifyMaxSendsPerChannelPerTick) * notifySendTimeout
 	if worst >= notifyLease {

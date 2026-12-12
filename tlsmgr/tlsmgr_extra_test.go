@@ -1,7 +1,7 @@
 package tlsmgr
 
-// 补充测试：ACME 挑战的 HTTP-01 服务与防火墙租约（全部离线，不访问真实 CA）、
-// 证书热加载。核心行为（自签 SAN/导入校验/嗅探/重定向/续期判定）在 tlsmgr_test.go。
+// 보충 테스트: ACME 챌린지의 HTTP-01 서비스와 방화벽 임대(전부 오프라인, 실제 CA에 접속하지 않음),
+// 인증서 핫 리로드. 핵심 동작(자체 서명 SAN/가져오기 검증/스니핑/리다이렉트/갱신 판정)은 tlsmgr_test.go에 있습니다.
 
 import (
 	"context"
@@ -28,7 +28,7 @@ func TestHTTP01ProviderServesToken(t *testing.T) {
 	if w.Code != http.StatusOK || w.Body.String() != "key-auth-1" {
 		t.Fatalf("code=%d body=%q", w.Code, w.Body.String())
 	}
-	// 未知 token / 其它路径一律 404，不能把别处的内容当挑战响应。
+	// 알 수 없는 token / 기타 경로는 모두 404이며, 다른 곳의 내용을 챌린지 응답으로 사용하면 안 됩니다.
 	for _, path := range []string{"/.well-known/acme-challenge/missing", "/api/health"} {
 		w = httptest.NewRecorder()
 		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
@@ -75,7 +75,7 @@ func TestStartChallengeOpensAndClosesFirewallLease(t *testing.T) {
 	if err := m.ApplySettings(Settings{Mode: ModeACME, HTTPSAddr: ":8787", FirewallAuto: true}); err != nil {
 		t.Fatal(err)
 	}
-	// 监听 127.0.0.1:0：不抢占真实 80 端口，防火墙按 80 记账。
+	// 127.0.0.1:0에서 대기: 실제 80 포트를 선점하지 않고, 방화벽은 80 기준으로 집계.
 	cfg := NormalizeACME(ACMEConfig{
 		Identifiers: []string{"panel.example.com"}, Email: "a@example.com",
 		Challenge: "http-01", HTTPAddr: "127.0.0.1:0",
@@ -97,8 +97,8 @@ func TestStartChallengeOpensAndClosesFirewallLease(t *testing.T) {
 	}
 }
 
-// 防火墙放行失败必须让申请在改规则前中止：否则会带着「端口可能仍被拦」的
-// 错误假设去下单，Let's Encrypt 回源超时后用户只看到笼统的验证失败。
+// 방화벽 허용 실패 시 요청은 규칙을 변경하기 전에 중단되어야 합니다: 그렇지 않으면 '포트가 여전히 차단되어 있을 수 있음'을 안고
+// 잘못 가정해 주문하면 Let's Encrypt 오리진 타임아웃 후 사용자는 뭉뚱그려진 검증 실패만 보게 됩니다.
 func TestStartChallengeFirewallErrorAborts(t *testing.T) {
 	m := newTestManager(t)
 	m.SetFirewall(&fakeFirewall{fail: errors.New("permission denied")})
@@ -115,7 +115,7 @@ func TestStartChallengeFirewallErrorAborts(t *testing.T) {
 	}
 }
 
-// Host 白名单外的远程明文请求不能 301 到攻击者域名；显式配置的通配符要生效。
+// Host 화이트리스트 밖의 원격 평문 요청을 공격자 도메인으로 301할 수 없어야 함; 명시적으로 설정한 와일드카드는 적용되어야 함.
 func TestRedirectHandlerWildcardAllowlist(t *testing.T) {
 	h := RedirectHandler(http.NotFoundHandler(), ":8787", "*.example.com")
 	req := httptest.NewRequest(http.MethodGet, "http://panel.example.com/x", nil)
@@ -126,7 +126,7 @@ func TestRedirectHandlerWildcardAllowlist(t *testing.T) {
 	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "https://panel.example.com:8787/x" {
 		t.Fatalf("通配符主机应 301，code=%d loc=%q", w.Code, w.Header().Get("Location"))
 	}
-	// 后缀伪装（evilexample.com）不能命中 *.example.com。
+	// 접미사 위장(evilexample.com)은 *.example.com에 매칭되면 안 됩니다.
 	req = httptest.NewRequest(http.MethodGet, "http://evilexample.com/x", nil)
 	req.RemoteAddr = "203.0.113.9:5555"
 	req.Host = "evilexample.com"
@@ -137,7 +137,7 @@ func TestRedirectHandlerWildcardAllowlist(t *testing.T) {
 	}
 }
 
-// 导入新证书后立即生效（热加载），无需重启；key.pem 必须 0600。
+// 새 인증서를 가져오면 즉시 적용(핫 로드), 재시작 불필요; key.pem은 반드시 0600이어야 한다.
 func TestImportHotReloadsAndKeyIsRestrictive(t *testing.T) {
 	m := newTestManager(t)
 	if _, err := m.GenerateSelfSigned([]string{"old.example.test"}); err != nil {
@@ -160,7 +160,7 @@ func TestImportHotReloadsAndKeyIsRestrictive(t *testing.T) {
 		t.Fatalf("热加载未生效：leaf=%v info=%v", pair.Leaf.NotAfter, info.NotAfter)
 	}
 	if os.PathSeparator == '\\' {
-		return // Windows 不维护 POSIX 文件模式
+		return // Windows는 POSIX 파일 모드를 유지하지 않는다
 	}
 	fi, err := os.Stat(m.path("key.pem"))
 	if err != nil {
@@ -171,7 +171,7 @@ func TestImportHotReloadsAndKeyIsRestrictive(t *testing.T) {
 	}
 }
 
-// 秒级检查：证书/私钥能真正完成 TLS 握手（GetCertificate 返回的 pair 可用）。
+// 초 단위 검사: 인증서/개인 키가 실제로 TLS 핸드셰이크를 완료할 수 있는지(GetCertificate가 반환한 pair 사용 가능).
 func TestGetCertificateCompletesHandshake(t *testing.T) {
 	m := newTestManager(t)
 	if _, err := m.GenerateSelfSigned([]string{"127.0.0.1"}); err != nil {

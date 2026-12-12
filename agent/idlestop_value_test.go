@@ -10,10 +10,10 @@ func TestValueScoreExtendsIdleThreshold(t *testing.T) {
 	fw := &fakeWrites{}
 	s := newIdleStopper(fw.get)
 	ageStopper(s, time.Hour)
-	// 深度验证行为：audit_finding 让价值分落在 [2,5) → 阈值延到 5 轮。
+	// 심층 검증 동작: audit_finding이 가치 점수를 [2,5)에 떨어뜨리면 → 임계값을 5라운드로 연장합니다.
 	s.observeTool("audit_finding", []byte(`{"finding_id":1}`), false)
 
-	// 4 轮无写回仍不应收场（阈值被价值分延到 5）。
+	// 4라운드 쓰기 없이도 아직 끝내면 안 됨(임계값이 가치 점수로 5까지 연장됨).
 	for i := 0; i < 4; i++ {
 		s.advance()
 		if prevent, _ := s.peek(); prevent {
@@ -37,7 +37,7 @@ func TestValueScoreHighExtendsToMax(t *testing.T) {
 	for i := 0; i < idleStopMaxRounds; i++ {
 		s.advance()
 	}
-	// 到 7 轮才收场；前面 6 轮不该提前。
+	// 7라운드에 이르러서야 종료; 앞선 6라운드는 조기 종료되면 안 됨.
 	s.mu.Lock()
 	th := s.thresholdLocked()
 	s.mu.Unlock()
@@ -72,7 +72,7 @@ func TestValueScoreAssetHits(t *testing.T) {
 	if n := highValueAssetHits([]byte(`{"assets":[{"url":"https://x/static/logo.png"}]}`)); n != 0 {
 		t.Fatal("静态资源不应算高价值命中")
 	}
-	// 普通 Bash 探测里的敏感入口给正向信号。
+	// 일반 Bash 프로브의 민감한 진입점에 긍정 신호를 줍니다.
 	if !inputHighValue(`curl https://x/api/user/export`) {
 		t.Fatal("export/api 入口应被识别")
 	}
@@ -88,7 +88,7 @@ func TestValueTrackerDecays(t *testing.T) {
 	}
 }
 
-// 反复扫同一批 admin 路径不能靠关键词把价值分刷高——那正是最该被收掉的空转。
+// 같은 admin 경로를 반복 스캔해도 키워드로 가치 점수를 부풀릴 수 없습니다—그것이야말로 가장 먼저 걷어내야 할 공회전입니다.
 func TestRepeatedScanDoesNotExtendForever(t *testing.T) {
 	s := newIdleStopper(nil)
 	ageStopper(s, time.Hour)
@@ -96,7 +96,7 @@ func TestRepeatedScanDoesNotExtendForever(t *testing.T) {
 		s.observeTool("Bash", []byte(`curl https://x/admin/api/list`), false)
 		s.advance()
 	}
-	// 3 轮后价值分仍低于延长阈值，应在基准阈值收场，而不是被关键词续命。
+	// 3라운드 후에도 가치 점수가 연장 임계값보다 낮으면, 키워드로 연명하지 말고 기준 임계값에서 마무리해야 함.
 	if prevent, reason := s.peek(); !prevent {
 		t.Fatalf("重复扫描不应延长空转阈值: %q", reason)
 	}

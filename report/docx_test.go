@@ -32,7 +32,7 @@ func TestDocxStructure(t *testing.T) {
 		t.Fatal("empty docx")
 	}
 
-	// zip 结构与关键部件
+	// zip 구조와 핵심 구성 요소
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	if err != nil {
 		t.Fatalf("not a valid zip: %v", err)
@@ -55,7 +55,7 @@ func TestDocxStructure(t *testing.T) {
 		}
 	}
 
-	// document.xml 内容:转义正确、元素存在
+	// document.xml 내용: 이스케이프 정확, 요소 존재
 	for _, f := range zr.File {
 		if f.Name != "word/document.xml" {
 			continue
@@ -108,7 +108,7 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 	if buf.Len() == 0 {
 		t.Fatal("empty task docx")
 	}
-	// 内容级断言（A2/A8/A9/A10）
+	// 콘텐츠 수준 어서션(A2/A8/A9/A10)
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	if err != nil {
 		t.Fatal(err)
@@ -124,9 +124,9 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 		}
 	}
 	for _, frag := range []string{
-		"영향 자산:10.0.0.5, admin.example.com", // A8 可读名
-		"최근 재테스트:재현됨",                       // A9 复测小节
-		"<w:color w:val=\"C00000\"/>",       // A2 critical 标题着色
+		"영향 자산:10.0.0.5, admin.example.com", // A8 읽기 가능 이름
+		"최근 재테스트:재현됨",                       // A9 재테스트 섹션
+		"<w:color w:val=\"C00000\"/>",       // A2 critical 제목 색상 적용
 	} {
 		if !strings.Contains(doc, frag) {
 			t.Errorf("document.xml missing %q", frag)
@@ -137,7 +137,7 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 	}
 	// A3/A12/A16
 	for _, frag := range []string{"의뢰자:예시 고객", "부록 A 자산 목록", "internal 集别"} {
-		_ = frag // 占位防误改；实际断言在下方
+		_ = frag // 실수 변경 방지용 자리표시자; 실제 어서션은 아래에 있음
 	}
 	if !strings.Contains(doc, "의뢰자:예시 고객") {
 		t.Error("missing cover customer line (A12)")
@@ -161,8 +161,8 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 	}
 }
 
-// TestDocxBulletNumbering A1：包里必须有 numbering.xml 且 numId=1 存在——
-// 此前缺该部件导致 Word 里项目符号静默不渲染。
+// TestDocxBulletNumbering A1: 패키지에 numbering.xml이 있어야 하고 numId=1이 존재해야 합니다 —
+// 이전에 이 구성 요소가 없어 Word에서 글머리 기호가 조용히 렌더링되지 않았습니다.
 func TestDocxBulletNumbering(t *testing.T) {
 	d := NewDocx()
 	d.Bullet("要点一")
@@ -193,8 +193,8 @@ func TestDocxBulletNumbering(t *testing.T) {
 	if !strings.Contains(rels, "numbering.xml") {
 		t.Error("document.xml.rels missing numbering relationship")
 	}
-	// 全部件 XML 良构校验：手写模板一旦出语法错误，Word 会直接拒绝打开整个文件
-	// ——比「少个 bullet」严重得多，必须在测试里拦住。
+	// 모든 파트의 XML 정형성 검사: 수작성 템플릿에 문법 오류가 있으면 Word가 전체 파일 열기를 곧바로 거부합니다
+	// ——「bullet 하나 부족」보다 훨씬 심각하므로 테스트에서 반드시 막아야 합니다.
 	for name, body := range found {
 		if !strings.HasSuffix(name, ".xml") && !strings.HasSuffix(name, ".rels") {
 			continue
@@ -205,7 +205,7 @@ func TestDocxBulletNumbering(t *testing.T) {
 	}
 }
 
-// TestWriteMarkdownishRich A5：表格/加粗/层级。
+// TestWriteMarkdownishRich A5: 표/굵게/계층.
 func TestWriteMarkdownishRich(t *testing.T) {
 	d := NewDocx()
 	md := "## 复现步骤\n- 打开 **/admin** 面板\n\n| 字段 | 值 |\n|---|---|\n| path | /admin |\n| auth | 无 |\n"
@@ -229,23 +229,23 @@ func TestWriteMarkdownishRich(t *testing.T) {
 		}
 	}
 	for _, frag := range []string{
-		"<w:tbl>",  // 表格真 OOXML 化
-		"<w:b/>",   // 加粗 run
-		"Heading2", // ## → 公文二级楷体标题（不再压平到 H3）
-		"w:numId",  // bullet 编号引用
+		"<w:tbl>",  // 표의 실제 OOXML화
+		"<w:b/>",   // run을 굵게
+		"Heading2", // ## → 공문 2급 카이체 제목(H3로 더 이상 평탄화하지 않음)
+		"w:numId",  // bullet 번호 참조
 	} {
 		if !strings.Contains(doc, frag) {
 			t.Errorf("document.xml missing %q", frag)
 		}
 	}
-	// 分隔行 |---|---| 不能进表格内容
+	// 구분 행 |---|---|은 표 내용에 들어갈 수 없다
 	if strings.Contains(doc, "---") {
 		t.Error("table separator row leaked into document")
 	}
 }
 
-// TestTaskDocxAggregation 同类多主机上报在总报告里折叠:类别分布一行 +
-// 明细按类别分组(变体写法 SQLi/SQL注入 也要折进同一组)。
+// TestTaskDocxAggregation 동일 유형의 다중 호스트 보고는 총 보고서에서 접힘: 카테고리 분포 한 줄 +
+// 상세 내역은 범주별로 그룹화합니다(변형 표기 SQLi/SQL 주입도 같은 그룹으로 접어야 합니다).
 func TestTaskDocxAggregation(t *testing.T) {
 	mk := func(id int64, class, sev string) *db.DBFinding {
 		return &db.DBFinding{
@@ -281,7 +281,7 @@ func TestTaskDocxAggregation(t *testing.T) {
 	if doc == "" {
 		t.Fatal("no document.xml")
 	}
-	// 已知漏洞组(3 条,变体已折叠)排第一组;注入组(2 条)次之
+	// 알려진 취약점 그룹(3건, 변형은 접힘)이 첫 번째 그룹이고, 주입 그룹(2건)이 그다음입니다.
 	for _, frag := range []string{
 		"3.1 알려진 취약점(총 3건)", "3.2 주입(총 2건)", "3.3 권한 없는 접근(총 1건)",
 		"취약점 유형 분포", "관련 자산 수",

@@ -2,9 +2,9 @@ package db
 
 import "testing"
 
-// tool_scope 是加在 create 之后的新列，已发版库只能靠 schema.sql 末尾的幂等
-// ALTER 补上。这里把表回退到无列形态，再跑真实 schema，验证补列与重复执行。
-// 全过程在事务内进行（PG 支持事务性 DDL），测试结束即回滚，不会留下痕迹。
+// tool_scope는 create 뒤에 추가된 새 컬럼이라, 이미 배포된 DB는 schema.sql 끝의 멱등 처리에만 기댈 수 있습니다.
+// ALTER로 보완합니다. 여기서 테이블을 컬럼 없는 형태로 되돌리고 실제 schema를 다시 실행하여 컬럼 추가와 반복 실행을 검증합니다.
+// 전 과정은 트랜잭션 내에서 진행되며(PG는 트랜잭션 DDL 지원), 테스트가 끝나면 즉시 롤백되어 흔적을 남기지 않습니다.
 func TestSchemaMigrateAddsInterceptToolScope(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -18,12 +18,12 @@ func TestSchemaMigrateAddsInterceptToolScope(t *testing.T) {
 	}
 	defer tx.Rollback() //nolint:errcheck // 测试永不提交
 
-	// 回退到加列前的形态。
+	// 열 추가 전 형태로 되돌립니다.
 	if _, err := tx.Exec(`ALTER TABLE intercept_rules DROP COLUMN IF EXISTS tool_scope`); err != nil {
 		t.Fatalf("simulate pre-upgrade table: %v", err)
 	}
 
-	// 跑真实 schema（生产每次启动都会整份执行）。
+	// 실제 schema 실행(프로덕션은 매번 시작 시 전체 실행).
 	if _, err := tx.Exec(schemaSQL); err != nil {
 		t.Fatalf("schema: %v", err)
 	}
@@ -49,7 +49,7 @@ SELECT count(*), COALESCE(MAX(is_nullable),''), COALESCE(MAX(column_default),'')
 		t.Fatalf("tool_scope 默认值应为 '[]'::jsonb，实际 %q", def)
 	}
 
-	// 再跑一次：幂等（生产每次启动都会重复执行整份 schema）。
+	// 다시 실행한다: 멱등적이다(프로덕션에서는 시작할 때마다 전체 schema를 반복 실행한다).
 	if _, err := tx.Exec(schemaSQL); err != nil {
 		t.Fatalf("schema 第二次执行应幂等: %v", err)
 	}

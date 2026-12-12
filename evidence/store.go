@@ -111,10 +111,10 @@ func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string
 	return hash, syncDir(filepath.Dir(path))
 }
 
-// syncDir 刷掉目录项（rename 落盘的崩溃一致性语义）。Windows 的目录句柄
-// 不支持 FlushFileBuffers——os.Open 目录成功但 Sync() 必然 "Access is
-// denied"（实测 2026-10-29，evidence 全部测试因此挂）——目录项由 NTFS
-// 自行保证；d.Sync() 的持久化语义只在类 Unix 平台成立。
+// syncDir는 디렉터리 항목을 플러시합니다(rename으로 디스크에 기록할 때의 크래시 일관성 의미). Windows의 디렉터리 핸들은
+// FlushFileBuffers 미지원 — 디렉터리 os.Open은 성공하지만 Sync()는 반드시 "Access is
+// "denied"(2026-10-29 실측, evidence 전체 테스트가 이 때문에 실패)——디렉터리 항목은 NTFS가
+// 스스로 보장; d.Sync()의 영속화 의미는 Unix 계열 플랫폼에서만 성립.
 func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
@@ -223,9 +223,9 @@ func (s *Store) prepare(ctx context.Context, refs []db.TrafficRef) ([]db.Prepare
 }
 
 func (s *Store) Record(ctx context.Context, in db.RecordFindingInput, refs []db.TrafficRef) (out *db.RecordedFinding, err error) {
-	// 流量正文的读取/落盘是慢 IO（SQLite + 文件 + 全局写锁），必须放在证据事务
-	// 之外。旧写法先在事务里锁 tasks 行再 prepare，一旦 traffic 的 wmu 被长操作
-	// 占住，就会留下 idle-in-transaction 并拖死所有资产/证据写入（v0.9.77）。
+	// 트래픽 본문의 읽기/디스크 쓰기는 느린 IO(SQLite + 파일 + 전역 쓰기 잠금)이므로 반드시 증거 트랜잭션에 두어야 합니다
+	// 외입니다. 기존 방식은 트랜잭션에서 tasks 행을 먼저 잠근 뒤 prepare하며, traffic의 wmu가 긴 작업에
+	// 점유하면 idle-in-transaction이 남아 모든 자산/증거 쓰기를 막아버립니다(v0.9.77).
 	prepared, skipped, err := s.prepare(ctx, refs)
 	if err != nil {
 		return nil, err
@@ -240,7 +240,7 @@ func (s *Store) Record(ctx context.Context, in db.RecordFindingInput, refs []db.
 		}
 		if out != nil {
 			out.SkippedRefs = skipped
-			// P2-7：回归 spec 是派生数据，失败不能回滚已确认的 finding。
+			// P2-7: 회귀 spec은 파생 데이터이므로 실패해도 확인된 finding을 롤백할 수 없습니다.
 			if _, err := tx.Exec(`SAVEPOINT finding_regression`); err == nil {
 				if err := db.UpsertFindingRegressionTx(tx, out.FindingID, in, prepared); err != nil {
 					_, _ = tx.Exec(`ROLLBACK TO SAVEPOINT finding_regression`)
@@ -255,7 +255,7 @@ func (s *Store) Record(ctx context.Context, in db.RecordFindingInput, refs []db.
 }
 
 func (s *Store) Bind(ctx context.Context, findingID int64, refs []db.TrafficRef) (out *db.FindingTraffic, err error) {
-	// 与 Record 同理：先准备流量，再开事务，避免慢 IO 持有证据锁。
+	// Record와 마찬가지로: 먼저 트래픽을 준비한 뒤 트랜잭션을 열어, 느린 IO가 증거 잠금을 보유하지 않도록 합니다.
 	prepared, skipped, err := s.prepare(ctx, refs)
 	if err != nil {
 		return nil, err

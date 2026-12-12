@@ -4,13 +4,13 @@ import (
 	"testing"
 )
 
-// 真库验证：seed + 迁移之后，内置规则在**库里**的实际状态。
+// 실제 DB 검증: seed + 마이그레이션 후 내장 규칙의 **DB 내** 실제 상태.
 //
-// 这条测试是「全新安装后规则长什么样」的直接证据——上面的分类测试断言的是
-// 代码里的定义表，这条断言的是**落库后的结果**。两者不一致就说明 seed 或
-// 迁移出了问题（比如参数错位把 pattern 写成了空串）。
+// 이 테스트는 '새로 설치한 뒤 규칙이 어떤 모습인지'의 직접 증거입니다—위의 분류 테스트가 단언하는 것은
+// 코드 내 정의 테이블이며, 이 어서션은 **DB에 저장된 후의 결과**를 검사합니다. 둘이 불일치하면 seed 또는
+// 마이그레이션에 문제가 생겼습니다(예: 인자 순서가 어긋나 pattern이 빈 문자열로 기록됨).
 //
-// 需要真 PG（无库时随其它 db 测试一起 skip）。
+// 실제 PG가 필요하다(DB가 없으면 다른 db 테스트와 함께 skip한다).
 func TestSeededBuiltinRulesLandInDatabase(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -27,7 +27,7 @@ func TestSeededBuiltinRulesLandInDatabase(t *testing.T) {
 		byName[r.Name] = r
 	}
 
-	// 每条内置规则都必须落库，且动作/超时与定义表一致。
+	// 각 내장 규칙은 반드시 DB에 저장되어야 하며, 동작/타임아웃이 정의 표와 일치해야 합니다.
 	for _, def := range builtinInterceptRules {
 		got, ok := byName[def.name]
 		if !ok {
@@ -49,13 +49,13 @@ func TestSeededBuiltinRulesLandInDatabase(t *testing.T) {
 			t.Errorf("规则 %q 落库 timeout_action=%q，应为 %q",
 				def.name, got.TimeoutAction, def.timeoutAction)
 		}
-		// pattern 也不能是空串——参数错位那类 bug 正是把它写成空串的。
+		// pattern도 빈 문자열일 수 없습니다—매개변수 오배치 같은 버그가 바로 빈 문자열로 써서 생깁니다.
 		if got.Pattern == "" {
 			t.Errorf("规则 %q 落库后 pattern 为空", def.name)
 		}
 	}
 
-	// 明令禁止 / 研判 / 人工确认三类在库里都要有实际条目（v0.3.87 起 ask 恢复）。
+	// 명시적 금지 / 판단 / 수동 확인 세 유형 모두 라이브러리에 실제 항목이 있어야 합니다(v0.3.87부터 ask 복구).
 	counts := map[string]int{}
 	for _, r := range rules {
 		for _, def := range builtinInterceptRules {
@@ -74,9 +74,9 @@ func TestSeededBuiltinRulesLandInDatabase(t *testing.T) {
 		counts[classHardDeny], counts[classJudge], counts[classAsk])
 }
 
-// 升级路径回归：v0.3.86 全新装（v4 flag 已置、规则已从目录移除）→ v0.3.87
-// 升级——V4 seed 必须把「启停回连接收器」规则按名补种回来（Kali 实测缺陷）。
-// 这里模拟该序列：置 flag → 删规则行 → 跑 V4 seed → 断言规则回来。
+// 업그레이드 경로 회귀: v0.3.86 신규 설치(v4 flag 설정됨, 규칙은 디렉터리에서 제거됨) → v0.3.87
+// 업그레이드——V4 seed는 「시작/정지 재연결 수신기」 규칙을 이름별로 다시 시딩해야 합니다(Kali 실측 결함).
+// 여기서 해당 시퀀스를 모의함: flag 설정 → 규칙 행 삭제 → V4 seed 실행 → 규칙 복원 단언.
 func TestListenerRuleRepairedOnUpgrade(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {

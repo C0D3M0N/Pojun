@@ -52,10 +52,10 @@ func NormalizeACME(c ACMEConfig) ACMEConfig {
 	return c
 }
 
-// normalizeIdentifier 把标识归一成将要提交给 ACME 的形式：去掉尾点、IP 走
-// 规范写法、域名转小写 punycode。ACME/CSR 只接受 ASCII IA5String，直接提交
-// 中文域名会在签发阶段报 "SAN dNSName is malformed"；大小写/尾点不一致还会
-// 让 certMatchesIdentifiers 判定成“标识变了”而反复重新下单。
+// normalizeIdentifier는 식별자를 ACME에 제출할 형식으로 정규화: 끝점 제거, IP는 별도 분기
+// 표준 표기, 도메인은 소문자 punycode로 변환. ACME/CSR은 ASCII IA5String만 허용하므로 바로 제출
+// 중국어 도메인은 발급 단계에서 "SAN dNSName is malformed"를 보고합니다; 대소문자/끝점 불일치도 또한
+// certMatchesIdentifiers가 '식별자가 변경됨'으로 판정하게 하여 반복적으로 재주문하게 만듭니다.
 func normalizeIdentifier(id string) string {
 	id = strings.TrimSuffix(strings.TrimSpace(id), ".")
 	if id == "" {
@@ -107,8 +107,8 @@ func validateACME(c ACMEConfig) error {
 			}
 		}
 	}
-	// LE 的 IP 证书走 shortlived profile，与域名证书是两条签发路径；混填会让
-	// 整单按 IP 证书处理，域名部分被拒（用户在页面上看到的是"填了合法标识却整单失败"）。
+	// LE의 IP 인증서는 shortlived profile을 사용하며, 도메인 인증서와는 두 개의 발급 경로다; 섞어 입력하면
+	// 전체 주문이 IP 인증서로 처리되고 도메인 부분은 거부되었습니다(사용자가 페이지에서 보는 것은 "합법적인 식별자를 입력했는데 전체 주문이 실패"입니다).
 	if ipCount > 0 && domainCount > 0 {
 		return errors.New("IP와 도메인은 같은 신청에 혼합할 수 없습니다: 분리하여 신청하세요(IP 인증서는 shortlived 사용, 유효 기간 약 6일)")
 	}
@@ -247,8 +247,8 @@ func (m *Manager) RenewACME(ctx context.Context, cfg ACMEConfig) (CertInfo, erro
 	if err := validateACME(cfg); err != nil {
 		return CertInfo{}, err
 	}
-	// Renew 会从现有证书 SAN 推导域名；自签/导入证书、或标识已变更时
-	// 必须重新 Obtain，否则会拿本机自签 SAN 去 ACME 下单并失败。
+	// Renew는 기존 인증서 SAN에서 도메인을 추론합니다. 자체 서명/가져온 인증서이거나 식별자가 변경된 경우
+	// 반드시 Obtain을 다시 수행해야 하며, 그렇지 않으면 로컬 자체 서명 SAN으로 ACME 주문을 시도해 실패합니다.
 	if !shouldRenewACME(m.CertInfo(), cfg.Identifiers, cfg.Staging) {
 		m.renewMu.Lock()
 		defer m.renewMu.Unlock()
@@ -479,8 +479,8 @@ func splitAddr(addr, def string) (string, string) {
 	return host, port
 }
 
-// numericDotted 识别“看起来像 IP 但解析失败”的输入（如 999.1.1.1），
-// 避免把它当成合法域名提交给 ACME。
+// numericDotted는 'IP처럼 보이지만 파싱에 실패한' 입력(예: 999.1.1.1)을 식별합니다,
+// ACME에 합법 도메인으로 제출되는 것을 피합니다.
 func numericDotted(s string) bool {
 	if !strings.Contains(s, ".") {
 		return false

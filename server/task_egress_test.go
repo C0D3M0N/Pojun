@@ -59,8 +59,8 @@ func TestBuildTaskEgressSnapshotCaptureOn(t *testing.T) {
 	}
 }
 
-// 透明代理转发开启（捕获关）时 ProxyAddr 返回本地 SOCKS5：回执必须标
-// transparent_proxy，不能误标成 proxy_pool（两个分支在 ProxyAddr 判定树里相邻）。
+// 투명 프록시 포워딩 활성화(캡처 비활성) 시 ProxyAddr가 로컬 SOCKS5를 반환: 응답에는 반드시 표시해야 함
+// transparent_proxy를 proxy_pool로 잘못 표시하면 안 됨(두 분기는 ProxyAddr 판정 트리에서 인접).
 func TestClassifyEgressRouteTransparentProxy(t *testing.T) {
 	in := fixedEgressInput()
 	in.CaptureEnabled = false
@@ -85,8 +85,8 @@ func TestClassifyEgressRouteTransparentProxy(t *testing.T) {
 	}
 }
 
-// 捕获开关打开但 traffic 子系统不可用：不能冒充「已录制」，角色按捕获关闭的实际
-// 注入值分类。
+// 캡처 스위치는 켜져 있지만 traffic 하위 시스템을 사용할 수 없음: '녹화됨'으로 가장할 수 없으며, 역할은 캡처가 꺼진 실제
+// 주입 값 분류.
 func TestBuildTaskEgressSnapshotCaptureDeclaredNotEffective(t *testing.T) {
 	in := fixedEgressInput()
 	in.CaptureEnabled = true
@@ -108,9 +108,9 @@ func TestBuildTaskEgressSnapshotCaptureDeclaredNotEffective(t *testing.T) {
 	}
 }
 
-// 记录代理地址已注入但监听未就绪（端口占用/启动失败）：Agent 手里的出口仍是
-// 记录代理地址，回执必须如实标 recording_proxy + effective=false，不能显示
-// 「录制中」。这是 security 评审指出的「traffic != nil 就当成录制生效」缺口。
+// 프록시 주소는 주입되었으나 리스너가 준비되지 않음(포트 점유/시작 실패)을 기록: Agent가 가진 출구는 여전히
+// 프록시 주소를 기록하며, 영수증에는 recording_proxy + effective=false를 사실대로 표시해야 하고, 표시해서는 안 된다
+// 「녹화 중」. 이는 security 리뷰가 지적한 「traffic != nil이면 녹화가 적용된 것으로 간주」하는 공백입니다.
 func TestBuildTaskEgressSnapshotInjectedNotListening(t *testing.T) {
 	in := fixedEgressInput()
 	in.CaptureInjected = true
@@ -130,7 +130,7 @@ func TestBuildTaskEgressSnapshotInjectedNotListening(t *testing.T) {
 	}
 }
 
-// 捕获开启 + 全局代理带凭据：upstream 必须结构化脱敏，序列化后无凭据。
+// 캡처 켜짐 + 전역 프록시 자격 증명 포함: upstream은 구조적으로 마스킹되어야 하며, 직렬화 후 자격 증명이 없어야 함.
 func TestBuildTaskEgressUpstreamRedactsGlobalCredentials(t *testing.T) {
 	in := fixedEgressInput()
 	in.PoolConfigured = false
@@ -152,14 +152,14 @@ func TestBuildTaskEgressUpstreamRedactsGlobalCredentials(t *testing.T) {
 	}
 }
 
-// 持久化的全局代理在启动时校验失败（MITM 实际直连）：回执必须按真实上游
-// 报 direct，不能把一份从未生效的配置说成「全局出口代理」。
+// 영속화된 전역 프록시가 시작 시 검증에 실패(MITM 실제 직결): 영수증은 실제 업스트림 기준이어야
+// direct로 보고, 한 번도 적용된 적 없는 구성을 '전역 출구 프록시'라고 해서는 안 된다.
 func TestBuildTaskEgressUpstreamUsesMITMValueNotPersistedSetting(t *testing.T) {
 	in := fixedEgressInput()
 	in.PoolConfigured = false
 	in.PoolAvailable = 0
-	in.GlobalProxy = "http://bad proxy" // 设置里残留的非法值
-	in.MITMUpstream = ""                // traffic 从未装载它
+	in.GlobalProxy = "http://bad proxy" // 설정에 남아 있는 잘못된 값
+	in.MITMUpstream = ""                // traffic은 이를 로드한 적이 없습니다
 	snap := buildTaskEgressSnapshot(in)
 	if snap.Upstream == nil || snap.Upstream.Kind != egressKindDirect {
 		t.Fatalf("upstream = %+v, want direct（MITM 实际直连）", snap.Upstream)
@@ -242,7 +242,7 @@ func TestBuildTaskEgressSnapshotGlobalAndDirect(t *testing.T) {
 	}
 }
 
-// 捕获开 + 池全熔断 + 严格出口 + 直连兜底：上游是直连（仍录制），不是严格阻断。
+// 캡처 ON + 풀 전체 서킷 브레이커 + 엄격한 이그레스 + 직접 연결 폴백: 업스트림은 직접 연결(계속 기록됨)이며 엄격 차단은 아닙니다.
 func TestBuildTaskEgressUpstreamStrictFallback(t *testing.T) {
 	in := fixedEgressInput()
 	in.PoolAvailable = 0
@@ -260,8 +260,8 @@ func TestBuildTaskEgressUpstreamStrictFallback(t *testing.T) {
 }
 
 func TestBuildTaskEgressSnapshotGlobalWithExhaustedPoolStrict(t *testing.T) {
-	// 捕获关闭 + 严格出口 + 池全熔断 + 有全局代理：Agent 侧仍走全局代理
-	// （ProxyAddr 的严格分支只在没有全局代理时才返回哨兵）。
+	// 캡처 꺼짐 + 엄격한 출구 + 풀 전체 서킷 브레이커 + 전역 프록시 존재: Agent 측은 여전히 전역 프록시를 경유
+	// (ProxyAddr의 엄격 분기는 전역 프록시가 없을 때만 센티널을 반환한다).
 	in := fixedEgressInput()
 	in.CaptureEnabled = false
 	in.CaptureInjected = false
@@ -282,8 +282,8 @@ func TestBuildTaskEgressSnapshotGlobalWithExhaustedPoolStrict(t *testing.T) {
 		t.Fatalf("捕获关闭不应有 upstream: %+v", snap.Upstream)
 	}
 
-	// 捕获开启时同样的策略组合：MITM 钩子在严格分支直接返回哨兵，
-	// 即使配置了全局代理也不会回退到它。
+	// 캡처가 켜졌을 때와 같은 정책 조합: MITM 훅은 엄격 분기에서 센티널을 직접 반환하며,
+	// 전역 프록시가 구성되어 있어도 여기로 폴백하지 않습니다.
 	in.CaptureEffective = true
 	in.CaptureInjected = true
 	in.CAPresent = true
@@ -326,7 +326,7 @@ func TestRedactEgressProxy(t *testing.T) {
 				t.Fatalf("输出泄漏 %q: %q", banned, ep.Address)
 			}
 		}
-		// 整结构序列化后同样不得出现凭据片段（防止新增字段带出原文）。
+		// 전체 구조를 직렬화한 뒤에도 자격 증명 조각이 나타나서는 안 됩니다(새 필드가 원문을 끌고 나오는 것 방지).
 		blob, _ := json.Marshal(ep)
 		for _, banned := range []string{"alice", "bob", "s3cr3t", "token=abc", "not a url", "/path"} {
 			if strings.Contains(string(blob), banned) {
@@ -336,9 +336,9 @@ func TestRedactEgressProxy(t *testing.T) {
 	}
 }
 
-// 回归守卫：agentsForTask 必须保持三次 ProxyAddr()/ProxyCACert() 调用
-// （worker/planner/mainagent 各一次）。新增第四次会推进 round_robin/random
-// 的池游标，改变三角色实际拿到的出口分配，属于行为回归。
+// 회귀 가드: agentsForTask는 세 번의 ProxyAddr()/ProxyCACert() 호출을 유지해야 합니다
+// (worker/planner/mainagent 각 1회). 네 번째가 추가되면 round_robin/random으로 진행됩니다
+// 의 풀 커서는 세 역할이 실제로 받는 출구 할당을 바꾸므로 동작 회귀에 해당합니다.
 func TestAgentsForTaskCallsProxyAddrExactlyThreeTimes(t *testing.T) {
 	src, err := os.ReadFile("task_llm.go")
 	if err != nil {
@@ -351,7 +351,7 @@ func TestAgentsForTaskCallsProxyAddrExactlyThreeTimes(t *testing.T) {
 	}
 	body = body[start:]
 	if end := strings.Index(body, "\n}\n"); end > 0 {
-		body = body[:end+2] // 函数体结束（顶层 } 顶格）
+		body = body[:end+2] // 함수 본문 종료(최상위 }는 맨 앞 정렬)
 	}
 	if got := strings.Count(body, "s.m.ProxyAddr()"); got != 3 {
 		t.Fatalf("agentsForTask 内 ProxyAddr() 调用 %d 次，必须恰好 3 次", got)
@@ -361,8 +361,8 @@ func TestAgentsForTaskCallsProxyAddrExactlyThreeTimes(t *testing.T) {
 	}
 }
 
-// newEgressTestTraffic 打开一个真实的 traffic 实例（不启动监听），用于与
-// Manager.ProxyAddr 对拍以及验证 Running() 语义。
+// newEgressTestTraffic는 실제 traffic 인스턴스를 열고(리스닝은 시작하지 않음), 다음와 함께 사용하기 위한
+// Manager.ProxyAddr 대조 및 Running() 의미 검증.
 func newEgressTestTraffic(t *testing.T) *traffic.Traffic {
 	t.Helper()
 	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
@@ -373,9 +373,9 @@ func newEgressTestTraffic(t *testing.T) *traffic.Traffic {
 	return tr
 }
 
-// 与真实 Manager.ProxyAddr() 对拍：分类必须和实际注入值一致，而不只是
-// 「调用次数=3」。手工复刻判定树的风险是上游改了分支顺序后回执静默说谎，
-// 这个测试用真实池/熔断/全局代理状态跑一遍，把分类钉在真实行为上。
+// 실제 Manager.ProxyAddr()와 대조: 분류는 실제 주입 값과 일치해야 하며, 단지
+// "호출 횟수=3". 판정 트리를 수동으로 복제하는 위험은 업스트림이 분기 순서를 바꾼 뒤 응답이 조용히 거짓을 말하게 된다는 것입니다,
+// 이 테스트는 실제 풀/서킷 브레이커/전역 프록시 상태로 한 번 실행해, 분류를 실제 동작에 고정합니다.
 func TestClassifyEgressRouteMatchesProxyAddr(t *testing.T) {
 	const (
 		poolURL   = "http://pool-user:pool-pass@10.0.0.5:8080"
@@ -421,14 +421,14 @@ func TestClassifyEgressRouteMatchesProxyAddr(t *testing.T) {
 			}
 			m := &Manager{traffic: tr, trafficOn: c.captureOn, globalProxy: c.global}
 
-			addr := m.ProxyAddr() // 真实判定树
+			addr := m.ProxyAddr() // 실제 판정 트리
 			if c.captureOn && addr != tr.ProxyAddr() {
 				t.Fatalf("捕获开时 ProxyAddr = %q, want 记录代理 %q", addr, tr.ProxyAddr())
 			}
 			in := taskEgressInput{
 				CaptureEnabled:       c.captureOn,
 				CaptureInjected:      c.captureOn,
-				CaptureEffective:     false, // 未启动监听；本测试只校验分类
+				CaptureEffective:     false, // 리스닝을 시작하지 않았습니다; 이 테스트는 분류만 검증합니다
 				StrictEgress:         tr.StrictEgress(),
 				DirectRecordFallback: tr.DirectRecordFallback(),
 				PoolConfigured:       tr.ProxyPoolConfigured(),
@@ -458,7 +458,7 @@ func TestClassifyEgressRouteMatchesProxyAddr(t *testing.T) {
 	}
 }
 
-// capture.effective 必须反映真实监听，而不是「traffic 对象存在」。
+// capture.effective는 실제 리스닝을 반영해야 하며, ‘traffic 객체가 존재함’이 아니어야 합니다.
 func TestCaptureTaskEgressReflectsListenerLiveness(t *testing.T) {
 	tr := newEgressTestTraffic(t)
 	m := &Manager{traffic: tr, trafficOn: true}
@@ -545,7 +545,7 @@ func TestTaskEgressUA(t *testing.T) {
 	}
 }
 
-// Handler 语义：401/404/200 built=false/200 built=true；快照原样透传。
+// Handler 의미론: 401/404/200 built=false/200 built=true; 스냅샷은 그대로 전달.
 func TestTaskEgressHandler(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {

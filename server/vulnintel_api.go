@@ -1,9 +1,9 @@
-// 漏洞情报 API:状态与配置、手动同步、连通性诊断。
+// 취약점 정보 API: 상태 및 설정, 수동 동기화, 연결성 진단.
 //
-// 状态页原先是纯只读的:只能看到条数和「正常/有错误」两个 badge,失败原因藏在
-// badge 的 title 里,没有任何配置入口也不能手动重试。这里把它补成「能配、能测、
-// 能修」——配置从 settings 读写,同步与模板更新共用同一条 pass(互斥),连通性
-// 诊断直接按当前代理逐源探测并返回可执行的修复建议。
+// 상태 페이지는 원래 순수 읽기 전용이었음: 항목 수와 '정상/오류 있음' 두 badge만 볼 수 있었고, 실패 원인은 숨어 있었음
+// badge의 title에는 설정 진입점이 전혀 없고 수동 재시도도 할 수 없습니다. 여기서는 이를 「설정 가능, 테스트 가능,
+// 수정 가능」 — 설정은 settings에서 읽고 쓰며, 동기화와 템플릿 업데이트는 같은 pass를 공유합니다(상호 배타), 연결성
+// 진단은 현재 프록시를 기준으로 소스별로 직접 탐색하고 실행 가능한 수정 제안을 반환합니다.
 package server
 
 import (
@@ -21,20 +21,20 @@ import (
 	"github.com/chu0119/pojun/vulnintel"
 )
 
-// 情报配置（对外脱敏：key/token 只回 set 布尔与尾号）。
+// 정보 구성(외부 마스킹: key/token은 set 불리언과 끝자리만 반환).
 type vulnintelConfigDTO struct {
 	Enabled     bool   `json:"enabled"`
-	NvdAPIKey   string `json:"nvd_api_key"` // 写入用；读取时为掩码
+	NvdAPIKey   string `json:"nvd_api_key"` // 쓰기용; 읽을 때는 마스킹
 	NvdKeySet   bool   `json:"nvd_key_set"`
-	GitHubToken string `json:"github_token"` // 写入用；读取时为掩码
+	GitHubToken string `json:"github_token"` // 쓰기용; 읽을 때는 마스킹
 	GitHubSet   bool   `json:"github_token_set"`
 	Proxy       string `json:"proxy"`
 	PocEnabled  bool   `json:"poc_enabled"`
-	// EPSSEnabled 控制 FIRST EPSS 每日评分同步（默认关闭）。
+	// EPSSEnabled는 FIRST EPSS 일일 점수 동기화를 제어한다(기본값 꺼짐).
 	EPSSEnabled    bool   `json:"epss_enabled"`
 	BackfillDays   int    `json:"backfill_days"`
 	MaxRuntimeMin  int    `json:"max_runtime_minutes"`
-	MaintenanceURL string `json:"maintenance_proxy"` // 只读回显：走「跟随维护代理」时的兜底值
+	MaintenanceURL string `json:"maintenance_proxy"` // 읽기 전용 에코: '유지보수 프록시 따르기' 경로의 폴백 값
 }
 
 func (s *Server) vulnintelConfigForWrite() vulnintelConfigDTO {
@@ -52,8 +52,8 @@ func (s *Server) vulnintelConfigForWrite() vulnintelConfigDTO {
 	}
 }
 
-// vulnintelStatus 读状态。除原样返回 store 的 sources/counts 外,额外补:
-// 脱敏配置、每源错误的人话建议、正在运行状态、nuclei 模板树现状。
+// vulnintelStatus는 상태를 읽습니다. store의 sources/counts를 그대로 반환하는 것 외에 추가로 보충:
+// 마스킹 구성, 소스별 오류에 대한 쉬운 말 제안, 실행 중 상태, nuclei 템플릿 트리 현황.
 func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -68,7 +68,7 @@ func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	st["enabled"] = pg.GetBool(settingVulnIntelOn, true)
 	st["nuclei_templates_dir"] = m.nucleiDir
 
-	// 每源补错误诊断,原样保留 last_error 全文(前端可展开)。
+	// 각 소스에 오류 진단을 보강하고, last_error 전문을 그대로 유지합니다(프런트엔드에서 펼칠 수 있음).
 	if raw, ok := st["sources"].([]vulnintel.SyncState); ok {
 		rows := make([]map[string]any, 0, len(raw))
 		for _, src := range raw {
@@ -87,7 +87,7 @@ func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg := s.vulnintelConfigForWrite()
-	// 读取路径只回掩码，明文永远不进响应体。
+	// 읽기 경로는 마스크만 반환하고 평문은 절대 응답 본문에 들어가지 않음.
 	cfg.NvdAPIKey = maskSecret(cfg.NvdAPIKey)
 	cfg.GitHubToken = maskSecret(cfg.GitHubToken)
 	cfg.NvdKeySet = settingString(pg, settingNvdApiKey) != ""
@@ -102,7 +102,7 @@ func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, st)
 }
 
-// maskSecret 遮掉凭据：空串原样返回（UI 显示"未配置"），有值只留长度与尾段。
+// maskSecret는 자격 증명을 가림: 빈 문자열은 그대로 반환(UI에 "미구성" 표시), 값이 있으면 길이와 끝부분만 남김.
 func maskSecret(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -114,9 +114,9 @@ func maskSecret(v string) string {
 	return "••••••••" + v[len(v)-4:]
 }
 
-// nucleiTemplateStats reports the local template tree at a glance: 是否已克隆、
-// yaml 模板数、最近一次 git 更新时间。用户判断"模板不可用"到底是没拉下来还是
-// 拉下来了但过期。
+// nucleiTemplateStats reports the local template tree at a glance: 클론되었는지 여부,
+// yaml 템플릿 수, 최근 git 업데이트 시간. 사용자가 "템플릿 사용 불가"라고 판단할 때 그것이 아직 가져오지 못한 것인지 아니면
+// 가져왔지만 만료됨.
 type nucleiTemplatesDTO struct {
 	Dir       string `json:"dir"`
 	Exists    bool   `json:"exists"`
@@ -164,7 +164,7 @@ func nucleiTemplatesStatus(dir string) nucleiTemplatesDTO {
 	return out
 }
 
-// vulnintelSaveConfig 保存配置。key/token 传空串表示"保持不变"，传 "-" 清除。
+// vulnintelSaveConfig는 설정을 저장합니다. key/token에 빈 문자열을 전달하면 "변경 없음"을 의미하고, "-"를 전달하면 지웁니다.
 func (s *Server) vulnintelSaveConfig(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -190,7 +190,7 @@ func (s *Server) vulnintelSaveConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// 凭据：省略字段 = 不改；传 "-" = 清除；其它 = 覆盖。
+	// 자격 증명: 필드 생략 = 변경 안 함; "-" 전달 = 삭제; 그 외 = 덮어쓰기.
 	setSecret := func(key string, val *string) error {
 		if val == nil {
 			return nil
@@ -200,7 +200,7 @@ func (s *Server) vulnintelSaveConfig(w http.ResponseWriter, r *http.Request) {
 			return pg.SetSetting(key, "")
 		}
 		if v == "" {
-			return nil // 留空 = 保持当前值,避免前端清空输入框就丢凭据
+			return nil // 비워 두기 = 현재 값 유지, 프런트엔드에서 입력란을 비우는 것만으로 자격 증명을 잃지 않도록 함
 		}
 		return pg.SetSetting(key, v)
 	}
@@ -260,7 +260,7 @@ func (s *Server) vulnintelSaveConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// vulnintelSyncNow 手动触发一轮同步（含资产联动与模板树）。
+// vulnintelSyncNow가 수동으로 동기화 한 라운드를 트리거합니다(자산 연동 및 템플릿 트리 포함).
 func (s *Server) vulnintelSyncNow(w http.ResponseWriter, r *http.Request) {
 	if pg := s.pg(w); pg == nil {
 		return
@@ -272,8 +272,8 @@ func (s *Server) vulnintelSyncNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"accepted": true})
 }
 
-// vulnintelSyncCancel 中断当前同步轮（v0.3.96：此前一轮最长 45 分钟且无法中断，
-// 卡住时用户只能干等）。协作式取消：ctx 贯穿 NVD/GHSA 请求与 nuclei git 子进程。
+// vulnintelSyncCancel은 현재 동기화 라운드를 중단합니다(v0.3.96: 이전에는 한 라운드가 최대 45분이며 중단할 수 없었음,
+// 막혔을 때 사용자는 그저 기다릴 수밖에 없습니다). 협력적 취소: ctx는 NVD/GHSA 요청과 nuclei git 하위 프로세스에 관통합니다.
 func (s *Server) vulnintelSyncCancel(w http.ResponseWriter, r *http.Request) {
 	if pg := s.pg(w); pg == nil {
 		return
@@ -285,8 +285,7 @@ func (s *Server) vulnintelSyncCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"cancelling": true})
 }
 
-// --- 连通性诊断 ---
-
+// --- 연결성 진단 ---
 type probeResult struct {
 	Source    string `json:"source"`
 	Target    string `json:"target"`
@@ -298,8 +297,8 @@ type probeResult struct {
 	ProxyUsed string `json:"proxy_used,omitempty"`
 }
 
-// vulnintelProbe 逐源真实探测一次，回答"到底是源挂了、代理挂了、还是网络不通"。
-// 每项 10s 超时，整体不受慢源拖死。
+// vulnintelProbe는 각 소스를 실제로 한 번씩 탐색하여 "소스가 죽었는지, 프록시가 죽었는지, 아니면 네트워크가 막혔는지"를 답합니다.
+// 각 항목 10s 타임아웃, 전체가 느린 소스에 끌려 막히지 않습니다.
 func (s *Server) vulnintelProbe(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -318,23 +317,23 @@ func (s *Server) vulnintelProbe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// 心跳比整份 feed 快得多；能连通即可，不需要整份下载。
+	// 하트비트는 전체 feed보다 훨씬 빠릅니다. 연결만 되면 되고, 전체 다운로드는 필요 없습니다.
 	checks := []struct{ source, target string }{
 		{"nvd", "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=1"},
 		{"kev", "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"},
 		{"github", "https://api.github.com/rate_limit"},
-		// GHSA 的真实端点：advisories API 匿名可读。探它而不是探
-		// api.github.com 根路径——根路径能通不代表 advisory 能取到。
+		// GHSA의 실제 엔드포인트: advisories API는 익명으로 읽을 수 있음. 탐색은 이것이어야 하며
+		// api.github.com 루트 경로 — 루트 경로가 통한다고 해서 advisory를 가져올 수 있다는 뜻은 아닙니다.
 		{"ghsa", "https://api.github.com/advisories?per_page=1"},
-		// EPSS 每日评分（gz，约 2.8MB）：probeURL 只读前 4KB 就断开，不整份下载。
-		// 探它是为了分清「EPSS 开了但同步失败」到底是网络还是源的问题。
+		// EPSS 일일 점수(gz, 약 2.8MB): probeURL은 처음 4KB만 읽고 연결을 끊으며, 전체를 다운로드하지 않습니다.
+		// 그것을 탐색하는 것은 「EPSS가 켜졌지만 동기화 실패」가 네트워크 문제인지 소스 문제인지 구분하기 위해서다.
 		{"epss", defaultEPSSProbeURL},
 	}
 	results := make([]probeResult, 0, len(checks)+1)
 	for _, c := range checks {
 		results = append(results, probeURL(r.Context(), client.HTTP, c.source, c.target, proxy))
 	}
-	// 模板树：直接在本地测一次 fetch，比单纯 ls-remote 更接近真实更新路径。
+	// 템플릿 트리: 로컬에서 fetch를 한 번 직접 테스트하는 것이 단순 ls-remote보다 실제 업데이트 경로에 더 가깝습니다.
 	tplTarget := "https://github.com/projectdiscovery/nuclei-templates.git/info/refs?service=git-upload-pack"
 	results = append(results, probeURL(r.Context(), client.HTTP, "nuclei_templates", tplTarget, proxy))
 
@@ -345,8 +344,8 @@ func (s *Server) vulnintelProbe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// defaultEPSSProbeURL 是 EPSS 每日评分地址的探测副本（探活只读前 4KB）。
-// 与 vulnintel 包内的默认值保持一致；独立常量是为了不在 server 暴露解析实现。
+// defaultEPSSProbeURL은 EPSS 일일 점수 주소의 프로브용 복사본입니다(활성 확인 시 처음 4KB만 읽습니다).
+// vulnintel 패키지 내 기본값과 일치시킨다; 별도 상수는 server에서 파싱 구현을 노출하지 않기 위함이다.
 const defaultEPSSProbeURL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 
 func probeURL(ctx context.Context, hc *http.Client, source, target, proxy string) probeResult {
@@ -381,8 +380,8 @@ func probeURL(ctx context.Context, hc *http.Client, source, target, proxy string
 	return res
 }
 
-// vulnIntelErrorHint 把底层错误翻成「能照着修」的中文建议。
-// 这是同步失败在页面上唯一的解释入口，宁可啰嗦也要给出下一步动作。
+// vulnIntelErrorHint는 하위 오류를 '따라 고칠 수 있는' 중국어 권장 사항으로 변환합니다.
+// 동기화 실패 시 페이지에서 유일한 설명 진입점이므로, 다소 장황하더라도 다음 단계의 조치를 제시해야 합니다.
 func vulnIntelErrorHint(err string) string {
 	e := strings.ToLower(err)
 	switch {
@@ -412,7 +411,7 @@ func vulnIntelErrorHint(err string) string {
 	}
 }
 
-// egressHint / egressPortMap 读回连配置(settings;读失败按空串处理)。
+// egressHint / egressPortMap은 연결 구성을 다시 읽습니다(settings; 읽기 실패는 빈 문자열로 처리).
 func egressHint(pg *pgdb.DB) string {
 	v, _, _ := pg.GetSetting("egress_hint")
 	return strings.TrimSpace(v)

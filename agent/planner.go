@@ -23,10 +23,10 @@ import (
 // assets, judges whether the task goal is met, and emits 0..N exploration intents
 // into the frontier. It is the sole intent generator.
 type Planner struct {
-	// intentQueue 返回 (派发阈值, worker 数)；nil = 不限制。
+	// intentQueue는 (디스패치 임계값, worker 수)를 반환합니다. nil = 제한 없음.
 	intentQueue     func() (int, int)
 	findingRecorder FindingRecorder
-	// 授权边界守卫开关（v0.4.63）：装配时从设置读取，传到 ToolSet。
+	// 권한 경계 가드 스위치(v0.4.63): 조립 시 설정에서 읽어 ToolSet으로 전달.
 	scopeGuard           bool
 	scopeInheritWrites   bool
 	crossTaskNotifyDedup bool
@@ -38,7 +38,7 @@ type Planner struct {
 	maxTurns             int                                    // max agent turns per run (0 = unlimited)
 	killWork             func(intentID int64) error             // engine callback to terminate a running work (nil = off)
 	steerWork            func(intentID int64, msg string) error // engine callback to steer a running work mid-run (nil = off)
-	attributions         func() map[string]any                  // Guard 归因读取（nil = 概览不带 guard_attributions 块）
+	attributions         func() map[string]any                  // Guard 귀인 조회(nil = 개요에 guard_attributions 블록 없음)
 	proxyAddr            string                                 // recording proxy for WebFetch (empty = direct)
 	proxyCACert          string                                 // recording proxy's CA cert path (HTTPS verify)
 	webSearch            WebSearchOpts                          // web_search tool backend selection (off by default)
@@ -48,8 +48,8 @@ type Planner struct {
 	visionFn             func() bool                            // resolver: model accepts images? (nil = no)
 	noaEnabledFn         func() bool                            // resolver: use experimental noa compaction? (nil = off)
 	maxTokensFn          func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
-	programProfile       *db.ProgramProfile                     // SRC/众测 profile（nil = 不渲染）
-	taskAuthBlock        string                                 // 多角色凭据摘要（#24，无明文）
+	programProfile       *db.ProgramProfile                     // SRC/크라우드테스트 profile(nil = 렌더링 안 함)
+	taskAuthBlock        string                                 // 다중 역할 자격 증명 요약(#24, 평문 없음)
 	compactor            *Compactor                             // cold-node compaction (§7); nil = disabled
 	// profilePrompt resolves the LLM-profile-scoped overlay for this run (nil =
 	// none). Wired by the task bundle; read once per round, so a task-chain
@@ -86,10 +86,10 @@ func (p *Planner) promptOverlay() ProfilePrompt {
 	return ProfilePrompt{}
 }
 
-// SetProgramProfile 注入任务级 SRC/众测 profile（v0.4.112）；nil=不渲染、零行为变化。
+// SetProgramProfile은 작업 레벨 SRC/크라우드테스트 profile을 주입(v0.4.112); nil=렌더링 안 함, 동작 변화 없음.
 func (p *Planner) SetProgramProfile(profile *db.ProgramProfile) { p.programProfile = profile }
 
-// SetTaskAuthBlock 注入多角色凭据摘要（#24）；只含 ID/角色/状态/登录地址，不含秘密。
+// SetTaskAuthBlock은 다중 역할 자격 증명 요약을 주입합니다(#24). ID/역할/상태/로그인 주소만 포함하며 비밀은 포함하지 않습니다.
 func (p *Planner) SetTaskAuthBlock(block string) { p.taskAuthBlock = block }
 
 func (p *Planner) SetCompactionWindowResolver(fn func() int) { p.windowFn = fn }
@@ -147,7 +147,7 @@ func (p *Planner) SetWebSearch(o WebSearchOpts) { p.webSearch = o }
 // settings toggle takes effect without rebuilding the agent. nil = inject (default).
 func (p *Planner) SetConstraintInject(fn func() bool) { p.injectConstraints = fn }
 
-// SetIntentQueueLimit 安装派发阈值 resolver（nil = 不限制）。
+// SetIntentQueueLimit은 디스패치 임계값 resolver를 설치합니다(nil = 제한 없음).
 func (p *Planner) SetIntentQueueLimit(fn func() (int, int)) { p.intentQueue = fn }
 
 // wantConstraints reports whether constraint injection is enabled (default yes).
@@ -175,7 +175,7 @@ func (p *Planner) SetKillWork(fn func(intentID int64) error) { p.killWork = fn }
 func (p *Planner) SetSteerWork(fn func(intentID int64, msg string) error) { p.steerWork = fn }
 
 // SetAttributions wires the per-task Guard failure-attribution reader so
-// graph_overview can carry guard_attributions (blocked/error 计数 → planner 换打法).
+// graph_overview는 guard_attributions를 담을 수 있다(blocked/error 카운트 → planner가 접근 방식을 바꿈).
 func (p *Planner) SetAttributions(fn func() map[string]any) { p.attributions = fn }
 
 // renderPlannerTodos formats the persistent planning todo for injection into the
@@ -202,24 +202,24 @@ func renderPlannerTodos(items []actool.Todo) string {
 // overview. Kind:
 //
 //	"done"    — a worker finished intent IntentID (its output conclusion is fetched).
-//	"finding" — a worker reported a finding on intent IntentID (Detail = 摘要).
-//	"goal"    — the human (via 主 agent 的 set_goals) added one OR MORE goals in a
-//	            single call (Goals = 本次新增的目标文本，1+ 条；set_goals 支持批量).
-//	"goal_deleted" — the human deleted a goal from 总览的目标管理 (Detail = 被删目标文本).
-//	"goal_edited"  — the human edited a goal from 总览的目标管理 (OldGoal→NewGoal 文本).
-//	"cancelled" — the human deleted intent IntentID (Detail = 删除原因). The intent is
+//	"finding" — 워커가 intent IntentID에 대해 finding을 보고했습니다 (Detail = 요약).
+//	"goal"    — 사람이(주 agent의 set_goals를 통해) 하나 이상의 목표를 추가했습니다 in a
+//	            single call (Goals = 이번에 새로 추가된 목표 텍스트, 1+개; set_goals는 일괄 지원).
+//	"goal_deleted" — 사용자가 개요의 목표 관리에서 목표를 삭제함 (Detail = 삭제된 목표 텍스트).
+//	"goal_edited" — 사람이 개요의 목표 관리에서 목표를 편집함(OldGoal→NewGoal 텍스트).
+//	"cancelled" — the human deleted intent IntentID (Detail = 삭제 이유). The intent is
 //	            stopped (not deleted) and the reason is attached to it as a fact.
-//	"review"   — intent IntentID ended exhausted with ZERO write-back (B2:「烧了一整轮
-//	            却什么都没留下」). Detail = 该方向最近几步的实动作摘要，事件自带复盘指令。
+//	"review"   — intent IntentID ended exhausted with ZERO write-back (B2:「한 라운드 전체를 태웠
+//	            그러나 아무것도 남기지 않았습니다»). Detail = 해당 방향의 최근 몇 단계 실제 동작 요약이며, 이벤트에는 자체 회고 지시가 포함됩니다.
 type TriggerEvent struct {
 	Kind     string
 	IntentID int64
 	Detail   string
-	Summary  string   // Kind=="cancelled" 专用：删除前捕获的意图摘要（真删除后节点已不存在，无法再查）
-	Goals    []string // Kind=="goal" 专用：本次 set_goals 新增的目标文本（1 条或多条）
-	OldGoal  string   // Kind=="goal_edited" 专用：修改前的目标文本
-	NewGoal  string   // Kind=="goal_edited" 专用：修改后的目标文本
-	Hints    []string // Kind=="hint" 专用：本次 add_hint 新增的提示文本（1 条或多条）
+	Summary  string   // Kind=="cancelled" 전용: 삭제 전에 캡처한 의도 요약 (실제 삭제 후에는 노드가 없어 더 조회할 수 없음)
+	Goals    []string // Kind=="goal" 전용: 이번 set_goals에서 새로 추가된 목표 텍스트(1개 또는 여러 개)
+	OldGoal  string   // Kind=="goal_edited" 전용: 수정 전 목표 텍스트
+	NewGoal  string   // Kind=="goal_edited" 전용: 수정된 목표 텍스트
+	Hints    []string // Kind=="hint" 전용: 이번 add_hint에서 새로 추가된 힌트 텍스트(1개 이상)
 }
 
 // renderTriggers spells out the change(s) that fired this round: for a finished
@@ -253,31 +253,31 @@ func renderTriggers(ts *db.ExplorationStore, evs []TriggerEvent) string {
 		case "finding":
 			b.WriteString(fmt.Sprintf("\n- 의도 #%d(%s)의 worker가 finding을 보고했습니다: %s", ev.IntentID, intentSummary(ts, ev.IntentID), ev.Detail))
 		case "budget_warn":
-			// 任务级预算预警（server/task_budget.go）：正文是引擎生成的收敛指令，
-			// 必须原样送达；落 default 会被渲染成「意图 #0 的 worker 结束」，指令全丢。
+			// 작업 수준 예산 경고(server/task_budget.go): 본문은 엔진이 생성한 수렴 지시이며,
+			// 반드시 그대로 전달되어야 한다; default로 떨어지면 「의도 #0의 worker 종료」로 렌더링되어 지시가 전부 유실된다.
 			b.WriteString("\n- " + ev.Detail)
 		case "coverage_gap":
-			// 引擎侧覆盖矩阵提醒（server/coverage_nudge.go）：某一类漏洞至今没有
-			// 任何意图覆盖。不是模型自己的判断，是确定性检查的结果，优先级高。
+			// 엔진 측 커버리지 매트릭스 알림(server/coverage_nudge.go): 특정 유형의 취약점이 아직 없음
+			// 어떤 의도든 덮어씁니다. 모델 자체의 판단이 아니라 결정적 검사 결과이므로 우선순위가 높습니다.
 			b.WriteString("\n- " + ev.Detail)
 		case "depth_gap":
-			// 引擎侧纵深缺口提醒（server/depth_nudge.go）：资产已多、高危 finding 为 0，
-			// 要求停止铺面、把已验证线索打穿成 L3 证据。确定性检查，优先级高于普通观察。
+			// 엔진 측 심층 격차 알림(server/depth_nudge.go): 자산은 많지만 고위험 finding은 0,
+			// 표면 확장을 중단하고 검증된 단서를 L3 증거로 끝까지 파고들 것을 요구합니다. 결정론적 검사로, 일반 관찰보다 우선순위가 높습니다.
 			b.WriteString("\n- " + ev.Detail)
 		case "autopilot_stall":
-			// 自主推进看门狗：只催促推进，不算「新方向」（不进 freshDirection，
-			// 因此不会重置 auto_finish 的 idle 计数）。
+			// 자율 진행 워치독: 진행만 재촉하고 「새 방향」으로 치지 않음 (freshDirection에 들어가지 않음,
+			// 따라서 auto_finish의 idle 카운트가 초기화되지 않습니다).
 			b.WriteString(fmt.Sprintf("\n- 자율 추진: %s는 이번 라운드에서 반드시 하나의 진전 조치를 제시해야 합니다: 새 의도(인텐트)를 발행하거나, 방향을 바꿔 재시도하거나, 증거를 보완해 검증해야 하며, 「탐색 완료/정보 부족」으로 마무리해서는 안 됩니다.", ev.Detail))
 		case "cancelled":
-			// 意图内容优先用删除时捕获的 Summary（真删除后节点已不存在，intentSummary 查不到）。
+			// 의도 내용은 삭제 시 캡처한 Summary를 우선 사용(실제 삭제 후 노드가 더 이상 없어 intentSummary로 조회 불가).
 			sm := ev.Summary
 			if sm == "" {
 				sm = intentSummary(ts, ev.IntentID)
 			}
 			b.WriteString(fmt.Sprintf("\n- 의도 #%d이(가) 사용자에 의해 삭제되었으며, 의도 내용은 %s, 삭제 사유는 %s입니다. 해당 의도는 삭제되어 더 이상 실행되지 않습니다. 이에 따라 다시 계획하십시오.", ev.IntentID, sm, ev.Detail))
 		case "review":
-			// B2：exhausted 且零写回。指令内嵌在事件文本里（不为此加长 planner 种子提示词）；
-			// 步骤摘要缺失时给出主动复盘的替代路径，不让指令变得空手。
+			// B2: exhausted이고 쓰기 반환은 0. 지시문은 이벤트 텍스트에 내장(이 때문에 planner 시드 프롬프트를 늘리지 않음);
+			// 단계 요약이 빠지면 능동 복기의 대안 경로를 제시하여 명령이 빈손이 되지 않도록 합니다.
 			tail := strings.TrimSpace(ev.Detail)
 			if tail == "" {
 				tail = "(단계 요약 누락, get_worker_trace로 해당 의도의 실행 트레이스를 가져올 수 있음)"
@@ -285,8 +285,8 @@ func renderTriggers(ts *db.ExplorationStore, evs []TriggerEvent) string {
 			b.WriteString(fmt.Sprintf("\n- 의도 #%d(%s)이(가) 한도에 부딪혀 종료되었으나, 이번 라운드에는 아무것도 기록되지 않았습니다(사실 0 / 자산 0 / 미탐 0). 최근 몇 단계의 실제 동작은 %s입니다. 이 시도를 그냥 버리지 마십시오. \"무엇을 시도했고 왜 무효였는지\"를 후속 의도의 hypothesis에 적거나(이어갈 가치가 있을 때), 회고/벡터 전환 의도를 파견하여 worker가 fact로 남기게 하십시오. 당신은 읽기 전용 계획자이므로 직접 쓰기 계열 도구를 찾지 마십시오. 그런 다음 이 방향이 여전히 파견할 가치가 있는지 판단하십시오.", ev.IntentID, intentSummary(ts, ev.IntentID), tail))
 		default: // "done"
 			b.WriteString(fmt.Sprintf("\n- 의도 #%d(%s)의 worker 종료, 결론 출력: %s", ev.IntentID, intentSummary(ts, ev.IntentID), workerOutput(ts, ev.IntentID)))
-			// stop_reason 同步带出（B1）：exhausted=手段穷尽可接续、blocked=传输故障可重试、
-			// stopped=被 kill——「接续 vs 换方向」的判断直接看它，不用再 node_detail。
+			// stop_reason도 함께 반환(B1): exhausted=수단 고갈로 이어서 가능, blocked=전송 장애로 재시도 가능,
+			// stopped=kill됨—"계속 vs 방향 전환" 판단은 이것만 보면 되고, node_detail을 다시 볼 필요는 없습니다.
 			if n, err := ts.GetNode(ev.IntentID); err == nil && n != nil && n.BlockedReason != "" {
 				b.WriteString(fmt.Sprintf("; 종료 사유 stop_reason=%s", n.BlockedReason))
 			}
@@ -388,8 +388,8 @@ func renderGraphOverview(data map[string]any) string {
 		"\n상세 진입점: graph_overview(view=summary|full) / list_facts / list_findings / node_detail(id) / expand_digest(id)"
 }
 
-// plannerDefaultTmpl is the built-in EDITABLE body (段 [A]) of the planner prompt,
-// seeded into agent_prompts. Goal is a {{.Goal}} template var; the 中间产物输出规约
+// plannerDefaultTmpl은 planner 프롬프트의 내장 EDITABLE 본문(섹션 [A])입니다,
+// agent_prompts에 시드됨. Goal은 {{.Goal}} 템플릿 변수; 중간 산출물 출력 규약
 // tail is code-owned (artifactSpec) and appended by plannerSystem after rendering.
 const plannerDefaultTmpl = `당신은 네트워크 보안 플랫폼의 인가된 침투 테스트 시스템의 "계획자(planner)"이며, 빈번하게 깨어납니다(그림이 바뀌면 깨어남). 책임: 상황 파악 → 목표 판정 → **오직 실제로 커버되지 않은 새 방향이 있을 때만** 탐색 의도를 보충. 당신은 계획자이지 실행자가 아닙니다: 이번 라운드의 모든 산출물은 오직 【의도 생성/명확화】 또는 【목표 판정】뿐이며, 절대 plan 안에서 일을 직접 처리하지 않습니다.
 
@@ -505,7 +505,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	p.compactor.OnPlannerRound(ctx, ts)
 	tsx := NewToolSet(ts, "planner")
 	tsx.SetVision(p.vision())
-	tsx.SetEgressProxy(p.proxyAddr, p.proxyCACert) // 原生 http_request/session_login 与 Bash 同源出口
+	tsx.SetEgressProxy(p.proxyAddr, p.proxyCACert) // 네이티브 http_request/session_login은 Bash와 동일한 출구를 공유합니다
 	tsx.SetFindingRecorder(p.findingRecorder)
 	tsx.SetScopeFlags(p.scopeGuard, p.scopeInheritWrites, p.crossTaskNotifyDedup)
 	if p.intentQueue != nil {
@@ -519,31 +519,31 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	tsx.SetCoverageEnabled(as == nil || as.CoverageEnabled(taskID))
 	tsx.killWork = p.killWork         // enable kill_work tool (nil = unavailable)
 	tsx.steerWork = p.steerWork       // enable steer_work tool (nil = unavailable)
-	tsx.attributions = p.attributions // Guard 归因 → 概览 guard_attributions 块（nil = 省略）
+	tsx.attributions = p.attributions // Guard 귀속 → 개요 guard_attributions 블록(nil = 생략)
 	if origin, _ := ts.OriginFactID(); origin > 0 {
 		tsx.SetOwnerNode(origin) // planner-side anchors default to the task root (origin fact)
 	}
-	// 领域工具 + 基础默认工具集（Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash）
-	// 资产覆盖度功能关闭时剔除 add_task_scope/list_untested_assets（不入 prompt）。
+	// 도메인 도구 + 기본 디폴트 도구 세트(Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash)
+	// 자산 커버리지 기능이 꺼져 있으면 add_task_scope/list_untested_assets를 제외합니다(prompt에 넣지 않음).
 	base := append(tsx.DropCoverageTools(tsx.PlannerTools()), actool.DefaultTools()...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), Kind: KindPlanner})
 	ctx = WithToolQuery(ctx, goal)
 	tools, def, cleanup := AugmentTools(ctx, "planner", base)
 	defer cleanup()
-	// 关键态势（刚完成的意图 + 预取的完整图）改放【本轮 user 输入】(见下方 input)，system
-	// 只留静态规划正文。move-out 让 system 每轮稳定、更利于缓存；代价是若单轮变长，态势可能
-	// 被 compaction 压缩（planner 单轮通常短，风险低）。situational 会拼进下方 input。
+	// 핵심 상황(방금 완료된 의도 + 미리 가져온 전체 그래프)은 【이번 라운드 user 입력】(아래 input 참고)에 두고, system
+	// 정적 계획 본문만 남깁니다. move-out은 system을 매 라운드 안정적으로 만들어 캐시에 더 유리하게 합니다; 대가는 단일 라운드가 길어지면 상황이
+	// compaction으로 압축됩니다(planner 단일 라운드는 보통 짧아 위험이 낮음). situational은 아래 input에 이어 붙습니다.
 	situational := renderTriggers(ts, triggers) + renderGraphOverview(tsx.graphOverviewData())
-	// 经验层（v0.4.94）：历史成功先例注入——按任务根域与技术栈匹配 playbook Top3。
+	// 경험 계층(v0.4.94): 과거 성공 선례 주입 — 작업 루트 도메인과 기술 스택에 따라 playbook Top3를 매칭합니다.
 	if pb := renderPlaybookPriorities(taskID); pb != "" {
 		situational += pb
 	}
-	// 积压治理（v0.4.68）：把排太久/前提疑似失效的 open 意图摆到本轮输入，要求裁决。
-	// 只提示不自动杀——退役要由模型写原因，保留可追溯性。
+	// 백로그 정리(v0.4.68): 너무 오래 대기했거나 전제가 무효로 의심되는 open 의도를 이번 라운드 입력에 올려 판정을 요구합니다.
+	// 알림만 하고 자동 종료하지 않습니다——퇴역 시에는 모델이 사유를 작성해 추적 가능성을 유지해야 합니다.
 	situational += renderBacklogHygiene(ts)
-	// 任务级 deadline / 终局模式(经 ctx 注入,见 taskclock.go)。终局那一轮把任务超时
-	// planner 收尾词作为【本轮操作指令】拼进本轮 user 输入(随 situational),让它只做最后
-	// 目标判定、不产新意图。
+	// 작업 수준 deadline / 최종 모드(ctx를 통해 주입됨, taskclock.go 참고). 최종 라운드에서는 작업 타임아웃을
+	// planner 종료 문구를 【이번 라운드 작업 지시】로 이번 라운드 user 입력에 합쳐(situational과 함께), 마지막만 수행하게 합니다
+	// 대상 판정, 새 의도 생성 없음.
 	tc := taskClockFrom(ctx)
 	if tc.Final {
 		words := resolveTaskTimeoutWrapup("planner")
@@ -552,32 +552,32 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		}
 		situational += "\n\n【작업 최종 마무리(이번 라운드 특별 지시, 위의 일반 계획 절차를 덮어씀)】:" + words
 	}
-	// 本任务的工作目录 <workDir>/tasks/<taskID>，先建好。
+	// 이 작업의 작업 디렉터리 <workDir>/tasks/<taskID>를 먼저 생성.
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
-	// 共享目录注入：planner 也要能调 job_start/job_status/save_script/run_script/
-	// poc_scaffold——漏了这行它们统一报「任务共享目录不可用（runDir 未注入）」
-	// （worker 有注入所以从不报错，问题只在规划者/主 Agent 侧复现）。
+	// 공유 디렉터리 주입: planner도 job_start/job_status/save_script/run_script/를 호출할 수 있어야 합니다.
+	// poc_scaffold——이 줄이 빠지면 모두 「작업 공유 디렉터리 사용 불가(runDir 미주입)」를 보고한다
+	// (worker에는 주입이 있어서 절대 오류를 보고하지 않으며, 문제는 플래너/메인 Agent 측에서만 재현된다).
 	tsx.SetRunDir(taskDir)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})
 	sysBody := plannerSystemWith(goal, p.workDir, taskDir, p.promptOverlay())
 	if p.wantConstraints() {
-		sysBody += constraintBlock(ts) // 操作约束(若有)注入系统提示,框定探索边界
+		sysBody += constraintBlock(ts) // 작업 제약(있는 경우)을 시스템 프롬프트에 주입해 탐색 경계를 정합니다.
 	}
 	sysBody += ProgramProfileBlock(p.programProfile)
 	if p.taskAuthBlock != "" {
-		sysBody += p.taskAuthBlock // 多角色凭据只暴露 ID/角色/健康状态，不含明文
+		sysBody += p.taskAuthBlock // 다중 역할 자격 증명은 ID/역할/건강 상태만 노출하며 평문은 포함하지 않습니다
 	}
-	// 自主推进：完成优先（目标未达成不得以「边际收益」收场）。
+	// 자율 추진: 완료 우선(목표 미달성 시 「한계 수익」으로 마무리하지 말 것).
 	sysBody += autopilotTail(ctx, autopilotPlannerGuidance)
-	// 派发节奏（v0.4.68）：本轮新增上限 + 退役护栏说明。
+	// 디스패치 주기(v0.4.68): 이번 라운드 신규 추가 상한 + 폐기 가드레일 설명.
 	if p.intentQueue != nil {
 		limit, workers := p.intentQueue()
 		active, _ := ts.CountActiveIntents()
 		sysBody += pacingPlannerGuidance(limit, workers, active)
 	}
 	system, boundary := deferredSystem(sysBody, def)
-	// planner 无自身墙钟预算;有 deadline 时把 MaxDuration 夹逼到剩余,让在跑的规划轮在
-	// 任务到点时进收尾(因超时→任务超时词,因步数→per-run 词)。
+	// planner는 자체 wall-clock 예산이 없음; deadline이 있으면 MaxDuration을 잔여 시간으로 클램프해 실행 중인 플래닝 라운드가
+	// 작업이 시한에 도달하면 마무리 단계로 진입(시간 초과→작업 초과 용어, 단계 수→per-run 용어).
 	maxDur, clamped := clampMaxDuration(tc.DeadlineUnix, 0)
 	settle := wrapupSettlement("planner", nil)
 	if tc.DeadlineUnix > 0 {
@@ -591,11 +591,11 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		EnableWebFetch:  true, // 走记录代理留痕；载入代理 CA 验证 MITM 重签的 HTTPS 证书
+		EnableWebFetch:  true, // 기록 프록시를 거쳐 흔적을 남기고, 프록시 CA를 로드해 MITM 재서명된 HTTPS 인증서를 검증합니다.
 		WebFetchProxy:   p.proxyAddr,
 		WebFetchCACert:  p.proxyCACert,
-		// 联网搜索(可选)。ddgs 无需 key；brave-free 需 BraveKey；tavily 需 TavilyKey。
-		// WebSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关；空则直连。
+		// 웹 검색(선택). ddgs는 key가 필요 없고, brave-free는 BraveKey가 필요하며, tavily는 TavilyKey가 필요합니다.
+		// WebSearchProxy는 독립 출구 프록시(http/https/socks5)이며 트래픽을 기록하는 MITM 프록시와 무관합니다; 비어 있으면 직접 연결합니다.
 		EnableWebSearch:       p.webSearch.Enabled,
 		WebSearchBackend:      p.webSearch.Backend,
 		BraveSearchAPIKey:     p.webSearch.BraveKey,
@@ -604,50 +604,50 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		DeepSeekSearchAPIKey:  p.webSearch.DeepSeekAPIKey,
 		DeepSeekSearchModel:   p.webSearch.DeepSeekModel,
 		WebSearchProxy:        p.webSearch.Proxy,
-		BashEnv:               bashChildEnv(p.proxyAddr, p.proxyCACert), // Bash 子命令默认走代理+信任 CA+凭据遮蔽+身份环境
-		WorkingDir:            taskDir,                                  // 本任务工作目录 <workDir>/tasks/<taskID>
+		BashEnv:               bashChildEnv(p.proxyAddr, p.proxyCACert), // Bash 하위 명령은 기본으로 프록시+CA 신뢰+자격 증명 마스킹+ID 환경 사용
+		WorkingDir:            taskDir,                                  // 이 작업의 작업 디렉터리 <workDir>/tasks/<taskID>
 		ToolOutputDir:         cmdOutDir(taskDir),
 		MaxTurns:              p.maxTurns, // 0 = unlimited (configurable in agent management)
-		MaxDuration:           maxDur,     // 0=不限;有 deadline 时=距 deadline 剩余
+		MaxDuration:           maxDur,     // 0=제한 없음; deadline이 있을 때=deadline까지 남은 값
 		Compaction:            compactionConfig(p.compactionWindow()),
-		// 跨唤醒共享的规划待办：让串行链在多轮之间保留（session 是新的，store 不是）。
+		// 웨이크업 간 공유되는 계획 TODO: 직렬 체인을 여러 턴에 걸쳐 보존합니다(session은 새것이고 store는 아닙니다).
 		Todos: p.todoFor(ts.ID()),
-		// 命中【本轮】步数预算→ SDK 跑收尾:把本轮已想清楚的结论落地(该派的 add_intent、
-		// 能证的 prove_goal、串行链记 TodoWrite),而非停止规划——planner 之后仍会被反复唤醒。
-		// clamped(被任务 deadline 夹逼)时改用 PromptByReason(见 wrapupSettlementForTask)。
+		// 【이번 라운드】스텝 예산에 도달→ SDK가 마무리 실행: 이번 라운드에서 정리된 결론을 반영(배정할 add_intent,
+		// 증명 가능한 prove_goal, 직렬 체인 기록 TodoWrite), 계획 중단이 아니라—planner는 이후에도 반복적으로 깨어난다.
+		// clamped(작업 deadline에 의해 제한됨)일 때 PromptByReason(참고: wrapupSettlementForTask)로 전환합니다.
 		Settlement:   settle,
-		NonStreaming: p.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    p.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
-		// 工具调用可观测：planner 的工具调用此前完全不可观测（journal 里只有心跳），
-		// 无法从日志判断「planner 在干活」还是「planner 卡住不动」。纯旁路，不干预。
+		NonStreaming: p.nonStreaming(), // 해당 profile이 비스트리밍을 선택하면 Provider.Complete로 처리합니다.
+		MaxTokens:    p.maxTokens(),    // 0 = 상한 미전송, 서버 기본값으로 결정
+		// 도구 호출 관측 가능: planner의 도구 호출은 이전에 전혀 관측할 수 없었습니다(journal에는 하트비트만 있음).
+		// 로그만으로는 「planner가 작업 중인지」 아니면 「planner가 멈춰 있는지」 판단할 수 없다. 순수 바이패스이며 간섭하지 않는다.
 		Hooks: toolLogSink(KindPlanner),
 	}
 	if p.tx != nil { // persist raw LLM conversation; one accumulating file per task's planner
 		opts.Transcript = p.tx
 		opts.SessionID = fmt.Sprintf("exp%d-planner", ts.ID())
 	}
-	// 实验功能:开启后由 noa 接管上下文压缩(归档集中在 <workDir>/noa/<SessionID> 下,持久)。
+	// 실험 기능: 활성화하면 noa가 컨텍스트 압축을 담당합니다(아카이브는 <workDir>/noa/<SessionID> 아래에 집중되며 영구적).
 	noaSession := fmt.Sprintf("exp%d-planner", ts.ID())
 	enableNoa(&opts, p.noaEnabledFn, p.workDir, noaSession, noaWarn(noaSession))
-	// 态势（刚完成的意图 + 完整图）现在拼进本轮 user 输入（见下方 input）。user 里还有
-	// 指令 + 跨唤醒待办（todo 是模型自己的规划便签，可再生，放 user 即可）。
-	// 开场白按「本轮有无具体变动」分两种：有变动 → 指向下方【实际变动】块；无变动
-	// (心跳定时巡检 / hint / 恢复等) → 别谎称"图发生了变化",转而提示顺带复查在跑意图。
+	// 상황（방금 완료된 의도 + 전체 그래프）이 이제 이번 라운드 user 입력에 합쳐집니다（아래 input 참조）。user 안에는 또한
+	// 지시 + 웨이크업 간 할 일(todo는 모델 자신의 계획 메모로 재생 가능하므로 user에 두면 됩니다).
+	// 오프닝은 「이번 라운드에 구체적 변경 여부」에 따라 두 가지로 나뉨: 변경 있음 → 아래 【실제 변경】 블록을 가리킴; 변경 없음
+	// (하트비트 정기 점검 / hint / 복구 등) → "그래프가 변경되었다"고 거짓말하지 말고, 대신 실행 중인 의도를 함께 재검토하도록 안내합니다.
 	lead := "방금 구체적인 변경이 있었습니다(아래의 【이번 라운드 실제 변경 트리거】 참고). 이를 바탕으로 다음 단계를 계획하세요:"
 	if len(triggers) == 0 {
 		lead = "이번 라운드는 **정기 점검(하트비트 도달)/구체적인 변경 신호 없음**에 의한 깨우기입니다—그래프에 새 변경이 있다고 보장할 수 없습니다. 겸사겸사 실행 중인 인텐트를 재검토하세요: 오랫동안 진행이 없거나 방향이 어긋난 경우 steer_work로 교정하고, 방향이 완전히 잘못된 경우 kill_work로 손실을 줄이세요; 그런 다음 목표를 판정하고 방향 보충 여부를 결정하세요:"
-		// 心跳/无变动唤醒时,若全图已无任何 open 或 running 意图 → 探索已停摆(没 worker 在跑、
-		// 也没排队方向)。明确告知 planner 并强制其本轮补出新方向,别只复查在跑意图后空转一轮。
+		// 하트비트/변동 없음으로 깨어날 때, 전체 그래프에 open 또는 running 의도가 하나도 없으면 → 탐색이 멈춘 상태(실행 중인 worker 없음,
+		// 대기열 방향도 없습니다). planner에게 명확히 알리고 이번 라운드에 새 방향을 보충하도록 강제하세요. 실행 중 의도만 재확인하고 한 라운드 공회전하지 마세요.
 		if active, err := ts.HasActiveIntent(); err == nil && !active {
 			lead = "이번 라운드는 **정기 점검（하트비트 도달）**에 의한 깨우기이며, 현재 **open 또는 running 상태의 의도가 전혀 없습니다**——worker가 실행 중이지 않고 대기 중인 방향도 없어 탐색이 멈춰 있습니다. 당신은 **반드시** 이번 라운드에서 목표를 향해 나아가며 그래프의 기존 의도와 **서로 중복되지 않는** 새 의도를 하나 이상 산출해야 합니다(0개의 의도를 산출해서는 안 됩니다); 먼저 아래 상황에 따라 목표가 이미 달성되었는지 판정하고, 미달성이라면 즉시 방향을 보충하세요:"
 		}
 	}
-	// 硬底线在 system 顶部已完整声明（最高优先），user 里只压成一句提醒——
-	// 整段重复每轮多烧 ~200 token 且两处措辞会日久漂移（体检 B8）。
+	// 강제 최소선은 system 상단에 이미 완전히 선언되어 있으며(최고 우선순위), user에는 한 줄 알림으로만 축약했습니다—
+	// 전체 문단을 반복하면 매 라운드마다 ~200 token을 더 소모하고, 두 곳의 표현이 시간이 지나며 달라질 수 있습니다(점검 B8).
 	input := lead + situational + "\n\n위 상황을 바탕으로 목표를 판정합니다. 목표가 【실제로 달성】되었을 때(목표 성과를 확보했거나 목표 취약점을 확인했을 때) prove_goal로 하나씩 표시합니다. 강제 하한선 알림은 system 상단을 참조하세요: 목표가 미달성이고 frontier_open=0이며 running 의도가 없을 때, 이번 라운드에는 반드시 의도를 산출해야 합니다." +
 		renderPlannerTodos(opts.Todos.List())
-	// MaxDuration 现在会在墙钟到点打断在跑工具并就地进收尾(在活 ctx 上),单轮卡死不再
-	// 绕过收尾,无需外部硬 ctx 兜底。ctx 只承载 pause / kill / shutdown。
+	// MaxDuration은 이제 벽시계 기준 도달 시 실행 중인 도구를 중단하고 그 자리에서 마무리 단계로 들어갑니다(활성 ctx에서), 단일 라운드 교착은 더 이상
+	// 우회 마무리, 외부 하드 ctx 폴백은 필요 없습니다. ctx는 pause / kill / shutdown만 담당합니다.
 	_, _, err = captureRun(ctx, opts, input,
 		func(r db.Activity) {
 			if emit != nil {

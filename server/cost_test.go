@@ -2,8 +2,8 @@ package server
 
 import "testing"
 
-// TestEstimateUSDCost 钉住定价匹配规则：特定前缀优先、:free 免费、未知模型
-// 明确回报 known=false（不能静默算 0 让用户以为免费）。
+// TestEstimateUSDCost는 가격 매칭 규칙을 고정합니다: 특정 접두사 우선, :free 무료, 알 수 없는 모델
+// known=false를 명확히 보고합니다(조용히 0으로 계산해 사용자가 무료라고 착각하게 해서는 안 됨).
 func TestEstimateUSDCost(t *testing.T) {
 	cases := []struct {
 		model     string

@@ -9,11 +9,11 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 接续代数上限必须真的在**写入路径**上生效——单测覆盖代数计算还不够，
-// 必须验证 addOneIntent 会拒绝超代的接续。
+// 연속 세대 상한은 반드시 실제 **쓰기 경로**에서 적용되어야 함——단위 테스트가 세대 계산을 커버하는 것만으로는 부족,
+// addOneIntent가 초과 세대 이어받기를 거부하는지 반드시 검증해야 한다.
 //
-// 回归背景：接续链此前没有闸，线上出现过三代接续（#635 → #578 → #660），
-// 每一代都从零重建上下文、重复读同一批文件、重复扫同一批资产。
+// 회귀 배경: 연속 체인에 이전엔 게이트가 없었고, 프로덕션에서 3세대 연속(#635 → #578 → #660)이 나타났습니다,
+// 매 세대마다 컨텍스트를 처음부터 재구축하고, 동일한 파일을 반복해서 읽고, 동일한 자산을 반복해서 스캔합니다.
 func TestAddIntentRejectsContinuationBeyondDepth(t *testing.T) {
 	d := testDB(t)
 	task, err := d.CreateTask("续代数测试", "goal", nil, 0, 0)
@@ -25,7 +25,7 @@ func TestAddIntentRejectsContinuationBeyondDepth(t *testing.T) {
 	tools := NewToolSet(store, "planner")
 	tools.SetTaskID(task.ID)
 
-	// 建一条链：intent1 → intent2 → intent3，每一条接续前一条。
+	// 체인 하나 생성: intent1 → intent2 → intent3, 각 항목은 이전 항목을 이어받음.
 	prevID, err := tools.addOneIntent(intentItem{Summary: "第一代：探某个方向"})
 	if err != nil {
 		t.Fatalf("第一代: %v", err)
@@ -44,7 +44,7 @@ func TestAddIntentRejectsContinuationBeyondDepth(t *testing.T) {
 		}
 		prevID = next
 	}
-	// 再接一代就超了。
+	// 한 세대만 더 연결하면 초과됩니다.
 	if _, err := tools.addOneIntent(intentItem{
 		Summary:   "接续第 " + string(rune('0'+maxContinuationDepth+1)) + " 代",
 		Continues: []json.RawMessage{mkID(prevID)},
@@ -55,7 +55,7 @@ func TestAddIntentRejectsContinuationBeyondDepth(t *testing.T) {
 	}
 }
 
-// 接续代数必须被**记进节点**，planner 才能读到（这是数据层可算的前提）。
+// 연속 세대는 반드시 **노드에 기록**되어야 planner가 읽을 수 있습니다(이는 데이터 계층에서 계산 가능하다는 전제입니다).
 func TestAddIntentRecordsContinuationDepth(t *testing.T) {
 	d := testDB(t)
 	task, err := d.CreateTask("续代数记录", "goal", nil, 0, 0)
@@ -98,8 +98,8 @@ func TestAddIntentRecordsContinuationDepth(t *testing.T) {
 	}
 }
 
-// 意图 summary 超长要被截断——planner 的判断会因长 summary 失真
-// （长 → 更容易觉得「快到了」→ 续派 → 更长，正反馈）。
+// 의도 summary가 너무 길면 잘리며——planner 판단이 긴 summary 때문에 왜곡됨
+// (길어짐 → '거의 다 왔다'고 더 쉽게 느낌 → 추가 파견 → 더 길어짐, 양성 피드백).
 func TestAddIntentClampsLongSummary(t *testing.T) {
 	d := testDB(t)
 	task, err := d.CreateTask("summary 截断", "goal", nil, 0, 0)
@@ -134,7 +134,7 @@ func TestAddIntentClampsLongSummary(t *testing.T) {
 	}
 }
 
-// continues 只能指向**意图**节点——指向 fact 会被拒。
+// continues는 **의도** 노드만 가리킬 수 있다——fact를 가리키면 거부된다.
 func TestAddIntentRejectsContinuesToNonIntent(t *testing.T) {
 	d := testDB(t)
 	task, err := d.CreateTask("continues 校验", "goal", nil, 0, 0)
@@ -159,7 +159,7 @@ func TestAddIntentRejectsContinuesToNonIntent(t *testing.T) {
 	}
 }
 
-// continues 指向不存在的 id 应被拒绝（而不是静默忽略）。
+// continues가 존재하지 않는 id를 가리키면 거부되어야 합니다(조용히 무시되지 않도록).
 func TestAddIntentRejectsUnknownContinues(t *testing.T) {
 	d := testDB(t)
 	task, err := d.CreateTask("continues 未知", "goal", nil, 0, 0)

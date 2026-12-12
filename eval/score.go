@@ -15,7 +15,7 @@ import (
 	"github.com/chu0119/pojun/pricing"
 )
 
-// RunResult 是一次任务运行的可比较快照（JSON 落盘后可用于 A/B diff）。
+// RunResult는 한 번의 작업 실행을 비교 가능한 스냅샷입니다(JSON으로 저장한 뒤 A/B diff에 사용할 수 있음).
 type RunResult struct {
 	ScenarioID   string    `json:"scenario_id"`
 	ScenarioName string    `json:"scenario_name"`
@@ -33,14 +33,14 @@ type RunResult struct {
 
 	FindingsTotal int              `json:"findings_total"`
 	Expected      []ExpectedResult `json:"expected"`
-	ExpectedFound int              `json:"expected_found"` // 含 optional
+	ExpectedFound int              `json:"expected_found"` // optional 포함
 	RequiredTotal int              `json:"required_total"`
 	RequiredFound int              `json:"required_found"`
 	Unexpected    []FindingBrief   `json:"unexpected,omitempty"`
 	UnexpectedN   int              `json:"unexpected_count"`
-	ExtraRate     float64          `json:"extra_rate"` // unexpected / findings_total，没有人工复核，只是 proxy
+	ExtraRate     float64          `json:"extra_rate"` // unexpected / findings_total, 수동 검토 없이 proxy일 뿐
 
-	EvidenceCompleteness float64 `json:"evidence_completeness"` // 命中项中证据达标的占比
+	EvidenceCompleteness float64 `json:"evidence_completeness"` // 적중 항목 중 증거 충족 비율
 
 	Stages     map[string]bool `json:"stages,omitempty"`
 	StagesSeen int             `json:"stages_seen"`
@@ -53,7 +53,7 @@ type RunResult struct {
 	UsageModels  []ModelUsage `json:"usage_models,omitempty"`
 
 	DurationMinutes    float64 `json:"duration_minutes"`
-	DurationComparable bool    `json:"duration_comparable"` // 只有终态任务的耗时可与场景上限比较
+	DurationComparable bool    `json:"duration_comparable"` // 종료 상태 작업의 소요 시간만 시나리오 상한과 비교할 수 있습니다
 	Artifacts          int     `json:"artifacts"`
 }
 
@@ -97,7 +97,7 @@ type findingRow struct {
 	assetText string
 }
 
-// ScoreTask 对已有 task 做只读评分。同一份 DB 数据多次调用结果稳定。
+// ScoreTask는 기존 task에 대해 읽기 전용 점수를 매깁니다. 동일한 DB 데이터로 여러 번 호출해도 결과가 안정적입니다.
 func ScoreTask(ctx context.Context, d *db.DB, sc *Scenario, taskID int64) (*RunResult, error) {
 	if sc == nil {
 		return nil, fmt.Errorf("scenario가 비어 있습니다")
@@ -110,8 +110,8 @@ func ScoreTask(ctx context.Context, d *db.DB, sc *Scenario, taskID int64) (*RunR
 		GeneratedAt: time.Now().UTC(), RequireGoal: sc.RequireGoal,
 		Stages: map[string]bool{},
 	}
-	// llm_usage.task_id / task_artifacts.task_id 是 TEXT（历史口径），findings.task_id
-	// 是 BIGINT；显式准备字符串形态，避免 $1::text 收到 int64 时 pgx 无法编码。
+	// llm_usage.task_id / task_artifacts.task_id는 TEXT(과거 기준), findings.task_id
+	// BIGINT입니다; $1::text가 int64를 받을 때 pgx 인코딩 실패를 피하도록 문자열 형태를 명시적으로 준비합니다.
 	taskKey := fmt.Sprintf("%d", taskID)
 	var (
 		createdAt, firstRunAt, completedAt sql.NullTime
@@ -158,7 +158,7 @@ FROM findings f WHERE f.task_id=$1 AND f.status <> 'duplicate' AND f.merged_into
 	}
 	res.FindingsTotal = len(findings)
 
-	// ---- expected 匹配 ----
+	// ---- 예상 일치 ----
 	used := make(map[int]bool, len(findings))
 	evidenceOK := 0
 	for _, e := range sc.Expected {
@@ -218,7 +218,7 @@ FROM findings f WHERE f.task_id=$1 AND f.status <> 'duplicate' AND f.merged_into
 		res.ExtraRate = float64(res.UnexpectedN) / float64(res.FindingsTotal)
 	}
 
-	// ---- 阶段覆盖 ----
+	// ---- 단계 커버리지 ----
 	if len(sc.Stages) > 0 {
 		seen, err := seenDimensions(ctx, d, expID)
 		if err != nil {
@@ -233,7 +233,7 @@ FROM findings f WHERE f.task_id=$1 AND f.status <> 'duplicate' AND f.merged_into
 		res.StageTotal = len(sc.Stages)
 	}
 
-	// ---- 用量/成本 ----
+	// ---- 사용량/비용 ----
 	allPriced := true
 	usageRows, err := d.QueryContext(ctx, `
 SELECT COALESCE(model,''),
@@ -244,7 +244,7 @@ FROM llm_usage WHERE task_id=$1::text GROUP BY model ORDER BY model`, taskKey)
 		if !isMissingTable(err) {
 			return nil, err
 		}
-		// 极老的库/精简库可能还没有 llm_usage；评测继续，成本按 0 记。
+		// 아주 오래된 라이브러리/축소판 라이브러리에는 아직 llm_usage가 없을 수 있습니다; 평가는 계속하고 비용은 0으로 기록합니다.
 		usageRows = nil
 	}
 	if usageRows != nil {
@@ -270,7 +270,7 @@ FROM llm_usage WHERE task_id=$1::text GROUP BY model ORDER BY model`, taskKey)
 	}
 	res.CostKnown = allPriced || len(res.UsageModels) == 0
 
-	// ---- 耗时/附件 ----
+	// ---- 소요 시간/첨부 ----
 	start := createdAt.Time
 	if firstRunAt.Valid {
 		start = firstRunAt.Time
@@ -282,9 +282,9 @@ FROM llm_usage WHERE task_id=$1::text GROUP BY model ORDER BY model`, taskKey)
 	if !start.IsZero() {
 		res.DurationMinutes = end.Sub(start).Minutes()
 	}
-	// 只有终态任务的耗时才和场景的 max_minutes 可比。paused/running 的任务可能
-	// 已闲置几十天，把 now-first_run 当耗时会让预算判定误报（线上实测暂停任务
-	// 显示 27009 分钟）。
+	// 종료 상태 태스크의 소요 시간만 시나리오의 max_minutes와 비교할 수 있습니다. paused/running 태스크는
+	// 수십 일째 유휴 상태라 now-first_run을 소요 시간으로 보면 예산 판정이 오탐된다(온라인 실측 일시 중지 작업
+	// 27009분 표시).
 	switch res.Status {
 	case "done", "failed", "timeout":
 		res.DurationComparable = true
@@ -293,7 +293,7 @@ FROM llm_usage WHERE task_id=$1::text GROUP BY model ORDER BY model`, taskKey)
 	}
 	_ = d.QueryRowContext(ctx, `SELECT count(*) FROM task_artifacts WHERE task_id=$1::text`, taskKey).Scan(&res.Artifacts)
 
-	// ---- 判定 ----
+	// ---- 판정 ----
 	res.Pass, res.PassReason = judge(sc, res)
 	if sc.MaxMinutes > 0 && res.DurationComparable && res.DurationMinutes > float64(sc.MaxMinutes) {
 		res.Pass = false

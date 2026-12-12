@@ -1,26 +1,26 @@
 package agent
 
-// 原生 HTTP 执行器（v0.7.0）：http_request / session_login。
+// 네이티브 HTTP 실행기(v0.7.0): http_request / session_login.
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 现场诊断（v0.6.32）显示：worker 的每一次探测都是「领域工具组命令 → 模型再调
-// Bash 执行」两次往返；curl 2750 次、python3 胶水 2105 次，且响应全文直接进对话。
-// 更关键的是没有会话概念：auth_request 只能组 curl，登录态无法被后续请求复用，
-// 「登录 → 越权 → 回读」这条最基本的链要模型自己搬 cookie，搬错一次就判死。
+// 현장 진단(v0.6.32)에 따르면 worker의 모든 탐지는 「도메인 도구 그룹 명령 → 모델 재호출」입니다
+// Bash 실행」 두 번 왕복; curl 2750회, python3 글루 2105회, 응답 전체가 대화에 바로 들어갑니다.
+// 더 중요한 점은 세션 개념이 없다는 것입니다: auth_request는 curl만 구성할 수 있고, 로그인 상태는 후속 요청에서 재사용할 수 없습니다,
+// '로그인 → 권한 상승 → 재조회'라는 가장 기본적인 체인은 모델이 직접 cookie를 옮겨야 하며, 한 번 잘못 옮기면 실패로 판정됩니다.
 //
-// 本工具直接在 Go 里发请求（走同一条记录代理 + 同一份任务级 cookie jar），
-// 一次调用拿结构化结果：status/headers/正文片段/落盘指针。
+// 이 도구는 Go에서 직접 요청을 보냅니다(동일한 기록 프록시 + 동일한 작업 수준 cookie jar를 사용),
+// 한 번의 호출로 구조화된 결과를 얻습니다: status/headers/본문 조각/저장 위치 포인터.
 //
-// ## 管控边界
+// ## 통제 경계
 //
-//   - 出口与 Bash 完全一致：Worker.SetProxy 注入的扫描代理（记录 MITM 或全局代理），
-//     连带信任其 CA——流量照常进流量查看器，不绕开留痕。
-//   - 属于「能动目标」的工具，已登记进 localExecToolNames：local_exec=false 的
-//     agent 拿不到它（与 Bash/http_probe 同一道闸）。
-//   - cookie jar 落在 tasks/<id>/shared/sessions/<name>.jar（curl 兼容的 Netscape
-//     格式），与 auth_request/session_request 的 `-b/-c` 共用同一份文件——原生请求
-//     与 curl 命令可以交替使用同一个登录态。
+//   - 출구는 Bash와 완전히 동일합니다: Worker.SetProxy가 주입한 스캔 프록시(MITM 또는 전역 프록시 기록),
+//     해당 CA도 함께 신뢰 — 트래픽은 평소대로 트래픽 뷰어로 들어가며 기록을 우회하지 않음.
+//   - 「능동 타깃」에 속한 도구이며 localExecToolNames에 등록됨: local_exec=false인
+//     agent는 이를 가져올 수 없습니다(Bash/http_probe와 동일한 게이트).
+//   - cookie jar는 tasks/<id>/shared/sessions/<name>.jar에 저장됩니다(curl 호환 Netscape
+//     형식), auth_request/session_request의 `-b/-c`와 동일한 파일을 공유합니다—네이티브 요청
+//     curl 명령과 같은 로그인 상태를 번갈아 사용할 수 있습니다.
 
 import (
 	"context"
@@ -48,13 +48,13 @@ import (
 	"github.com/chu0119/pojun/opsec"
 )
 
-// SetEgressProxy 注入出站代理（与 Bash 子进程的 HTTP_PROXY 同源）。
-// caCert 是记录代理的 CA 证书路径——加载后经 MITM 重签的 HTTPS 才能正常校验。
+// SetEgressProxy는 아웃바운드 프록시를 주입(Bash 하위 프로세스의 HTTP_PROXY와 동일 소스).
+// caCert는 기록 프록시의 CA 인증서 경로입니다——로드 후 MITM으로 재서명된 HTTPS만 정상 검증됩니다.
 func (t *ToolSet) SetEgressProxy(addr, caCert string) {
 	t.egressProxy, t.egressCA = strings.TrimSpace(addr), strings.TrimSpace(caCert)
 }
 
-// ── 任务级 cookie jar（Netscape 格式，与 curl 互通）─────────────────────────
+// ── 작업 단위 cookie jar(Netscape 형식, curl과 호환)─────────────────────────
 
 type jarEntry struct {
 	Domain     string
@@ -69,8 +69,8 @@ type jarEntry struct {
 
 func (e jarEntry) key() string { return e.Domain + "\x00" + e.Path + "\x00" + e.Name }
 
-// jarStore 是一个可持久化的 http.CookieJar。跨 goroutine 安全；同一进程内
-// 不同意图共用同一个文件时以路径为键共用一把锁（避免读改写相互覆盖）。
+// jarStore는 영속 가능한 http.CookieJar입니다. goroutine 간 안전하며, 동일 프로세스 내
+// 서로 다른 의도가 같은 파일을 공유할 때 경로를 키로 하나의 잠금을 공유합니다(읽기-수정-쓰기 상호 덮어쓰기 방지).
 type jarStore struct {
 	mu      sync.Mutex
 	path    string
@@ -98,7 +98,7 @@ func newJarStore(path string) *jarStore {
 	return &jarStore{path: path, entries: map[string]jarEntry{}}
 }
 
-// loadLocked 读 Netscape cookie 文件；文件不存在视为空 jar（首次登录）。
+// loadLocked는 Netscape cookie 파일을 읽습니다; 파일이 없으면 빈 jar로 간주합니다(최초 로그인).
 func (j *jarStore) loadLocked() {
 	if j.loaded {
 		return
@@ -138,7 +138,7 @@ func (j *jarStore) loadLocked() {
 	}
 }
 
-// saveLocked 原子写回 Netscape 格式（curl -b/-c 可直接读取）。
+// saveLocked는 Netscape 형식으로 원자적으로 다시 씁니다(curl -b/-c에서 바로 읽을 수 있음).
 func (j *jarStore) saveLocked() error {
 	if j.path == "" {
 		return nil
@@ -270,7 +270,7 @@ func (j *jarStore) Cookies(u *url.URL) []*http.Cookie {
 	return out
 }
 
-// cookieJarFor 返回会话名对应的任务级 cookie jar；空会话名/非法名返回 nil（直连）。
+// cookieJarFor는 세션 이름에 해당하는 작업 수준 cookie jar를 반환합니다. 빈 세션 이름/잘못된 이름은 nil(직접 연결)을 반환합니다.
 func (t *ToolSet) cookieJarFor(session string) http.CookieJar {
 	if strings.TrimSpace(session) == "" {
 		return nil
@@ -282,8 +282,7 @@ func (t *ToolSet) cookieJarFor(session string) http.CookieJar {
 	return newJarStore(p)
 }
 
-// ── 请求执行 ────────────────────────────────────────────────────────────────
-
+// ── 요청 실행 ────────────────────────────────────────────────────────────────
 type httpArgs struct {
 	URL         string `json:"url"`
 	Method      string `json:"method"`
@@ -350,9 +349,9 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		}
 	}
 	tr.TLSClientConfig = tlsCfg
-	// OPSEC 兜底：缺省头补齐平台浏览器身份（User-Agent/Accept-Language/Sec-CH-UA 等）——
-	// 显式传了 UA/头的调用方不受影响（transport 只填空缺）；validate_finding/payment
-	// 探针不再以 Go-http-client 指纹出站（内部版 v0.10.12 BrowserHeaders 移植）。
+	// OPSEC 폴백: 기본 헤더로 플랫폼 브라우저 아이덴티티(User-Agent/Accept-Language/Sec-CH-UA 등)를 보완——
+	// UA/헤더를 명시적으로 전달한 호출자는 영향을 받지 않습니다(transport는 누락된 값만 채움); validate_finding/payment
+	// 프로브는 더 이상 Go-http-client 지문으로 아웃바운드하지 않습니다(내부 버전 v0.10.12 BrowserHeaders 이식).
 	var rt http.RoundTripper = opsec.WrapBrowserHeaders(tr, opsec.DefaultUserAgent)
 	c := &http.Client{Transport: rt, Timeout: timeout}
 	if jar != nil {
@@ -362,8 +361,8 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		if !follow {
 			return http.ErrUseLastResponse
 		}
-		// 重定向目标也必须过 host allow/deny 与时间窗；否则一个 302 就能绕过
-		// 初始 URL 的硬边界。
+		// 리디렉션 대상도 host allow/deny와 시간 창을 통과해야 합니다. 그렇지 않으면 302 하나로 우회할 수 있습니다.
+		// 초기 URL의 하드 경계.
 		return checkProgramEgress(req.URL.Hostname(), time.Now(), t.programAllowedHosts, t.programDeniedHosts,
 			t.programWindowStart, t.programWindowEnd, t.programLoc)
 	}
@@ -408,8 +407,8 @@ func looksTextual(ct string, head []byte) bool {
 	return true
 }
 
-// doHTTP 执行一次请求并把响应体落到工作目录（超长时返回文件指针）。
-// retryableHTTPStatus 判定值得退避重试的瞬时限流/过载状态码（内部版 v0.12.0）。
+// doHTTP는 요청을 한 번 실행하고 응답 본문을 작업 디렉터리에 저장합니다(너무 길면 파일 포인터 반환).
+// retryableHTTPStatus는 백오프 재시도할 가치가 있는 일시적 속도 제한/과부하 상태 코드를 판정한다(내부 버전 v0.12.0).
 func retryableHTTPStatus(code int) bool {
 	switch code {
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
@@ -418,7 +417,7 @@ func retryableHTTPStatus(code int) bool {
 	return false
 }
 
-// retryAfter 解析 Retry-After 的秒数形式（HTTP-date 形式忽略，退回指数退避）。
+// retryAfter는 Retry-After의 초 단위 형식을 파싱합니다(HTTP-date 형식은 무시하고 지수 백오프로 폴백).
 func retryAfter(v string) time.Duration {
 	n, err := strconv.Atoi(strings.TrimSpace(v))
 	if err != nil || n <= 0 {
@@ -453,8 +452,8 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	if timeout > 120 {
 		timeout = 120
 	}
-	// P2-4 第一批：原生 HTTP 的 host allow/deny 与时间窗硬边界；空 profile 字段
-	// 表示不限制。Bash/MCP 没有统一入口，不做半套硬边界。
+	// P2-4 첫 번째 배치: 네이티브 HTTP의 host allow/deny와 시간 창 하드 경계; 빈 profile 필드
+	// 제한 없음을 의미합니다. Bash/MCP에는 통합 진입점이 없으므로 반쪽짜리 하드 경계는 만들지 않습니다.
 	if err := checkProgramEgress(u.Hostname(), time.Now(), t.programAllowedHosts, t.programDeniedHosts,
 		t.programWindowStart, t.programWindowEnd, t.programLoc); err != nil {
 		out.Err = err
@@ -466,8 +465,8 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 		return out
 	}
 	defer release()
-	// program profile 的 RPS 只作用于原生 HTTP 执行器（Bash/MCP 没有统一请求
-	// 入口，不做半套硬边界）；未配置 profile 时 waitProgramRPS 立即返回。
+	// program profile의 RPS는 네이티브 HTTP 실행기에만 적용됩니다(Bash/MCP에는 통합 요청이 없습니다
+	// 진입점이며, 반쪽짜리 하드 경계는 두지 않음); profile이 설정되지 않으면 waitProgramRPS는 즉시 반환합니다.
 	if err := waitProgramRPS(ctx, t.taskID); err != nil {
 		out.Err = fmt.Errorf("program RPS 대기가 취소되었습니다: %w", err)
 		return out
@@ -476,7 +475,7 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	if a.Follow != nil {
 		follow = *a.Follow
 	}
-	insecure := true // 授权测试默认对齐 curl -k（目标自签证书是常态）
+	insecure := true // 인가 테스트는 기본적으로 curl -k에 맞춤(대상 자체 서명 인증서가 일반적)
 	if a.Insecure != nil {
 		insecure = *a.Insecure
 	}
@@ -490,10 +489,10 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 		out.Err = err
 		return out
 	}
-	// 默认 UA 是 Chrome/131 Windows；显式传 user_agent 时覆盖（issue #13：
-	// 指纹对抗/伪装移动端/复现特定客户端都需要可控的 UA）。
-	// issue #51：UA 统一走 normalizeToolUserAgent（可打印 ASCII + 长度上限），
-	// 与四个 shell-out 工具同行为——模型看到一致错误而非 net/http 发送期报错。
+	// 기본 UA는 Chrome/131 Windows; user_agent를 명시적으로 전달하면 덮어씁니다(issue #13:
+	// 핑거프린트 대응/모바일 위장/특정 클라이언트 재현에는 모두 제어 가능한 UA가 필요하다).
+	// issue #51: UA는 normalizeToolUserAgent(인쇄 가능 ASCII + 길이 상한)로 일원화,
+	// 네 가지 shell-out 도구와 동일하게 동작합니다—모델은 net/http 전송 시점 오류 대신 일관된 오류를 봅니다.
 	ua, uaErr := normalizeToolUserAgent(a.UserAgent)
 	if uaErr != nil {
 		out.Err = uaErr
@@ -516,7 +515,7 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 		}
 		req.Header.Set(kv[0], kv[1])
 	}
-	// program profile 的平台身份头：显式传入的 X-Bug-Bounty 优先，未传才补。
+	// program profile의 플랫폼 신원 헤더: 명시적으로 전달된 X-Bug-Bounty가 우선이며, 전달되지 않았을 때만 보완합니다.
 	if t.programHandle != "" && req.Header.Get("X-Bug-Bounty") == "" {
 		req.Header.Set("X-Bug-Bounty", t.programHandle)
 	}
@@ -525,9 +524,9 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 		req.SetBasicAuth(user, pass)
 	}
 	start := time.Now()
-	// 429/503/504 是有意义的瞬时限流/过载信号（内部版 v0.12.0 下放）：同一请求
-	// 退避后重试，比模型反复手动 curl 同一 URL 更省轮次，也不会把 WAF 的限速
-	// 当成「目标不可用」。只重试可重放的请求（strings.Reader 自动设置 GetBody）。
+	// 429/503/504는 의미 있는 순간적 속도 제한/과부하 신호(내부 버전 v0.12.0에서 하향 적용): 동일 요청
+	// 백오프 후 재시도하여 모델이 같은 URL을 수동 curl 반복하는 것보다 라운드를 아끼고, WAF의 속도 제한도
+	// 「대상 사용 불가」로 간주. 재생 가능한 요청만 재시도(strings.Reader는 GetBody를 자동 설정).
 	resp, err := client.Do(req)
 	out.Attempts = 1
 	replayable := req.GetBody != nil || req.Body == nil
@@ -574,10 +573,10 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	for _, c := range resp.Cookies() {
 		out.SetCookies = append(out.SetCookies, c.Name)
 	}
-	// 响应体：边读边落盘，避免大文件占内存；读完再决定是否内联片段。
-	// 落盘位置在隔离目录（<runDir>/http/untrusted/，issue #118）：目标递回的
-	// 响应体是不可信工件——隔离目录里的文件默认不可执行（guard 层拦截从
-	// untrusted 执行/赋权/安装），读取/静态分析不受影响。
+	// 응답 본문: 읽으면서 디스크에 기록해 큰 파일이 메모리를 차지하지 않도록 합니다. 읽은 뒤에야 조각을 인라인할지 결정합니다.
+	// 저장 위치는 격리 디렉터리(<runDir>/http/untrusted/, issue #118)입니다: 대상이 반환한
+	// 응답 본문은 신뢰할 수 없는 아티팩트입니다. 격리 디렉터리 내 파일은 기본적으로 실행되지 않습니다(guard 계층이 ...로부터 차단
+	// untrusted 실행/권한 부여/설치), 읽기/정적 분석은 영향을 받지 않습니다.
 	dir, derr := honeyguard.EnsureQuarantine(filepath.Join(t.runDir, "http"))
 	if derr != nil {
 		dir = filepath.Join(t.runDir, "http")
@@ -638,7 +637,7 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 		out.BodyTrunc = true
 		out.BodySnippet = fmt.Sprintf("[비텍스트 응답 %s, %d바이트; 전체 내용은 body_file 참조]", out.ContentType, n)
 	}
-	// 小于 64KB 且无截断的响应不保留文件，减少垃圾。
+	// 64KB 미만이고 잘림이 없는 응답은 파일을 보관하지 않아 쓰레기를 줄입니다.
 	if filePath != "" && (n > 64<<10 || out.BodyTrunc) {
 		out.BodyFile = filePath
 	} else if filePath != "" {
@@ -724,10 +723,10 @@ func (t *ToolSet) httpRequest() actool.CoreTool {
 	)
 }
 
-// sessionLogin 一次完成登录并把会话存进任务级 cookie jar。
+// sessionLogin은 한 번에 로그인을 완료하고 세션을 태스크 수준 cookie jar에 저장합니다.
 //
-// 凭据来源优先级：asset_id（资产上已登记，模型不接触明文）> 显式 username/password/token。
-// 登录成功的判定交给调用方看 status/是否拿到 cookie——本工具不猜“成功/失败”。
+// 자격 증명 출처 우선순위: asset_id(자산에 이미 등록됨, 모델은 평문을 접하지 않음) > 명시적 username/password/token.
+// 로그인 성공 판정은 호출자가 status/쿠키 획득 여부를 보고 결정합니다 — 이 도구는 '성공/실패'를 추측하지 않습니다.
 func (t *ToolSet) sessionLogin() actool.CoreTool {
 	return readTool(
 		"session_login",
@@ -780,7 +779,7 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 			}
 			user, pass, token := strings.TrimSpace(a.Username), a.Password, strings.TrimSpace(a.Token)
 			authKindLabel := "explicit"
-			var breakerKey, breakerHash string // 非空 = 走资产预置凭据熔断（issue #24）
+			var breakerKey, breakerHash string // 비어 있지 않음 = 자산 사전 설정 자격 증명 서킷 브레이커(issue #24) 경로를 탄다
 			var taskCred *db.TaskCredential
 			if a.CredentialID > 0 {
 				if t.taskCredResolver == nil {
@@ -798,7 +797,7 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 				}
 				cfg := cred.Config
 				taskCred = cred
-				// 预置凭据的登录地址由平台配置决定，不允许模型把凭据带到任意 URL。
+				// 프리셋 자격 증명의 로그인 주소는 플랫폼 설정으로 결정되며, 모델이 자격 증명을 임의 URL로 가져가는 것은 허용되지 않습니다.
 				a.URL = cfg.LoginURL
 				if strings.TrimSpace(cfg.Method) != "" {
 					a.Method = cfg.Method
@@ -874,9 +873,9 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 				}
 				user, pass, token = e.Username, e.Password, e.Token
 				authKindLabel = fmt.Sprintf("자산#%d %d번째 항목(%s)", a.AssetID, idx, authKind(e))
-				// 预置凭据熔断：已因连续 401/403 熔断时，本地直接拒绝、不发任何
-				// 网络请求——这是它与「模型自己看 401 停手」的本质区别。凭据内容
-				// 变化（操作员改密）后哈希不同，熔断自动复位。
+				// 프리셋 자격 증명 서킷 브레이커: 연속 401/403으로 이미 서킷 브레이커가 열린 경우 로컬에서 직접 거부하고 아무것도 전송하지 않음
+				// 네트워크 요청 — 이것이 「모델이 스스로 401을 보고 멈추는」 것과의 본질적 차이입니다. 자격 증명 내용
+				// 변경(운영자 비밀번호 변경) 후 해시가 달라지면 서킷 브레이커가 자동으로 리셋됩니다.
 				breakerKey, breakerHash = loginBreakerKey(t.taskID, a.AssetID, int64(idx), e.Username, e.Password+"\x00"+e.Token)
 				if locked, msg := loginBreakerCheck(breakerKey, breakerHash); locked {
 					return actool.Errorf(msg), nil
@@ -993,8 +992,8 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 			} else {
 				res["note"] = "세션이 작업 수준 cookie jar에 기록되었습니다. 이후 http_request(session=동일 이름) 또는 session_request는 로그인 상태를 자동으로 함께 전송합니다."
 			}
-			// 预置凭据熔断记账（issue #24）：401/403 计失败（连续 2 次熔断），
-			// 2xx 清零；其余状态码中性。传输错误已在上面返回，不计失败。
+			// 프리셋 자격 증명 서킷 브레이커 집계(issue #24): 401/403은 실패로 집계(연속 2회면 서킷 브레이커 작동),
+			// 2xx는 0으로 초기화; 나머지 상태 코드는 중립. 전송 오류는 위에서 반환되었으며 실패로 계산하지 않음.
 			if breakerKey != "" {
 				switch classifyLoginOutcome(out.Status) {
 				case "failure":

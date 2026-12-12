@@ -95,9 +95,9 @@ func TestToCVENoMetrics(t *testing.T) {
 
 func TestCPEVendorProduct(t *testing.T) {
 	cases := []struct {
-		in             string
+		in              string
 		vendor, product string
-		ok             bool
+		ok              bool
 	}{
 		{"cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*", "apache", "http_server", true},
 		{"cpe:2.3:o:linux:linux_kernel:5.4:*:*:*:*:*:*:*", "linux", "linux_kernel", true},
@@ -124,21 +124,21 @@ func TestSplitUnescapedColons(t *testing.T) {
 	}
 }
 
-// ToCVE 必须解析 weaknesses 里的 CWE 编号：去重、只收标准编号、NVD 内部
-// 占位（NVD-CWE-OTHER / NVD-CWE-NOINFO / CWE-OTHER）不进库。
-// 这是「查到 CVE → 提示对应方法论 skill」联动（M1 闭环）的 NVD 侧入口。
+// ToCVE는 weaknesses 안의 CWE 번호를 파싱해야 합니다: 중복 제거, 표준 번호만 수집, NVD 내부
+// 자리표시자(NVD-CWE-OTHER / NVD-CWE-NOINFO / CWE-OTHER)는 저장하지 않음.
+// 이것은 'CVE 조회 → 해당 방법론 skill 안내' 연동(M1 폐쇄 루프)의 NVD 측 진입점입니다.
 func TestToCVEParsesWeaknesses(t *testing.T) {
 	wrap := nvdWrapper{CVE: nvdCVE{
-		ID:        "CVE-2026-9999",
-		Published: "2026-10-01T00:00:00.000",
+		ID:           "CVE-2026-9999",
+		Published:    "2026-10-01T00:00:00.000",
 		Descriptions: []nvdDescription{{Lang: "en", Value: "SQL injection in the admin console."}},
 		Weaknesses: []nvdWeakness{
 			{Description: []nvdDescription{{Lang: "en", Value: "CWE-89"}}},
-			{Description: []nvdDescription{{Lang: "en", Value: "CWE-89"}}},   // 重复（不同 source 常见）
-			{Description: []nvdDescription{{Lang: "en", Value: "cwe-79"}}},  // 小写 → 归一
-			{Description: []nvdDescription{{Lang: "en", Value: "NVD-CWE-OTHER"}}}, // 占位 → 丢弃
-			{Description: []nvdDescription{{Lang: "en", Value: "NVD-CWE-noinfo"}}},// 占位 → 丢弃
-			{Description: []nvdDescription{{Lang: "zh", Value: "CWE-200"}}}, // 非 en → 丢弃
+			{Description: []nvdDescription{{Lang: "en", Value: "CWE-89"}}},         // 중복(서로 다른 source에서 흔함)
+			{Description: []nvdDescription{{Lang: "en", Value: "cwe-79"}}},         // 소문자 → 정규화
+			{Description: []nvdDescription{{Lang: "en", Value: "NVD-CWE-OTHER"}}},  // 플레이스홀더 → 버림
+			{Description: []nvdDescription{{Lang: "en", Value: "NVD-CWE-noinfo"}}}, // 플레이스홀더 → 버림
+			{Description: []nvdDescription{{Lang: "zh", Value: "CWE-200"}}},        // en이 아니면 → 폐기
 		},
 	}}
 	c, ok := ToCVE(wrap)
@@ -156,8 +156,8 @@ func TestToCVEParsesWeaknesses(t *testing.T) {
 	}
 }
 
-// 没有任何 weaknesses 时 cwes 应为空数组而不是 nil（marshal 后省略即可，
-// 但不能 panic）。
+// weaknesses가 없을 때 cwes는 nil이 아닌 빈 배열이어야 합니다(marshal 후 생략해도 됨,
+// 그러나 panic해서는 안 됩니다).
 func TestToCVEWithoutWeaknesses(t *testing.T) {
 	c, ok := ToCVE(nvdWrapper{CVE: nvdCVE{
 		ID:           "CVE-2026-9998",

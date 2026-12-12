@@ -39,8 +39,8 @@ func (m *Manager) Import(certPEM, keyPEM []byte) (CertInfo, error) {
 	if leaf.NotBefore.After(now.Add(5 * time.Minute)) {
 		return CertInfo{}, fmt.Errorf("인증서가 아직 유효 기간에 들어가지 않았습니다（NotBefore=%s）. 시스템 시간을 확인하세요", leaf.NotBefore.Format(time.RFC3339))
 	}
-	// 常见误传：把 CA/根证书当站点证书导入。浏览器只接受叶子证书，
-	// 这样的“导入成功”现场表现为“证书应用不上”。
+	// 흔한 오해: CA/루트 인증서를 사이트 인증서로 가져옵니다. 브라우저는 리프 인증서만 허용하며,
+	// 이런 “가져오기 성공”은 실제로는 “인증서를 적용할 수 없음”으로 나타남.
 	if leaf.IsCA {
 		return CertInfo{}, fmt.Errorf("이는 CA 인증서(IsCA=true)이므로 사이트 리프 인증서(중간 인증서가 포함된 fullchain도 가능)를 가져오세요")
 	}
@@ -56,8 +56,8 @@ func (m *Manager) Import(certPEM, keyPEM []byte) (CertInfo, error) {
 			return CertInfo{}, fmt.Errorf("인증서 용도에 TLS 서버 인증(ExtKeyUsage)이 포함되지 않아 HTTPS 리스닝에 사용할 수 없습니다")
 		}
 	}
-	// 只给叶子、缺中间证书：不是硬错误（自建 CA 的客户端已信任根时可接受），
-	// 但要在状态里留痕，否则用户只会看到浏览器“无法验证第一张证书”。
+	// 리프만 제공되고 중간 인증서가 누락됨: 치명적 오류는 아님(자체 CA 클라이언트가 루트를 이미 신뢰하는 경우 허용 가능),
+	// 하지만 상태에 흔적을 남겨야 합니다. 그렇지 않으면 사용자는 브라우저의 “첫 번째 인증서를 검증할 수 없음”만 보게 됩니다.
 	missingIntermediate := len(cert.Certificate) == 1 && leaf.Issuer.String() != leaf.Subject.String()
 	cert.Leaf = leaf
 	info, err := m.installPair(certPEM, keyPEM, "import")

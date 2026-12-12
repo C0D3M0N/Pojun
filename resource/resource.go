@@ -1,9 +1,9 @@
-// Package resource 探测宿主/容器的真实容量，并据此推导保守的资源计划。
+// Package resource가 호스트/컨테이너의 실제 용량을 탐지하고, 이를 바탕으로 보수적인 리소스 계획을 도출합니다.
 //
-// 设计约束（公开版下放）：探测永远是只读的，失败只降级对应维度并留下可操作
-// 警告，绝不阻断启动；计划只有在设置页显式开启「资源自适应」或填写了手工覆盖
-// 后才生效，未开启时所有调用方看到的都是中性值（不限制作业、不缩放扫描）。
-// 这样升级前后公开版的默认行为完全一致。
+// 설계 제약(공개판 하향): 프로브는 항상 읽기 전용이며, 실패 시 해당 차원만 강등하고 실행 가능한
+// 경고만 하며 시작을 절대 차단하지 않습니다. 계획은 설정 페이지에서 ‘리소스 적응’을 명시적으로 켜거나 수동 재정의를 입력한 경우에만
+// 후에야 적용되며, 켜지지 않으면 모든 호출자는 중립값을 보게 됩니다(작업 제한 없음, 스캔 축소 없음).
+// 이렇게 하면 업그레이드 전후 공개 버전의 기본 동작이 완전히 동일합니다.
 package resource
 
 import (
@@ -19,8 +19,8 @@ import (
 	"time"
 )
 
-// Capacity 是一次资源探测的结果。MemTotal/MemCurrent 在容器内取 cgroup 限额。
-// 派生字段（MemFromCgroup/CPUFromCgroup）用于设置页解释「依据」。
+// Capacity는 한 번의 리소스 탐지 결과입니다. MemTotal/MemCurrent는 컨테이너 내에서 cgroup 한도를 가져옵니다.
+// 파생 필드(MemFromCgroup/CPUFromCgroup)는 설정 페이지에서 ‘근거’를 설명하는 데 사용된다.
 type Capacity struct {
 	CPUCores      float64   `json:"cpu_cores"`
 	MemTotal      uint64    `json:"mem_total"`
@@ -37,8 +37,8 @@ type Capacity struct {
 	DetectedAt    time.Time `json:"detected_at"`
 }
 
-// Manual 是用户对自动计划的覆盖项（nil = 不覆盖）。手工覆盖是整对象替换：
-// PUT /api/resource 里省略的字段即「恢复跟随自动计划」。
+// Manual은 자동 계획에 대한 사용자 재정의 항목입니다(nil = 재정의 안 함). 수동 재정의는 객체 전체 교체입니다:
+// PUT /api/resource에서 생략된 필드는 「자동 계획 따르기 복원」입니다.
 type Manual struct {
 	Workers         *int     `json:"workers,omitempty"`
 	MaxJobs         *int     `json:"max_jobs,omitempty"`
@@ -52,10 +52,10 @@ type Manual struct {
 	CrackerRuntimeS *int     `json:"cracker_runtime_s,omitempty"`
 }
 
-// Plan 是落到运行时各处的资源上限。
+// Plan은 런타임 곳곳에 적용되는 리소스 상한입니다.
 type Plan struct {
-	// Enabled 表示计划是否真正生效。未开启自动调优且没有手工覆盖时为 false，
-	// 所有闸门/缩放都按中性值处理（与升级前完全一致）。
+	// Enabled는 계획이 실제로 적용되는지 나타냅니다. 자동 튜닝이 꺼져 있고 수동 재정의도 없으면 false입니다,
+	// 모든 게이트/스케일링은 중립값으로 처리됩니다(업그레이드 전과 완전히 동일).
 	Enabled         bool      `json:"enabled"`
 	Mode            string    `json:"mode"` // auto|manual
 	Workers         int       `json:"workers"`
@@ -81,8 +81,8 @@ var (
 	initialized bool
 )
 
-// Init 在进程启动早期调用：只探测容量并装上中性计划，不改任何运行时限制。
-// 真正按设置生成计划由 server 在读到数据库后调用 Replan（见 applyResourcePlan）。
+// Init은 프로세스 시작 초기에 호출됩니다: 용량만 탐지하고 중립 계획을 설치하며, 런타임 제한은 변경하지 않습니다.
+// 설정에 따라 실제 계획을 생성하는 것은 server가 데이터베이스를 읽은 뒤 Replan을 호출해 수행한다(applyResourcePlan 참조).
 func Init(dataDir string) Plan {
 	c := Detect(dataDir)
 	stateMu.Lock()
@@ -94,13 +94,13 @@ func Init(dataDir string) Plan {
 	return p
 }
 
-// NeutralPlan 是「未开启自动调优且没有手工覆盖」时的中性计划：不限制作业、
-// 不缩放扫描、不改 Go 运行时。
+// NeutralPlan은 '자동 튜닝이 켜지지 않았고 수동 재정의도 없는' 경우의 중립 계획입니다: 작업을 제한하지 않고,
+// 스캔을 확장하지 않고 Go 런타임을 변경하지 않습니다.
 func NeutralPlan() Plan {
 	return Plan{Mode: "manual", ScannerScale: 1, GeneratedAt: time.Now()}
 }
 
-// SetCapacity 更新容量快照（不重算计划）。
+// SetCapacity는 용량 스냅샷을 갱신합니다(계획은 다시 계산하지 않음).
 func SetCapacity(c Capacity) {
 	stateMu.Lock()
 	capacity = c
@@ -108,8 +108,8 @@ func SetCapacity(c Capacity) {
 	stateMu.Unlock()
 }
 
-// Replan 用新容量 + 手工覆盖重新生成计划。mode 只接受 auto|manual，空值按 auto。
-// manual 模式下先取中性计划再套覆盖：用户选择手动就只用手工值。
+// Replan은 새 용량 + 수동 재정의로 계획을 다시 생성합니다. mode는 auto|manual만 허용하며 빈 값은 auto로 처리합니다.
+// manual 모드에서는 중립 계획을 먼저 가져온 뒤 오버레이를 적용합니다: 사용자가 수동을 선택하면 수동 값만 사용합니다.
 func Replan(c Capacity, m Manual, mode string) Plan {
 	if mode != "auto" && mode != "manual" {
 		mode = "auto"
@@ -135,28 +135,28 @@ func Replan(c Capacity, m Manual, mode string) Plan {
 	return p
 }
 
-// Snapshot 返回当前容量、计划与是否已初始化。
+// Snapshot은 현재 용량, 계획, 초기화 여부를 반환합니다.
 func Snapshot() (Capacity, Plan, bool) {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
 	return capacity, plan, initialized
 }
 
-// PlanNow 返回当前计划（零值表示未初始化）。
+// PlanNow는 현재 계획을 반환합니다(0 값은 초기화되지 않았음을 나타냅니다).
 func PlanNow() Plan {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
 	return plan
 }
 
-// Initialized 报告 Init/Replan 是否已经跑过。
+// Initialized는 Init/Replan이 이미 실행되었는지 보고합니다.
 func Initialized() bool {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
 	return initialized
 }
 
-// SetPlan 仅供测试/重算使用。
+// SetPlan은 테스트/재계산용으로만 사용합니다.
 func SetPlan(p Plan) {
 	stateMu.Lock()
 	plan = p
@@ -164,8 +164,8 @@ func SetPlan(p Plan) {
 	stateMu.Unlock()
 }
 
-// Build 按容量推导保守计划（不含手工覆盖）。整机规模分档而不是连续公式：
-// 小机器保守、大机器可控，也避免在档位边界抖动。
+// Build는 용량에 따라 보수적 계획을 도출합니다(수동 덮어쓰기 제외). 전체 머신 규모는 연속 공식이 아니라 등급으로 구분합니다:
+// 작은 머신은 보수적으로, 큰 머신은 제어 가능하게 하며, 단계 경계에서 흔들림도 피합니다.
 func Build(c Capacity) Plan {
 	effCPU := c.CPUCores
 	if effCPU <= 0 {
@@ -201,10 +201,10 @@ func Build(c Capacity) Plan {
 	}
 	maxJobs := clampInt(workers*2, 2, 12)
 	if effCPU <= 2 {
-		maxJobs = workers // 2 核机器上每个 worker 一个作业，避免扫描互相抢核
+		maxJobs = workers // 2코어 머신에서 worker당 작업 하나씩, 스캔끼리 코어를 다투지 않도록
 	}
 	taskConc := clampInt(workers/2, 1, 4)
-	// 单作业内存/CPU 建议值只用于提示与破解器低负载参数，不做硬性 cgroup 限制。
+	// 단일 작업 메모리/CPU 권장값은 힌트와 크래커 저부하 파라미터에만 쓰이며, 강제 cgroup 제한은 하지 않음.
 	jobMem := clampInt(int(usableMem/float64(maxJobs)/2)>>20, 256, 8192)
 	if capMB := int(usableMem / float64(maxJobs) / float64(1<<20)); capMB > 0 && jobMem > capMB {
 		jobMem = capMB
@@ -243,8 +243,8 @@ func Build(c Capacity) Plan {
 	}
 }
 
-// applyManual 把手工覆盖应用到计划上。超界值在这里钳制（server 的 API 层
-// 会先做显式校验并返回 400，这里只兜底数据库里的脏数据）。
+// applyManual은 수동 오버라이드를 계획에 적용합니다. 범위를 벗어난 값은 여기서 클램프됩니다(server의 API 계층
+// 먼저 명시적 검증을 수행하고 400을 반환하며, 여기서는 데이터베이스의 잘못된 데이터만 최후 보정합니다).
 func applyManual(p *Plan, m Manual) {
 	if m.Workers != nil && *m.Workers > 0 {
 		p.Workers = clampInt(*m.Workers, 1, 64)
@@ -278,7 +278,7 @@ func applyManual(p *Plan, m Manual) {
 	}
 }
 
-// HasManualOverrides 报告手工覆盖里是否至少有一项有效值。
+// HasManualOverrides는 수동 재정의에 유효한 값이 하나 이상 있는지 보고합니다.
 func HasManualOverrides(m Manual) bool {
 	return (m.Workers != nil && *m.Workers > 0) ||
 		(m.MaxJobs != nil && *m.MaxJobs > 0) ||
@@ -292,7 +292,7 @@ func HasManualOverrides(m Manual) bool {
 		(m.CrackerRuntimeS != nil && *m.CrackerRuntimeS > 0)
 }
 
-// ScannerScaleNow 返回扫描器速率缩放；未启用计划时返回 1（行为不变）。
+// ScannerScaleNow는 스캐너 속도 스케일을 반환합니다. 계획이 비활성화되면 1을 반환합니다(동작 불변).
 func ScannerScaleNow() float64 {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
@@ -302,8 +302,8 @@ func ScannerScaleNow() float64 {
 	return plan.ScannerScale
 }
 
-// NucleiRateLimit 把调用方的基准速率（req/s）按计划缩放；未启用时返回 0，
-// 表示调用方不要添加 -rate-limit，命令与升级前完全一致。
+// NucleiRateLimit은 호출자의 기준 속도(req/s)를 계획에 따라 스케일링합니다; 활성화되지 않으면 0을 반환합니다,
+// 호출자가 -rate-limit을 추가하지 않아야 함을 나타냅니다. 명령은 업그레이드 전과 완전히 동일합니다.
 func NucleiRateLimit(base int) int {
 	if base <= 0 {
 		return 0
@@ -322,24 +322,24 @@ func NucleiRateLimit(base int) int {
 	return n
 }
 
-// MemoryTotal 返回探测到的内存总量（0=未知）。
+// MemoryTotal은 감지된 총 메모리 양을 반환합니다(0=알 수 없음).
 func MemoryTotal() uint64 {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
 	return capacity.MemTotal
 }
 
-// JobGateEnabled 报告后台作业闸门是否生效。
+// JobGateEnabled는 백그라운드 작업 게이트의 적용 여부를 보고한다.
 func JobGateEnabled() bool {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
 	return initialized && plan.Enabled && plan.MaxJobs > 0
 }
 
-// ---- 作业闸门 ----
+// ---- 작업 게이트 ----
 
-// jobQueueTimeout 是排队等槽位的上限：长时间拿不到槽位说明并发配置不合理，
-// 返回可行动的错误比让工具调用无限挂起更好。
+// jobQueueTimeout은 슬롯 대기 큐의 상한입니다: 오랫동안 슬롯을 얻지 못하면 동시성 구성이 부적절하다는 뜻입니다,
+// 도구 호출이 무한히 매달리게 하는 것보다 조치 가능한 오류를 반환하는 편이 낫습니다.
 const jobQueueTimeout = 10 * time.Minute
 
 var jobGate = struct {
@@ -348,9 +348,9 @@ var jobGate = struct {
 	perTask  map[int64]int
 }{perTask: map[int64]int{}}
 
-// AcquireJob 获取一个后台作业槽位；超过计划上限时排队等待。
-// 返回的 release 必须在作业进程退出后调用（job_start 在 Wait 之后调用）。
-// 计划未启用时立即返回空 release，调用方无需分支。
+// AcquireJob은 백그라운드 작업 슬롯 하나를 획득합니다; 계획 상한을 초과하면 대기열에서 대기합니다.
+// 반환된 release는 작업 프로세스가 종료된 후 호출해야 합니다(job_start는 Wait 이후에 호출).
+// 계획이 활성화되지 않으면 즉시 빈 release를 반환하므로 호출자는 분기할 필요가 없습니다.
 func AcquireJob(ctx context.Context, taskID int64) (func(), error) {
 	deadline := time.Now().Add(jobQueueTimeout)
 	for {
@@ -392,8 +392,8 @@ func AcquireJob(ctx context.Context, taskID int64) (func(), error) {
 	}
 }
 
-// WrapJobCommand 给后台作业套 nice（Linux），降低与主服务/扫描器的抢核。
-// 未启用资源计划时原样返回，保证升级前后完全一致。
+// WrapJobCommand는 백그라운드 작업에 nice를 적용합니다(Linux). 메인 서비스/스캐너와의 코어 경쟁을 줄입니다.
+// 리소스 계획이 활성화되지 않았을 때는 그대로 반환하여 업그레이드 전후가 완전히 동일하도록 보장합니다.
 func WrapJobCommand(name string, args []string) (string, []string) {
 	if !JobGateEnabled() {
 		return name, args
@@ -413,10 +413,10 @@ var (
 	timeoutForegroundOK   bool
 )
 
-// TimeoutPrefix 返回套在作业内层命令前的 timeout 前缀（含尾随空格），不支持时返回空串。
-// 必须用 --foreground：默认模式下 GNU timeout 会把子命令放进新的进程组，
-// 任务暂停/删除时按原进程组 kill 就漏掉真正的扫描进程；--foreground 保持同组。
-// BusyBox 等无该选项的 timeout 直接放弃墙钟（返回空串），避免作业启动即报参数错误。
+// TimeoutPrefix는 작업 내부 명령 앞에 감싸는 timeout 접두사(후행 공백 포함)를 반환하며, 지원하지 않으면 빈 문자열을 반환합니다.
+// --foreground를 반드시 사용해야 합니다: 기본 모드에서 GNU timeout은 하위 명령을 새 프로세스 그룹에 넣습니다,
+// 작업을 일시 중지/삭제할 때 원래 프로세스 그룹으로 kill하면 실제 스캔 프로세스를 놓칩니다; --foreground는 같은 그룹을 유지합니다.
+// BusyBox 등 해당 옵션이 없는 timeout은 월 클록을 바로 포기하고(빈 문자열 반환) 작업 시작 시 매개변수 오류가 나는 것을 방지합니다.
 func TimeoutPrefix(secs int) string {
 	if secs <= 0 {
 		return ""
@@ -436,8 +436,8 @@ func TimeoutPrefix(secs int) string {
 	return fmt.Sprintf("timeout --foreground --kill-after=30 %d ", secs)
 }
 
-// PlanTimeoutPrefix 只在后台作业闸门生效时返回 timeout 前缀；手工只覆盖
-// worker/扫描等字段、没有作业上限时不应顺手给作业加墙钟。
+// PlanTimeoutPrefix는 백그라운드 작업 게이트가 적용될 때만 timeout 접두사를 반환하며, 수동은 덮어쓰기만 한다
+// worker/스캔 등 필드, 작업 상한이 없을 때 작업에 임의로 wall clock을 추가하면 안 됩니다.
 func PlanTimeoutPrefix() string {
 	if !JobGateEnabled() {
 		return ""
@@ -445,13 +445,13 @@ func PlanTimeoutPrefix() string {
 	return TimeoutPrefix(PlanNow().JobRuntimeS)
 }
 
-// MarshalPlan 便于把计划写入 settings / 日志。
+// MarshalPlan은 계획을 settings / 로그에 쓰기 쉽게 한다.
 func MarshalPlan(p Plan) string {
 	b, _ := json.Marshal(p)
 	return string(b)
 }
 
-// ParseManual 解析 settings 里的手工覆盖。坏数据返回空 Manual（等价于跟随自动）。
+// ParseManual은 settings의 수동 재정의를 파싱합니다. 잘못된 데이터는 빈 Manual을 반환합니다(자동을 따르는 것과 동일).
 func ParseManual(raw string) Manual {
 	var m Manual
 	if strings.TrimSpace(raw) != "" {

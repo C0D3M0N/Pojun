@@ -1,5 +1,5 @@
 // Package enrich is the engine-side (non-AI) asset auto-completion layer described
-// in docs/资产模型与自动关联设计.md §5: an async worker pool that resolves domains
+// in docs/자산 모델 및 자동 연관 설계.md §5: an async worker pool that resolves domains
 // (dnsx) and probes web assets (HTTP, through the recording proxy) and writes the
 // results back into the asset graph — creating IP/port nodes, resolves/exposes
 // edges, and filling attrs.dns / attrs.http. DNS is ungated; HTTP probing is gated
@@ -230,8 +230,8 @@ func (e *Engine) doHTTP(id int64, rawURL string) {
 	if err != nil {
 		return
 	}
-	// 不得包含产品名：这条请求直接打到目标站点，UA 里的产品名等于在目标的
-	// 访问日志里签名。形态与 agent/tools_http.go 的默认 UA 保持一致。
+	// 제품명을 포함해서는 안 됨: 이 요청은 대상 사이트로 직접 전송되며, UA의 제품명은 대상의
+	// 액세스 로그에 서명. 형식은 agent/tools_http.go의 기본 UA와 동일하게 유지.
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	resp, err := e.client.Do(req)
 	if err != nil {

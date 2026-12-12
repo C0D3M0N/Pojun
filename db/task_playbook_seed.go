@@ -5,12 +5,12 @@ import (
 	"fmt"
 )
 
-// 内置任务模板（v0.4.60，PentestAgent Playbook 思路）：把验证过的任务目标结构
-// （内部工作流拆解 + 边界纪律——政企/事业单位 Web 站点实测调优过的 goal 格式）
-// 做成预置 Playbook，建任务时一键套用，替代空白目标。
+// 내장 작업 템플릿(v0.4.60, PentestAgent Playbook 아이디어): 검증된 작업 목표 구조를
+// (내부 워크플로 분해 + 경계 규율 — 정부·기업/공공기관 Web 사이트에서 실측 튜닝한 goal 형식)
+// 프리셋 Playbook으로 만들어 작업 생성 시 원클릭으로 적용하고, 빈 목표를 대체합니다.
 //
-// 种子策略与拦截规则同款：settings flag 记批次，插过即跳过；用户后续的删除/修改
-// 不被复活。intercept_rules 留空——Playbook 只管目标结构，操作约束由 scope 决定。
+// 시드 정책은 차단 규칙과 같은 방식: settings flag에 배치를 기록하고, 이미 삽입했으면 건너뛴다; 사용자의 후속 삭제/수정
+// 부활되지 않습니다. intercept_rules를 비워 두세요—Playbook은 대상 구조만 관리하고, 작업 제약은 scope가 결정합니다.
 
 type builtinTaskPlaybook struct {
 	name        string
@@ -96,8 +96,8 @@ var builtinTaskPlaybooks = []builtinTaskPlaybook{
 	},
 }
 
-// v0.4.99：第二批内置 Playbook。独立 flag，老库 task_playbooks_v1=done 不会
-// 让本批永久不可见（这是第一批 seed 设计的已知迁移坑）。
+// v0.4.99: 두 번째 내장 Playbook 배치. 독립 flag, 기존 DB task_playbooks_v1=done은 실행되지 않습니다
+// 이 배치를 영구적으로 보이지 않게 한다(이는 첫 번째 seed 설계의 알려진 마이그레이션 함정이다).
 var builtinTaskPlaybooksV2 = []builtinTaskPlaybook{
 	{
 		name:        "Playbook: 위챗 미니프로그램 침투(패키지→인터페이스→권한 우회→클라우드 개발)",
@@ -120,7 +120,7 @@ var builtinTaskPlaybooksV2 = []builtinTaskPlaybook{
 	},
 }
 
-// seedBuiltinTaskPlaybooksV2 插入第二批内置模板（独立批次 flag）。
+// seedBuiltinTaskPlaybooksV2는 두 번째 내장 템플릿 배치를 삽입(독립 배치 flag).
 func (d *DB) seedBuiltinTaskPlaybooksV2() error {
 	const flag = "task_playbooks_v2"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
@@ -142,8 +142,8 @@ func (d *DB) seedBuiltinTaskPlaybooksV2() error {
 	return d.SetSetting(flag, "done")
 }
 
-// seedBuiltinTaskPlaybooks 种子内置任务模板（PentestAgent Playbook 思路落地）。
-// settings flag 记批次；插过即跳过——用户后续删除/修改不复活。
+// seedBuiltinTaskPlaybooks는 내장 작업 템플릿을 시드함(PentestAgent Playbook 사상 구현).
+// settings flag는 배치를 기록하고, 삽입 이력이 있으면 건너뜁니다——사용자가 이후 삭제/수정해도 되살아나지 않습니다.
 func (d *DB) seedBuiltinTaskPlaybooks() error {
 	const flag = "task_playbooks_v1"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
@@ -156,7 +156,7 @@ func (d *DB) seedBuiltinTaskPlaybooks() error {
 			Goal:        pb.goal,
 		}
 		if _, err := d.CreateTaskTemplate(in); err != nil {
-			// 已存在同名模板 = 跳过（用户可能改过内容，种子不覆盖）；其余如实返回。
+			// 같은 이름의 템플릿이 이미 있으면 = 건너뜀(사용자가 내용을 수정했을 수 있어 시드는 덮어쓰지 않음); 나머지는 있는 그대로 반환.
 			if errors.Is(err, ErrTaskTemplateNameConflict) {
 				continue
 			}

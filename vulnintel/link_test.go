@@ -27,7 +27,7 @@ func TestTechTokensAndVersionish(t *testing.T) {
 	if !isVersionish("1.24.3") || !isVersionish("v12") || isVersionish("httpd") || isVersionish("v") {
 		t.Error("isVersionish classification wrong")
 	}
-	// 真实场景:tech "httpd" 必须命中 CPE product "http_server"(双向别名)。
+	// 실제 시나리오:tech "httpd"는 반드시 CPE product "http_server"와 매치되어야 한다(양방향 별칭).
 	techSet := map[string]bool{}
 	for _, tok := range techTokens("Apache httpd 2.4.49") {
 		techSet[tok] = true
@@ -81,7 +81,7 @@ func TestEndToEnd(t *testing.T) {
 	const cveID = "CVE-9000-0006"
 	const assetID int64 = 901
 
-	// 插两条指纹匹配的资产(service tech "Apache httpd 2.4.49" 命中 http_server)
+	// 지문이 일치하는 자산 두 개를 삽입(service tech "Apache httpd 2.4.49"가 http_server에 매칭)
 	t.Cleanup(func() {
 		_, _ = st.db.Exec(`DELETE FROM vuln_cves WHERE cve_id=$1`, cveID)
 		_, _ = st.db.Exec(`DELETE FROM vuln_cpe_products WHERE cve_id=$1`, cveID)
@@ -103,12 +103,12 @@ func TestEndToEnd(t *testing.T) {
 	if err := st.UpsertCVE(ctx, cve(cveID, "apache", "http_server", "2.4.49", 9.8)); err != nil {
 		t.Fatal(err)
 	}
-	// 夹具的 modified_at 是 2024 旧值;真实命中路径要么 KEV 要么最近同步——
-	// 标 KEV 进候选池(顺带覆盖 MarkKEV 与 NVD upsert 共存路径)。
+	// 픽스처의 modified_at은 2024년의 오래된 값; 실제 적중 경로는 KEV이거나 최근 동기화——
+	// KEV 표시를 후보 풀에 추가합니다(MarkKEV와 NVD upsert 공존 경로도 함께 커버).
 	if err := st.MarkKEV(ctx, cveID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// 任务挂链:Matches 按 (资产×任务) 生成,无任务的资产只进 MatchedAssets。
+	// 작업 연결: Matches는 (자산×작업) 기준으로 생성되고, 작업이 없는 자산은 MatchedAssets에만 들어간다.
 	task, err := st.db.CreateTask("intel link test", "verify asset-vuln linking", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)

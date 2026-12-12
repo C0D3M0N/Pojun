@@ -22,7 +22,7 @@ type NvdClient struct {
 }
 
 func NewNvdClient(apiKey string, proxyURL string) (*NvdClient, error) {
-	// 代理传输层失败时自动回退直连——代理对某些源不通时不该整轮失败。
+	// 프록시 전송 계층 실패 시 자동으로 직결로 폴백——프록시가 일부 소스에 연결되지 않을 때 전체 라운드가 실패하면 안 됨.
 	transport, err := newFallbackTransport(proxyURL)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ type nvdReference struct {
 	Source string `json:"source"`
 }
 
-// nvdWeakness 是 weaknesses 数组的一项（lang=en 的 value 形如 "CWE-79"）。
+// nvdWeakness는 weaknesses 배열의 한 항목입니다(lang=en의 value는 "CWE-79" 형식).
 type nvdWeakness struct {
 	Description []nvdDescription `json:"description"`
 }
@@ -121,11 +121,11 @@ func (c *NvdClient) FetchPage(ctx context.Context, startIndex, resultsPerPage in
 
 // FetchByCVEID fetches one CVE by its exact ID.
 //
-// 为什么需要（2026-10-22 实测）：FetchPage 只能按 lastModifiedDate 划窗口，
-// 确认某个具体 CVE 是否存在只能扫几百天的窗口——实测 200 天扫描跑了 40 分钟
-// 还因代理 TLS 抖动中断。cveId 参数是一次精确查询，成本是窗口查询的零头。
+// 필요한 이유(2026-10-22 실측): FetchPage는 lastModifiedDate 기준으로만 창을 나눌 수 있습니다,
+// 특정 CVE의 존재 여부를 확인하려면 수백 일 창을 스캔해야만 한다—실측 200일 스캔은 40분 걸렸다
+// 또한 프록시 TLS 지터로 중단됩니다. cveId 매개변수는 정확 조회 한 번이라 비용은 윈도 조회의 일부입니다.
 //
-// 不存在的 CVE 返回 0 条而不是错误（NVD 对未知 ID 返回 totalResults=0）。
+// 존재하지 않는 CVE는 오류가 아니라 0건을 반환합니다(NVD는 알 수 없는 ID에 totalResults=0을 반환).
 func (c *NvdClient) FetchByCVEID(ctx context.Context, cveID string) (*nvdResponse, error) {
 	id := strings.TrimSpace(cveID)
 	if id == "" {
@@ -136,15 +136,15 @@ func (c *NvdClient) FetchByCVEID(ctx context.Context, cveID string) (*nvdRespons
 
 // FetchPublished fetches one page of CVEs **by publication date**.
 //
-// 与 FetchPage 的区别：FetchPage 按 lastModifiedDate 划窗口（≤120 天），
-// 那条路上「老 CVE 的元数据被更新」也会被算进来，且游标按 120 天窗口推进、
-// 一轮 MaxRuntime 翻不完——「刚披露的高危漏洞」因此进库很慢。
+// FetchPage와의 차이: FetchPage는 lastModifiedDate 기준으로 창(≤120일)을 나누며,
+// 그 경로에서는 "오래된 CVE의 메타데이터가 업데이트됨"도 포함되며, 커서는 120일 윈도우로 진행되고,
+// 한 라운드의 MaxRuntime으로는 끝낼 수 없다 — 「방금 공개된 고위험 취약점」이 그래서 DB에 아주 늦게 들어간다.
 //
-// 按发布时间划的是一个小窗口，只含「新披露的」——这正是近期快通道要的。
+// 게시 시간 기준으로 나눈 것은 작은 창으로, '새로 공개된' 것만 포함합니다 — 이것이 바로 최근 패스트 트랙이 원하는 것입니다.
 //
-// 实测（2026-10-22）：7 天窗口 24513 条、17 秒拉完；反而 1~3 天的窗口会
-// 超时（NVD 对刚发布的记录还在索引，查询慢）。所以快通道的窗口不应小于
-// 7 天。
+// 실측(2026-10-22): 7일 윈도우 24513건을 17초에 가져옴; 반대로 1~3일 윈도우는
+// 타임아웃(NVD는 방금 게시된 레코드를 아직 인덱싱 중이라 조회가 느림). 따라서 빠른 채널의 윈도는 다음보다 작아서는 안 됩니다
+// 7일.
 func (c *NvdClient) FetchPublished(ctx context.Context, startIndex, resultsPerPage int, pubStart, pubEnd time.Time) (*nvdResponse, error) {
 	q := url.Values{}
 	q.Set("startIndex", strconv.Itoa(startIndex))
@@ -158,14 +158,14 @@ func (c *NvdClient) FetchPublished(ctx context.Context, startIndex, resultsPerPa
 	return c.fetch(ctx, q)
 }
 
-// fetch 执行一次 NVD 查询并解码。
+// fetch는 NVD 조회를 한 번 수행하고 디코드함.
 func (c *NvdClient) fetch(ctx context.Context, q url.Values) (*nvdResponse, error) {
 	base := c.Base
 	if base == "" {
 		base = "https://services.nvd.nist.gov"
 	}
-	// 共享限速闸门：主同步与快通道打的是同一个 NVD，额度是共享的。
-	// 不在这里排队，两条链路会各自按自己的节奏超限（实测快通道第一页就
+	// 공유 속도 제한 게이트: 메인 동기화와 빠른 채널은 동일한 NVD를 호출하므로 할당량을 공유합니다.
+	// 여기서 대기열에 넣지 않으면 두 링크가 각자 속도로 한도를 초과합니다(실측에서 빠른 채널은 첫 페이지에서 바로
 	// rate limited）。
 	if err := c.waitNvdSlot(ctx); err != nil {
 		return nil, err
@@ -199,21 +199,21 @@ func (c *NvdClient) fetch(ctx context.Context, q url.Values) (*nvdResponse, erro
 	return &out, nil
 }
 
-// recentCriticalScoreThreshold 是近期快通道的 CVSS 分数门槛。
+// recentCriticalScoreThreshold는 최근 빠른 경로의 CVSS 점수 기준입니다.
 //
-// 取 9.0：NVD 的 CRITICAL 档起点。低于它的不进快通道——每天新披露的 CVE
-// 上万条，不筛的话库和 hint 都会被中低危淹没，worker 也就不会真的去看。
+// 9.0을 사용합니다: NVD의 CRITICAL 등급 시작점입니다. 그보다 낮으면 빠른 채널에 들어가지 않습니다—매일 새로 공개되는 CVE
+// 수만 건이라 필터링하지 않으면 라이브러리와 hint가 중·저위험에 묻혀 worker도 실제로 보지 않게 됩니다.
 const recentCriticalScoreThreshold = 9.0
 
-// isRecentCritical 判断一条 CVE 是否够格进「近期快通道」。
+// isRecentCritical 은 하나의 CVE가 「최근 패스트 트랙」에 들어갈 자격이 있는지 판단한다.
 //
-// 判据：CVSS≥9.0，**或** CISA KEV 标记（已在野利用——分数可能不高但危害
-// 极大，KEV 优先于分数）。
+// 판단 기준: CVSS≥9.0, **또는** CISA KEV 표시(이미 실제 공격에 악용됨——점수는 높지 않을 수 있지만 피해
+// 매우 큼, KEV가 점수보다 우선).
 //
-// score 为 nil（metrics 空或解析不出）时**不**因为 severity 字符串是
-// CRITICAL 就放行：severity 是 NVD 从分数映射来的，没有分数却写着
-// CRITICAL 是数据异常，按「判不准不放行」处理更稳（宁可晚点进库，也不要
-// 错标一批）。
+// score가 nil(metrics가 비었거나 파싱할 수 없음)일 때 severity 문자열이 ...이기 때문은 **아닙니다**
+// CRITICAL은 그냥 통과: severity는 NVD가 점수에서 매핑한 값인데, 점수가 없는데도 기록됨
+// CRITICAL은 데이터 이상이므로 「확실히 판단하지 못하면 통과시키지 않음」으로 처리하는 편이 더 안정적입니다(늦게 DB에 들어가더라도, ... 않는 것이 낫습니다
+// 잘못 표시된 배치).
 func isRecentCritical(score *float64, kev bool) bool {
 	if kev {
 		return true
@@ -240,9 +240,9 @@ func parseSeconds(s string) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
-// parseNVDCWEs 提取 weaknesses 里的 CWE 编号（lang=en），去重、归一成
-// "CWE-79" 大写形态、封顶 10 个。NVD 对同一个 CWE 常给多条（不同 source），
-// 不去重的话 cwes 数组会被撑成十几项重复值。
+// parseNVDCWEs는 weaknesses의 CWE 번호(lang=en)를 추출해 중복 제거하고 정규화하여
+// "CWE-79" 대문자 형태, 최대 10개. NVD는 동일한 CWE에 대해 여러 항목(서로 다른 source)을 자주 제공하며,
+// 중복 제거를 하지 않으면 cwes 배열이 십여 개의 중복 값으로 부풀려집니다.
 func parseNVDCWEs(ws []nvdWeakness) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -255,8 +255,8 @@ func parseNVDCWEs(ws []nvdWeakness) []string {
 			if id == "" || seen[id] {
 				continue
 			}
-			// 只收标准编号形态；NVD 的内部占位（NVD-CWE-OTHER / NVD-CWE-NOINFO /
-			// CWE-OTHER 这类）不进库。
+			// 표준 번호 형태만 수집; NVD 내부 자리표시자(NVD-CWE-OTHER / NVD-CWE-NOINFO /
+			// CWE-OTHER 같은)은 DB에 들어가지 않습니다.
 			if !strings.HasPrefix(id, "CWE-") ||
 				strings.Contains(id, "NVD-CWE") ||
 				id == "CWE-OTHER" {

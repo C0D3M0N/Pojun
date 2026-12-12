@@ -12,23 +12,23 @@ import (
 	"time"
 )
 
-// feishuChannel 实现飞书（含 Lark）自定义机器人，走交互式卡片。
+// feishuChannel은 Feishu(Lark 포함) 사용자 지정 봇을 구현하며, 대화형 카드를 사용합니다.
 //
-// 平台特性：
-//   - 加签算法与钉钉**不同**，且极易写错，见 feishuSign 注释。
-//   - 与钉钉一样把业务错误塞在 HTTP 200 的 body 里（code != 0）。
-//   - 卡片 header 支持颜色模板，用级别映射配色，让人在消息列表里一眼看出严重程度。
+// 플랫폼 특성:
+//   - 서명 알고리즘이 DingTalk과 **다르며**, 매우 쉽게 잘못 작성될 수 있으니 feishuSign 주석을 참고하세요.
+//   - DingTalk과 마찬가지로 비즈니스 오류를 HTTP 200의 body에 넣습니다(code != 0).
+//   - 카드 header는 색상 템플릿을 지원하고, 레벨 매핑으로 색을 입혀 메시지 목록에서 심각도를 한눈에 알아보게 합니다.
 type feishuChannel struct{}
 
 func (feishuChannel) Kind() string { return KindFeishu }
 
-// 飞书自定义机器人约 5 次/秒，折合 100 次/分钟。
+// Feishu 사용자 지정 로봇은 약 5회/초, 환산하면 100회/분입니다.
 func (feishuChannel) DefaultRatePerMin() int { return 100 }
 
-// Webhook 地址末段即机器人唯一标识，属凭据。
+// Webhook 주소 끝부분이 봇 고유 식별자이며 자격 증명입니다.
 func (feishuChannel) SecretKeys() []string { return []string{"webhook", "secret"} }
 
-// 同理：改 Webhook 地址必须对新地址重新表态签名密钥。
+// 마찬가지로: Webhook 주소를 변경하면 새 주소에 대해 서명 키를 다시 선언해야 합니다.
 func (feishuChannel) DestinationKeys() []string { return []string{"webhook"} }
 
 func (feishuChannel) Validate(cfg map[string]any) error {
@@ -51,7 +51,7 @@ func (c feishuChannel) Send(ctx context.Context, cfg map[string]any, m Message) 
 		"msg_type": "interactive",
 		"card":     card,
 	}
-	// 加签参数与消息同层，且只在配置了 secret 时出现。
+	// 서명 파라미터는 메시지와 같은 계층에 있으며, secret이 구성된 경우에만 나타납니다.
 	if secret := cfgString(cfg, "secret"); secret != "" {
 		ts := strconv.FormatInt(time.Now().Unix(), 10)
 		payload["timestamp"] = ts
@@ -64,7 +64,7 @@ func (c feishuChannel) Send(ctx context.Context, cfg map[string]any, m Message) 
 	var res struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
-		// 部分版本的飞书 hook 用这套字段名，一并兼容。
+		// 일부 버전의 Feishu hook은 이 필드명 집합을 사용하므로 함께 호환한다.
 		StatusCode    int    `json:"StatusCode"`
 		StatusMessage string `json:"StatusMessage"`
 	}
@@ -80,23 +80,23 @@ func (c feishuChannel) Send(ctx context.Context, cfg map[string]any, m Message) 
 	return kept, nil
 }
 
-// feishuSign 按飞书官方规则计算签名。
+// feishuSign은 Feishu 공식 규칙에 따라 서명을 계산합니다.
 //
-// 这里特别容易踩坑：官方样例是
+// 여기는 특히 함정에 빠지기 쉽다: 공식 예제는
 //
 //	hmac.new(string_to_sign.encode(), digestmod=sha256)
 //
-// 也就是 **key = timestamp + "\n" + secret，message 为空**，而不是直觉上的
-// 「key=secret, message=stringToSign」——那正是钉钉的算法。两边算法刚好反过来，
-// 照着另一家的实现写必然签名校验失败（报 19021）。
+// 즉 **key = timestamp + "\n" + secret, message는 비어 있음**이며, 직관적인 ...가 아니라
+// 「key=secret, message=stringToSign」——그것이 바로 DingTalk의 알고리즘입니다. 양쪽 알고리즘은 정확히 반대이며,
+// 다른 업체 구현을 그대로 작성하면 서명 검증이 반드시 실패합니다(19021 발생).
 func feishuSign(timestamp, secret string) string {
 	stringToSign := timestamp + "\n" + secret
 	mac := hmac.New(sha256.New, []byte(stringToSign))
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// feishuSeverityTemplate 把漏洞级别映射到卡片 header 配色模板。
-// 未知级别用 grey——不用 blue，免得和 low 混淆。
+// feishuSeverityTemplate는 취약점 등급을 카드 header 색상 템플릿에 매핑합니다.
+// 알 수 없는 레벨에는 grey를 사용합니다——blue는 사용하지 않습니다, low와 혼동을 피하기 위해서입니다.
 func feishuSeverityTemplate(severity string) string {
 	switch severity {
 	case "critical":
@@ -112,18 +112,18 @@ func feishuSeverityTemplate(severity string) string {
 	}
 }
 
-// feishuMaxCardBytes 是卡片内容的保守上限。飞书对卡片有体积限制，超了整条被拒；
-// 取一个明显低于官方上限的值，把 JSON 包装开销也算进来。
+// feishuMaxCardBytes는 카드 내용의 보수적 상한. Feishu 카드에는 용량 제한이 있어 초과하면 전체가 거부됨;
+// 공식 상한보다 확실히 낮은 값을 선택하고, JSON 래핑 오버헤드도 함께 계산에 넣습니다.
 const feishuMaxCardBytes = 24000
 
-// feishuCard 构造交互式卡片，返回卡片与**实际写入的条目数**。
-// kept 的用途同 markdownBody：只有真正进了卡片的条目才该被标记为已送达。
+// feishuCard는 대화형 카드를 구성하고, 카드와 **실제로 기록된 항목 수**를 반환합니다.
+// kept의 용도는 markdownBody와 같다: 실제로 카드에 들어간 항목만 전달됨으로 표시되어야 한다.
 func feishuCard(m Message) (map[string]any, int) {
 	elements := []any{}
 	kept := 0
 	if m.Batch {
-		// 先按整条打包再拼头部：头部要写「其余 N 条将在下一条消息继续」，
-		// N 必须来自实际装下的条数。
+		// 먼저 전체 항목으로 묶은 뒤 헤더를 붙입니다: 헤더에는 「나머지 N개 항목은 다음 메시지에서 계속」이라고 써야 합니다,
+		// N은 실제로 담긴 개수에서 나와야 합니다.
 		kept = packItemCount(m.Items, feishuMaxCardBytes, markdownReservedBytes, "", byteSize, func(it Item, idx int) string {
 			return feishuBatchLine(it, idx+1)
 		})
@@ -171,11 +171,11 @@ func feishuButton(label, url string) map[string]any {
 	}
 }
 
-// feishuItemLines 渲染单个漏洞的 lark_md 正文。
+// feishuItemLines는 단일 취약점의 lark_md 본문을 렌더링합니다.
 //
-// lark_md 与 markdown 是同族的文本格式，同样会解析链接与强调，所以来自外部
-// 的字段一律过 markdownText（单行化 + 转义）——否则一条漏洞标题就能在
-// 飞书里变成可点击的外链。
+// lark_md와 markdown은 같은 계열의 텍스트 형식이며 링크와 강조를 동일하게 해석하므로 외부에서 온
+// 필드는 모두 markdownText를 거칩니다(한 줄로 변환 + 이스케이프) — 그렇지 않으면 취약점 제목 하나로도
+// Feishu에서 클릭 가능한 외부 링크가 됩니다.
 func feishuItemLines(it Item) string {
 	out := fmt.Sprintf("**%s · %s**", SeverityLabel(it.Severity), markdownText(it.Title(), 0))
 	if it.IsStatusChange() {
@@ -196,7 +196,7 @@ func feishuItemLines(it Item) string {
 	return out
 }
 
-// feishuBatchLine 渲染汇总卡片里的一条。
+// feishuBatchLine은 요약 카드의 한 항목을 렌더링합니다.
 func feishuBatchLine(it Item, index int) string {
 	line := fmt.Sprintf("**%d. %s · %s**", index, SeverityLabel(it.Severity), markdownText(it.Title(), 0))
 	if a := assetLine(it.Assets, maxAssetsShown); a != "" {

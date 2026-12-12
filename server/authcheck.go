@@ -18,8 +18,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// totpCode 按 RFC 6238 生成当前时间窗的 6 位动态码（HMAC-SHA1，30s）。
-// 只需支持标准登录场景：Base32 密钥（忽略空格与大小写）。
+// totpCode는 RFC 6238에 따라 현재 시간 창의 6자리 동적 코드를 생성합니다(HMAC-SHA1, 30s).
+// 표준 로그인 시나리오만 지원하면 됩니다: Base32 키(공백과 대소문자 무시).
 func totpCode(secret string, at time.Time) (string, error) {
 	normalized := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(secret), " ", ""))
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(normalized)
@@ -37,22 +37,22 @@ func totpCode(secret string, at time.Time) (string, error) {
 	return fmt.Sprintf("%06d", code), nil
 }
 
-// authCheckResult 是登录自检的结果（不回显任何凭据）。
+// authCheckResult는 로그인 자체 점검 결과입니다(자격 증명은 전혀 출력하지 않음).
 type authCheckResult struct {
 	OK         bool   `json:"ok"`
 	StatusCode int    `json:"status_code,omitempty"`
-	Matched    bool   `json:"matched"` // 命中成功判定条件
+	Matched    bool   `json:"matched"` // 성공 판정 조건 충족
 	Detail     string `json:"detail"`
 	ElapsedMS  int64  `json:"elapsed_ms"`
 	UsedTOTP   bool   `json:"used_totp,omitempty"`
 	CheckedAt  string `json:"checked_at"`
 }
 
-// runAuthCheck 用任务配置的登录凭据发一次真实登录请求并判定是否成功。
-// 判定规则与 worker prompt 里给的一致：SuccessStatus（0=不校验）与
-// SuccessContains 都满足才算成功；都没配时以 2xx/3xx 作为成功。
-// 返回详情时不带密码/TOTP/响应正文（只给状态码与命中说明）。
-// proxyAddr / caCert 是平台出口（记录代理 / 代理池 / 全局代理）；空串=直连（测试）。
+// runAuthCheck는 작업에 구성된 로그인 자격 증명으로 실제 로그인 요청을 한 번 보내고 성공 여부를 판정한다.
+// 판정 규칙은 worker prompt에 주어진 것과 일치한다: SuccessStatus(0=검증 안 함)와
+// SuccessContains가 모두 충족되어야 성공; 둘 다 설정되지 않으면 2xx/3xx를 성공으로 간주.
+// 상세 반환 시 비밀번호/TOTP/응답 본문은 포함하지 않습니다(상태 코드와 적중 설명만 제공).
+// proxyAddr / caCert는 플랫폼 출구(레코딩 프록시 / 프록시 풀 / 전역 프록시); 빈 문자열=직접 연결(테스트).
 func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckResult {
 	res := authCheckResult{CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	start := time.Now()
@@ -79,7 +79,7 @@ func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckRes
 			return res
 		}
 		res.UsedTOTP = true
-		// 动态码字段名未单独配置时按常见命名填 totp/code/otp。
+		// 동적 코드 필드명이 별도로 구성되지 않은 경우 일반적인 이름 totp/code/otp로 채웁니다.
 		names := []string{"totp", "otp", "code"}
 		for _, n := range names {
 			if _, exists := fields[n]; !exists {
@@ -193,7 +193,7 @@ func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckRes
 	return res
 }
 
-// taskAuthCheck 对任务配置的登录凭据做一次真实登录自检。
+// taskAuthCheck는 작업 구성의 로그인 자격 증명으로 실제 로그인 자체 점검을 한 번 수행한다.
 // POST /api/tasks/{id}/auth-check
 func (s *Server) taskAuthCheck(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

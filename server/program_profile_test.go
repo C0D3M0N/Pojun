@@ -64,7 +64,7 @@ func TestTaskProgramProfileHandlers(t *testing.T) {
 	if payload.Profile == nil || payload.Profile.Platform != "hackerone" || payload.Profile.Handle != "acme" || payload.Profile.RPS != 2.5 || !payload.Profile.DryRun {
 		t.Fatalf("profile payload = %s", rec.Body.String())
 	}
-	// 非法 RPS -> 400；空对象 -> 清除。
+	// 잘못된 RPS -> 400; 빈 객체 -> 제거.
 	if rec := put(task.ID, `{"rps":999}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad rps = %d %s", rec.Code, rec.Body.String())
 	}

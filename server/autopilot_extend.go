@@ -11,20 +11,20 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// autopilot 目标续杯（v0.6.7）。
+// autopilot 목표 리필(v0.6.7).
 //
-// 现网问题（2026-11-07 任务 #5）：8 条目标被 planner 逐个 prove_goal 后，
-// goal_met 触发 settle，任务 2 小时就 done——虽然还有 47 个范围内资产没测、
-// 4 条 high 漏洞只做到「验证存在」没有取数/影响证明。自主推进的本意是
-// 「一直打到没得打」，而不是「把这批固定目标打完就收」。
+// 운영망 문제(2026-11-07 작업 #5): 8개 목표가 planner에 의해 하나씩 prove_goal된 후,
+// goal_met이 settle을 트리거해 작업이 2시간 만에 done——아직 범위 내 자산 47개가 테스트되지 않았고,
+// 4개의 high 취약점은 '존재 검증'까지만 했고 데이터 추출/영향 증명은 없음. 자율 진행의 본래 의도는
+// 「더 공격할 것이 없을 때까지 계속 공격하는」 것이지, 「이 고정 대상 묶음을 다 공격하면 끝내는」 것이 아닙니다.
 //
-// 续杯规则（全部满足才续）：
-//  1. 任务开着 autopilot，且 `autopilot_extend_waves`（默认 3，0=关闭）没用完；
-//  2. deadline 还没到（留 5 分钟余量）；
-//  3. 确有活可干：范围内还有未测资产，或已登记 high/critical 漏洞。
+// 리필 규칙(모두 충족해야 계속):
+//  1. 작업에 autopilot이 켜져 있고 `autopilot_extend_waves`(기본 3, 0=끔)를 아직 다 쓰지 않았을 때;
+//  2. deadline이 아직 도래하지 않음(5분 여유);
+//  3. 실제로 할 일이 있음: 범위 내에 아직 테스트하지 않은 자산이 있거나 high/critical 취약점이 등록되어 있음.
 //
-// 续杯动作：自动追加 1–2 条下一层目标（覆盖未测资产 / 高危利用链与影响证明），
-// 挂到任务根下并唤醒 planner；本轮不取消在跑 worker、不 settle。
+// 리필 동작: 다음 계층 목표 1–2개를 자동 추가(미테스트 자산 / 고위험 익스플로잇 체인과 영향 증명 커버),
+// 작업 루트 아래에 붙이고 planner를 깨웁니다; 이번 라운드에서는 실행 중인 worker를 취소하지 않으며 settle하지 않습니다.
 const (
 	settingAutopilotExtendWaves  = "autopilot_extend_waves"
 	defaultAutopilotExtendWaves  = 10
@@ -72,17 +72,17 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 		return false
 	}
 
-	// 进度闸：上一波续杯之后没有新增 fact/finding，说明「续了也没产出」，不再续——
-	// 这是「不达目的不罢休」与「无限空转」的分界线（用户既要不设预算，也不要原地打转）。
+	// 진행 게이트: 이전 웨이브 리필 후 새 fact/finding이 없으면 '리필해도 산출물이 없다'는 의미이므로 더 이상 리필하지 않음——
+	// 이것은 「목적을 이룰 때까지 멈추지 않음」과 「무한 공회전」의 경계선이다(사용자는 예산을 두지 않으면서도 제자리걸음을 원치 않는다).
 	var facts, findings int
 	_ = pg.QueryRow(`SELECT
 	  (SELECT count(*) FROM exploration_nodes WHERE kind='fact' AND exploration_id=(SELECT exploration_id FROM tasks WHERE id=$1)),
 	  (SELECT count(*) FROM findings WHERE task_id=$1)`, taskID).Scan(&facts, &findings)
 	markKey := fmt.Sprintf("autopilot_ext_mark_%d", taskID)
 	mark := fmt.Sprintf("f%d|n%d", facts, findings)
-	// 进度闸只在「没有未测资产」时启用：只要范围内还有没测过的资产，就属于
-	// 「还有一点能做的」——用户要求继续做（哪怕上一波没产出，也只说明打法不对，
-	// 应该换打法而不是收工）。高危漏洞本身不会因时间消失，所以不能单靠它续杯。
+	// 진행 게이트는 '미검사 자산이 없음'일 때만 활성화됩니다: 범위 내에 아직 검사하지 않은 자산이 하나라도 있으면 이에 해당합니다
+	// 「조금 더 할 수 있다」 — 사용자가 계속 진행을 요구함(설령 이전 웨이브에 산출이 없었더라도, 이는 공법이 틀렸다는 것만 의미하며,
+	// 전략을 바꿔야지 끝낼 때가 아닙니다). 고위험 취약점은 시간이 지나도 사라지지 않으므로 그것만으로 계속 이어갈 수는 없습니다.
 	if used > 0 && untested == 0 {
 		if prev, ok, _ := pg.GetSetting(markKey); ok && prev == mark {
 			return false
@@ -90,7 +90,7 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 	}
 	_ = pg.SetSetting(markKey, mark)
 
-	// 续杯阶梯：每次续杯推进一层，避免反复加同一条「高危利用链」目标后又被判完成。
+	// 리필 단계: 리필할 때마다 한 단계씩 진행하여, 동일한 '고위험 익스플로잇 체인' 대상을 반복 추가한 뒤 다시 완료로 판정되는 것을 방지합니다.
 	ladder := []string{
 		"등록된 고위험/심각 취약점에 대해 익스플로잇 체인과 영향 범위 증명을 완료합니다: 비즈니스를 손상시키지 않는 전제에서 데이터 조회/권한 상승/횡적 도달성 검증을 수행하고, 각 항목마다 영향 증명(요청-응답 또는 명령 출력 + 영향 설명)을 보강합니다.",
 		"이미 열린 데이터 플레인을 최대로 활용: 접근 가능함이 입증된 인터페이스에 대해 페이지네이션/시간 창/내보내기 전체 증거 수집(읽기 전용, 속도 제한, 배치별 디스크 저장 및 해시 등록)",
@@ -102,8 +102,8 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 	if used < len(ladder) {
 		stage = ladder[used]
 	}
-	// v0.4.100：续到「未覆盖面清零」这一波时，用覆盖率矩阵点名最该补的格子，
-	// 不再只给一句模板话。
+	// v0.4.100: '미커버 영역 제로화' 이번 웨이브까지 이어갈 때, 커버리지 매트릭스로 가장 보강해야 할 칸을 지목하고,
+	// 더 이상 한 줄짜리 템플릿 문구만 제공하지 않습니다.
 	if used == 3 && matrix != nil && len(matrix.TopGaps) > 0 {
 		g := matrix.TopGaps[0]
 		samples := strings.Join(g.Samples, "、")
@@ -142,9 +142,9 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 	return true
 }
 
-// autopilotRelentlessFromPG 读「不达目的不罢休」开关（默认开）。
-// 开：worker 不设单轮墙钟预算、不挂无增量收场、不注入意图 token 预算提醒；
-// autopilot 的 auto_rounds 收尾也被抑制，goal_met 时只要还有活就自动续杯。
+// autopilotRelentlessFromPG는 「목표를 이룰 때까지 멈추지 않음」 스위치를 읽습니다(기본 켜짐).
+// 켜기: worker는 한 라운드 wall-clock 예산을 두지 않고, 증분 없는 마무리를 붙이지 않으며, 의도 token 예산 알림을 주입하지 않습니다;
+// autopilot의 auto_rounds 마무리도 억제되며, goal_met일 때 할 일이 남아 있으면 자동으로 이어서 수행합니다.
 func autopilotRelentlessFromPG(pg interface {
 	GetSetting(string) (string, bool, error)
 }) bool {
@@ -158,8 +158,8 @@ func autopilotRelentlessFromPG(pg interface {
 	return v != "false" && v != "0"
 }
 
-// autopilotIntentMaxHoursFromPG 读单意图兜底墙钟（小时，默认 0=不限）。
-// relentless 取消了所有“没进展”闸门；需要限时的任务可在设置里显式配置。
+// autopilotIntentMaxHoursFromPG는 단일 의도 조회의 폴백 wall clock(시간, 기본값 0=무제한)입니다.
+// relentless는 모든 “진전 없음” 게이트를 없앴습니다; 시간 제한이 필요한 작업은 설정에서 명시적으로 구성할 수 있습니다.
 func autopilotIntentMaxHoursFromPG(pg interface {
 	GetSetting(string) (string, bool, error)
 }) int {
@@ -180,7 +180,7 @@ func autopilotIntentMaxHoursFromPG(pg interface {
 	return n
 }
 
-// autopilotExtendWavesFromPG 读续杯波次上限（默认 10，0=关闭）。
+// autopilotExtendWavesFromPG는 리필 웨이브 상한을 읽는다(기본값 10, 0=비활성화).
 func autopilotExtendWavesFromPG(pg *db.DB) int {
 	if n, ok := settingInt(pg, settingAutopilotExtendWaves); ok {
 		if n < 0 {
@@ -194,7 +194,7 @@ func autopilotExtendWavesFromPG(pg *db.DB) int {
 	return defaultAutopilotExtendWaves
 }
 
-// autopilotExtendWave 读当前已用波次（供管理面/调试）。
+// autopilotExtendWave는 현재 사용된 웨이브를 읽습니다(관리면/디버깅용).
 func (e *Engine) autopilotExtendWave(taskID int64) int {
 	n, _ := settingInt(e.m.pg, fmt.Sprintf("autopilot_wave_%d", taskID))
 	return n

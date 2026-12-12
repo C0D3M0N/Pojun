@@ -44,7 +44,7 @@ func TestSanitizeTrustedToolUnchanged(t *testing.T) {
 
 func TestSanitizeSkillExtraUnchanged(t *testing.T) {
 	res := actool.Result{Content: []llm.ContentBlock{llm.TextBlock("skill body")}, Extra: []llm.Message{{}}}
-	out := sanitizeUntrustedResult("Bash", res) // 名字不是 Skill，但 Extra 非空也必须跳过
+	out := sanitizeUntrustedResult("Bash", res) // 이름이 Skill이 아니지만 Extra가 비어 있지 않아도 건너뛰어야 합니다
 	if out.Flatten() != "skill body" || len(out.Extra) != 1 {
 		t.Fatalf("Extra result must pass through: %+v", out)
 	}

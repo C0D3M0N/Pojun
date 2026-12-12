@@ -1,7 +1,7 @@
 package server
 
-// 知识库 API：管理页的列表/统计/增删改 + 检索质量摘要。
-// 与 task_templates 同一套 handler 形态：指针字段 + raw key 存在性判定 + writeErr。
+// 지식 베이스 API: 관리 페이지의 목록/통계/추가·삭제·수정 + 검색 품질 요약.
+// task_templates와 같은 handler 형태: 포인터 필드 + raw key 존재 여부 확인 + writeErr.
 
 import (
 	"encoding/json"
@@ -14,7 +14,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-const maxKBRequestBytes = 1 << 20 // 知识正文上限 20k 字符，1MB 请求体足够
+const maxKBRequestBytes = 1 << 20 // 지식 본문 최대 20k 문자, 1MB 요청 본문이면 충분합니다
 
 type kbEntryRequest struct {
 	Title       *string   `json:"title"`
@@ -74,7 +74,7 @@ func writeKBErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// kbList 列表：q/status/layer/origin/tag/page/page_size/min_quality/product/vuln_class。
+// kbList 목록: q/status/layer/origin/tag/page/page_size/min_quality/product/vuln_class.
 func (s *Server) kbList(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -131,7 +131,7 @@ func (s *Server) kbList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// kbStats 各状态计数（管理页顶部统计）。
+// kbStats 각 상태 카운트(관리 페이지 상단 통계).
 func (s *Server) kbStats(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -145,7 +145,7 @@ func (s *Server) kbStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"counts": counts})
 }
 
-// kbFacets 返回 products/vuln_classes/platforms/cve_ids 的取值计数。
+// kbFacets는 products/vuln_classes/platforms/cve_ids 값의 개수를 반환합니다.
 func (s *Server) kbFacets(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -159,7 +159,7 @@ func (s *Server) kbFacets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"facets": facets})
 }
 
-// kbRetrievalStats 近 N 天检索量/零结果率/P95 延迟（管理页小卡）。
+// kbRetrievalStats 최근 N일 검색량/결과 없음 비율/P95 지연(관리 페이지 소형 카드).
 func (s *Server) kbRetrievalStats(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -171,8 +171,8 @@ func (s *Server) kbRetrievalStats(w http.ResponseWriter, r *http.Request) {
 			days = n
 		}
 	}
-	// days 在 db 层以文本参数绑定（($1::text || ' days')::interval），避免
-	// pgx 把 int 推断成 int4 后在 text 拼接处报 “cannot cast integer to text”。
+	// days는 db 계층에서 텍스트 매개변수로 바인딩됩니다(($1::text || ' days')::interval). 피하기 위해
+	// pgx가 int를 int4로 추론한 뒤 text 연결 지점에서 “cannot cast integer to text” 오류를 냅니다.
 	st, err := pg.KB().RetrievalStats(days)
 	if err != nil {
 		writeInternalError(w, "api", err)
@@ -181,7 +181,7 @@ func (s *Server) kbRetrievalStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-// kbCreate 手工新建一条知识（默认 approved，人工录入即可用）。
+// kbCreate로 지식을 수동으로 새로 만든다(기본 approved, 수동 입력 즉시 사용 가능).
 func (s *Server) kbCreate(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -243,7 +243,7 @@ func (s *Server) kbCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, e)
 }
 
-// kbUpdate PATCH 语义：只改给出的字段。
+// kbUpdate PATCH 의미론: 주어진 필드만 변경합니다.
 func (s *Server) kbUpdate(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -300,7 +300,7 @@ func (s *Server) kbUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
-// kbDelete 删除一条。
+// kbDelete는 한 건을 삭제합니다.
 func (s *Server) kbDelete(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {

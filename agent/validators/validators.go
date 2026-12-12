@@ -1,13 +1,13 @@
-// Package validators 实现按漏洞类别的程序化验证（v0.4.92 验证层冲刺，方向调研
-// 共识①：渗透 agent 可信度取决于 harness——XBOW validators / AIxCC PoV 范式）。
+// Package validators는 취약점 카테고리별 프로그래매틱 검증을 구현합니다(v0.4.92 검증 계층 스프린트, 방향 조사
+// 합의①: 침투 agent의 신뢰도는 harness에 달려 있음—XBOW validators / AIxCC PoV 패러다임).
 //
-// 与 evidence_check（人工可读的 13 项静态检查）互补：这里跑真实探针并对响应做
-// 机械断言，输出机器可判定的 verdict 与证据标记（validate:<token>:pass），
-// agent 把标记引用进 report_finding 的 evidence 即完成「机验闭环」。
+// evidence_check(사람이 읽을 수 있는 13개 정적 검사)와 상호 보완적입니다: 여기서는 실제 프로브를 실행하고 응답에 대해
+// 기계적 단언으로, 기계가 판정할 수 있는 verdict와 증거 표시(validate:<token>:pass)를 출력하며,
+// agent가 마커를 report_finding의 evidence에 참조시키면 '기계 검증 폐쇄 루프'가 완료됩니다.
 //
-// v1 覆盖三类：RCE/命令注入（回显 token + 时延）、XSS（反射+上下文+CSP 核查）、
-// SSRF（OOB 回连 + 响应特征）。全部非阻断——validator 是加分证据，不替代
-// evidence_check 的必过项，也不拦截任何上报路径。
+// v1은 세 가지를 다룬다: RCE/명령 주입(에코 token + 지연), XSS(반사+컨텍스트+CSP 검사),
+// SSRF(OOB 콜백 + 응답 특성). 모두 비차단——validator는 가산 증거이며 대체하지 않습니다
+// evidence_check의 필수 통과 항목이며, 어떤 보고 경로도 차단하지 않는다.
 package validators
 
 import (
@@ -21,9 +21,9 @@ import (
 	"time"
 )
 
-// Verdict 是一次验证的机器判定：pass=探针断言命中；warn=有部分信号但缺执行级
-// 证据（如 XSS 仅确认反射、未确认执行）；fail=探针未命中（不代表漏洞不存在，
-// 只代表本组探针没打出来）。
+// Verdict는 단일 검증의 기계 판정입니다: pass=프로브 assertion 적중; warn=일부 신호는 있으나 실행 레벨이 부족
+// 증거(예: XSS는 반사만 확인, 실행 미확인); fail=프로브 미히트(취약점 부재를 의미하지 않음,
+// 이는 이 그룹의 프로브가 결과를 내지 못했음을 나타낼 뿐입니다).
 type Verdict string
 
 const (
@@ -32,17 +32,17 @@ const (
 	VerdictFail Verdict = "fail"
 )
 
-// ProbeResult 是单个探针的断言结果。
+// ProbeResult는 단일 프로브의 어서션 결과입니다.
 type ProbeResult struct {
-	Name     string `json:"name"`     // 探针名（echo_token / sleep_timing / reflection_raw ...）
-	Injected string `json:"injected"` // 实际注入的参数值
-	Detail   string `json:"detail"`   // 断言结论（人读）
-	Hit      bool   `json:"hit"`      // 机械断言是否命中
+	Name     string `json:"name"`     // 프로브 이름(echo_token / sleep_timing / reflection_raw ...)
+	Injected string `json:"injected"` // 실제로 주입된 파라미터 값
+	Detail   string `json:"detail"`   // 단언 결론(사람용)
+	Hit      bool   `json:"hit"`      // 기계적 어서션 적중 여부
 }
 
-// Result 是一次 validate 的完整结果。Marker 只在 Verdict==VerdictPass 时非空：
-// 形如 `validate:<token>:pass`，agent 把它引用进 report_finding 的 evidence，
-// evidence_check 的机验检查项据此判定。
+// Result는 한 번의 validate 전체 결과입니다. Marker는 Verdict==VerdictPass일 때만 비어 있지 않습니다:
+// `validate:<token>:pass` 형식이며, agent가 이를 report_finding의 evidence에 인용합니다,
+// evidence_check의 기계 검증 검사 항목은 이에 따라 판정됩니다.
 type Result struct {
 	Class   string        `json:"class"`
 	Verdict Verdict       `json:"verdict"`
@@ -50,11 +50,11 @@ type Result struct {
 	Probes  []ProbeResult `json:"probes"`
 	Marker  string        `json:"marker,omitempty"`
 	Note    string        `json:"note,omitempty"`
-	// Credentials 是云元数据深取提取到的凭据（目标侧泄露物，明文保真）。
+	// Credentials는 클라우드 메타데이터 심층 추출에서 얻은 자격 증명입니다(대상 측 유출물, 평문 원본 유지).
 	Credentials []CloudCredentials `json:"credentials,omitempty"`
 }
 
-// NewToken 生成 8 字节 hex 探针标记（64bit 熵足够区分并发验证）。
+// NewToken은 8바이트 hex 프로브 마커를 생성함(64bit 엔트로피로 동시 검증 구분에 충분).
 func NewToken() string {
 	buf := make([]byte, 8)
 	if _, err := rand.Read(buf); err != nil {
@@ -63,11 +63,11 @@ func NewToken() string {
 	return hex.EncodeToString(buf)
 }
 
-// MarkerOf 组装 evidence 里的机验标记（pass 时才写入 evidence）。
+// MarkerOf는 evidence의 기계 검증 마커를 조립합니다(pass일 때만 evidence에 기록).
 func MarkerOf(token string) string { return "validate:" + token + ":pass" }
 
-// inject 把 probeValue 注入 targetURL 的 param 参数（已有则替换，没有则追加）。
-// 其余参数原样保留；返回注入后的完整 URL。
+// inject는 probeValue를 targetURL의 param 파라미터에 주입(있으면 교체, 없으면 추가).
+// 나머지 매개변수는 그대로 유지; 주입 후 전체 URL을 반환합니다.
 func inject(targetURL, param, probeValue string) (string, error) {
 	u, err := url.Parse(targetURL)
 	if err != nil {
@@ -82,8 +82,8 @@ func inject(targetURL, param, probeValue string) (string, error) {
 	return u.String(), nil
 }
 
-// probeGet 发一次探针 GET，返回 (body, 响应头, elapsed, err)。失败不 panic、
-// 不重试——探针失败本身就是 fail 信号的一种。
+// probeGet는 프로브 GET을 한 번 보내고 (body, 응답 헤더, elapsed, err)를 반환합니다. 실패해도 panic하지 않고,
+// 재시도하지 않습니다——프로브 실패 자체가 fail 신호의 하나입니다.
 func probeGet(ctx context.Context, client *http.Client, probeURL string) (string, http.Header, time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -101,7 +101,7 @@ func probeGet(ctx context.Context, client *http.Client, probeURL string) (string
 	return string(body), resp.Header, time.Since(start), nil
 }
 
-// joinProbes 汇总探针结果为 verdict：任一 hit → pass；全部未命中但有部分信号 → fail。
+// joinProbes는 프로브 결과를 verdict로 집계: hit가 하나라도 있으면 → pass; 전부 미적중이지만 일부 신호가 있으면 → fail.
 func joinProbes(class string, token string, probes []ProbeResult, note string) *Result {
 	r := &Result{Class: class, Token: token, Probes: probes, Note: note}
 	for _, p := range probes {
@@ -115,7 +115,7 @@ func joinProbes(class string, token string, probes []ProbeResult, note string) *
 	return r
 }
 
-// baselineElapsed 先用原始参数值打一发，量基线时延（时延型探针的对照）。
+// baselineElapsed 먼저 원래 파라미터 값으로 한 번 실행하여 기준 지연 시간을 측정합니다(지연형 프로브의 대조군).
 func baselineElapsed(ctx context.Context, client *http.Client, targetURL string) time.Duration {
 	_, _, el, err := probeGet(ctx, client, targetURL)
 	if err != nil {
@@ -124,7 +124,7 @@ func baselineElapsed(ctx context.Context, client *http.Client, targetURL string)
 	return el
 }
 
-// probeValuesFor 把注入值做成探针 URL。失败返回空切片（调用方报 fail）。
+// probeValuesFor는 주입 값을 프로브 URL로 만듭니다. 실패하면 빈 슬라이스를 반환합니다(호출자가 fail을 보고).
 func probeURLs(targetURL, param string, values []string) []string {
 	out := make([]string, 0, len(values))
 	for _, v := range values {
@@ -135,5 +135,5 @@ func probeURLs(targetURL, param string, values []string) []string {
 	return out
 }
 
-// limitBody 常量：探针响应最多读 1MB（见 probeGet）。
+// limitBody 상수: 프로브 응답은 최대 1MB까지 읽습니다(probeGet 참조).
 const limitBody = 1 << 20

@@ -35,7 +35,7 @@ func init() {
 	})
 }
 
-// bearer 优先用额度设置里的覆盖令牌，否则用 profile 自己的 Key。
+// bearer는 할당량 설정의 재정의 토큰을 우선 사용하고, 그렇지 않으면 profile 자체의 Key를 사용합니다.
 func bearer(c Credentials) string {
 	if strings.TrimSpace(c.Token) != "" {
 		return strings.TrimSpace(c.Token)
@@ -71,7 +71,7 @@ func queryOpenCodeGo(ctx context.Context, p Profile, c Credentials) (Snapshot, e
 			continue
 		}
 		win := Window{Key: w.key, Label: w.label, Utilization: clampPercent(percent)}
-		// 0% 时上游给的是「now+窗口」占位值，展示倒计时会误导。
+		// 0%일 때 업스트림은 「now+윈도」 자리표시자 값을 제공하므로 카운트다운을 표시하면 오해할 수 있습니다.
 		if percent > 0 {
 			win.ResetsAt = timeField(item, "resetsAt")
 		}
@@ -165,7 +165,7 @@ func zhipuBase(p Profile) string {
 func queryZhipu(ctx context.Context, p Profile, c Credentials) (Snapshot, error) {
 	url := zhipuBase(p) + "/api/monitor/usage/quota/limit"
 	status, body, err := getJSON(ctx, url, map[string]string{
-		// 智谱不加 Bearer 前缀（实测）。
+		// Zhipu는 Bearer 접두사를 추가하지 않음(실측).
 		"Authorization":   bearer(c),
 		"Content-Type":    "application/json",
 		"Accept-Language": "en-US,en",
@@ -222,7 +222,7 @@ func queryZhipu(ctx context.Context, p Profile, c Credentials) (Snapshot, error)
 		windows = append(windows, *weekly)
 	}
 	if len(windows) == 0 {
-		// 按量付费账号没有 Coding Plan：同一 Key 还能查余额，交给余额模板。
+		// 종량제 계정에는 Coding Plan이 없습니다: 동일 Key로 잔액을 조회할 수 있으므로 잔액 템플릿에 맡깁니다.
 		return Snapshot{}, errOf("no_plan", "이 Zhipu 계정에는 요금제 할당량이 없습니다(종량제 결제는 잔액 템플릿으로 변경 가능)")
 	}
 	return Snapshot{Windows: windows}, nil

@@ -1,14 +1,14 @@
 package server
 
-// 智能关联（v0.4.42）：任务级数据/日志证据自动归属到漏洞。
+// 지능형 연관(v0.4.42): 작업 수준 데이터/로그 증거가 취약점에 자동 귀속됩니다.
 //
-// 数据画像（5 任务）：data/log 证据里约 25% 未挂 finding——worker 存证据时漏洞
-// 还没报出来，事后没人补挂。这里按「主机交叉」自动补挂：从证据的 name/note/
-// source_url/storage 里提取域名，与漏洞锚定资产的域名/url 求交集——
-// · 命中恰好 1 个漏洞 → 自动绑定（source 标注 auto-bind，可手动改归属）；
-// · 命中多个 → 跳过（歧义，宁可不动）；
-// · 零命中 → 跳过。
-// 全程只写 finding_id，不改内容；用户在证据卡里随时可改回任务级。
+// 데이터 프로파일링(5 작업): data/log 증거 중 약 25%가 finding에 연결되지 않음 — worker가 증거를 저장할 때의 허점
+// 아직 보고되지 않았고, 나중에도 아무도 보충 등록하지 않았습니다. 여기서는 '호스트 교차'에 따라 자동으로 보충 등록합니다: 증거의 name/note/
+// source_url/storage에서 도메인을 추출해 취약점 앵커 자산의 도메인/url과 교집합을 구합니다—
+// · 정확히 1개의 취약점에 매칭 → 자동 바인딩(source에 auto-bind 표시, 소속은 수동 변경 가능);
+// · 여러 개 일치 → 건너뜀(모호하므로 차라리 건드리지 않음);
+// · 적중 0건 → 건너뜀.
+// 전 과정에서 finding_id만 쓰고 내용은 바꾸지 않습니다; 사용자는 증거 카드에서 언제든 태스크 수준으로 되돌릴 수 있습니다.
 
 import (
 	"fmt"
@@ -51,7 +51,7 @@ func (s *Server) autoBindArtifacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 漏洞 → 主机集合（锚定资产 + 报告/证据文本里的主机）
+	// 취약점 → 호스트 집합(앵커 자산 + 보고서/증거 텍스트 내 호스트)
 	findingHosts := map[int64]map[string]bool{}
 	findingInfo := map[int64]string{}
 	for _, f := range findings {

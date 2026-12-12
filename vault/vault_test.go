@@ -70,7 +70,7 @@ func TestNormalizeKindPrivilege(t *testing.T) {
 	}
 }
 
-// taskID=0 的 ToolSet 只能读全局条目；taskID<0 才是管理端全量。
+// taskID=0인 ToolSet은 전역 항목만 읽기 가능; taskID<0일 때만 관리자 전체.
 func TestGetTaskIsolation(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {
@@ -105,7 +105,7 @@ func TestGetTaskIsolation(t *testing.T) {
 	}
 }
 
-// ListByHost 要能按域名/IP 命中资产上登记的凭据，并保持任务隔离。
+// ListByHost는 도메인/IP로 자산에 등록된 자격 증명을 매칭할 수 있어야 하며, 작업 격리를 유지해야 합니다.
 func TestListByHost(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {
@@ -147,7 +147,7 @@ func TestListByHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 精确域名（去掉 scheme/path）。
+	// 정확한 도메인(scheme/path 제거).
 	items, err := s.ListByHost(ctx, 301, "https://pay.example.com/login", "")
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestListByHost(t *testing.T) {
 	if len(items) != 1 || items[0].Username != "admin" || items[0].Privilege != "admin" {
 		t.Fatalf("按域名查询应只命中本任务 admin 凭据: %+v", items)
 	}
-	// 根域后缀。
+	// 루트 도메인 접미사.
 	items, err = s.ListByHost(ctx, 301, "example.com", "")
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestListByHost(t *testing.T) {
 	if len(items) < 1 {
 		t.Fatal("根域应命中子域资产上的凭据")
 	}
-	// meta.host 兜底。
+	// meta.host 폴백.
 	items, err = s.ListByHost(ctx, 301, "meta.example.com", "token")
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestListByHost(t *testing.T) {
 	if len(items) != 1 || items[0].Username != "meta" {
 		t.Fatalf("meta.host 应命中: %+v", items)
 	}
-	// 任务隔离：302 的条目不能被 301 看到。
+	// 작업 격리: 302의 항목을 301이 볼 수 없어야 한다.
 	for _, it := range items {
 		if it.Username == "other-task" {
 			t.Fatal("跨任务条目泄漏")

@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// 空值查询：agent 要能查出「端口开着但服务未识别」的资产。
+// Null 조회: agent는 「포트는 열려 있지만 서비스가 식별되지 않은」 자산을 조회할 수 있어야 합니다.
 //
-// 背景：实测任务里 2380 个 service 资产有 2073 个 service_name 为空
-// （扫了端口但没做服务识别），而这些正是下一步该挖的面。agent 必须能
-// 看见它们——但 `service_name=` 是模糊匹配（ILIKE '%%' 匹配所有非空值），
-// `service_name==""` 才是精确匹配空串。
+// 배경: 실측 작업에서 2380개 service 자산 중 2073개의 service_name이 비어 있음
+// (포트를 스캔했지만 서비스 식별은 하지 않음), 그리고 이것들이 바로 다음 단계에서 파고들어야 할 영역입니다. agent는 반드시
+// 이들을 보지만—`service_name=`은 퍼지 매칭입니다(ILIKE '%%'는 모든 비어 있지 않은 값을 매칭).
+// `service_name==""`만이 빈 문자열을 정확히 일치시킵니다.
 func TestDSLEmptyValueQuery(t *testing.T) {
 	node, err := ParseDSL(`service_name==""`)
 	if err != nil {
@@ -23,8 +23,8 @@ func TestDSLEmptyValueQuery(t *testing.T) {
 	if !strings.Contains(where, "service_name") {
 		t.Errorf("where 应含 service_name: %s", where)
 	}
-	// 空值必须同时匹配 NULL 与空串：资产库里大量 HTTP 服务的 service_name
-	// 存的是 NULL（实测 2180 个里 2073 个），只匹配 '' 等于什么都查不到。
+	// 빈 값은 NULL과 빈 문자열을 모두 일치시켜야 함: 자산 저장소에서 많은 HTTP 서비스의 service_name
+	// 저장값은 NULL이며(실측 2180개 중 2073개), ''만 매칭하면 아무것도 찾을 수 없습니다.
 	if !strings.Contains(where, "IS NULL") {
 		t.Errorf("空值查询应覆盖 NULL: %s", where)
 	}
@@ -36,7 +36,7 @@ func TestDSLEmptyValueQuery(t *testing.T) {
 	}
 }
 
-// 非空值的 == 语义不变（精确等值，不带 ILIKE）。
+// 비어 있지 않은 값의 == 시맨틱은 그대로입니다(정확한 일치, ILIKE 미포함).
 func TestDSLEmptyValueDoesNotAffectNonEmpty(t *testing.T) {
 	node, err := ParseDSL(`service_name==mysql`)
 	if err != nil {
@@ -57,8 +57,8 @@ func TestDSLEmptyValueDoesNotAffectNonEmpty(t *testing.T) {
 	}
 }
 
-// 反过来：service_name= 不能用来查空值（它是模糊匹配，会匹配所有非空值）。
-// 这条断言是为了把语义钉死，防止以后有人把 = 也改成精确匹配。
+// 반대로: service_name=으로는 빈 값을 조회할 수 없습니다(퍼지 매칭이라 모든 비어 있지 않은 값과 일치).
+// 이 단언은 의미를 고정해, 나중에 누군가 =도 정확 일치로 바꾸는 것을 막기 위한 것입니다.
 func TestDSLFuzzyEmptyValueDoesNotMatchEmpty(t *testing.T) {
 	node, err := ParseDSL(`service_name=`)
 	if err == nil {

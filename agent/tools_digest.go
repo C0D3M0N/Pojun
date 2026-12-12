@@ -82,8 +82,8 @@ func coldDigestsRecent(store *db.ExplorationStore, cap int) (shown []map[string]
 
 // hiddenMembersFor returns a predicate telling whether a member is hidden (folded
 // into an active digest AND still cold) in the given store — so a source task's
-// overview folds exactly the way that task folds itself (§2 cross-task: "当前任务
-// 什么展示逻辑，关联任务就什么逻辑"). A revived (now hot) covered member is NOT
+// overview folds exactly the way that task folds itself (§2 cross-task: "현재 작업
+// 표시 로직이 무엇이든 연관 작업도 그 로직입니다\"). A revived (now hot) covered member is NOT
 // hidden (§6 render-time revival check). Returns a never-hidden predicate when the
 // store has no digests.
 func hiddenMembersFor(store *db.ExplorationStore) func(int64) bool {
@@ -116,8 +116,8 @@ func (t *ToolSet) resolveDigest(id int64) (*db.Node, *db.ExplorationStore, int64
 
 // expandDigest returns a digest's covered members as a compact list (§6.1). It is
 // a distinct tool from node_detail because it returns a LIST of members, not one
-// node's full detail. 纯读工具必须走 readExpTool——writeExpTool 会丢
-// ReadOnly/Concurrent 标记，调度层把它当写工具串行化并按写权限拦截。
+// node's full detail. 순수 읽기 도구는 반드시 readExpTool을 거쳐야 함——writeExpTool은 손실됨
+// ReadOnly/Concurrent 표시이며, 스케줄러는 이를 쓰기 도구로 취급해 직렬화하고 쓰기 권한에 따라 차단합니다.
 func (t *ToolSet) expandDigest() actool.CoreTool {
 	return t.readExpTool("expand_digest",
 		"cold digest를 펼칩니다: 접힌 멤버의 간결한 목록(id/summary/state/confidence)을 반환하며, 개요의 recent_facts/recent_done_intents와 같은 형태입니다. 특정 항목의 전체 상세/증거가 필요하면 node_detail(member_id)를 사용하세요.",
@@ -145,7 +145,7 @@ func (t *ToolSet) expandDigest() actool.CoreTool {
 			list := make([]map[string]any, 0, len(members))
 			for _, m := range members {
 				entry := t.digestMemberEntry(store, m)
-				if srcTaskID > 0 { // 关联任务的成员：只读，带继承标记（§2）
+				if srcTaskID > 0 { // 연관 작업의 멤버: 읽기 전용, 상속 표시 포함(§2)
 					entry["inherited"] = true
 					entry["source_task_id"] = srcTaskID
 				}

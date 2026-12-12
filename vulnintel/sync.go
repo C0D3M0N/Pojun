@@ -16,10 +16,10 @@ type Config struct {
 	ProxyURL    string // global egress proxy for outbound fetches (empty = direct)
 	GitHubToken string // optional; lifts GitHub search limits for PoC aggregation
 	PocEnabled  bool   // aggregate GitHub PoC repos for recently synced CVEs
-	// EPSSEnabled 同步 FIRST EPSS 每日利用概率评分（只更新库内已有 CVE）。
-	// 默认由 server 侧 setting 决定（公开版默认关闭，见 settingVulnIntelEPSSEnabled）。
+	// EPSSEnabled는 FIRST EPSS 일일 악용 확률 점수를 동기화합니다(DB에 이미 있는 CVE만 업데이트).
+	// 기본값은 server 측 setting이 결정합니다(공개 버전은 기본 비활성화, settingVulnIntelEPSSEnabled 참고).
 	EPSSEnabled bool
-	// EPSSURL 覆盖官方每日 CSV 地址；仅测试/镜像使用，空=官方地址。
+	// EPSSURL은 공식 일일 CSV 주소를 덮어씁니다. 테스트/미러에서만 사용하며, 비어 있으면 = 공식 주소입니다.
 	EPSSURL      string
 	BackfillDays int // first-run lookback; 0 (default) = full catalog (~409k records,
 	// ≈205 pages: ~22 min anonymous / ~3 min with a key, split across runs)
@@ -30,12 +30,12 @@ type Config struct {
 // Run executes one full sync: KEV flags first (cheap, high signal), then the
 // PageDelayFor derives the inter-request delay for the NVD API from the key.
 //
-// NVD 的限速：匿名约 5 次/30s，有 key 约 50 次/30s。所以间隔分别是
-// 6.5s 与 0.7s。
+// NVD의 속도 제한: 익명 약 5회/30s, key가 있으면 약 50회/30s. 따라서 간격은 각각
+// 6.5s와 0.7s.
 //
-// 单独抽出来是因为**主同步与快通道共用同一份限速额度**——两处各写一份
-// 数字、其中一处忘了按 key 调整，快的那个就会把慢的挤到 429
-// （2026-10-22 实测：快通道硬编码 1s，匿名访问下第一页就 rate limited）。
+// 따로 분리한 이유는 **메인 동기화와 빠른 채널이 같은 속도 제한 할당량을 공유**하기 때문입니다——두 곳에 각각 따로 작성합니다.
+// 숫자, 그중 한 곳에서 key에 따라 조정하는 것을 잊으면 빠른 쪽이 느린 쪽을 429로 밀어냅니다
+// (2026-10-22 실측: 빠른 채널 하드코딩 1s, 익명 접근 시 첫 페이지부터 rate limited).
 func PageDelayFor(apiKey string) time.Duration {
 	if strings.TrimSpace(apiKey) != "" {
 		return 700 * time.Millisecond // 50 req / 30s
@@ -55,7 +55,7 @@ func Run(ctx context.Context, st *Store, cfg Config) error {
 	if cfg.MaxRuntime <= 0 {
 		cfg.MaxRuntime = 30 * time.Minute
 	}
-	// parent 保留调用方的取消语义；ctx 再叠加本轮 MaxRuntime 上限。
+	// parent는 호출자의 취소 의미를 유지하고, ctx는 이번 라운드의 MaxRuntime 상한을 추가로 겹칩니다.
 	parent := ctx
 	deadline := time.Now().Add(cfg.MaxRuntime)
 	if d, ok := ctx.Deadline(); !ok || d.After(deadline) {
@@ -73,9 +73,9 @@ func Run(ctx context.Context, st *Store, cfg Config) error {
 		nvdErr = err
 		log.Printf("[vulnintel] nvd sync: %v", err)
 	}
-	// NVD 首轮全量回填可能把本轮 30 分钟预算全部吃掉；EPSS/PoC 不能因此被饿死。
-	// 主 ctx 已超时但父 ctx 仍活着时，给这两个轻量源各自 5 分钟独立预算；父 ctx
-	// 已被取消（用户中断）时不再续跑，保持「中断即停」的语义。
+	// NVD 첫 회차 전체 백필이 이번 30분 예산을 모두 먹어치울 수 있습니다; EPSS/PoC가 그래서 굶어서는 안 됩니다.
+	// 메인 ctx는 이미 타임아웃됐지만 부모 ctx가 아직 살아 있으면 이 두 경량 소스에 각각 5분의 독립 예산을 부여; 부모 ctx
+	// 취소(사용자 중단)된 경우 더 이상 재개하지 않고 '중단 즉시 정지' 의미를 유지한다.
 	secondary := func(name string, fn func(context.Context) error) error {
 		runCtx := ctx
 		var cancel context.CancelFunc

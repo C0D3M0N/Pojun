@@ -1,12 +1,12 @@
 package server
 
-// 数据文件在线查看（v0.4.41）：task_artifacts 里 60%+ 是 json/csv/txt/log 类
-// 数据证据，此前只能下载、无法在页面上看——「把数据扒下来展示」的关键缺口。
-// 这里把数据文件解析成结构化预览（JSON 数组→表格行、CSV/TSV→表格、
-// JSONL→逐行、其余→文本），前端 ArtifactDataViewer 直接渲染。
+// 데이터 파일 온라인 보기(v0.4.41): task_artifacts의 60%+는 json/csv/txt/log 유형
+// 데이터 증거는 이전에는 다운로드만 가능하고 페이지에서 볼 수 없었음 — ‘데이터를 끌어와 표시하기’의 핵심 공백.
+// 여기서 데이터 파일을 구조화된 미리보기로 파싱(JSON 배열→표 행, CSV/TSV→표,
+// JSONL→줄 단위, 나머지→텍스트), 프런트엔드 ArtifactDataViewer에서 바로 렌더링.
 //
-// 限额：读入 ≤20MB（与单附件上限一致），JSON 行/CSV 行/文本行各自封顶，
-// 超出在响应里标 truncated——证据原文永远可以走 download 拿全量。
+// 한도: 읽기 ≤20MB(단일 첨부 상한과 동일), JSON 행/CSV 행/텍스트 행은 각각 상한 적용,
+// 초과분은 응답에 truncated로 표시됩니다——증거 원문은 언제나 download로 전체를 받을 수 있습니다.
 
 import (
 	"archive/zip"
@@ -51,7 +51,7 @@ func dataPreviewKind(name string) string {
 	}
 }
 
-// dataParseResult 是解析后的预览负载。
+// dataParseResult는 파싱된 미리보기 페이로드이다.
 type dataParseResult struct {
 	Type         string   `json:"type"`
 	Name         string   `json:"name"`
@@ -85,8 +85,8 @@ func parseJSONPreview(raw string) *dataParseResult {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &v); err != nil {
 		return parseTextPreview(raw)
 	}
-	// API 信封下钻（v0.4.41）：{code,msg,data:[...]} 这类响应自动取数组字段作为
-	// 行来源（data/rows/list/result/records 优先）。
+	// API 봉투 드릴다운(v0.4.41): {code,msg,data:[...]} 같은 응답은 자동으로 배열 필드를 대상으로 취함
+	// 행 출처(data/rows/list/result/records 우선).
 	if obj, ok := v.(map[string]any); ok {
 		for _, k := range []string{"data", "rows", "list", "result", "records"} {
 			if inner, ok2 := obj[k].([]any); ok2 && len(inner) > 0 {
@@ -122,7 +122,7 @@ func parseJSONPreview(raw string) *dataParseResult {
 	return res
 }
 
-// dataRowCells 把一条记录摊成与 columns 对齐的单元格；新键遇到时补齐已有行。
+// dataRowCells는 레코드 하나를 columns에 정렬된 셀로 펼치며, 새 키를 만나면 기존 행을 보충합니다.
 func dataRowCells(item any, cols *[]string, colSet map[string]bool) []any {
 	obj, ok := item.(map[string]any)
 	if !ok {
@@ -161,7 +161,7 @@ func clipValue(v any) any {
 	return s
 }
 
-// parseJSONPreviewItems 把数组元素摊成表格行（与 []any 分支共用列收集逻辑）。
+// parseJSONPreviewItems는 배열 요소를 표 행으로 펼칩니다([]any 분기와 열 수집 로직을 공유).
 func parseJSONPreviewItems(arr []any) *dataParseResult {
 	res := &dataParseResult{Type: "json"}
 	colSet := map[string]bool{}
@@ -249,7 +249,7 @@ func parseCSVPreview(raw string, kind string) *dataParseResult {
 func parseTextPreview(raw string) *dataParseResult {
 	res := &dataParseResult{Type: "text"}
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
-	// 去掉末尾的空行（文件以换行结束是常态，不该算作第 N 行）。
+	// 끝의 빈 줄을 제거합니다(파일이 개행으로 끝나는 것은 일반적이므로 N번째 줄로 세면 안 됩니다).
 	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -304,18 +304,18 @@ func (s *Server) serveArtifactDataPreview(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, res)
 }
 
-// 解析单测见 artifact_data_preview_test.go。
+// 파싱 단위 테스트는 artifact_data_preview_test.go를 참고하세요.
 
-// v0.4.42 扩展：gzip 解包、zip 目录、xml/yaml/sql/html 当文本——更多文件类型
-// 能被「主动转化」成可读形态。
+// v0.4.42 확장: gzip 해제, zip 디렉터리, xml/yaml/sql/html을 텍스트로 처리 — 더 많은 파일 형식
+// '능동 변환'으로 읽을 수 있는 형태가 될 수 있습니다.
 
-// innerPreviewName 剥掉 .gz 后缀，返回解包后的真实文件名。
+// innerPreviewName은 .gz 접미사를 제거하고 압축 해제된 실제 파일명을 반환합니다.
 func innerPreviewName(name string) string {
 	return strings.TrimSuffix(strings.ToLower(name), ".gz")
 }
 
-// expandArtifact 读取文件并按需解包：.gz 自动 gunzip；.zip 返回条目清单。
-// 返回 (内容, 内层文件名, zip条目, 错误)。
+// expandArtifact는 파일을 읽고 필요 시 압축을 해제합니다: .gz는 자동 gunzip, .zip은 항목 목록을 반환합니다.
+// 반환 (내용, 내부 파일명, zip 항목, 오류).
 func expandArtifact(abs string, name string) (string, string, *dataParseResult, error) {
 	f, err := os.Open(abs)
 	if err != nil {
@@ -341,7 +341,7 @@ func expandArtifact(abs string, name string) (string, string, *dataParseResult, 
 	if strings.HasSuffix(strings.ToLower(name), ".zip") {
 		zr, err := zip.NewReader(bytes.NewReader(raw), st64(abs))
 		if err != nil {
-			// 不是合法 zip → 当文本
+			// 유효한 zip이 아님 → 텍스트로 처리
 			return string(raw), name, nil, nil
 		}
 		res := &dataParseResult{Type: "zip", Columns: []string{"파일 이름", "크기", "수정 시간"}}

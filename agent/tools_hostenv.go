@@ -9,40 +9,40 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// 本文件实现「AI 环境修复」工具面（issue #104 第二条）：hostfix agent 通过它
-// 读宿主环境体检结果、批量发起安装、读安装进度——用户在宿主环境页点一下
-// 「AI 诊断修复」，模型自己决定装哪些、解释失败原因。
+// 이 파일은 「AI 환경 복구」 도구 인터페이스(issue #104 두 번째 항목)를 구현합니다: hostfix agent는 이를 통해
+// 호스트 환경 점검 결과 읽기, 일괄 설치 시작, 설치 진행률 읽기 — 사용자가 호스트 환경 페이지에서 한 번 클릭
+// 'AI 진단 및 복구', 모델이 어떤 것을 설치할지 스스로 결정하고 실패 원인을 설명합니다.
 //
-// 安装的真正执行面在 hostd 特权助手（白名单 Lookup / KindManual 拒 / 已装拒 /
-// 装完复检，见 hostd/server.go start），server 侧只做转发；这里的三个工具都是
-// 薄壳：Inventory 是只读体检，Install/Job 走 server 注入的回调。
+// 설치의 실제 실행면은 hostd 특권 도우미에 있습니다(화이트리스트 Lookup / KindManual 거부 / 이미 설치됨 거부 /
+// 설치 후 재검사, hostd/server.go start 참조), server 측은 전달만 수행; 여기의 세 도구는 모두
+// 얇은 껍데기: Inventory는 읽기 전용 점검이며, Install/Job은 server가 주입한 콜백을 사용합니다.
 //
-// 范围收敛（代替审批门）：这三个工具默认只绑内置 hostfix agent（toolcatalog
-// 的 seed），主对话/任务 agent 拿不到；hostfix 只能被宿主环境页的「AI 诊断修复」
-// 显式触发。模型无法借道执行任意命令（没有 shell 类工具）。
+// 범위 수렴(승인 게이트 대신): 이 세 도구는 기본적으로 내장 hostfix agent(toolcatalog
+// 의 seed), 메인 대화/작업 agent는 얻을 수 없습니다; hostfix는 호스트 환경 페이지의 「AI 진단 복구」에서만
+// 명시적으로 트리거된다. 모델은 임의 명령을 우회 실행할 수 없다(shell 계열 도구가 없음).
 
-// toolErrf 是工具错误的统一格式化（actool.Errorf 只收单参字符串）。
+// toolErrf는 도구 오류의 통합 포맷터입니다(actool.Errorf는 단일 인자 문자열만 받습니다).
 func toolErrf(format string, args ...any) actool.Result {
 	return actool.Errorf(fmt.Sprintf(format, args...))
 }
 
-// HostEnvCallbacks 是 server 注入的宿主环境操作回调——安装链路依赖 hostd
-// Unix socket 与安装源设置，都在 server 侧，agent 包不直接依赖它们。
+// HostEnvCallbacks는 server가 주입하는 호스트 환경 조작 콜백입니다 — 설치 경로는 hostd에 의존합니다
+// Unix socket과 설치 소스 설정은 모두 server 측에 있으며, agent 패키지는 이들에 직접 의존하지 않습니다.
 type HostEnvCallbacks struct {
-	// Inventory 返回当前体检快照（hosttools.Inventory 的 JSON 形态）。
+	// Inventory는 현재 상태 점검 스냅샷(hosttools.Inventory의 JSON 형태)을 반환한다.
 	Inventory func() (any, error)
-	// Install 批量发起安装：ids 上限校验、白名单、顺序转发都在 server 侧。
-	// 返回 {started:[{job_id,tool_id}], skipped:[{tool_id,reason}]}。
+	// Install은 일괄 설치 시작: ids 상한 검증, 화이트리스트, 순차 전달은 모두 server 측에서.
+	// {started:[{job_id,tool_id}], skipped:[{tool_id,reason}]}를 반환합니다.
 	Install func(ctx context.Context, ids []string) (any, error)
-	// Job 按任务 id 读安装进度/终态（hostd /jobs/{id} 透传）。
+	// Job은 작업 id로 설치 진행/종료 상태를 읽는다(hostd /jobs/{id} 패스스루).
 	Job func(ctx context.Context, jobID string) (any, error)
 }
 
-// SetHostEnv 注入回调；nil 表示当前进程没有装配该能力（工具给可操作错误）。
+// SetHostEnv 주입 콜백; nil이면 현재 프로세스에 해당 기능이 구성되지 않음(도구가 실행 가능한 오류 제공).
 func (t *ToolSet) SetHostEnv(cb *HostEnvCallbacks) { t.hostEnv = cb }
 
-// HostEnvTools 返回宿主环境修复工具集（构造期不解引用回调，nil 安全——
-// toolcatalog 的 seed 壳与 server 域注册表都靠这一点）。
+// HostEnvTools는 호스트 환경 복구 도구 집합을 반환합니다(생성 시 콜백을 역참조하지 않으며, nil 안전——
+// toolcatalog의 seed 셸과 server 도메인 레지스트리 모두 이 점에 의존합니다).
 func (t *ToolSet) HostEnvTools() []actool.CoreTool {
 	return []actool.CoreTool{t.hostenvInventory(), t.hostenvInstall(), t.hostenvJob()}
 }
@@ -54,8 +54,8 @@ func (t *ToolSet) hostenvReady() *HostEnvCallbacks {
 	return t.hostEnv
 }
 
-// hostenvInventory 只读：把体检快照交给模型。缺失项带「为什么需要/怎么装」，
-// 模型据此决定装哪些、向用户解释什么。
+// hostenvInventory는 읽기 전용: 검진 스냅샷을 모델에 전달. 누락 항목에는 '왜 필요한지/어떻게 설치하는지'를 붙임,
+// 모델은 이를 바탕으로 무엇을 설치할지, 사용자에게 무엇을 설명할지 결정한다.
 func (t *ToolSet) hostenvInventory() actool.CoreTool {
 	return readTool("hostenv_inventory",
 		"호스트 환경 점검 결과 읽기: 모든 보안 도구의 사용 가능/누락 상태, 설치 방식(apt/github/pip/script/manual)과 카테고리."+
@@ -73,8 +73,8 @@ func (t *ToolSet) hostenvInventory() actool.CoreTool {
 		})
 }
 
-// hostenvInstall 批量发起安装（hostd 排队串行执行）。返回逐项 job_id 与跳过原因；
-// 用 hostenv_job 读进度。手工类（manual）工具会被服务端拒——先读体检里的提示。
+// hostenvInstall은 설치를 일괄 시작합니다(hostd가 대기열에 넣어 순차 실행). 항목별 job_id와 건너뛴 이유를 반환하며;
+// hostenv_job으로 진행 상황을 읽으세요. 수동(manual) 도구는 서버에서 거부되므로—먼저 점검의 안내를 읽으세요.
 func (t *ToolSet) hostenvInstall() actool.CoreTool {
 	return writeTool("hostenv_install",
 		"호스트 환경 도구 설치를 일괄 시작합니다(예: [\"nmap\",\"sqlmap\"]). 서버 측 화이트리스트 검증을 수행하며, manual 유형은 자동 설치할 수 없습니다."+
@@ -118,8 +118,8 @@ func (t *ToolSet) hostenvInstall() actool.CoreTool {
 		})
 }
 
-// hostenvJob 读单个安装任务的进度/终态（queued/running/done/failed/cancelled
-// 与最近输出），模型据此向用户汇报或对失败项换路子。
+// hostenvJob는 단일 설치 작업의 진행 상태/최종 상태를 읽습니다(queued/running/done/failed/cancelled
+// 및 최근 출력), 모델은 이를 바탕으로 사용자에게 보고하거나 실패 항목에 대해 다른 방법을 시도한다.
 func (t *ToolSet) hostenvJob() actool.CoreTool {
 	return readTool("hostenv_job",
 		"설치 작업의 진행 상황과 최종 상태 조회(job_id는 hostenv_install에서 가져옴)."+
@@ -153,9 +153,9 @@ func (t *ToolSet) hostenvJob() actool.CoreTool {
 		})
 }
 
-// hostFixSystem 是 hostfix agent 的系统提示词。口径与 hosttools.Summary 的
-// 「不要自行安装」不同——hostfix 的职责就是装；约束在「只装清单内的、逐项确认、
-// 失败讲人话」。
+// hostFixSystem은 hostfix agent의 시스템 프롬프트입니다. 표현 기준은 hosttools.Summary의
+// '스스로 설치하지 말 것'과 다르다——hostfix의 역할은 설치다; 제약은 '목록 내만 설치, 항목별 확인,
+// 실패는 쉬운 말로 설명」.
 func hostFixSystem(workDir string) string {
 	return fmt.Sprintf(`당신은 파군의 호스트 환경 복구 도우미(hostfix)입니다. 사용자가 「호스트 환경」 페이지에서 「AI 진단 복구」를 클릭했습니다. 당신의 역할은 환경 문제를 명확히 설명하고 자동으로 복구하는 것입니다.
 

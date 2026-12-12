@@ -14,33 +14,33 @@ import (
 	"path/filepath"
 )
 
-// 凭据复用工具：把「资产上已经登记的凭据」变成「可直接执行的带认证请求」。
+// 자격 증명 재사용 도구: 「자산에 이미 등록된 자격 증명」을 「바로 실행 가능한 인증 요청」으로 바꿉니다.
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 资产表有 `auth` 字段（username / password / token / type / description），
-// `list_assets` 也能把它读出来。但**读出来只是文本**——模型要自己判断哪个凭据
-// 对应哪个站点、是账号密码还是 token、该放 Cookie 还是 Authorization 头，
-// 然后手写 curl。格式错一个地方（`token` 该放 `Cookie: token=xxx` 还是
-// `Authorization: Bearer xxx`）请求就 401，模型会误判成「凭据无效」。
+// 자산 테이블에 `auth` 필드가 있습니다(username / password / token / type / description),
+// `list_assets`로도 읽을 수 있음. 하지만 **읽어낸 것은 텍스트일 뿐** — 모델이 어느 자격 증명인지 스스로 판단해야
+// 어느 사이트에 해당하는지, 계정 비밀번호인지 token인지, Cookie에 넣을지 Authorization 헤더에 넣을지,
+// 그다음 curl 을 직접 작성합니다. 형식이 한 군데라도 틀리면(`token` 을 `Cookie: token=xxx` 에 넣어야 하는지 아니면
+// `Authorization: Bearer xxx`) 요청이 401이면 모델이 '자격 증명 무효'로 오판합니다.
 //
-// 而横向测试里**越权挖掘的前提就是「两个身份」**：拿到 A 的凭据去访问 B 的对象。
-// 没有这个工具，模型只能手工搬运凭据字符串，既容易错也留不下证据。
+// 그리고 수평 테스트에서 **권한 우회 탐색의 전제는 바로 「두 개의 신원」**입니다: A의 자격 증명을 획득해 B의 객체에 접근하는 것.
+// 이 도구가 없으면 모델은 자격 증명 문자열을 수작업으로 옮겨야 해서 오류가 나기 쉽고 증거도 남지 않는다.
 //
-// ## 设计原则
+// ## 설계 원칙
 //
-// **只组命令，不自己发请求**——与 scan_with_nuclei 同一个模式。命令交给 Bash
-// 工具执行，于是流量录制、审批管控、审计全部自动生效；平台自己发请求会绕过
-// 整条管控链。
+// **명령만 구성하고 직접 요청을 보내지 않음** — scan_with_nuclei와 같은 패턴. 명령은 Bash에 넘김
+// 도구 실행이므로 트래픽 기록, 승인 통제, 감사가 모두 자동 적용된다. 플랫폼이 직접 요청을 보내면 우회한다
+// 전체 통제 체인.
 //
-// **凭据值默认不返回**。工具返回的是**可执行的命令**，凭据本身以 shell 变量的
-// 形式出现在命令里（模型看得到，因为它要执行），但不会出现在结构化返回的
-// 字段里——避免凭据被写进 fact/报告/图谱。
+// **자격 증명 값은 기본적으로 반환되지 않습니다**. 도구가 반환하는 것은 **실행 가능한 명령**이며, 자격 증명 자체는 셸 변수의
+// 형태로 명령에 나타나며(모델이 실행해야 하므로 볼 수 있음), 구조화된 반환에는 나타나지 않습니다
+// 필드에—자격 증명이 fact/보고서/그래프에 기록되지 않도록 한다.
 //
-// **不猜、不补全**：资产上没有的凭据，工具不生成、不提示用户去猜，只如实说
-// 「这个资产没有登记凭据」。
+// **추측하지 않고 보완하지 않음**: 자산에 없는 자격 증명은 도구가 생성하거나 사용자에게 추측을 요구하지 않고, 사실대로만 말합니다
+// 「이 자산에는 등록된 자격 증명이 없습니다」.
 
-// authEntry 是资产上一条凭据记录（结构与 db.Asset.Auth 一致）。
+// authEntry는 자산의 자격 증명 레코드 하나이다(구조는 db.Asset.Auth와 일치).
 type authEntry struct {
 	Type        string `json:"type"`
 	Username    string `json:"username"`
@@ -49,7 +49,7 @@ type authEntry struct {
 	Description string `json:"description"`
 }
 
-// authRequest 组装一条带认证的请求命令。
+// authRequest는 인증이 포함된 요청 명령을 하나 조립합니다.
 func (t *ToolSet) authRequest() actool.CoreTool {
 	return readTool(
 		"auth_request",
@@ -93,7 +93,7 @@ func (t *ToolSet) authRequest() actool.CoreTool {
 				return actool.Errorf("url은 절대 주소여야 합니다 (http:// 또는 https://로 시작)"), nil
 			}
 
-			// 取资产（限定在本任务范围内——不能拿别的任务的凭据）。
+			// 자산 가져오기(이 작업 범위 내로 제한——다른 작업의 자격 증명을 가져올 수 없음).
 			assets, err := t.as.GetByIDsInScope(t.taskID, []int64{a.AssetID})
 			if err != nil {
 				return actool.Errorf("자산 읽기 실패: " + err.Error()), nil
@@ -111,7 +111,7 @@ func (t *ToolSet) authRequest() actool.CoreTool {
 			}
 			idx := a.AuthIndex
 			if idx < 0 {
-				// 审计 F1：未传索引时选第一条【有效】凭据（保持旧行为的便利性）。
+				// 감사 F1: 인덱스를 전달하지 않으면 첫 번째 【유효】 자격 증명을 선택합니다(기존 동작의 편의성 유지).
 				first := -1
 				for i, e := range entries {
 					if e.valid() {
@@ -155,17 +155,17 @@ func (t *ToolSet) authRequest() actool.CoreTool {
 	)
 }
 
-// parseAuthEntries 把资产上的 auth 字段转成结构化凭据列表。
+// parseAuthEntries는 자산의 auth 필드를 구조화된 자격 증명 목록으로 변환합니다.
 //
-// 资产上的 auth 是 []map[string]any（键名不固定，历史上用过 username/
-// password/token/type/description）。这里做宽松解析：认得就用，不认得的
-// 键忽略，但**至少要有一个可用字段**才算一条凭据。
-// parseAuthEntries 把资产 auth 数组转成与【原数组等长同序】的凭据列表。
+// 자산의 auth는 []map[string]any입니다(키 이름이 고정되지 않았고, 과거에는 username/
+// password/token/type/description). 여기서는 관대하게 파싱합니다: 인식하면 사용하고, 인식하지 못한
+// 키는 무시되지만 **최소한 하나의 사용 가능한 필드**가 있어야 하나의 자격 증명으로 인정됩니다.
+// parseAuthEntries는 자산 auth 배열을 [원래 배열과 길이가 같고 순서가 같은] 자격 증명 목록으로 변환한다.
 //
-// 审计 F1：此前会过滤空条目并把 token 优先重排——list_assets 给模型看的是原始
-// 数组顺序，而 session_login/auth_request 按 parseAuthEntries 的索引取用，两边
-// 错位会让模型选中的凭据与实际发出的不一致（误判凭据无效、误计登录熔断）。
-// 现在保持原序：无效条目以零值占位，调用方用 authEntry.valid() 判断并报错。
+// 감사 F1: 이전에는 빈 항목을 필터링하고 token을 우선 재정렬했습니다. list_assets가 모델에 보여주는 것은 원본입니다.
+// 배열 순서이며, session_login/auth_request는 parseAuthEntries의 인덱스로 가져오므로 양쪽
+// 불일치가 생기면 모델이 선택한 자격 증명과 실제 전송된 자격 증명이 달라집니다(자격 증명 무효 오판, 로그인 서킷 브레이커 오계산).
+// 이제 원래 순서를 유지: 무효 항목은 0값으로 자리 표시하고, 호출자는 authEntry.valid()로 판별해 오류를 냅니다.
 func parseAuthEntries(raw []map[string]any) []authEntry {
 	out := make([]authEntry, 0, len(raw))
 	for _, m := range raw {
@@ -195,13 +195,13 @@ func parseAuthEntries(raw []map[string]any) []authEntry {
 	return out
 }
 
-// valid 判断这条凭据是否至少有一个可用字段。
+// valid는 이 자격 증명에 사용 가능한 필드가 하나 이상 있는지 판단합니다.
 func (e authEntry) valid() bool {
 	return e.Username != "" || e.Password != "" || e.Token != ""
 }
 
-// validAuthIndices 返回有效凭据的下标列表（与资产 auth 数组原始下标一致），
-// 供错误提示引导模型改选。
+// validAuthIndices는 유효한 자격 증명의 인덱스 목록을 반환합니다(자산 auth 배열의 원래 인덱스와 일치).
+// 오류 힌트가 모델이 다시 선택하도록 안내하는 데 사용됩니다.
 func validAuthIndices(entries []authEntry) string {
 	ids := make([]string, 0, len(entries))
 	for i, e := range entries {
@@ -212,7 +212,7 @@ func validAuthIndices(entries []authEntry) string {
 	return strings.Join(ids, ",")
 }
 
-// authKind 描述这条凭据的形态（用于返回结果里的说明，不含凭据值）。
+// authKind는 이 자격 증명의 형태를 설명한다(반환 결과의 설명에 사용되며, 자격 증명 값은 포함하지 않는다).
 func authKind(e authEntry) string {
 	switch {
 	case e.Token != "":
@@ -232,18 +232,18 @@ func authKind(e authEntry) string {
 	}
 }
 
-// buildAuthCurl 组装一条带认证的 curl 命令。
+// buildAuthCurl은 인증이 포함된 curl 명령 한 줄을 조립합니다.
 //
-// 认证方式的选择：
-//   - 有 token：默认放 `Authorization: Bearer <token>`；若 type 里出现
-//     "cookie" 则放 `Cookie: <token>`（有些系统的会话值就是 cookie 值）。
-//   - 只有账号密码：用 `-u user:pass`（curl 自己去协商 Basic/Digest/NTLM）。
+// 인증 방식 선택:
+//   - token이 있으면: 기본적으로 `Authorization: Bearer <token>`에 넣습니다. type에 다음이 있으면
+//     "cookie"는 `Cookie: <token>`에 넣습니다(일부 시스템의 세션 값이 곧 cookie 값입니다).
+//   - 계정과 비밀번호만 있는 경우: `-u user:pass` 사용(curl이 Basic/Digest/NTLM을 직접 협상).
 //
-// 转义：凭据与 URL 里的引号、反斜杠、$ 都要处理——凭据里出现 `'` 或 `$` 是
-// 常态（密码生成器出来的），不做转义命令会跑错。
+// 이스케이프: 자격 증명과 URL 안의 따옴표, 백슬래시, $를 모두 처리해야 한다——자격 증명에 `'`나 `$`가 나타나는 것은
+// 일반적인 형태(비밀번호 생성기에서 나온)라, 이스케이프하지 않은 명령은 잘못 실행됩니다.
 func buildAuthCurl(rawURL, method, body, extraHeader string, e authEntry) (string, error) {
-	// 全部值用单引号包裹并转义内部单引号（POSIX sh 的标准做法：
-	// ' -> '\''）。这样凭据里的 $ ` " \ 都不会被 shell 解释。
+	// 모든 값은 작은따옴표로 감싸고 내부 작은따옴표를 이스케이프합니다(POSIX sh 표준 방식:
+	// ' -> '\''）。이렇게 하면 자격 증명의 $ ` " \ 는 shell에서 해석되지 않는다.
 	q := func(s string) string {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
@@ -270,7 +270,7 @@ func buildAuthCurl(rawURL, method, body, extraHeader string, e authEntry) (strin
 		parts = append(parts, "-u", q(e.Username))
 	}
 
-	// issue #52：header 值过 normalizeHeaderValue（可打印 ASCII + 拒 @ 前缀）。
+	// issue #52: header 값은 normalizeHeaderValue를 거칩니다(출력 가능 ASCII + @ 접두사 거부).
 	if strings.TrimSpace(extraHeader) != "" {
 		for _, line := range strings.Split(extraHeader, "\n") {
 			line = strings.TrimSpace(line)
@@ -289,12 +289,12 @@ func buildAuthCurl(rawURL, method, body, extraHeader string, e authEntry) (strin
 	return strings.Join(parts, " "), nil
 }
 
-// 编译期确认 db 包被使用（authEntry 的字段与 db.Asset.Auth 对应）。
+// 컴파일 시 db 패키지 사용 확인(authEntry 필드가 db.Asset.Auth와 대응).
 var _ = db.Asset{}
 
-// sessionJarPath 返回任务级 cookie jar 路径（tasks/<id>/shared/sessions/<name>.jar）。
-// 空 runDir / 非法会话名返回空串。跨意图复用同一任务目录，登录一次即可多处使用。
-// （红队版 v0.7.0 同款实现，随 http_request/session_login 一并下放。）
+// sessionJarPath는 작업 수준 cookie jar 경로(tasks/<id>/shared/sessions/<name>.jar)를 반환합니다.
+// 빈 runDir / 잘못된 세션 이름은 빈 문자열을 반환합니다. 여러 의도에서 동일한 태스크 디렉터리를 재사용하며, 한 번 로그인하면 여러 곳에서 사용할 수 있습니다.
+// (레드팀 버전 v0.7.0과 동일한 구현으로, http_request/session_login과 함께 배포됩니다.)
 func (t *ToolSet) sessionJarPath(name string) string {
 	name = strings.TrimSpace(name)
 	if name == "" || t.runDir == "" {

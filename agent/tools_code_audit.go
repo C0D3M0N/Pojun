@@ -1,33 +1,33 @@
 package agent
 
-// 白盒代码审计四件套（v0.9.86，A1-1）：repo_map / taint_spec / sast_scan / code_trace。
+// 화이트박스 코드 감사 4종 세트(v0.9.86, A1-1): repo_map / taint_spec / sast_scan / code_trace.
 //
-// ## 为什么需要（调研依据）
+// ## 왜 필요한가(조사 근거)
 //
-//   - Shannon（source-aware XBOW 变体 96.15%）与 IRIS（LLM 推断 taint 规格后
-//     CodeQL 从 27/120 提到 55/120）说明：**白盒是"出货"最大增量**，但瓶颈不在
-//     调用扫描器，而在"给扫描器正确的 source/sink 规格"。
-//   - RepoAudit（仓库级数据流 agent，78-86% 精度）的做法是按需扩展、路径记忆、
-//     独立复核；这里用 `code_trace` 的静态启发 + 证据门槛承接同一思路。
-//   - 我们的 semgrep 一直只是个装了没用的二进制：扫出来的结果进不了图谱，
-//     worker 也拿不到源码上下文（docs/漏洞挖掘能力对比.md 的 G3）。
+//   - Shannon(source-aware XBOW 변형 96.15%)과 IRIS(LLM이 taint 사양을 추론한 뒤
+//     CodeQL이 27/120에서 55/120으로 올라간 것)은 다음을 보여줍니다: **화이트박스가 "출시"의 최대 증분**이지만 병목은
+//     스캐너를 호출하는 데 있는 것이 아니라 '스캐너에 올바른 source/sink 사양을 제공하는 것'에 있음.
+//   - RepoAudit(저장소 수준 데이터 흐름 agent, 78-86% 정밀도)의 방식은 필요 시 확장, 경로 기억,
+//     독립 재검토; 여기서는 `code_trace`의 정적 휴리스틱 + 증거 기준으로 같은 사고를 이어받는다.
+//   - 우리의 semgrep은 계속 설치만 하고 쓸모없는 바이너리였습니다: 스캔 결과가 그래프에 들어가지 못하고,
+//     worker 또한 소스 코드 컨텍스트를 확보할 수 없다（docs/취약점 발굴 능력 비교.md 의 G3）。
 //
-// ## 四件套的分工
+// ## 네 가지 세트의 역할 분담
 //
-//	repo_map   —— 一次性摸清语言/框架/入口/路由/信任边界/密钥热点，落盘索引。
-//	taint_spec —— 把模型推断的 source/sink/sanitizer **确定性**渲染成 Semgrep
-//	              taint 规则（模型负责"想"，工具负责"写对 YAML"）。
-//	sast_scan  —— 跑 semgrep，解析 JSON，按规则分组给候选，原文落盘。
-//	code_trace —— 静态反查调用链：sink 出现在哪、谁能调到这里、路径上有没有
-//	              source，作为候选排序（不是漏洞证明）。
+//	repo_map   —— 언어/프레임워크/진입점/라우트/신뢰 경계/키 핫스팟을 한 번에 파악하고 인덱스를 디스크에 기록합니다.
+//	taint_spec —— 모델이 추론한 source/sink/sanitizer를 Semgrep으로 **결정적으로** 렌더링
+//	              taint 규칙(모델은 “생각”을, 도구는 “YAML을 올바르게 쓰기”를 담당한다).
+//	sast_scan —— semgrep을 실행하고, JSON을 파싱하며, 규칙별로 후보를 그룹화하고, 원문을 디스크에 기록합니다.
+//	code_trace —— 정적 역추적 호출 체인: sink가 어디에 나타나는지, 누가 여기로 호출할 수 있는지, 경로상에 존재하는지 여부
+//	              source, 후보 정렬용(취약점 증명은 아님).
 //
-// ## 设计约束（与 js_audit 同款）
+// ## 설계 제약(js_audit과 동일)
 //
-//   - 路径必须位于本次任务工作目录内（`safeAuditDir`）：源码由 Bash clone/解压到
-//     `tasks/<id>/code/`，工具不读任务之外的任意路径。
-//   - 有界：文件数/单文件字节/总字节/输出条数都有上限，避免大仓 OOM。
-//   - sast_scan 只跑 semgrep 子进程（无 shell、无网络请求），超时可控；
-//     静态命中一律只是候选，工具说明里写清楚"不能直接当 confirmed 漏洞上报"。
+//   - 경로는 이번 작업의 작업 디렉터리 내에 있어야 함(`safeAuditDir`): 소스는 Bash로 clone/압축 해제되어
+//     `tasks/<id>/code/`, 도구는 작업 외 임의 경로를 읽지 않음.
+//   - 상한 적용: 파일 수/파일당 바이트/총 바이트/출력 항목 수 모두 상한이 있어 대형 저장소 OOM을 방지합니다.
+//   - sast_scan은 semgrep 하위 프로세스만 실행하며(shell 없음, 네트워크 요청 없음), 타임아웃을 제어할 수 있습니다;
+//     정적 적중은 모두 후보일 뿐이므로, 도구 설명에 "confirmed 취약점으로 직접 보고할 수 없다"고 명확히 적는다.
 
 import (
 	"bytes"
@@ -51,13 +51,13 @@ import (
 
 const (
 	codeAuditMaxFiles     = 5000
-	codeAuditMaxFileBytes = 256 << 10 // 单文件最多读 256KB（路由/密钥只需要前部）
-	codeAuditMaxScanBytes = 64 << 20  // 一轮最多读 64MB
-	codeAuditMaxSastBytes = 32 << 20  // semgrep stdout 上限
-	codeAuditMaxPaths     = 500       // code_trace 记忆文件上限
+	codeAuditMaxFileBytes = 256 << 10 // 단일 파일당 최대 256KB 읽기(라우트/키는 앞부분만 필요)
+	codeAuditMaxScanBytes = 64 << 20  // 한 라운드에 최대 64MB 읽기
+	codeAuditMaxSastBytes = 32 << 20  // semgrep stdout 상한
+	codeAuditMaxPaths     = 500       // code_trace 기억 파일 상한
 )
 
-// codeLangByExt 只收录"能被静态审计"的源码/标记扩展名；未知扩展名直接跳过。
+// codeLangByExt에는 "정적 감사 가능"한 소스/마크업 확장자만 포함합니다; 알 수 없는 확장자는 바로 건너뜁니다.
 var codeLangByExt = map[string]string{
 	".go": "go", ".py": "python", ".php": "php", ".java": "java",
 	".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
@@ -69,7 +69,7 @@ var codeLangByExt = map[string]string{
 	".jsp": "jsp", ".asp": "asp", ".aspx": "asp", ".ftl": "freemarker",
 }
 
-// codeSkipDirs 是依赖/产物/版本控制目录，扫描只看第一方代码。
+// codeSkipDirs는 의존성/산출물/버전 관리 디렉터리이며, 스캔은 퍼스트 파티 코드만 봅니다.
 var codeSkipDirs = map[string]bool{
 	".git": true, ".svn": true, ".hg": true, "node_modules": true, "bower_components": true,
 	"vendor": true, "dist": true, "build": true, "out": true, "target": true,
@@ -79,15 +79,15 @@ var codeSkipDirs = map[string]bool{
 }
 
 type codeFile struct {
-	Rel  string // 相对审计根
+	Rel  string // 상대 감사 루트
 	Abs  string
 	Lang string
 	Size int64
 }
 
-// codeAuditDir 把 agent 给的路径解析到任务工作目录内。相对路径以任务根为基准
-// （worker 的 runDir 是 tasks/<id>/iN，planner 是 tasks/<id>；两者都要能定位到
-// tasks/<id>/code）。绝对路径只允许落在任务根内，避免把 /etc 之类读进模型。
+// codeAuditDir는 agent가 제공한 경로를 태스크 작업 디렉터리 안으로 해석합니다. 상대 경로는 태스크 루트를 기준으로 합니다.
+// (worker의 runDir는 tasks/<id>/iN, planner는 tasks/<id>; 둘 다 해당 위치를 찾을 수 있어야
+// tasks/<id>/code). 절대 경로는 작업 루트 내에만 허용하며, /etc 같은 것을 모델에 읽어 들이지 않도록 합니다.
 func (t *ToolSet) codeAuditDir(p string) (string, error) {
 	target, err := t.codeAuditResolve(p)
 	if err != nil {
@@ -103,14 +103,14 @@ func (t *ToolSet) codeAuditDir(p string) (string, error) {
 	return target, nil
 }
 
-// codeAuditResolve 只做"落在任务目录内 + 存在"校验，文件/目录都接受
-// （sast_scan 的 config 既可能是规则文件也可能是规则目录）。
+// codeAuditResolve는 "작업 디렉터리 내에 있음 + 존재함" 검증만 수행하며, 파일/디렉터리 모두 허용합니다
+// (sast_scan의 config는 규칙 파일일 수도 있고 규칙 디렉터리일 수도 있음).
 func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 	if strings.TrimSpace(t.runDir) == "" {
 		return "", fmt.Errorf("이번 run에는 작업 디렉터리가 없습니다")
 	}
 	root := filepath.Dir(t.runDir)
-	if filepath.Base(root) == "tasks" { // planner/mainagent 注入的就是任务目录
+	if filepath.Base(root) == "tasks" { // planner/mainagent가 주입하는 것이 바로 작업 디렉터리
 		root = t.runDir
 	}
 	if filepath.Base(root) == "shared" {
@@ -120,9 +120,9 @@ func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 		rel, err := filepath.Rel(root, candidate)
 		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 	}
-	// 词法上的 within 不够：任务目录里可能被放进一个指向宿主机的符号链接
-	// （第三方仓库自带，或 code/leak -> /root/.aws/credentials）。对存在的目标
-	// 再按真实路径复核一次，把越界链接挡在读取/扫描之前。
+	// 어휘적 within만으로는 부족합니다: 작업 디렉터리에 호스트를 가리키는 심볼릭 링크가 들어갈 수 있습니다.
+	// (서드파티 저장소에 내장되어 있거나 code/leak -> /root/.aws/credentials). 존재하는 대상에 대해
+	// 실제 경로로 한 번 더 재확인해, 범위를 벗어난 링크를 읽기/스캔 전에 차단합니다.
 	realRoot, rerr := filepath.EvalSymlinks(root)
 	if rerr != nil {
 		realRoot = filepath.Clean(root)
@@ -148,9 +148,9 @@ func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 		}
 		return clean, nil
 	}
-	// 相对路径先按本次 run 目录解析，再按任务根解析：worker 的 Bash 相对路径
-	// 落在 tasks/<id>/iN/，规划者/共享目录落在 tasks/<id>/；两者都要能用同一个
-	// dir=code 命中，否则用户必须记住自己是在哪一层 clone 的。
+	// 상대 경로는 먼저 이번 run 디렉터리 기준으로 해석하고, 그다음 작업 루트 기준으로 해석합니다: worker의 Bash 상대 경로
+	// tasks/<id>/iN/에 배치되고, 플래너/공유 디렉터리는 tasks/<id>/에 배치됩니다; 둘 다 같은
+	// dir=code가 일치해야 하며, 그렇지 않으면 사용자는 자신이 어느 계층에서 clone했는지 기억해야 합니다.
 	candidates := []string{filepath.Join(t.runDir, clean), filepath.Join(root, clean)}
 	if t.runDir == root {
 		candidates = candidates[:1]
@@ -169,14 +169,14 @@ func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 	return "", fmt.Errorf("경로가 존재하지 않음: %s(%s 시도함; 소스는 먼저 code/에 clone/압축 해제하세요)", p, strings.Join(candidates, " 및 "))
 }
 
-// walkCodeRepo 有界遍历源码目录；truncated=true 表示命中文件数上限。
+// walkCodeRepo는 소스 디렉터리를 제한적으로 순회하며, truncated=true는 파일 수 상한에 도달했음을 의미합니다.
 func walkCodeRepo(root string, maxFiles int) (files []codeFile, totalBytes int64, truncated bool, err error) {
 	if maxFiles <= 0 {
 		maxFiles = codeAuditMaxFiles
 	}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil // 单个不可读目录不影响整体
+			return nil // 읽을 수 없는 디렉터리 하나는 전체에 영향을 주지 않음
 		}
 		if d.IsDir() {
 			if path != root && codeSkipDirs[d.Name()] {
@@ -189,8 +189,8 @@ func walkCodeRepo(root string, maxFiles int) (files []codeFile, totalBytes int64
 		}
 		lang, ok := codeLangByExt[strings.ToLower(filepath.Ext(d.Name()))]
 		if !ok {
-			// 清单/配置文件没有可审计扩展名，但框架指纹与密钥热点完全依赖它们
-			// （package.json / pom.xml / .env / application.yml …），必须收进来。
+			// 매니페스트/설정 파일에는 감사 가능한 확장자가 없지만, 프레임워크 지문과 키 핫스팟은 전적으로 이들에 의존합니다
+			// (package.json / pom.xml / .env / application.yml …)을 반드시 포함해야 합니다.
 			base := filepath.Base(d.Name())
 			switch {
 			case len(codeManifestFrameworks[base]) > 0, codeSecretNameRe.MatchString(base):
@@ -235,14 +235,14 @@ func readCodeText(abs string, max int64) string {
 	return string(b)
 }
 
-// ---- 框架 / 路由 / 入口识别 ----
+// ---- 프레임워크 / 라우팅 / 진입점 식별 ----
 
 type codeFrameworkRule struct {
 	marker    string
 	framework string
 }
 
-// codeManifestFrameworks 按清单文件内容里的依赖串识别框架（小写比较）。
+// codeManifestFrameworks는 매니페스트 파일 내용의 의존성 문자열로 프레임워크를 식별합니다(소문자 비교).
 var codeManifestFrameworks = map[string][]codeFrameworkRule{
 	"package.json": {
 		{"\"express\"", "Express"}, {"\"koa\"", "Koa"}, {"\"next\"", "Next.js"},
@@ -332,7 +332,7 @@ func codeDetectFrameworks(root string, files []codeFile) (frameworks, manifests 
 	return frameworks, manifests
 }
 
-// codeRouteHit 是一条静态路由候选。
+// codeRouteHit은 정적 라우트 후보 하나입니다.
 type codeRouteHit struct {
 	File   string `json:"file"`
 	Line   int    `json:"line"`
@@ -343,7 +343,7 @@ type codeRouteHit struct {
 func codeScanRoutes(files []codeFile, limit int) []codeRouteHit {
 	var out []codeRouteHit
 	for _, f := range files {
-		if f.Lang == "config" { // 配置/密钥文件不参与路由扫描（也不需要读正文）
+		if f.Lang == "config" { // 설정/키 파일은 라우팅 스캔에 참여하지 않습니다(본문도 읽을 필요 없음)
 			continue
 		}
 		body := readCodeText(f.Abs, codeAuditMaxFileBytes)
@@ -541,8 +541,8 @@ type codeTaintPreset struct {
 	Sanitizers []string
 }
 
-// codeTaintPresets 是各语言最常见的"输入→危险操作"起点。它们只是**种子**：
-// 模型应按 repo_map 的框架/路由补充更精确的 source（如 Spring 的 @RequestParam）。
+// codeTaintPresets는 각 언어에서 가장 흔한 ‘입력→위험 작업’ 시작점이다. 이것들은 단지 **시드**이다:
+// 모델은 repo_map의 프레임워크/라우트에 따라 더 정확한 source를 보완해야 합니다(예: Spring의 @RequestParam).
 var codeTaintPresets = map[string]codeTaintPreset{
 	"java-cmd": {
 		Language: "java",
@@ -591,8 +591,8 @@ var codeTaintPresets = map[string]codeTaintPreset{
 	},
 }
 
-// renderTaintRule 把规格渲染成 Semgrep taint 模式规则。单引号 YAML 标量里
-// 只需把 `'` 双写；换行会破坏 YAML 结构，直接拒绝（规则模式本来也不该跨行）。
+// renderTaintRule은 명세를 Semgrep taint 패턴 규칙으로 렌더링합니다. 작은따옴표 YAML 스칼라 안에서
+// `'`만 두 번 쓰면 됩니다. 줄바꿈은 YAML 구조를 깨뜨리므로 바로 거부합니다(규칙 모드는 원래 여러 줄이면 안 됩니다).
 func renderTaintRule(ruleID, language, message, severity string, sources, sinks, sanitizers []string) (string, error) {
 	if !regexp.MustCompile(`^[A-Za-z0-9._-]{3,120}$`).MatchString(ruleID) {
 		return "", fmt.Errorf("rule_id는 영문자/숫자/._-만 포함할 수 있으며, 길이는 3-120이어야 합니다")
@@ -658,7 +658,7 @@ func renderTaintRule(ruleID, language, message, severity string, sources, sinks,
 	return b.String(), nil
 }
 
-// yamlQuote 用双引号 YAML 标量安全地承载 message（转义 \ " 与控制字符）。
+// yamlQuote는 큰따옴표 YAML 스칼라로 message를 안전하게 담는다(백슬래시와 큰따옴표, 제어 문자 이스케이프).
 func yamlQuote(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -771,9 +771,9 @@ type capBuffer struct {
 }
 
 func (c *capBuffer) Write(p []byte) (int, error) {
-	// io.Writer 契约：返回“已接受的字节数”。即使只保留了前缀，也必须报告原始
-	// 长度，否则 os/exec 的 io.Copy 会判 ErrShortWrite 并关闭管道，semgrep 收到
-	// EPIPE 提前退出（表现为“规则包/网络问题”，实际是输出超过上限）。
+	// io.Writer 계약: “받아들인 바이트 수”를 반환합니다. 접두사만 보존했더라도 원본을 보고해야 합니다
+	// 길이, 그렇지 않으면 os/exec의 io.Copy가 ErrShortWrite로 판정하고 파이프를 닫아 semgrep이 받는
+	// EPIPE 조기 종료('규칙 패키지/네트워크 문제'로 나타나지만 실제로는 출력이 상한을 초과함).
 	n := len(p)
 	remain := c.max - c.buf.Len()
 	if remain <= 0 {
@@ -810,12 +810,12 @@ type semgrepFinding struct {
 	Code     string `json:"code"`
 }
 
-// semgrepSeverityRank 把 Semgrep 的三档映射成可比较的序。
+// semgrepSeverityRank는 Semgrep의 세 단계를 비교 가능한 순서로 매핑합니다.
 var semgrepSeverityRank = map[string]int{"INFO": 1, "WARNING": 2, "ERROR": 3}
 
-// parseSemgrepOutput 解析 `semgrep --json` 输出：按 (规则,文件,行) 去重、
-// 按严重度/路径排序、把绝对路径改成相对 root 的路径。纯函数，便于单测
-// （不依赖本机是否装了 semgrep）。
+// parseSemgrepOutput은 `semgrep --json` 출력을 파싱합니다: (규칙, 파일, 행) 기준으로 중복 제거,
+// 심각도/경로로 정렬하고, 절대 경로를 root 기준 상대 경로로 바꿉니다. 순수 함수라 단위 테스트에 적합합니다.
+// (로컬에 semgrep이 설치되어 있는지에 의존하지 않음).
 func parseSemgrepOutput(raw []byte, root, minSeverity string) ([]semgrepFinding, map[string]int, []string, error) {
 	var parsed struct {
 		Results []struct {
@@ -959,7 +959,7 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 			if maxFindings > 200 {
 				maxFindings = 200
 			}
-			// 跟随调用方 context（harness 取消/任务停止时要能立刻停），再加自身超时。
+			// 호출자 context를 따르고(harness 취소/작업 중지 시 즉시 중지 가능해야 함), 자체 타임아웃도 추가합니다.
 			runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 			defer cancel()
 			args := []string{
@@ -968,15 +968,15 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 				"--config", cfg, root,
 			}
 			cmd := exec.CommandContext(runCtx, bin, args...)
-			cmd.SysProcAttr = jobSysProcAttr() // 自成进程组：超时能杀掉 semgrep-core 子进程
+			cmd.SysProcAttr = jobSysProcAttr() // 자체 프로세스 그룹 구성: 타임아웃 시 semgrep-core 자식 프로세스를 종료할 수 있음
 			stdout := &capBuffer{max: codeAuditMaxSastBytes}
 			stderr := &capBuffer{max: 64 << 10}
 			cmd.Stdout, cmd.Stderr = stdout, stderr
 			runErr := cmd.Run()
 			timedOut := runCtx.Err() == context.DeadlineExceeded
 			if timedOut {
-				// CommandContext 只杀主进程，semgrep 派生的 core 会残留继续吃 CPU；
-				// 按进程组补一刀。
+				// CommandContext는 주 프로세스만 종료하고, semgrep이 파생한 core는 남아 계속 CPU를 잡아먹음;
+				// 프로세스 그룹 단위로 한 번 더 정리합니다.
 				if cmd.Process != nil {
 					_ = jobKillGroup(cmd.Process.Pid)
 				}
@@ -1032,7 +1032,7 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 
 // ---- patch_variants ----
 
-// patchLine 是 diff 里的一行（行号是该行在原文件中的位置；新增行没有原行号）。
+// patchLine은 diff의 한 행(행 번호는 해당 행이 원본 파일에서의 위치; 추가된 행에는 원래 행 번호가 없음).
 type patchLine struct {
 	File string
 	Line int
@@ -1047,8 +1047,8 @@ type patchParseResult struct {
 
 var patchHunkRE = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
-// parseUnifiedDiff 解析 unified diff（git diff / git show 输出）。只关心
-// 文件路径与删除/新增行；二进制/重命名段跳过。解析失败返回 error 由工具转成提示。
+// parseUnifiedDiff는 unified diff(git diff / git show 출력)를 파싱합니다. 관심 대상은 오직
+// 파일 경로와 삭제/추가된 줄, 바이너리/이름 변경 구간은 건너뜁니다. 파싱 실패 시 error를 반환하고 도구가 안내로 변환합니다.
 func parseUnifiedDiff(diff string) (patchParseResult, error) {
 	var out patchParseResult
 	lines := strings.Split(strings.ReplaceAll(diff, "\r\n", "\n"), "\n")
@@ -1057,9 +1057,9 @@ func parseUnifiedDiff(diff string) (patchParseResult, error) {
 	seen := map[string]bool{}
 	for i := 0; i < len(lines); i++ {
 		raw := lines[i]
-		// 只有紧邻的 "--- a/x" + "+++ b/x" 才是文件头。删除的行本身可能以
-		// "-- " 开头（SQL 注释），旧实现按前缀匹配会把 "--- comment" 当成文件头，
-		// 既丢掉这条删除行，又把后续行挂到错误文件上。
+		// 바로 인접한 "--- a/x" + "+++ b/x"만 파일 헤더입니다. 삭제된 줄 자체는 ...로 시작할 수 있습니다.
+		// "-- "로 시작(SQL 주석)하며, 이전 구현은 접두사 매칭으로 "--- comment"를 파일 헤더로 처리합니다,
+		// 이 삭제 행을 잃어버릴 뿐만 아니라 이후 행을 잘못된 파일에 연결합니다.
 		if strings.HasPrefix(raw, "--- ") && i+1 < len(lines) && strings.HasPrefix(lines[i+1], "+++ ") {
 			name := strings.TrimSpace(strings.TrimPrefix(lines[i+1], "+++ "))
 			if j := strings.IndexByte(name, '\t'); j >= 0 {
@@ -1074,7 +1074,7 @@ func parseUnifiedDiff(diff string) (patchParseResult, error) {
 					out.Files = append(out.Files, curFile)
 				}
 			}
-			i++ // 跳过 +++ 行
+			i++ // +++ 행 건너뛰기
 			continue
 		}
 		if m := patchHunkRE.FindStringSubmatch(raw); m != nil {
@@ -1106,7 +1106,7 @@ func parseUnifiedDiff(diff string) (patchParseResult, error) {
 
 var patchIdentRE = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 
-// patchLineSignature 归一一行代码用于"复制粘贴"比对（去首尾空白、压缩空白）。
+// patchLineSignature는 한 줄의 코드를 "복사 붙여넣기" 비교용으로 정규화합니다(앞뒤 공백 제거, 공백 압축).
 func patchLineSignature(line string) string {
 	t := strings.TrimSpace(line)
 	if len(t) < 10 || strings.HasPrefix(t, "//") || strings.HasPrefix(t, "#") ||
@@ -1144,7 +1144,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 			if diff == "" {
 				return actool.Errorf("diff는 비워 둘 수 없습니다"), nil
 			}
-			// 允许把 diff 存成任务内文件（长 diff 粘贴不方便）。
+			// diff를 작업 내부 파일로 저장하도록 허용합니다(긴 diff는 붙여넣기가 불편함).
 			if !strings.Contains(diff, "diff --git") && !strings.Contains(diff, "--- ") && !strings.Contains(diff, "@@") {
 				if p, pErr := t.codeAuditResolve(diff); pErr == nil {
 					if body := readCodeText(p, 4<<20); body != "" {
@@ -1167,7 +1167,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(fmt.Sprintf("소스 코드 순회 실패: %v", err)), nil
 			}
-			// copy_paste：删除行的归一签名 → 其他文件中出现同样签名。
+			// copy_paste: 삭제된 줄의 정규화된 서명 → 다른 파일에서 동일한 서명이 나타남.
 			sigToPattern := map[string]string{}
 			for _, pl := range parsed.Removed {
 				if sig := patchLineSignature(pl.Text); sig != "" {
@@ -1186,7 +1186,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 				changed[f] = true
 			}
 			var copyPaste, sameCall []variantHit
-			// same_call：删除行里调用的函数名。
+			// same_call: 삭제된 줄에서 호출되는 함수 이름.
 			idents := map[string]bool{}
 			for _, pl := range parsed.Removed {
 				for _, m := range patchIdentRE.FindAllStringSubmatch(pl.Text, 5) {
@@ -1228,7 +1228,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 					}
 				}
 			}
-			// 同一行已被 copy_paste 命中时不再重复报 same_call（前者证据更强）。
+			// 같은 줄이 이미 copy_paste에 적중된 경우 same_call을 다시 보고하지 않는다(전자의 증거가 더 강함).
 			if len(copyPaste) > 0 && len(sameCall) > 0 {
 				hit := map[string]bool{}
 				for _, h := range copyPaste {
@@ -1287,7 +1287,7 @@ var codeFuncDefRules = map[string][]*regexp.Regexp{
 	"rust":       {regexp.MustCompile(`\bfn\s+([A-Za-z_]\w*)\s*\(`)},
 }
 
-// enclosingCodeFunc 由命中行向上找最近的函数定义（最多 300 行），拿不到就返回空。
+// enclosingCodeFunc는 일치한 줄에서 위로 가장 가까운 함수 정의를 찾으며(최대 300줄), 찾지 못하면 빈 값을 반환합니다.
 func enclosingCodeFunc(lines []string, idx int, lang string) (string, int) {
 	rules := codeFuncDefRules[lang]
 	if len(rules) == 0 {
@@ -1324,7 +1324,7 @@ func isCodeKeyword(s string) bool {
 	return false
 }
 
-// compileLooseRegex 先按正则编译；写错时退化为字面量匹配（模型常把 `Runtime.getRuntime().exec` 直接当正则）。
+// compileLooseRegex는 먼저 정규식으로 컴파일; 작성 오류 시 리터럴 매칭으로 퇴화(모델은 종종 `Runtime.getRuntime().exec`를 바로 정규식으로 사용).
 func compileLooseRegex(p string) *regexp.Regexp {
 	if re, err := regexp.Compile(p); err == nil {
 		return re
@@ -1397,9 +1397,9 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(fmt.Sprintf("소스 코드 순회 실패: %v", err)), nil
 			}
-			// 两遍读、不驻留全文：5000 文件 × 256KB 全存内存会到 GB 级。
-			// 第一遍拿 source 文件集；第二遍逐文件找 sink 命中；第三遍按合并后的
-			// 调用正则找调用点。单文件读取有界，重读的代价远小于内存风险。
+			// 두 번 읽고 전체 텍스트를 상주시키지 않습니다: 5000개 파일 × 256KB를 모두 메모리에 두면 GB급이 됩니다.
+			// 첫 번째 패스에서 source 파일 집합을 가져오고; 두 번째 패스에서 파일별로 sink 적중을 찾으며; 세 번째 패스에서는 병합된
+			// 정규식으로 호출 지점을 찾습니다. 단일 파일 읽기는 제한되어 있고, 다시 읽는 비용은 메모리 위험보다 훨씬 작습니다.
 			sourceRe := (*regexp.Regexp)(nil)
 			if strings.TrimSpace(a.Source) != "" {
 				sourceRe = compileLooseRegex(a.Source)
@@ -1413,7 +1413,7 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 				}
 			}
 			sinkRe := compileLooseRegex(a.Sink)
-			// 1) 定位 sink 命中与所在函数。
+			// 1) sink 히트 지점과 그것이 위치한 함수를 찾습니다.
 			var sites []codeTraceNode
 			for _, f := range files {
 				lines := strings.Split(readCodeText(f.Abs, codeAuditMaxFileBytes), "\n")
@@ -1424,8 +1424,8 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 					}
 				}
 			}
-			// 2) 建"谁调用了谁"的反向索引。函数名先合并成一条 alternation 正则，
-			// 每行只匹配一次（逐名字匹配是 files×lines×names 的三重循环）。
+			// 2) "누가 누구를 호출했는지"에 대한 역색인을 만든다. 함수명은 먼저 하나의 alternation 정규식으로 합친다,
+			// 각 행에서 한 번만 일치합니다(이름별 일치는 files×lines×names의 삼중 루프).
 			names := map[string]bool{}
 			for _, s := range sites {
 				if s.Func != "" {
@@ -1445,7 +1445,7 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 			}
 			sort.Strings(nameList)
 			callRe := regexp.MustCompile(`\b(` + strings.Join(nameList, "|") + `)\s*\(`)
-			funcCallers := map[string][]codeTraceNode{} // 函数名 → 调用点
+			funcCallers := map[string][]codeTraceNode{} // 함수명 → 호출 지점
 			for _, f := range files {
 				lines := strings.Split(readCodeText(f.Abs, codeAuditMaxFileBytes), "\n")
 				for i, line := range lines {
@@ -1455,13 +1455,13 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 					}
 					n := m[1]
 					fn, _ := enclosingCodeFunc(lines, i, f.Lang)
-					if fn == n { // 定义行本身，不算调用
+					if fn == n { // 정의 줄 자체이며 호출로 간주하지 않습니다
 						continue
 					}
 					funcCallers[n] = append(funcCallers[n], codeTraceNode{File: f.Rel, Line: i + 1, Func: fn})
 				}
 			}
-			// 3) 从每个 sink 站点向上 BFS。
+			// 3) 각 sink 지점에서 위쪽으로 BFS를 수행합니다.
 			type state struct {
 				nodes []codeTraceNode
 				front codeTraceNode
@@ -1479,7 +1479,7 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 					for _, st := range queue {
 						callers := funcCallers[st.front.Func]
 						if len(callers) == 0 {
-							// 没有调用者：路径到这里就是顶层入口，作为一条完整路径。
+							// 호출자 없음: 경로가 여기 도달하면 최상위 진입점이며 하나의 완전한 경로로 취급한다.
 							paths = append(paths, makeTracePath(a.Sink, a.Source, st.nodes, sourceFiles))
 							continue
 						}
@@ -1556,7 +1556,7 @@ func makeTracePath(sink, source string, nodes []codeTraceNode, sourceFiles map[s
 	conf := "low"
 	if seen {
 		conf = "medium"
-		// sink 与 source 在同一文件 → 数据流最可能闭环，给 high。
+		// sink와 source가 같은 파일 → 데이터 흐름이 가장 닫힌 고리를 이룰 가능성이 높으므로 high를 부여.
 		if len(nodes) > 0 && sourceFiles[nodes[0].File] {
 			conf = "high"
 		}
@@ -1567,8 +1567,8 @@ func makeTracePath(sink, source string, nodes []codeTraceNode, sourceFiles map[s
 	}
 }
 
-// appendTraceMemory 把本轮路径并入 code/code_trace.json（去重、上限 500 条）。
-// 记忆的作用：多次 code_trace 之间不重复探索同一条链，也便于报告引用。
+// appendTraceMemory는 이번 라운드 경로를 code/code_trace.json에 병합합니다(중복 제거, 최대 500개).
+// 기억의 역할: 여러 code_trace 사이에서 같은 체인을 반복 탐색하지 않고, 보고서 인용에도 용이함.
 func appendTraceMemory(path, sink, source string, paths []codeTracePath) {
 	type memory struct {
 		Sink  string          `json:"sink"`

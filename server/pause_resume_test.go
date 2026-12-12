@@ -8,7 +8,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 暂停后恢复必须重置看门狗基线，否则暂停时长会被算成「无进展」。
+// 일시정지 후 재개 시 워치독 기준선을 재설정해야 하며, 그렇지 않으면 일시정지 시간이 '진행 없음'으로 계산됩니다.
 func TestResumeResetsAutopilotStallBaseline(t *testing.T) {
 	e := &Engine{}
 	e.autoTrack.Store("42", &autopilotTrack{
@@ -23,7 +23,7 @@ func TestResumeResetsAutopilotStallBaseline(t *testing.T) {
 	}
 }
 
-// 恢复时按暂停时长顺延 deadline_at，并把 paused_at 清空。
+// 복구 시 일시정지 시간만큼 deadline_at을 연기하고 paused_at을 비운다.
 func TestResumeExtendsDeadlineByPausedDuration(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {
@@ -50,7 +50,7 @@ func TestResumeExtendsDeadlineByPausedDuration(t *testing.T) {
 	if err := m.ApplyTaskPause(fmt.Sprint(task.ID)); err != nil {
 		t.Fatal(err)
 	}
-	// 模拟已暂停 20 分钟
+	// 시뮬레이션이 20분 동안 일시중지됨
 	if _, err := d.Exec(`UPDATE tasks SET paused_at=now()-interval '20 minutes' WHERE id=$1`, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestResumeExtendsDeadlineByPausedDuration(t *testing.T) {
 	if pausedAt != nil {
 		t.Fatal("恢复后 paused_at 应清空")
 	}
-	// 旧 deadline 5 分钟后；暂停 20 分钟应顺延到约 25 分钟后。
+	// 기존 deadline은 5분 후; 20분 일시정지하면 약 25분 후로 연기되어야 함.
 	if got := deadline.Sub(oldDeadline); got < 19*time.Minute {
 		t.Fatalf("deadline 只顺延了 %v，期望约 20 分钟", got)
 	}

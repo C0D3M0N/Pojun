@@ -1,13 +1,13 @@
 package server
 
-// Windows 友好的测试临时目录。
+// Windows 친화적인 테스트 임시 디렉터리.
 //
-// t.TempDir() 的清理是同步的 os.RemoveAll：后台写手（SQLite WAL 刷盘、mitmproxy
-// 收尾、归档协程）只要在枚举与删除之间碰一下目录，Windows 就会报
-// "The directory is not empty" 并把整个用例判失败——断言其实早就通过了。
+// t.TempDir()의 정리는 동기식 os.RemoveAll입니다: 백그라운드 기록자(SQLite WAL 디스크 플러시, mitmproxy
+// 마무리, 아카이브 코루틴)이 열거와 삭제 사이에 디렉터리를 한 번만 건드려도 Windows가 보고한다
+// "The directory is not empty"라며 전체 테스트 케이스를 실패 처리합니다—어설션은 사실 이미 통과했는데도요.
 //
-// tempDir 在清理时带退避重试：绝大多数情况 50–200ms 内句柄就释放了；重试到头
-// 仍失败才 t.Errorf（不吞错，真泄漏照样红）。
+// tempDir은 정리 시 백오프 재시도를 한다: 대부분의 경우 50–200ms 내에 핸들이 해제된다; 재시도를 다 소진하면
+// 여전히 실패할 때만 t.Errorf를 호출합니다(오류를 삼키지 않으며, 실제 누출은 그대로 빨간색).
 
 import (
 	"os"
@@ -23,8 +23,8 @@ func tempDir(t *testing.T) string {
 	}
 	t.Cleanup(func() {
 		var last error
-		// 30 秒而非 1 秒：一份 nuclei 模板树有 1.4 万个文件，Windows 上
-		// RemoveAll 本身就要数秒，异步写手也需要时间退场。
+		// 1초가 아닌 30초: nuclei 템플릿 트리 하나에 1.4만 개 파일이 있고, Windows에서는
+		// RemoveAll 자체도 수 초가 걸리고, 비동기 writer도 퇴장할 시간이 필요함.
 		for i := 0; i < 120; i++ {
 			if last = os.RemoveAll(dir); last == nil {
 				return

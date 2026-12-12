@@ -1,20 +1,20 @@
 package agent
 
-// 表述优化（拒答自愈）
+// 표현 최적화(거절 자가 복구)
 //
-// 有些模型会把「授权范围内的安全测试/防护验证」误判成高风险请求，回一句
-// 「我不能协助」就结束——planner/worker 只能重派意图，白烧一轮。这里在
-// llm.Provider 外面包一层很窄的保护：
+// 일부 모델은 '권한 범위 내 보안 테스트/보호 검증'을 고위험 요청으로 오판해 한마디로 답한다
+// '도와드릴 수 없습니다'로 끝나면—planner/worker는 의도만 재배정할 수 있어 한 라운드를 헛되게 태웁니다. 여기서는
+// llm.Provider 바깥에 아주 좁은 보호 계층을 둡니다:
 //
-//  1. 只在回复**开头**出现明确拒绝语句时触发（不是词表对抗，也不改用户意图）；
-//  2. 重试请求只补一段「授权上下文 + 需要的技术产出」说明，追加到 system 段，
-//     让模型按已授权工作看待任务；
-//  3. 默认最多重试两次（第二次要求从中断处继续输出技术内容），仍拒答就原样返回，
-//     绝不循环；
-//  4. POJUN_REFUSAL_GUARD=0 可整体关闭；POJUN_REFUSAL_RETRIES=0..3 可调重试次数。
+//  1. 응답 **시작 부분**에 명확한 거부 문구가 나타날 때만 트리거됩니다(어휘 목록 대항이 아니고 사용자 의도도 변경하지 않음);
+//  2. 재시도 요청에는 「권한 부여 컨텍스트 + 필요한 기술 산출물」 설명 한 단락만 보충해 system 섹션에 추가한다,
+//     모델이 작업을 이미 승인된 업무로 간주하게 한다;
+//  3. 기본적으로 최대 두 번 재시도하며(두 번째 재시도는 중단된 지점부터 기술 내용을 계속 출력하도록 요구), 그래도 거부하면 그대로 반환합니다,
+//     절대 반복하지 않음;
+//  4. POJUN_REFUSAL_GUARD=0으로 전체 비활성화 가능; POJUN_REFUSAL_RETRIES=0..3으로 재시도 횟수 조정 가능.
 //
-// 这不是绕过模型安全策略：请求内容、工具权限、平台拦截规则都不变，只是把
-// 授权信息与需要的产出说清楚，减少误拒答。
+// 이것은 모델 보안 정책을 우회하는 것이 아닙니다: 요청 내용, 도구 권한, 플랫폼 차단 규칙은 모두 바뀌지 않으며, 단지
+// 권한 부여 정보와 필요한 산출물을 명확히 설명하여 잘못된 거부 응답을 줄입니다.
 
 import (
 	"context"
@@ -30,12 +30,12 @@ import (
 	"github.com/chu0119/pojun/llmguard"
 )
 
-// LooksLikeRefusal 保留旧导出名，实现委托给 llmguard（供测试/外部调用）。
+// LooksLikeRefusal은 예전 내보내기 이름을 유지하고, 구현은 llmguard에 위임합니다(테스트/외부 호출용).
 func LooksLikeRefusal(text string) bool { return llmguard.LooksLikeRefusal(text) }
 
 var refusalRetries atomic.Int64
 
-// RefusalRetryCount 返回进程内累计的「误拒答→表述优化重试」次数（供日志/排查）。
+// RefusalRetryCount는 프로세스 내 누적된 '잘못된 거절→표현 최적화 재시도' 횟수를 반환합니다(로그/문제 해결용).
 func RefusalRetryCount() int64 { return refusalRetries.Load() }
 
 type refusalGuard struct {
@@ -43,8 +43,8 @@ type refusalGuard struct {
 	retries int
 }
 
-// GuardRefusal 包装 provider，开启「拒答→表述优化重试」。默认开启，
-// POJUN_REFUSAL_GUARD=0 关闭；POJUN_REFUSAL_RETRIES 控制重试次数（默认 2）。
+// GuardRefusal은 provider를 감싸고 「거부 응답→표현 최적화 재시도」를 켭니다. 기본 활성화,
+// POJUN_REFUSAL_GUARD=0이면 끕니다. POJUN_REFUSAL_RETRIES는 재시도 횟수를 제어합니다(기본값 2).
 func GuardRefusal(p llm.Provider) llm.Provider {
 	if p == nil {
 		return p
@@ -67,8 +67,8 @@ func GuardRefusal(p llm.Provider) llm.Provider {
 	return &refusalGuard{inner: p, retries: retries}
 }
 
-// reframed 给请求追加第 attempt 次（1-based）重试说明。已有同一段说明就不重复追加
-// （极端情况下同一请求被包两层）。
+// reframed는 요청에 attempt번째(1-based) 재시도 설명을 추가합니다. 같은 설명이 이미 있으면 중복 추가하지 않습니다
+// (극단적인 경우 동일 요청이 두 번 감싸질 수 있습니다).
 func reframed(req llm.CompletionRequest, attempt int) llm.CompletionRequest {
 	out := req
 	hint := llmguard.Hint(attempt)
@@ -91,9 +91,9 @@ func textOfMessage(m llm.Message) string {
 	return b.String()
 }
 
-// Complete 实现非流式路径：拒答则换表述重试，最多 g.retries 次。
-// 只有系统提示带平台注入的授权任务口径时才自动重试；普通助手/未知请求
-// 不自动重试，避免把真正的边界请求也当成误拒答。
+// Complete 비스트리밍 경로 구현: 거부하면 표현을 바꿔 재시도, 최대 g.retries회.
+// 시스템 프롬프트에 플랫폼이 주입한 권한 부여 작업 기준이 있을 때만 자동 재시도; 일반 어시스턴트/알 수 없는 요청
+// 자동 재시도하지 않아 실제 경계 요청을 잘못된 거부 응답으로 취급하지 않도록 합니다.
 func (g *refusalGuard) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	msg, text, usage, err := g.inner.Complete(ctx, req)
 	if err != nil {
@@ -111,8 +111,8 @@ func (g *refusalGuard) Complete(ctx context.Context, req llm.CompletionRequest) 
 		log.Printf("[llm] %s 거부 응답이 감지되어 %d/%d번째로 「권한 부여+기술 산출」 표현으로 재시도합니다", refusalKindLabel(kind), attempt, g.retries)
 		msg2, text2, usage2, err2 := g.inner.Complete(ctx, reframed(req, attempt))
 		if err2 != nil {
-			// 重试失败要透传 err2：返回旧的 err（必为 nil）会让引擎当成成功拿到拒答文本，
-			// 不触发 model_error/配额分支（与 Stream 路径透传错误的行为不一致）。
+			// 재시도 실패 시 err2를 그대로 전달해야 합니다: 이전 err(반드시 nil)를 반환하면 엔진이 거절 응답 텍스트를 성공적으로 받은 것으로 착각하게 됩니다,
+			// model_error/쿼터 분기를 트리거하지 않음(Stream 경로가 오류를 그대로 전달하는 동작과 불일치).
 			return msg, text, usage, err2
 		}
 		msg, text, usage = msg2, text2, usage2
@@ -127,8 +127,8 @@ func refusalKindLabel(kind llmguard.RefusalKind) string {
 	return "명확"
 }
 
-// Stream 实现流式路径：缓冲开头一段文本再决定，是拒答就丢弃并重试，
-// 否则原样回放缓冲事件并继续透传——调用方不会看到「先拒绝后重答」。
+// Stream은 스트리밍 경로를 구현합니다: 앞부분 텍스트를 버퍼링한 뒤 결정하고, 거절 응답이면 버리고 재시도합니다.
+// 그렇지 않으면 버퍼링된 이벤트를 원래대로 재생하고 계속 통과시킵니다. 호출자는 '먼저 거부하고 나중에 다시 응답'하는 흐름을 보지 못합니다.
 func (g *refusalGuard) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	return func(yield func(llm.StreamEvent, error) bool) {
 		authOK := llmguard.HasAuthorizationContext(req.System)
@@ -150,8 +150,8 @@ func (g *refusalGuard) Stream(ctx context.Context, req llm.CompletionRequest) it
 	}
 }
 
-// streamAttempt 跑一次内层流。返回值 retry=true 表示「判定为拒答且允许重试」，
-// 此时缓冲事件被丢弃；ok=false 表示调用方已停止消费（yield 返回 false）。
+// streamAttempt 는 내부 스트림을 한 번 실행한다. 반환값 retry=true 는 「거절로 판정되었고 재시도가 허용됨」을 의미하며,
+// 이때 버퍼링된 이벤트는 버려진다; ok=false는 호출자가 소비를 중단했음을 나타낸다(yield가 false를 반환).
 func (g *refusalGuard) streamAttempt(
 	ctx context.Context,
 	req llm.CompletionRequest,
@@ -189,7 +189,7 @@ func (g *refusalGuard) streamAttempt(
 			}
 			continue
 		}
-		// 思考增量实时透传（否则长思考模型会「卡住不动」）；拒答判定只看正文。
+		// 사고 증분은 실시간으로 전달(그렇지 않으면 긴 사고 모델이 '멈춘' 것처럼 보임); 거부 판정은 본문만 확인.
 		if ev.Type == llm.SEThinkingDelta || ev.Type == llm.SEThinkingSignature {
 			if !yield(ev, nil) {
 				return false, false
@@ -201,7 +201,7 @@ func (g *refusalGuard) streamAttempt(
 		case llm.SETextDelta:
 			text.WriteString(ev.Text)
 		case llm.SEToolUseStart, llm.SEToolInputJSON:
-			// 开始调工具说明模型已接受任务，不是拒答。
+			// 도구 호출 시작은 모델이 작업을 수락한 것이며 거절이 아니다.
 			decided = true
 		}
 		if !decided && utf8.RuneCountInString(text.String()) < decideRunes && ev.Type != llm.SEMessageStop {

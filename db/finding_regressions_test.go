@@ -52,7 +52,7 @@ VALUES($1,'XSS','xss','high','s','validate:abcdefgh1234:pass','pending','[]') RE
 	if r.LastVerdict != "pass" || r.LastCheckedAt == nil {
 		t.Fatalf("result = %+v", r)
 	}
-	// 无 proof 流量不生成 spec。
+	// proof 트래픽이 없으면 spec을 생성하지 않습니다.
 	if err := UpsertFindingRegressionTx(mustTx(t, d), findingID, RecordFindingInput{}, nil); err != nil {
 		t.Fatal(err)
 	}

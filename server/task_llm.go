@@ -58,9 +58,9 @@ type taskLLMRuntime struct {
 	s        *Server
 	taskID   string
 	agentKey string
-	// pin > 0 时本 runtime 永远跑在该 profile 上（B10：压缩器等固定用途的场景），
-	// 覆盖 agent 绑定和任务链；profile 失效（被删/无 key）时落回原链继续跑。
-	// 不推进任务链的故障转移状态（绑定语义），也不参与链轮转。
+	// pin > 0이면 이 runtime은 항상 해당 profile에서 실행됩니다(B10: 압축기 등 고정 용도의 시나리오),
+	// agent 바인딩 및 작업 체인을 덮어씀; profile이 무효(삭제됨/key 없음)면 원래 체인으로 되돌아가 계속 실행.
+	// 작업 체인의 페일오버 상태를 진행시키지 않고(바인딩 의미론), 체인 로테이션에도 참여하지 않습니다.
 	pin int64
 }
 
@@ -101,8 +101,8 @@ type taskLLMSelection struct {
 	profileID int64
 	revision  int64
 	provider  llm.Provider
-	// retry 是这次选中的配置解析出来的重试参数(profile 覆盖 → 全局策略 → 内置默认)。
-	// 同 provider 安全窗口重试按它走,所以换了 profile 就换一套重试节奏。
+	// retry는 이번에 선택된 구성에서 해석된 재시도 매개변수입니다(profile 재정의 → 전역 정책 → 내장 기본값).
+	// 같은 provider의 보안 윈도 재시도는 이를 따르므로, profile을 바꾸면 재시도 리듬도 달라집니다.
 	retry agent.RetryConfig
 }
 
@@ -110,26 +110,26 @@ type taskLLMStreamHooks struct {
 	current    func() (taskLLMSelection, error)
 	exhaust    func(taskLLMSelection, error) (db.TaskLLMTransition, error)
 	transition func(taskLLMSelection, db.TaskLLMTransition, error)
-	// withoutThinking 解析一个**不发 thinking.type 字段**的等价 provider，
-	// 供「模型拒收 thinking 参数」时降级重试（见 thinking_fallback.go）。
+	// withoutThinking은 **thinking.type 필드를 보내지 않는** 동등한 provider를 파싱합니다,
+	// 「모델이 thinking 파라미터를 거부할 때」 다운그레이드 재시도용입니다(thinking_fallback.go 참조).
 	//
-	// 为什么需要它：thinking 参数是在 **provider 配置层**注入的（llm.Config
-	// .ThinkingType），不在 llm.CompletionRequest 里——所以降级不能靠改请求，
-	// 只能换一个 provider。
+	// 왜 필요한가: thinking 파라미터는 **provider 설정 계층**에서 주입됩니다 (llm.Config
+	// .ThinkingType）은 llm.CompletionRequest에 없습니다——따라서 폴백은 요청 변경으로 해결할 수 없습니다,
+	// provider 하나만 교체할 수 있습니다.
 	//
-	// nil = 不支持降级（此时 2013 会照常冒泡）。
+	// nil = 다운그레이드 미지원(이때 2013은 평소대로 버블링됩니다).
 	withoutThinking func() (llm.Provider, error)
 }
 
 // current resolves the provider this role runs on, by precedence:
-// pinned profile (B10) → Agent 绑定 → 任务 LLM 配置链 → 全局/环境配置。
-// pin 与绑定同语义：额度错误不推进任务链。绑定优先于任务链：某个角色被显式指定了模型，
-// 就一直跑在那个模型上；绑定不存在或构建失败时才降级到任务链，任务链为空时再降级到全局配置。
-// 返回的 profile id 只有走任务链时才非零 —— streamTaskLLM 以此判断额度错误是否
-// 应该推进任务的故障转移状态（绑定/全局路径不改任务链状态，沿用既有语义）。
+// pinned profile (B10) → Agent 바인딩 → 작업 LLM 구성 체인 → 전역/환경 구성.
+// pin은 바인딩과 같은 의미다: 할당량 오류는 작업 체인을 진행시키지 않는다. 바인딩은 작업 체인보다 우선한다: 특정 역할에 모델이 명시적으로 지정되면,
+// 계속 해당 모델에서 실행합니다. 바인딩이 없거나 빌드에 실패할 때만 작업 체인으로 폴백하고, 작업 체인이 비어 있으면 전역 설정으로 다시 폴백합니다.
+// 반환된 profile id는 작업 체인을 탈 때만 0이 아님 — streamTaskLLM은 이로써 할당량 오류 여부를 판단
+// 작업의 장애 조치 상태를 진행해야 합니다(바인딩/전역 경로는 작업 체인 상태를 변경하지 않고 기존 의미를 유지합니다).
 func (r *taskLLMRuntime) current() (taskLLMSelection, error) {
-	// pin 方（B10 压缩器等固定用途）：指定 profile 有效就直接返回，省掉任务状态
-	// 的 DB 读。profile 失效（被删/无 key）→ 落回下面的原链继续跑，不硬失败。
+	// pin 측(B10 압축기 등 고정 용도): 지정된 profile이 유효하면 바로 반환하여 작업 상태를 생략합니다.
+	// DB 읽기. profile이 무효(삭제됨/key 없음) → 아래의 원래 체인으로 돌아가 계속 실행하며, 강제 실패하지 않습니다.
 	if r.pin > 0 {
 		if prov, cfg, ok := r.s.providerForProfile(r.pin); ok {
 			return taskLLMSelection{provider: prov, retry: cfg.Retry}, nil
@@ -182,7 +182,7 @@ func (r *taskLLMRuntime) current() (taskLLMSelection, error) {
 // the caller. If failover switches profiles, the change takes effect on the next
 // agent run (a fresh Session is built per run in captureRun).
 func (r *taskLLMRuntime) activeCfg() (agent.Config, bool) {
-	// pin 方（B10）：与 current() 的 pin 分支一致，优先取钉住的配置。
+	// pin 측(B10): current()의 pin 분기와 일치하며, 고정된 구성을 우선 사용합니다.
 	if r.pin > 0 {
 		if _, cfg, ok := r.s.providerForProfile(r.pin); ok {
 			return cfg, true
@@ -227,7 +227,7 @@ func (r *taskLLMRuntime) vision() bool {
 // maxTokens returns the currently-active source's per-reply output cap.
 // Unresolvable → 0, i.e. send no cap, matching the pre-setting behaviour.
 func (r *taskLLMRuntime) maxTokens() int {
-	cfg, _ := r.activeCfg() // 未解析出配置时是零值 0
+	cfg, _ := r.activeCfg() // 설정이 파싱되지 않았을 때는 영값 0이다
 	return cfg.MaxTokens
 }
 
@@ -263,53 +263,53 @@ func (r *taskLLMRuntime) streamHooks() taskLLMStreamHooks {
 	}
 }
 
-// configForSelection 解析 selection 对应的 LLM 配置（与 current() 的优先级一致）。
+// configForSelection은 selection에 해당하는 LLM 설정을 해석합니다(current()와 우선순위 동일).
 //
-// current() 只把 provider 交出来；降级重试需要**配置本身**才能重建一个不带
-// thinking 的 provider，所以这里按同样的顺序再解析一次。
+// current()는 provider만 내놓는다; 폴백 재시도는 **설정 자체**가 있어야 '없는' 대상을 재구성할 수 있다.
+// thinking의 provider이므로 여기서도 같은 순서로 다시 파싱한다.
 //
-// agentKey 传空 = 不走 agent 绑定这一级（调用方已经知道绑定的结果）。
+// agentKey를 빈 값으로 전달 = agent 바인딩 단계를 거치지 않음(호출자가 이미 바인딩 결과를 알고 있음).
 func (s *Server) configForSelection(agentKey string, sel taskLLMSelection) (agent.Config, bool) {
-	// 1) agent 绑定
+	// 1) agent 바인딩
 	if agentKey != "" {
 		if prov, cfg, ok := s.agentBindingProvider(agentKey); ok && prov != nil {
 			return cfg, true
 		}
 	}
-	// 2) 任务链的当前 profile
+	// 2) 작업 체인의 현재 profile
 	if sel.profileID > 0 {
 		if _, cfg, ok := s.providerForAgentProfile(agentKey, sel.profileID); ok {
 			return cfg, true
 		}
 	}
-	// 3) 全局
+	// 3) 전역
 	if _, cfg, ok := s.globalProviderForAgent(agentKey); ok {
 		return cfg, true
 	}
 	return agent.Config{}, false
 }
 
-// withoutThinking 解析一个不发 thinking.type 字段的等价 provider。
+// withoutThinking은 thinking.type 필드를 보내지 않는 동등한 provider를 파싱합니다.
 //
-// 复用 current() 的解析路径（绑定 → 任务链 → 全局），只是把解析出的配置里的
-// ThinkingType 清掉再重建 provider。重建出来的 provider **不进 provider 缓存**
-// ——它只服务于这一次降级重试，缓存进去会让后续所有调用都丢掉 thinking 参数，
-// 那等于悄悄改掉了用户的配置。
+// current()의 해석 경로(바인딩 → 작업 체인 → 전역)를 재사용하되, 해석된 설정의
+// ThinkingType을 지운 뒤 provider를 재생성합니다. 재생성된 provider는 **provider 캐시에 들어가지 않습니다**
+// ——이것은 이번 폴백 재시도에만 사용되며, 캐시에 저장되면 이후 모든 호출이 thinking 파라미터를 잃게 됩니다,
+// 그건 사용자 설정을 몰래 바꾼 것과 같습니다.
 //
-// 拿不到等价配置时（没有可解析的 profile）返回错误，调用方按原错误冒泡。
+// 동등한 설정을 얻을 수 없으면(해석 가능한 profile 없음) 오류를 반환하고, 호출자는 원래 오류를 그대로 전파.
 func (r *taskLLMRuntime) withoutThinking() (llm.Provider, error) {
 	sel, err := r.current()
 	if err != nil {
 		return nil, err
 	}
-	// current() 已经把配置解析好了，但只把 provider 交出来；这里需要 cfg 本身
-	// 才能重建。故按同样的优先级再解析一次配置。
+	// current()는 이미 설정을 파싱했지만 provider만 넘겨줌; 여기서는 cfg 자체가 필요함
+	// 그래야 재구성할 수 있습니다. 따라서 같은 우선순위로 설정을 한 번 더 파싱합니다.
 	cfg, ok := r.s.configForSelection(r.agentKey, sel)
 	if !ok {
 		return nil, fmt.Errorf("LLM 구성을 해석할 수 없어 다운그레이드 재시도합니다(profile %d)", sel.profileID)
 	}
 	if cfg.ThinkingType == "" {
-		// 本来就没发 thinking.type ——降级没有意义，让调用方按原错误冒泡。
+		// 애초에 thinking.type을 보내지 않았으므로——다운그레이드는 무의미, 호출자가 원래 오류를 그대로 전파하게 함.
 		return nil, fmt.Errorf("현재 구성에서 thinking 매개변수를 전송하지 않아 다운그레이드할 수 없습니다")
 	}
 	cfg.SuppressThinking = true
@@ -336,11 +336,11 @@ func (r *taskLLMRuntime) Complete(ctx context.Context, req llm.CompletionRequest
 }
 
 func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest, hooks taskLLMStreamHooks) (llm.Message, string, llm.Usage, error) {
-	// thinking 降级只做一次（与 streamTaskLLM 同理，见 thinking_fallback.go）。
-	// 降级是【换 provider】而不是改请求——thinking 参数在 provider 配置层。
-	// downgradedFor 记住降级属于哪个 profile：failover 换 profile 后必须丢弃，
-	// 否则会把旧 profile 的 cfg（含旧 effort）带到目标 profile，违背
-	// 「按目标配置重新解析」的规则。
+	// thinking 폴백은 한 번만 수행(streamTaskLLM과 동일한 원리, thinking_fallback.go 참조).
+	// 다운그레이드는 【provider 교체】이지 요청 변경이 아님 — thinking 파라미터는 provider 구성 계층에 있음.
+	// downgradedFor는 다운그레이드가 어느 profile에 속하는지 기억: failover로 profile을 바꾼 뒤에는 반드시 버려야 함,
+	// 그렇지 않으면 이전 profile의 cfg(이전 effort 포함)가 대상 profile로 넘어가 위반됩니다.
+	// 「대상 설정에 따라 재해석」하는 규칙.
 	downgradedProv, thinkingDowngraded, downgradedFor := llm.Provider(nil), false, int64(0)
 	for {
 		selection, err := hooks.current()
@@ -356,8 +356,8 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 			usage   llm.Usage
 			callErr error
 		)
-		// 同 provider 安全窗口重试:非流式调用要么整体成功、要么整体失败,没有
-		// 中途已交付输出的问题,所以任何瞬时失败都可原样重试。
+		// 같은 provider 안전 창 재시도: 비스트리밍 호출은 전부 성공하거나 전부 실패하며, 부분 성공은 없습니다.
+		// 중간에 이미 출력을 전달한 문제이므로, 어떤 일시적 실패도 그대로 재시도할 수 있습니다.
 		retries, backoffOf := sameProviderRetryPolicy(selection.retry)
 		for attempt := 0; ; attempt++ {
 			prov := selection.provider
@@ -365,7 +365,7 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 				prov = downgradedProv
 			}
 			msg, sr, usage, callErr = prov.Complete(ctx, req)
-			// 模型拒收 thinking 参数 → 换一个不发 thinking 的 provider 重试一次。
+			// 모델이 thinking 파라미터를 거부하면 → thinking을 보내지 않는 provider로 바꿔 한 번 재시도합니다.
 			if callErr != nil && !thinkingDowngraded && ctx.Err() == nil &&
 				hooks.withoutThinking != nil && isThinkingRejected(callErr) {
 				alt, altErr := hooks.withoutThinking()
@@ -384,7 +384,7 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 				log.Printf("[task-llm] task %s 비스트리밍 호출 실패, %v 후 동일 provider로 재시도 (%d/%d): %v",
 					taskID, backoff, attempt+1, retries, callErr)
 				if sleepCtx(ctx, backoff) {
-					break // 退避期间 ctx 取消 → 停止重试
+					break // 백오프 중 ctx 취소 → 재시도 중지
 				}
 				continue
 			}
@@ -393,7 +393,7 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		if callErr == nil {
 			return msg, sr, usage, nil
 		}
-		// profileID=0: 显式链已被清空;非额度错误:透传。二者都不改任务 failover 状态。
+		// profileID=0: 명시적 체인이 비워졌습니다; 비할당량 오류: 그대로 전달. 둘 다 작업 failover 상태를 변경하지 않습니다.
 		if selection.profileID == 0 || !isQuotaExhaustedError(callErr) {
 			return llm.Message{}, "", llm.Usage{}, callErr
 		}
@@ -407,15 +407,15 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		if !transition.Stale && transition.NextProfileID == nil {
 			return llm.Message{}, "", llm.Usage{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: callErr}
 		}
-		// 没有任何输出交付给调用方,换下一个 profile 重放同一逻辑请求是安全的。
+		// 호출자에게 전달되는 출력이 없으므로, 다음 profile로 바꿔 동일한 논리 요청을 재생하는 것은 안전합니다.
 	}
 }
 
 func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest, hooks taskLLMStreamHooks) iter.Seq2[llm.StreamEvent, error] {
 	return func(yield func(llm.StreamEvent, error) bool) {
-		// thinking 降级只做一次：模型拒收 thinking 参数时换 provider 重试。
-		// 降级后的 provider 只对**同一个 profile** 有效；failover 换 profile 后
-		// 必须丢弃它（downgradedFor），否则旧 profile 的 cfg/effort 会被带过去。
+		// thinking 폴백은 한 번만 수행: 모델이 thinking 매개변수를 거부하면 provider를 바꿔 재시도합니다.
+		// 강등된 provider는 **동일한 profile**에만 유효하다; failover로 profile을 바꾸면
+		// 반드시 이를 버려야 한다(downgradedFor). 그렇지 않으면 이전 profile의 cfg/effort가 그대로 넘어간다.
 		cur := req
 		downgradedProv, thinkingDowngraded, downgradedFor := llm.Provider(nil), false, int64(0)
 		for {
@@ -431,9 +431,9 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 			var pending []llm.StreamEvent
 			var streamErr error
 			retries, backoffOf := sameProviderRetryPolicy(selection.retry)
-			// 同 provider 安全窗口重试:committed 之前(还没向调用方交付任何输出)
-			// 的瞬时失败可以原样重放,不会重复模型输出或工具执行。committed 之后、
-			// ctx 取消、或确定性/额度错误则跳出,交给下方原有的透传/故障转移逻辑。
+			// 동일 provider 안전 창 내 재시도: committed 전(호출자에게 아직 어떤 출력도 전달되지 않음)
+			// 일시적 실패는 그대로 재생할 수 있고, 모델 출력이나 도구 실행이 중복되지 않습니다. committed 이후,
+			// ctx 취소 또는 결정성/할당량 오류면 빠져나와, 아래의 기존 패스스루/페일오버 로직에 맡깁니다.
 			for attempt := 0; ; attempt++ {
 				committed = false
 				pending = nil
@@ -464,20 +464,20 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						return
 					}
 				}
-				// 模型拒收 thinking 参数（adaptive thinking 模型不接受
-				// thinking.type=disabled）→ 换一个不发 thinking 的 provider 重试一次。
+				// 모델이 thinking 파라미터를 거부합니다(adaptive thinking 모델은 받지 않음
+				// thinking.type=disabled）→ thinking을 보내지 않는 다른 provider로 한 번 재시도합니다.
 				//
-				// 为什么在这里兜底而不是让每个调用方自己小心：这个 400 在
-				// POJUN 里已经踩了三次（裁决/压缩/旁路摘要），每次都是某个
-				// 新的调用方硬编码了 thinking。放在统一入口，一处修好全局生效。
+				// 왜 여기서 안전망을 두고 각 호출자가 스스로 조심하게 하지 않는가: 이 400은
+				// POJUN에서는 이미 세 번 겪었습니다(판정/압축/우회 요약), 매번 어떤
+				// 새 호출자가 thinking을 하드코딩했습니다. 통합 진입점에 두면 한 곳만 고쳐도 전역에 적용됩니다.
 				//
-				// 降级必须【换 provider】而不是改请求：thinking 参数在 provider
-				// 配置层（llm.Config.ThinkingType），不在 llm.CompletionRequest 里
-				// ——第一版实现改请求，条件恒为假、从不触发（实测 2013 出现 23 次
-				// 而降级 0 次）。
+				// 다운그레이드는 반드시 【provider 교체】여야 하며 요청 수정이 아닙니다: thinking 파라미터는 provider
+				// 구성 계층(llm.Config.ThinkingType), llm.CompletionRequest 안에는 없음
+				// ——첫 구현은 요청을 바꿨지만 조건이 항상 거짓이라 한 번도 트리거되지 않음(실측 2013에서 23회 발생
+				// 그리고 강등 0회).
 				//
-				// 只降级一次：换 provider 后再报同样的错，说明不是这个原因，
-				// 继续重试只是浪费。
+				// 한 번만 폴백: provider를 교체한 후 같은 오류가 다시 나면 이 때문이 아니라는 의미,
+				// 계속 재시도하는 것은 낭비일 뿐입니다.
 				if streamErr != nil && !committed && !thinkingDowngraded &&
 					ctx.Err() == nil && hooks.withoutThinking != nil && isThinkingRejected(streamErr) {
 					alt, altErr := hooks.withoutThinking()
@@ -496,7 +496,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 					log.Printf("[task-llm] task %s 제출 전 스트림 실패, %v 후 동일 provider로 재시도 (%d/%d): %v",
 						taskID, backoff, attempt+1, retries, streamErr)
 					if sleepCtx(ctx, backoff) {
-						break // 退避期间 ctx 取消 → 停止重试
+						break // 백오프 중 ctx 취소 → 재시도 중지
 					}
 					continue
 				}
@@ -549,8 +549,8 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 }
 
 func streamEventCommitsOutput(event llm.StreamEvent) bool {
-	// v0.4.96（内部版 v0.9.50）：SEThinkingDelta 不算已提交——思考增量丢失可
-	// 重生成，重放无害；正文/工具调用才算提交，thinking 后断流仍可安全重放。
+	// v0.4.96(내부 버전 v0.9.50): SEThinkingDelta는 커밋된 것으로 간주하지 않습니다——생각 증분이 유실되면
+	// 재생성되며 재생은 무해함; 본문/도구 호출만 제출로 간주되며, thinking 후 스트림이 끊겨도 안전하게 재생할 수 있습니다.
 	switch event.Type {
 	case llm.SETextDelta, llm.SEToolInputJSON:
 		return event.Text != ""
@@ -561,23 +561,23 @@ func streamEventCommitsOutput(event llm.StreamEvent) bool {
 	}
 }
 
-// 提交前安全窗口内、对同一 provider 的【默认】重试次数。SDK 的 doStream 只重试建连
-// 阶段(拿到 200 之前);流一旦开始,中途断流 / overloaded / 流内 429 等瞬时故障会直接
-// 冒泡成 model_error,零重试。只要一个 token 都还没交给调用方(!committed),重放
-// 完全相同的请求就不会重复模型输出或工具副作用,因此这里补一层同 provider 退避重试,
-// 把这类抖动挡在意图整体重跑之前。可被 LLM 配置的重试覆盖/全局重试策略改写。
+// 제출 전 안전 윈도 내에서 동일 provider에 대한 【기본】 재시도 횟수. SDK의 doStream은 연결 수립만 재시도
+// 단계(200을 받기 전); 스트림이 시작되면 중도 스트림 끊김 / overloaded / 스트림 내 429 등 일시적 장애가 곧바로
+// model_error로 전파되며 재시도 없음. 단 하나의 token도 호출자에게 넘겨지지 않았다면(!committed), 재생
+// 완전히 동일한 요청은 모델 출력이나 도구 부작용을 반복하지 않으므로, 여기서 동일 provider 백오프 재시도를 한 겹 추가한다,
+// 이런 흔들림을 의도 전체 재실행 전에 차단합니다. LLM 설정 재시도로 덮어쓰거나 전역 재시도 정책으로 재작성할 수 있습니다.
 const sameProviderStreamRetries = 2
 
-// sameProviderRetryBackoff 是第 attempt 次重试前的【默认】退避(0.5s、1s…,上限 4s),
-// 与 SDK 的指数梯度同风格但封顶更小,避免拖住 worker 的收尾/取消响应。
-// 以变量形式暴露,便于测试将退避置零。
+// sameProviderRetryBackoff는 attempt번째 재시도 전의 【기본】 백오프(0.5s, 1s…, 최대 4s)입니다.
+// SDK의 지수 그라디언트와 같은 스타일이지만 상한이 더 작아 worker의 종료/취소 응답을 지연시키지 않습니다.
+// 변수 형태로 노출해 테스트에서 백오프를 0으로 설정하기 쉽게 함.
 var sameProviderRetryBackoff = func(attempt int) time.Duration {
 	return min(500*time.Millisecond*(1<<attempt), 4*time.Second)
 }
 
-// sameProviderRetryPolicy 解析这次调用用哪套同 provider 重试参数:配置里设了次数就
-// 用配置的(负数 = 关掉这层重试),设了间隔就把指数退避换成固定间隔,两者都没设时
-// 与改可配之前逐字节一致。
+// sameProviderRetryPolicy는 이번 호출에 사용할 동일 provider 재시도 파라미터 세트를 해석합니다: 설정에 횟수가 지정되어 있으면
+// 설정값 사용(음수 = 이 계층 재시도 끔), 간격이 설정되면 지수 백오프를 고정 간격으로 바꾸고, 둘 다 설정되지 않았을 때
+// 구성 가능으로 바꾸기 전과 바이트 단위로 일치한다.
 func sameProviderRetryPolicy(r agent.RetryConfig) (retries int, backoff func(int) time.Duration) {
 	retries, backoff = sameProviderStreamRetries, sameProviderRetryBackoff
 	if r.StreamAttempts != 0 {
@@ -590,12 +590,12 @@ func sameProviderRetryPolicy(r agent.RetryConfig) (retries int, backoff func(int
 	return retries, backoff
 }
 
-// retryBackoffFor 在普通退避之上给 429/限流加下限。
+// retryBackoffFor는 일반 백오프 위에 429/레이트 리밋에 하한을 추가합니다.
 //
-// 供应商的 429 大多不是「瞬时抖动」，而是并发槽位已满或按窗口计费的配额头；
-// 几百毫秒后必然还是满的——本地靶场 10 任务实测：同一时刻 30 条流打 deepseek，
-// 工作区并发上限 20，同 provider 重试 0.3~1s 内 100% 再次 429，只是白烧配额。
-// 这里对限流错误按 2s/4s/8s… 退避（上限 30s），给槽位腾出释放时间。
+// 공급업체의 429는 대개 “순간적 변동”이 아니라 동시성 슬롯이 꽉 찼거나 윈도별 과금 할당 한도입니다;
+// 몇백 밀리초 뒤에도 분명 여전히 가득합니다——로컬 랩 10개 작업 실측: 같은 순간 30개 스트림이 deepseek로 몰리면,
+// 워크스페이스 동시성 상한 20, 동일 provider 재시도가 0.3~1s 내 100% 다시 429가 되면 그저 쿼터만 낭비합니다.
+// 여기서는 레이트 리밋 오류에 대해 2s/4s/8s… 백오프합니다(최대 30s). 슬롯이 해제될 시간을 확보합니다.
 func retryBackoffFor(err error, attempt int, base func(int) time.Duration) time.Duration {
 	d := base(attempt)
 	if err == nil || !isRateLimitedError(err) {
@@ -614,7 +614,7 @@ func retryBackoffFor(err error, attempt int, base func(int) time.Duration) time.
 	return d
 }
 
-// isRateLimitedError 识别限流类错误：HTTP 429、rate_limit、并发槽位已满。
+// isRateLimitedError는 속도 제한 오류를 식별합니다: HTTP 429, rate_limit, 동시성 슬롯이 모두 찼습니다.
 func isRateLimitedError(err error) bool {
 	if err == nil {
 		return false
@@ -625,11 +625,11 @@ func isRateLimitedError(err error) bool {
 		strings.Contains(s, "too many requests") || strings.Contains(s, "concurrency limit")
 }
 
-// isRetryableStreamError 判断「提交前的流失败」是否值得在同一 provider 上重放。
-// 瞬时的传输中断 / 供应商过载 / 限流会自行恢复,可安全重试;而以下三类不重试:
-//   - 额度耗尽:交给 profile 故障转移处理,别在这里白烧重试
-//   - 上下文过长:相同请求重放也没用,交给 harness 的 reactive 压缩兜底
-//   - 4xx 确定性拒绝(400/401/403/404/422):到哪个 provider 都一样会失败
+// isRetryableStreamError는 「제출 전 스트림 실패」가 같은 provider에서 재생할 가치가 있는지 판단.
+// 일시적인 전송 중단 / 공급자 과부하 / 속도 제한은 스스로 복구되므로 안전하게 재시도할 수 있습니다. 반면 다음 세 가지 유형은 재시도하지 않습니다:
+//   - 할당량 소진: profile 장애 조치로 넘기고 여기서 쓸데없이 재시도하지 마세요
+//   - 컨텍스트 과다: 동일 요청 재생도 무효이며, harness의 reactive 압축 폴백에 맡김
+//   - 4xx 확정적 거부(400/401/403/404/422): 어느 provider로 가도 똑같이 실패합니다
 func isRetryableStreamError(err error) bool {
 	if err == nil {
 		return false
@@ -648,8 +648,8 @@ func isRetryableStreamError(err error) bool {
 			return false
 		}
 	}
-	// 其余(传输 reset/EOF/timeout、408/429/5xx、流内 error 事件如 anthropic
-	// overloaded_error 等)一律视为瞬时,允许重试。
+	// 나머지(전송 reset/EOF/timeout, 408/429/5xx, 스트림 내 error 이벤트 예: anthropic
+	// overloaded_error 등)은 모두 일시적 오류로 간주하여 재시도를 허용합니다.
 	return true
 }
 
@@ -779,8 +779,8 @@ func (s *Server) invalidateTaskAgents() {
 func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	s.taskAgentMu.Lock()
 	var egressSnap *TaskEgressSnapshot
-	// defer 顺序（LIFO）：先注册落库、后注册解锁，因此解锁先执行、落库在锁外。
-	// 快照只是构建产物的附带记录，写库失败不影响装配或任务执行。
+	// defer 순서(LIFO): 저장을 먼저 등록하고 잠금 해제를 나중에 등록하므로 잠금 해제가 먼저 실행되고 저장은 잠금 밖에서 일어납니다.
+	// 스냅샷은 빌드 산출물의 부수 기록일 뿐이며, DB 쓰기 실패는 조립이나 작업 실행에 영향을 주지 않습니다.
 	defer func() {
 		if egressSnap != nil {
 			s.persistTaskEgress(t, egressSnap)
@@ -796,7 +796,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	mainRuntime := &taskLLMRuntime{s: s, taskID: t.ID, agentKey: "mainagent"}
 	tx := transcript.NewStore(filepath.Join(s.m.dir, "transcripts"))
 	window := workerRuntime.CompactionWindow()
-	// 授权边界守卫开关（v0.4.63）：每个 agent bundle 装配时读一次设置。
+	// 권한 경계 가드 스위치(v0.4.63): 각 agent bundle 조립 시 설정을 한 번 읽습니다.
 	var scopeGuard, scopeInherit, notifyDedup bool
 	if s.m.PG() != nil {
 		scopeGuard = s.m.PG().GetBool("scope_write_guard", true)
@@ -805,8 +805,8 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	} else {
 		scopeGuard, notifyDedup = true, true
 	}
-	// SRC/众测 program profile（v0.4.112）：nil=未配置，提示/限速/身份头全部
-	// 保持基线。读取失败只日志，不影响 Agent 装配。
+	// SRC/크라우드소싱 테스트 program profile(v0.4.112): nil=미구성, 프롬프트/속도 제한/신원 헤더 전부
+	// 기준선을 유지합니다. 읽기 실패는 로그만 남기고 Agent 조립에 영향을 주지 않습니다.
 	var programProfile *db.ProgramProfile
 	if s.m.pg != nil {
 		if p, found, err := s.m.pg.GetTaskProgramProfile(t.ID); err != nil {
@@ -820,21 +820,21 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	wk.SetScopeFlags(scopeGuard, scopeInherit, notifyDedup)
 	wk.SetProgramProfile(programProfile)
 	wk.SetFindingRecorder(s.evidenceStore())
-	wk.SetArtifactRecorder(s) // v0.5.0 证据附件：save_evidence 落盘登记
+	wk.SetArtifactRecorder(s) // v0.5.0 증거 첨부: save_evidence 디스크 등록
 	wk.SetCompactionWindowResolver(workerRuntime.CompactionWindow)
-	wk.SetNonStreaming(workerRuntime.nonStreaming) // 按任务当前激活 profile 的流式开关(每轮读)
-	wk.SetVision(workerRuntime.vision)             // 视觉能力跟随当前激活 profile(每轮读)
-	wk.SetMaxTokens(workerRuntime.maxTokens)       // 同上,输出上限也跟随当前激活 profile
-	wk.SetNoaEnabled(s.m.NoaCompactionEnabled)     // 实验功能:noa 上下文压缩(平台级开关,每 run 读)
+	wk.SetNonStreaming(workerRuntime.nonStreaming) // 작업에서 현재 활성화된 profile의 스트리밍 스위치에 따름(매 라운드 읽음)
+	wk.SetVision(workerRuntime.vision)             // 시각 기능은 현재 활성화된 profile을 따릅니다(매 라운드 읽음).
+	wk.SetMaxTokens(workerRuntime.maxTokens)       // 위와 같음, 출력 상한도 현재 활성 profile을 따릅니다
+	wk.SetNoaEnabled(s.m.NoaCompactionEnabled)     // 실험 기능: noa 컨텍스트 압축(플랫폼 수준 스위치, run마다 읽음)
 	wk.SetRunTimeout(time.Duration(s.agentRunSeconds("worker")) * time.Second)
-	// 出口回执（#39）：保存本次实际注入值，调用次数/顺序与历史完全一致。
+	// 출구 영수증(#39): 이번에 실제 주입된 값을 저장하며, 호출 횟수/순서는 기존 이력과 완전히 동일합니다.
 	wkProxy, wkCA := s.m.ProxyAddr(), s.m.ProxyCACert()
 	wk.SetProxy(wkProxy, wkCA)
 	wk.SetWebSearch(s.webSearchFor("worker"))
-	wk.SetConstraintInject(s.constraintInjectWorker) // 操作约束注入 worker(可配置,默认开)
-	// 任务级登录凭据（v0.4.8 / #24）：装配时读一次，下一轮重新装配。
-	// 多角色池存在时只注入 ID/角色/健康状态摘要（秘密不进 prompt）；
-	// 旧单账号配置仍按原 PromptBlock 注入，保持兼容。
+	wk.SetConstraintInject(s.constraintInjectWorker) // 작업 제약 주입 worker(구성 가능, 기본 켜짐)
+	// 작업 수준 로그인 자격 증명(v0.4.8 / #24): 조립 시 한 번 읽고, 다음 라운드에 다시 조립합니다.
+	// 다중 역할 풀이 있으면 ID/역할/헬스 상태 요약만 주입(비밀은 prompt에 미포함);
+	// 기존 단일 계정 설정은 여전히 원래 PromptBlock대로 주입되어 호환성을 유지합니다.
 	authBlock := ""
 	if s.m.PG() != nil {
 		if id64, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
@@ -857,39 +857,39 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetProfilePromptResolver(func() agent.ProfilePrompt { return s.profilePromptForTaskRole(t, "planner") })
 	pl.SetScopeFlags(scopeGuard, scopeInherit, notifyDedup)
 	pl.SetProgramProfile(programProfile)
-	pl.SetTaskAuthBlock(authBlock)              // #24：只含凭据 ID/角色/健康状态，不含秘密
-	pl.SetIntentQueueLimit(s.intentQueueBudget) // 派发节流（v0.4.68）：本轮新增上限
+	pl.SetTaskAuthBlock(authBlock)              // #24: 자격 증명 ID/역할/건강 상태만 포함, 비밀은 미포함
+	pl.SetIntentQueueLimit(s.intentQueueBudget) // 디스패치 스로틀링(v0.4.68): 이번 라운드에 추가된 상한
 	pl.SetFindingRecorder(s.evidenceStore())
 	pl.SetCompactionWindowResolver(plannerRuntime.CompactionWindow)
 	pl.SetNonStreaming(plannerRuntime.nonStreaming)
-	pl.SetVision(plannerRuntime.vision) // planner 不调 view_image，但工具集/提示词同源
+	pl.SetVision(plannerRuntime.vision) // planner는 view_image를 호출하지 않지만 도구 세트/프롬프트는 같은 출처입니다.
 	pl.SetMaxTokens(plannerRuntime.maxTokens)
-	pl.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(平台级开关,每 run 读)
+	pl.SetNoaEnabled(s.m.NoaCompactionEnabled) // 실험 기능: noa 컨텍스트 압축(플랫폼 수준 스위치, run마다 읽음)
 	pl.SetKillWork(s.engine.KillWork)
 	pl.SetSteerWork(s.engine.SteerWork)
-	// Guard 归因 → graph_overview 的 guard_attributions 块（计数 + B6 最近样本，
-	// planner 看到 blocked/error 计数与被拦命令后可换打法，v0.3.88 体检 N5）。
-	// t.Guard 在 manager.go 建任务时必然创建。
+	// Guard 귀인 → graph_overview의 guard_attributions 블록(카운트 + B6 최근 샘플,
+	// planner는 blocked/error 카운트와 차단된 명령을 보고 전략을 바꿀 수 있습니다, v0.3.88 점검 N5).
+	// t.Guard는 manager.go에서 작업을 만들 때 반드시 생성된다.
 	pl.SetAttributions(t.Guard.AttributionStats)
 	plProxy, plCA := s.m.ProxyAddr(), s.m.ProxyCACert()
 	pl.SetProxy(plProxy, plCA)
 	pl.SetWebSearch(s.webSearchFor("planner"))
-	pl.SetConstraintInject(s.constraintInjectPlanner) // 操作约束注入 planner(可配置,默认开)
-	// cold-digest §7: 冷节点后台压缩。引擎经权威解析器实际驱动的就是这套 per-task planner
-	// (agentsForTask),Compactor 必须接在这里。压缩用 Complete 一次性生成 body。
-	// B10:压缩器默认与 planner 共用 runtime(同任务链,历史行为);设置了
-	// compactor_profile_id 时给压缩器一个钉住该 profile 的独立 runtime——机械压缩
-	// 一次一发,体感上适合低价高速模型,不必跟着 planner 的长会话模型烧额度。
-	// pin 失效时 runtime 内部落回原链,不会有硬失败。设置在更新后只对新任务的
-	// bundle 生效(putSettings 里 invalidateTaskAgents 让运行中任务的下一轮也拿到)。
+	pl.SetConstraintInject(s.constraintInjectPlanner) // 작업 제약 주입 planner(구성 가능, 기본 켜짐)
+	// cold-digest §7: 콜드 노드 백그라운드 압축. 엔진이 권위 있는 파서를 통해 실제로 구동하는 것이 바로 이 per-task planner입니다
+	// (agentsForTask), Compactor는 여기에 연결해야 합니다. 압축은 Complete로 body를 한 번에 생성합니다.
+	// B10: 압축기는 기본적으로 planner와 runtime을 공유합니다(동일 작업 체인, 기존 동작); 설정한 경우
+	// compactor_profile_id일 때 압축기에게 해당 profile에 고정된 독립 runtime을 부여——기계적 압축
+	// 한 번에 하나씩 전송하므로 체감상 저가 고속 모델에 적합하고, planner의 긴 세션 모델을 따라가며 할당량을 소모할 필요가 없습니다.
+	// pin이 무효화되면 runtime 내부에서 원래 체인으로 되돌아가며, 하드 실패는 없다. 설정은 업데이트 후 새 작업에만
+	// bundle이 적용된다(putSettings의 invalidateTaskAgents가 실행 중인 작업의 다음 라운드에서도 받도록 한다).
 	compactorRuntime := &taskLLMRuntime{s: s, taskID: t.ID, agentKey: "planner", pin: s.m.CompactorProfileID()}
 	if compactorRuntime.pin > 0 {
 		log.Printf("[compactor] task %s: 압축기가 profile #%d에 고정됨", t.ID, compactorRuntime.pin)
 	}
 	compactor := agent.NewCompactor(compactorRuntime, "task-router")
-	// 压缩的输出预算与墙钟上限从设置读(0=用包内默认)。这两个值必须给足:
-	// 思考型模型的思考长度随 max_tokens 预算线性膨胀,预算给小了模型会一直想、
-	// 正文一个字都吐不出来(实测 1500/2048/4096/8192 全部正文为空)。
+	// 압축 출력 예산과 월클록 상한은 설정에서 읽습니다(0=패키지 내 기본값 사용). 이 두 값은 충분히 제공해야 합니다:
+	// 사고형 모델의 사고 길이는 max_tokens 예산에 비례해 선형으로 늘어나며, 예산이 작으면 모델이 계속 생각합니다,
+	// 본문을 한 글자도 출력하지 못함(실측 1500/2048/4096/8192 모두 본문이 비어 있음).
 	compactor.SetOutputTokens(s.m.CompactionTokens())
 	if secs := s.m.CompactionTimeout(); secs > 0 {
 		compactor.SetMaxDuration(time.Duration(secs) * time.Second)
@@ -903,20 +903,20 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	main.SetFindingRecorder(s.evidenceStore())
 	main.SetCompactionWindowResolver(mainRuntime.CompactionWindow)
 	main.SetNonStreaming(mainRuntime.nonStreaming)
-	main.SetVision(mainRuntime.vision) // 主 Agent 可把截图交给模型看
+	main.SetVision(mainRuntime.vision) // 메인 Agent는 스크린샷을 모델에게 보여줄 수 있습니다
 	main.SetMaxTokens(mainRuntime.maxTokens)
-	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(平台级开关,每 run 读)
+	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // 실험 기능: noa 컨텍스트 압축(플랫폼 수준 스위치, run마다 읽음)
 	maProxy, maCA := s.m.ProxyAddr(), s.m.ProxyCACert()
 	main.SetProxy(maProxy, maCA)
 	main.SetWebSearch(s.webSearchFor("mainagent"))
-	main.SetSteerWork(s.engine.SteerWork)          // steer_work：人对运行中 work 实时纠偏
-	main.SetAttributions(t.Guard.AttributionStats) // Guard 归因样本（B6）→ 概览（人在环路同享打回计数与实物）
+	main.SetSteerWork(s.engine.SteerWork)          // steer_work: 사람이 실행 중인 work를 실시간으로 교정
+	main.SetAttributions(t.Guard.AttributionStats) // Guard 귀인 샘플(B6) → 개요(휴먼 인 더 루프가 반려 횟수와 실물을 함께 공유)
 	bundle := &taskAgentBundle{
 		runtime: goalRuntime, plannerRuntime: plannerRuntime, workerRuntime: workerRuntime,
 		mainRuntime: mainRuntime, pl: pl, wk: wk, main: main,
 	}
 	s.taskAgents[t.ID] = bundle
-	// 采集三个角色实际拿到的出口（纯内存构造；落库由上面的 defer 在解锁后执行）。
+	// 세 역할이 실제로 얻는 이그레스를 수집합니다(순수 메모리 구성; 저장은 위의 defer가 잠금 해제 후 수행).
 	egressSnap = s.captureTaskEgress(wkProxy, wkCA, plProxy, plCA, maProxy, maCA)
 	return bundle
 }

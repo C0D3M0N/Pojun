@@ -480,8 +480,8 @@ func TestTaskContextRejectsDuplicatesAndAllowsTerminalLLMEdits(t *testing.T) {
 		t.Fatal("duplicate source task ids should be rejected")
 	}
 
-	// 终态任务仍然可以改 LLM 配置链:任务结束后主 Agent 对话继续走这条链,
-	// 链上模型不可用时必须还能换。
+	// 종료 상태 작업도 여전히 LLM 구성 체인을 변경할 수 있다: 작업 종료 후 메인 Agent 대화는 계속 이 체인을 사용한다,
+	// 온체인 모델을 사용할 수 없을 때도 반드시 교체할 수 있어야 함.
 	profileID, err := d.SaveProfile(&LLMProfile{
 		Name: fmt.Sprintf("terminal-chain-%d", time.Now().UnixNano()), Format: "openai",
 		Model: "terminal-model", APIKey: "test-key",

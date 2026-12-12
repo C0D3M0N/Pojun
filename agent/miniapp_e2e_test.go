@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// v0.4.99 端到端：合成加密 wxapkg → miniapp_unpack.sh 解包 → 内嵌 Python --dir 审计。
-// 跳过条件：没有 python3 / bash（CI Linux 正常都有）。
+// v0.4.99 엔드투엔드: 암호화된 wxapkg 합성 → miniapp_unpack.sh 언패킹 → 내장 Python --dir 감사。
+// 건너뛰기 조건: python3 / bash가 없음(CI Linux에는 보통 있음).
 func TestMiniProgramEndToEnd(t *testing.T) {
 	py, err := exec.LookPath("python3")
 	if err != nil {
@@ -63,7 +63,7 @@ func TestMiniProgramEndToEnd(t *testing.T) {
 		t.Fatalf("app.json missing in source %s: %v", source, err)
 	}
 
-	// 平台工具：路径相对 worker runDir（../miniapp/...），验证任务根内 .. 放行。
+	// 플랫폼 도구: 경로는 worker runDir 기준(../miniapp/...), 검증 작업 루트 내의 ..는 허용.
 	ts := NewToolSet(nil, "worker")
 	ts.SetRunDir(runDir)
 	tool := ts.miniappAudit()

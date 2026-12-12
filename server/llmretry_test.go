@@ -8,8 +8,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 没有任何配置时，解析结果必须是全零 —— 也就是 SDK 与 task_llm 各自的内置默认，
-// 与「重试可配」这个特性上线之前逐字节一致。
+// 설정이 전혀 없을 때 파싱 결과는 반드시 모두 0이어야 합니다 — 즉 SDK와 task_llm 각자의 내장 기본값,
+// 「재시도 설정 가능」 기능이 출시되기 전과 바이트 단위로 일치합니다.
 func TestResolveRetryUnconfigured(t *testing.T) {
 	got := resolveRetry(db.RetryOverride{}, db.LLMRetryPolicy{})
 	if got != (agent.RetryConfig{}) {

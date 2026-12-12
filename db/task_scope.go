@@ -103,15 +103,15 @@ func (s *AssetStore) upsertTaskScope(ts TaskScope) error {
 
 // AddAutoScope records the conservative task scope implied by ONE explicitly-inserted
 // asset item (source='auto'). MUST be called only from insertAssets' top-level loop —
-// never from a db-layer side effect (linkHostAssets), so派生资产不会盲目扩大范围。
+// never from a db-layer side effect (linkHostAssets), 따라서 파생 자산이 무분별하게 범위를 넓히지 않습니다.
 // Rule: scope granularity follows the asset's own type. taskID<=0 → no-op.
 func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip string) error {
 	if taskID <= 0 {
 		return nil
 	}
-	// 归属闸门（v0.4.71 下放 v0.9.14）：自动入范围必须归属于任务基线——域名同根域、
-	// IP 落在基线网段、或任务声明了 company 范围；公共基础设施/CDN 一律不收。
-	// 没有基线的老任务保持旧行为（允许自动扩），避免误伤存量工作流。
+	// 소속 게이트(v0.4.71에서 v0.9.14로 이관): 자동 범위 편입은 작업 기준선에 귀속되어야 합니다——도메인은 동일 루트 도메인,
+	// IP가 기준선 네트워크 대역에 속하거나 작업이 company 범위를 선언한 경우; 공용 인프라/CDN은 수집하지 않습니다.
+	// 베이스라인이 없는 기존 작업은 이전 동작(자동 확장 허용)을 유지해 기존 워크플로를 잘못 건드리지 않도록 합니다.
 	if !s.autoScopeAllowed(taskID, assetType, domain, rawURL, ip) {
 		return nil
 	}
@@ -270,7 +270,7 @@ type CoverageAsset struct {
 	ID    int64  `json:"id"`
 	Type  string `json:"type"`
 	Label string `json:"label"`
-	// Tested 表示该资产已被事实锚点覆盖（覆盖矩阵用；旧查询不扫描此列）。
+	// Tested는 해당 자산이 사실 앵커로 커버되었음을 나타낸다(커버리지 매트릭스용, 기존 조회는 이 컬럼을 스캔하지 않음).
 	Tested bool `json:"tested,omitempty"`
 }
 
@@ -285,12 +285,12 @@ type CoverageByType struct {
 // NOT a precise metric. Denominator = assets matching any active task_scope row;
 // Tested = those anchored to at least one fact node in the exploration.
 type Coverage struct {
-	Enabled     bool             `json:"enabled"`     // 资产覆盖度功能是否开启；false 时其余字段为零值
-	ScopeRows   int              `json:"scope_rows"`  // 0 → 范围未锚定
-	Denominator int              `json:"denominator"` // 范围内资产数
-	Tested      int              `json:"tested"`      // 已测(约)
-	Pct         *float64         `json:"pct"`         // 覆盖度；分母 0 时 null
-	ByType      []CoverageByType `json:"by_type"`     // 按资产类型的 总数/已测
+	Enabled     bool             `json:"enabled"`     // 자산 커버리지 기능 활성화 여부; false일 때 나머지 필드는 0값
+	ScopeRows   int              `json:"scope_rows"`  // 0 → 범위가 고정되지 않음
+	Denominator int              `json:"denominator"` // 범위 내 자산 수
+	Tested      int              `json:"tested"`      // 테스트됨(대략)
+	Pct         *float64         `json:"pct"`         // 커버리지; 분모가 0이면 null
+	ByType      []CoverageByType `json:"by_type"`     // 자산 유형별 총계/검사 완료
 }
 
 // CoverageEnabled reports whether a task has the asset-coverage feature turned on
@@ -651,8 +651,8 @@ ORDER BY t.id LIMIT $`+limPos+` OFFSET $`+offPos, pageArgs...)
 	return out, total, rows.Err()
 }
 
-// ScopeCompanyDistribution 统计任务当前（非 company 类）范围资产的公司归属分布，
-// 用于任务开跑时的「自动归属公司」判断。
+// ScopeCompanyDistribution 통계 작업은 현재(company 유형 제외) 범위 자산의 회사 귀속 분포를,
+// 작업 시작 시「회사 자동 귀속」판단에 사용됩니다.
 func (d *DB) ScopeCompanyDistribution(taskID int64) (map[int64]int, int, error) {
 	rows, err := d.Query(`
 WITH target AS (
@@ -685,15 +685,15 @@ SELECT COALESCE(company_id,0), count(*) FROM target GROUP BY company_id`, taskID
 	return dist, total, rows.Err()
 }
 
-// CompanyScopeAssetCount 返回某公司当前资产总数（含未入任务的）。
+// CompanyScopeAssetCount는 특정 회사의 현재 자산 총수를 반환합니다(작업에 포함되지 않은 자산 포함).
 func (d *DB) CompanyScopeAssetCount(companyID int64) (int, error) {
 	var n int
 	err := d.QueryRow(`SELECT count(*) FROM assets WHERE company_id=$1`, companyID).Scan(&n)
 	return n, err
 }
 
-// AddCompanyScopeAuto 把任务自动归属到某公司：写 task_scope(kind=company, source=auto)
-// 并把该公司现有资产快照进任务（与创建时关联企业同一套语义）。
+// AddCompanyScopeAuto는 작업을 특정 회사에 자동 귀속합니다: task_scope(kind=company, source=auto)에 기록
+// 그리고 해당 회사의 기존 자산을 작업에 스냅샷합니다(생성 시 연결된 기업과 동일한 의미 체계).
 func (d *DB) AddCompanyScopeAuto(taskID, companyID int64, reason string) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -723,7 +723,7 @@ SET source=EXCLUDED.source, source_summary=EXCLUDED.source_summary, source_node_
 	return tx.Commit()
 }
 
-// HasCompanyScope 报告任务是否已有关联企业范围。
+// HasCompanyScope는 작업에 연결된 기업 범위가 있는지 보고합니다.
 func (d *DB) HasCompanyScope(taskID int64) (bool, error) {
 	var exists bool
 	err := d.QueryRow(`SELECT EXISTS(SELECT 1 FROM task_scope WHERE task_id=$1 AND kind='company')`, taskID).Scan(&exists)
@@ -747,8 +747,8 @@ type scopeBaseline struct {
 	hasCompany bool
 }
 
-// loadScopeBaseline 读取任务的「基线范围」：source 不是 auto 的行（人工/agent
-// 显式登记的目标）。auto 行本身不参与，避免自动扩进来的资产自我合法化。
+// loadScopeBaseline은 작업의 「기준 범위」를 읽습니다: source가 auto가 아닌 행(수동/agent
+// 명시적으로 등록된 대상). auto 행 자체는 참여하지 않아 자동 확장된 자산이 스스로 합법화되는 것을 방지합니다.
 func (s *AssetStore) loadScopeBaseline(taskID int64) scopeBaseline {
 	var b scopeBaseline
 	rows, err := s.db.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,'') FROM task_scope
@@ -778,8 +778,8 @@ WHERE task_id=$1 AND (source <> 'auto' OR kind = 'company')`, taskID)
 	return b
 }
 
-// allowsDomain：基线里没有任何域名类范围时放行（保持旧任务行为）；有基线时要求
-// 同根域，或任务声明了 company 范围（公司资产归属由资产层判定，这里不误杀）。
+// allowsDomain: 기준선에 도메인 유형 범위가 하나도 없으면 허용한다(기존 작업 동작 유지); 기준선이 있으면 요구한다
+// 동일 루트 도메인이거나 작업이 company 범위를 선언함(회사 자산 귀속은 자산 계층에서 판정하며 여기서 잘못 걸러내지 않음).
 func (b scopeBaseline) allowsDomain(host string) bool {
 	if len(b.domains) == 0 {
 		return true
@@ -793,7 +793,7 @@ func (b scopeBaseline) allowsDomain(host string) bool {
 	return b.hasCompany
 }
 
-// allowsIP：基线里没有网段时放行；有网段时要求 IP 落在网段内。
+// allowsIP: 기준선에 네트워크 대역이 없으면 허용하고, 있으면 IP가 대역 안에 있어야 합니다.
 func (b scopeBaseline) allowsIP(ipText string) bool {
 	p := net.ParseIP(strings.TrimSpace(ipText))
 	if p == nil || len(b.nets) == 0 {
@@ -807,7 +807,7 @@ func (b scopeBaseline) allowsIP(ipText string) bool {
 	return false
 }
 
-// autoScopeAllowed 判断一个自动发现是否属于任务基线范围。
+// autoScopeAllowed는 자동 발견이 작업 기준선 범위에 속하는지 판단합니다.
 func (s *AssetStore) autoScopeAllowed(taskID int64, assetType, domain, rawURL, ipText string) bool {
 	host := DomainKey(domain)
 	if host == "" && rawURL != "" {
@@ -822,16 +822,16 @@ func (s *AssetStore) autoScopeAllowed(taskID int64, assetType, domain, rawURL, i
 		if h := strings.TrimSpace(ipText); h != "" {
 			return s.loadScopeBaseline(taskID).allowsIP(h)
 		}
-		// IP-only 的 service/endpoint（domain/url 都空）：无基线网段时按旧语义放行
-		//（与 AddAutoScope 的 ipToHostCIDR 兜底一致），有网段则要求命中。
+		// IP-only 인 service/endpoint(domain/url 모두 비어 있음): 기준 네트워크 대역이 없으면 기존 의미대로 허용
+		//(AddAutoScope의 ipToHostCIDR 폴백과 일치), 서브넷이 있으면 일치해야 합니다.
 		return s.loadScopeBaseline(taskID).allowsIP(ipText)
 	}
 	if host == "" {
-		// 域名/IP 都为空：有显式 IP 时仍走网段判定（service/endpoint 常见形态），
-		// 否则拒绝（什么都不知道的资产不该进范围）。
+		// 도메인/IP가 모두 비어 있음: 명시적 IP가 있을 때는 여전히 네트워크 대역 판정을 거친다(service/endpoint의 흔한 형태),
+		// 그렇지 않으면 거부합니다(아무것도 알 수 없는 자산은 범위에 들어가면 안 됩니다).
 		return s.loadScopeBaseline(taskID).allowsIP(ipText)
 	}
-	// 黑名单按可注册域匹配：play.min.io 命中 min.io。
+	// 블랙리스트는 등록 가능 도메인 기준으로 매칭: play.min.io는 min.io에 매칭됩니다.
 	root, _ := RootDomain(host)
 	for _, bad := range autoScopeInfra {
 		if root == bad || strings.HasSuffix(root, "."+bad) || strings.HasSuffix(DomainKey(host), "."+bad) {
@@ -841,7 +841,7 @@ func (s *AssetStore) autoScopeAllowed(taskID int64, assetType, domain, rawURL, i
 	return s.loadScopeBaseline(taskID).allowsDomain(host)
 }
 
-// AutoScopeAudit 是「存量自动范围审计」的一行结果（只读，不删数据）。
+// AutoScopeAudit는 「기존 항목 자동 범위 감사」의 한 줄 결과입니다(읽기 전용, 데이터 삭제 없음).
 type AutoScopeAudit struct {
 	TaskID  int64  `json:"task_id"`
 	Kind    string `json:"kind"`
@@ -851,8 +851,8 @@ type AutoScopeAudit struct {
 	Reason  string `json:"reason"` // ok / infra-blacklist / outside-baseline / no-baseline
 }
 
-// AuditAutoScope 按 v0.9.14 的归属规则回放所有 source=auto 的范围行，给出
-// 「按新规则应当保留 / 应当清理」的清单。只读；删除必须备份后人工确认。
+// AuditAutoScope는 v0.9.14의 귀속 규칙에 따라 모든 source=auto 범위 행을 재생하여 제공.
+// 「새 규칙에 따라 유지해야 할 / 정리해야 할」 목록. 읽기 전용; 삭제는 반드시 백업 후 수동 확인.
 func (s *AssetStore) AuditAutoScope() ([]AutoScopeAudit, error) {
 	rows, err := s.db.Query(`SELECT task_id, kind, COALESCE(domain,''), COALESCE(net::text,'') FROM task_scope WHERE source='auto' ORDER BY task_id, id`)
 	if err != nil {

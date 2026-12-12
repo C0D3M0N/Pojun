@@ -27,14 +27,14 @@ import (
 // capture is on) to add to EVERY agent's base list — the DB tools table then
 // filters them per-agent binding. Empty/nil → no host tools this run (capture off).
 func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.CoreTool, map[string][]string)) {
-	// 技能速查块注入 system prompt（v0.4.60）：Skill 是元工具，模型不被 system
-	// prompt 显式提醒就几乎不调（56k 调用里 Skill 只触发 8 次、任务 18 零次）。
-	// 这里按 agent 的绑定清单生成「名称+何时用」速查表；描述已按触发场景撰写，
-	// 直接截首句。registry 60s 缓存——prompt 每次 run 都渲染，不能每次读 21 个文件。
-	// 技能速查块注入 system prompt（v0.4.60）：Skill 是元工具，模型不被 system
-	// prompt 显式提醒就几乎不调（56k 调用里 Skill 只触发 8 次、任务 18 零次）。
-	// 按 agent 绑定清单生成「名称+何时用」速查表；registry 60s 缓存——prompt
-	// 每次 run 都渲染，不能每次读 21 个文件。
+	// 스킬 퀵 레퍼런스 블록을 system prompt에 주입(v0.4.60): Skill은 메타 도구이며, 모델은 system에 의해
+	// prompt에 명시적으로 알려도 거의 호출하지 않음(56k 호출 중 Skill은 8회만 트리거, 작업 18은 0회).
+	// 여기서는 agent의 바인딩 목록에 따라 「이름+언제 사용」 빠른 참조표를 생성합니다; 설명은 트리거 시나리오에 맞춰 작성되었으며,
+	// 첫 문장을 바로 자른다. registry 60s 캐시 — prompt는 매 run마다 렌더링되므로 매번 21개 파일을 읽을 수는 없다.
+	// 스킬 퀵 레퍼런스 블록을 system prompt에 주입(v0.4.60): Skill은 메타 도구이며, 모델은 system에 의해
+	// prompt에 명시적으로 알려도 거의 호출하지 않음(56k 호출 중 Skill은 8회만 트리거, 작업 18은 0회).
+	// agent 바인딩 목록에 따라 '이름+사용 시점' 빠른 참조표를 생성합니다; registry 60s 캐시——prompt
+	// 매 run마다 렌더링하며, 매번 21개 파일을 읽을 수는 없습니다.
 	var (
 		idxMu      sync.Mutex
 		idxCacheAt time.Time
@@ -52,8 +52,8 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				if sk.Dir == "" {
 					continue
 				}
-				// 索引行 = 描述的第一个语义单元（到句号/分号/换行），不按字符硬切：
-				// 切多少由作者写的句子决定，超出预算时按整行降级为「仅名称」（见下方 maxRunes）。
+				// 인덱스 행 = 설명의 첫 번째 의미 단위(마침표/세미콜론/줄바꿈까지), 문자 단위로 강제 절단하지 않음:
+				// 얼마나 자를지는 작성자가 쓴 문장이 결정하며, 예산을 초과하면 전체 줄을 「이름만」으로 강등한다(아래 maxRunes 참조).
 				d := strings.TrimSpace(sk.Description)
 				if i := strings.IndexAny(d, "。；;\n"); i > 0 {
 					d = d[:i]
@@ -74,7 +74,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			return ""
 		}
 		desc := loadDesc()
-		const maxRunes = 6000 // v0.4.103：速查块预算（约 2-3k token），防止技能增长挤占上下文
+		const maxRunes = 6000 // v0.4.103: 빠른 조회 블록 예산(약 2-3k token), 스킬 증가가 컨텍스트를 잠식하지 않도록 방지
 		var b strings.Builder
 		b.WriteString("【스킬 빠른 조회(이미 바인딩된 skill; 해당 시나리오에 맞으면 반드시 Skill 메타 도구를 먼저 호출해 전체 내용을 로드한 뒤 작업해야 함)】\n")
 		used := len([]rune(b.String()))
@@ -87,7 +87,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			}
 			line += "\n"
 			if used+len([]rune(line)) > maxRunes {
-				// 预算用尽后仍保留技能名（名称是路由信息），描述省略。
+				// 예산이 소진된 후에도 스킬 이름은 유지합니다(이름은 라우팅 정보), 설명은 생략합니다.
 				short := "- " + n + "\n"
 				if used+len([]rune(short)) > maxRunes {
 					truncated = true
@@ -167,10 +167,10 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				if !directVisible && !skillGated {
 					continue // neither directly visible nor referenced by a visible skill
 				}
-				// 连接失败短期不重试：wireAgentAugment 每个 agent run 都会走一遍，
-				// 一个「本机没装 node」的 MCP（典型：browser 用 npx 启动）会在每个
-				// worker 启动时刷一条错误，几十轮下来日志全是它，真正的问题被淹掉。
-				// 失败后 10 分钟内直接跳过；期间照常打一条（首次）日志。
+				// 연결 실패 시 단기간 재시도하지 않음: wireAgentAugment는 각 agent run마다 매번 실행되므로,
+				// ‘로컬에 node가 설치되지 않은’ MCP(전형: browser를 npx로 실행)는 각
+				// worker가 시작할 때 오류를 하나 출력하면, 수십 라운드가 지나 로그가 온통 그것뿐이라 진짜 문제가 묻힙니다.
+				// 실패 후 10분 이내에는 바로 건너뜁니다; 그동안 평소처럼 (최초) 로그 한 줄을 남깁니다.
 				if until, bad := mcpFailedUntil(m.Name); bad && time.Now().Before(until) {
 					continue
 				}
@@ -180,7 +180,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 					markMCPFailed(m.Name, 10*time.Minute)
 					continue
 				}
-				clearMCPFailure(m.Name) // 连上了：清掉失败记录，下轮照常重连
+				clearMCPFailure(m.Name) // 연결됨: 실패 기록을 지우고, 다음 라운드에 평소처럼 재연결
 				closers = append(closers, cl)
 				ts, err := cl.Tools(ctx)
 				if err != nil {
@@ -297,7 +297,7 @@ func seedPrompts(pg *db.DB) {
 			continue
 		}
 		if upgraded {
-			// 内置提示词的改进现在能随版本下发；用户手改过的（updated_by != system）不受影响。
+			// 내장 프롬프트 개선은 이제 버전과 함께 배포할 수 있습니다. 사용자가 직접 수정한 것(updated_by != system)은 영향을 받지 않습니다.
 			log.Printf("[prompts] %s 내장 프롬프트가 현재 버전에 동기화되었습니다", key)
 		}
 	}
@@ -307,12 +307,12 @@ func seedPrompts(pg *db.DB) {
 // edits survive restart) and wires the DB tools table into the agent runtime: at
 // tool-assembly time each built-in tool is filtered by its agent binding / enabled
 // flag and, if kept, wrapped so the model sees the DB-overridden description/schema
-// and缺省入参 get injected. MCP/skill/host tools have no row and pass through.
+// and 기본 인자는 주입된다. MCP/skill/host tools는 행이 없어 그대로 통과한다.
 func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	agent.FindingTrafficBindingEnabled = func() bool { return pg.GetBool(settingAgentTrafficBinding, false) }
-	// 证据附件列表（v0.4.9）：agent 的 list_artifacts 工具读取本任务已登记附件。
+	// 증거 첨부 목록(v0.4.9): agent의 list_artifacts 도구가 이 작업에 등록된 첨부를 읽음.
 	agent.ListTaskArtifacts = func(taskID string) ([]db.TaskArtifact, error) { return pg.ListTaskArtifacts(taskID) }
-	// 经验层（v0.4.94）：playbook 捕获/匹配与变体派发的 db 通道。
+	// 경험 계층(v0.4.94): playbook 캡처/매칭 및 변형 디스패치용 db 채널.
 	if err := pg.EnsurePlaybookSchema(); err != nil {
 		log.Printf("[playbook] schema 초기화 실패: %v", err)
 	}
@@ -365,8 +365,8 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		maxCount, maxBytes = pg.ArtifactQuota()
 		return
 	}
-	// reporter 的 chat 会话没有任务上下文（v0.4.20）：允许工具按 finding_id
-	// 反查所属任务，避免 list_artifacts 永远返回空。
+	// reporter의 chat 세션에는 작업 컨텍스트가 없음(v0.4.20): 도구가 finding_id 기준으로 허용
+	// 소속 작업을 역조회하여 list_artifacts가 항상 빈 값을 반환하는 것을 방지합니다.
 	agent.FindingTaskID = func(findingID int64) (string, error) {
 		f, err := pg.GetFinding(findingID)
 		if err != nil {
@@ -377,7 +377,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		}
 		return strconv.FormatInt(*f.TaskID, 10), nil
 	}
-	// reporter 需要看附件清单来引用截图（worker 由 builtinToolsByAgent 自动绑定）。
+	// reporter는 첨부 목록을 보고 스크린샷을 인용해야 한다(worker는 builtinToolsByAgent에 의해 자동 바인딩됨).
 	if err := pg.AddAgentToToolBinding("reporter", []string{"list_artifacts"}); err != nil {
 		log.Printf("[tools] reporter가 list_artifacts 바인딩에 실패했습니다: %v", err)
 	}
@@ -390,10 +390,10 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		if err := pg.SeedTool(s.Key, s.Desc, schema, agents); err != nil {
 			log.Printf("[tools] seed %s 실패: %v", s.Key, err)
 		}
-		// 内置工具新增参数要补进老库——SeedTool 只插不改，否则模型按旧 schema 调用，
-		// 新参数等于不存在（retire_intent.superseded_by、report_finding 的去重参数、
-		// add_intent.requires_intents 都这样被漏掉过）。MergeToolSchemaProperty 只在
-		// 属性缺失时插入、不覆盖用户已有定义，因此对所有内置工具的全量属性做幂等补种。
+		// 내장 도구의 신규 파라미터는 기존 DB에 보충해야 함 — SeedTool은 삽입만 하고 수정하지 않으므로, 그렇지 않으면 모델이 구 schema로 호출,
+		// 새 파라미터는 없는 것과 같습니다(retire_intent.superseded_by, report_finding의 중복 제거 파라미터,
+		// add_intent.requires_intents도 이렇게 누락된 적이 있다). MergeToolSchemaProperty는 오직
+		// 속성이 없으면 삽입하고 사용자의 기존 정의는 덮어쓰지 않으므로, 모든 내장 도구의 전체 속성에 대해 멱등 보충을 수행합니다.
 		if props, ok := s.Schema["properties"].(map[string]any); ok {
 			for name, prop := range props {
 				if err := pg.MergeToolSchemaProperty(s.Key, name,
@@ -403,8 +403,8 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			}
 		}
 	}
-	// evidence_check（v0.4.71）老库补绑：必须在 SeedTool **之后**——新库首启时行尚不存在，
-	// 提前跑 UPDATE 匹配 0 行，mainagent/pentest/reporter/retester 就拿不到该工具。
+	// evidence_check(v0.4.71) 구 DB 재바인딩: 반드시 SeedTool **이후**여야 합니다 — 새 DB 첫 시작 시에는 행이 아직 존재하지 않습니다,
+	// 미리 UPDATE를 실행해 0행과 일치하면 mainagent/pentest/reporter/retester는 해당 도구를 받지 못한다.
 	for _, agentKey := range []string{"pentest", "retester", "reporter", "mainagent"} {
 		if err := pg.AddAgentToToolBinding(agentKey, []string{"evidence_check"}); err != nil {
 			log.Printf("[tools] %s evidence_check 바인딩 실패: %v", agentKey, err)
@@ -476,17 +476,17 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 				out = append(out, resolve(inst, row))
 			}
 		}
-		// 该 agent 的运行配置：本地执行开关 + 交互式 shell。两者都在这里取一次。
+		// 해당 agent의 실행 구성: 로컬 실행 스위치 + 대화형 shell. 둘 다 여기서 한 번 가져옵니다.
 		ag, _ := pg.GetAgentByKey(agentKey)
-		// localExec 默认 true：取不到 agent 行时按「不禁」处理，绝不因为一次查询失败就把
-		// worker/planner 的 Bash 摘掉（那会让整个任务跑不动）。
+		// localExec 기본값 true: agent 행을 가져오지 못하면 '금지 안 함'으로 처리하며, 조회 한 번 실패했다고 절대
+		// worker/planner의 Bash를 제거하면(전체 작업이 진행되지 않음).
 		localExec := ag == nil || ag.LocalExec
-		// 关掉本地执行 = 摘掉执行类工具。Bash/Write/Edit 这些是 SDK DefaultTools，**没有
-		// tools 表行**，ToolResolve 那条「未绑定即丢弃」管不到它们（rows 里查不到 → 直接
-		// 放行），所以只能在这里显式摘。摘完剩下只读检查类（Read/LS/Glob/Grep）+ 平台工具，
-		// 于是 auto 这类编排 agent 想把事情做成，只剩「派任务」一条路——这正是设计意图：
-		// 实测给 Auto 留着 Bash 时，它在对话里直接写 Python 扫描器把网段扫穿了，一个任务
-		// 都没建（用户反馈的「他不派发任务、一直自己执行」就是这个）。
+		// 로컬 실행 끄기 = 실행 계열 도구 제거. Bash/Write/Edit 등은 SDK DefaultTools이며, **없음**
+		// tools 테이블 행**은 ToolResolve의 「미바인딩 시 폐기」 규칙이 적용되지 않습니다(rows에서 조회되지 않음 → 바로
+		// 허용), 그래서 여기서만 명시적으로 발췌할 수 있다. 발췌한 뒤 남은 것은 읽기 전용 검사 범주(Read/LS/Glob/Grep) + 플랫폼 도구,
+		// 그래서 auto 같은 오케스트레이션 agent가 일을 성사시키려면 '작업 할당'이라는 길만 남습니다——이것이 바로 설계 의도입니다:
+		// 실제 테스트에서 Auto에 Bash를 열어두자, 대화 중에 바로 Python 스캐너를 작성해 서브넷을 전부 스캔해 버렸다. 한 번의 작업으로
+		// 모두 생성되지 않았습니다(사용자가 피드백한 "작업을 배포하지 않고 계속 직접 실행한다"가 바로 이것입니다).
 		if !localExec {
 			out = agent.DropLocalExecTools(out)
 		}
@@ -499,14 +499,14 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 				shellHints = append(shellHints, "- "+row.Key+": "+row.Description)
 			}
 		}
-		// 三段补丁都挂在 Bash 的 description 上：本机网络能力(按 euid/能力位实时判定)、
-		// 已装命令行工具、交互式 shell 指引。Bash 已被摘掉的 agent 自然什么都看不到——
-		// 否则描述会残留「你可以跑命令」的暗示，与工具集自相矛盾。
+		// 세 개의 패치가 모두 Bash의 description에 붙습니다: 로컬 네트워크 능력(euid/능력 비트에 따라 실시간 판정),
+		// 설치된 CLI 도구, 대화형 shell 안내. Bash가 제거된 agent는 당연히 아무것도 볼 수 없습니다—
+		// 그렇지 않으면 설명에 '명령을 실행할 수 있다'는 암시가 남아 도구 집합과 모순됩니다.
 		interactive := !actool.InteractiveShellDisabled() && ag != nil && ag.InteractiveShell
 		var bashNote string
 		if localExec {
 			bashNote = agent.EnvCapabilityNote()
-			// 资源自适应未启用时返回空串，Bash 描述与升级前一致。
+			// 리소스 적응이 활성화되지 않으면 빈 문자열을 반환하며, Bash 설명은 업그레이드 전과 동일합니다.
 			bashNote += agent.ResourceCapabilityNote()
 			if len(shellHints) > 0 {
 				bashNote += "\n\n다음 도구들은 이 bash 환경에 설치되어 있으며 Bash를 통해 직접 호출할 수 있습니다:\n" + strings.Join(shellHints, "\n")
@@ -526,8 +526,8 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		// interactive shell: gated purely by the agent's interactive_shell flag (like
 		// web_search), NOT by tools-table binding. When on, inject the 5 shell_* tools
 		// and COUPLE the Bash description addendum so it points at shell_open — and never
-		// dangles when off. See docs/交互式shell设计.md §14.2.
-		// 本地执行关掉时也一并关掉：PTY 会话等价于给了一条不受管的命令执行通道。
+		// 꺼져 있을 때 매달려 있습니다. docs/대화형 셸 설계.md §14.2를 참조하세요.
+		// 로컬 실행을 끌 때 함께 꺼야 합니다: PTY 세션은 관리되지 않는 명령 실행 채널을 주는 것과 같습니다.
 		if localExec && interactive {
 			out = append(out, actool.ShellSessionTools()...)
 		}
@@ -560,9 +560,9 @@ func buildDomainReg(s *Server, as *db.AssetStore) map[string]actool.CoreTool {
 	}
 	serverTS := agent.NewToolSet(nil, "")
 	serverTS.SetAssetStore(as, as.Companies())
-	// 宿主环境修复三件（issue #104）：安装链路的回调只有 server 能给
-	// （hostd socket + 安装源设置）；seed 壳/任务级 ToolSet 没有回调时
-	// 工具自身会给「未启用」的可操作错误。
+	// 호스트 환경 수정 3건(issue #104): 설치 경로의 콜백은 server만 제공할 수 있음
+	// (hostd socket + 설치 소스 설정); seed 셸/작업 수준 ToolSet 에 콜백이 없을 때
+	// 도구 자체가 '미활성화'에 대한 실행 가능한 오류를 제공합니다.
 	serverTS.SetHostEnv(s.hostEnvCallbacks())
 	reg := make(map[string]actool.CoreTool)
 	for _, t := range serverTS.AllDomainTools() {

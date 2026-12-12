@@ -32,10 +32,10 @@ import (
 	"github.com/chu0119/pojun/vulnintel"
 )
 
-// vulnSyncDisabled 由测试在 TestMain 中置位。测试进程不需要真实的情报同步与
-// nuclei 模板树：每建一个 Manager，后台 goroutine 都会往临时 workspace 里
-// git clone 一份约 1.4 万文件 / 64MB 的模板树；测试结束时清理不及，就会在
-// %TEMP% 留下整棵目录（实测一次全量测试可积压十几 GB）。
+// vulnSyncDisabled는 테스트에서 TestMain에서 설정됩니다. 테스트 프로세스에는 실제 인텔리전스 동기화와
+// nuclei 템플릿 트리: Manager를 하나 만들 때마다 백그라운드 goroutine이 임시 workspace에
+// 약 1.4만 개 파일 / 64MB 규모의 템플릿 트리를 git clone; 테스트 종료 시 정리가 미처 이루어지지 않으면
+// %TEMP%에 전체 디렉터리를 남깁니다(실측 한 번의 전체 테스트로 십여 GB가 쌓일 수 있음).
 var vulnSyncDisabled bool
 
 // Task is one engagement: a description + goal + its own exploration store,
@@ -44,23 +44,23 @@ var vulnSyncDisabled bool
 type Task struct {
 	ID           string `json:"id"`
 	ExpID        int64  `json:"exploration_id"`
-	Name         string `json:"name"` // 可选任务名称;空=未命名
+	Name         string `json:"name"` // 선택적 작업 이름; 비어 있음=이름 없음
 	CategoryID   *int64 `json:"category_id,omitempty"`
 	CategoryName string `json:"category_name,omitempty"`
 	PinnedAt     int64  `json:"pinned_at,omitempty"`
 	Description  string `json:"description"`
 	Goal         string `json:"goal"`
 	CreatedAt    int64  `json:"created_at"`
-	CompletedAt  int64  `json:"completed_at,omitempty"` // 进入终态的 unix 秒;0=未完成
+	CompletedAt  int64  `json:"completed_at,omitempty"` // 종료 상태 진입 unix 초;0=미완료
 	Paused       bool   `json:"paused"`
-	Queued       bool   `json:"queued"` // 因并发上限被挂起、等待空位自动启动;true=尚未开跑
+	Queued       bool   `json:"queued"` // 동시성 상한으로 보류되어 빈자리를 기다렸다가 자동 시작; true=아직 시작 안 함
 	// QueuedAt is an internal Unix-nanosecond ordering key. It is deliberately
 	// finer than CreatedAt so several tasks enqueued in the same second retain
 	// their real FIFO order.
 	QueuedAt           int64   `json:"queued_at,omitempty"`
 	QueueMode          string  `json:"queue_mode,omitempty"`
-	ParentRef          string  `json:"parent_ref,omitempty"`     // 父任务 id(编排 spawn 记录)
-	LLMProfileID       *int64  `json:"llm_profile_id,omitempty"` // 指定运行本任务 planner/worker 的 LLM 配置;nil=用全局激活配置
+	ParentRef          string  `json:"parent_ref,omitempty"`     // 상위 작업 id(오케스트레이션 spawn 기록)
+	LLMProfileID       *int64  `json:"llm_profile_id,omitempty"` // 이 작업의 planner/worker를 실행할 LLM 구성을 지정; nil=전역 활성 구성을 사용
 	LLMProfileIDs      []int64 `json:"llm_profile_ids,omitempty"`
 	ActiveLLMProfileID *int64  `json:"active_llm_profile_id,omitempty"`
 	LLMChainRevision   int64   `json:"-"`
@@ -68,11 +68,11 @@ type Task struct {
 	LLMFailoverReason  string  `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs      []int64 `json:"source_task_ids,omitempty"`
 	CompanyIDs         []int64 `json:"company_ids,omitempty"`
-	Status             string  `json:"status"` // persisted lifecycle status (done/failed/timeout 为终态；空/其它则由运行态推导)
+	Status             string  `json:"status"` // persisted lifecycle status (done/failed/timeout은 최종 상태이며, 비어 있거나 그 외 값은 실행 상태에서 유도)
 	// 任务级超时(见 docs/任务级超时与收尾设计.md)。DeadlineAt/FirstRunAt 为 unix 秒,0=未设/未运行。
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
-	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // planner 心跳触发间隔(秒)
-	CoverageEnabled      bool                   `json:"coverage_enabled"`       // 资产覆盖度功能开关(创建时定,默认开)
+	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // planner 하트비트 트리거 간격(초)
+	CoverageEnabled      bool                   `json:"coverage_enabled"`       // 자산 커버리지 기능 스위치(생성 시 결정, 기본 켜짐)
 	FirstRunAt           int64                  `json:"first_run_at,omitempty"`
 	DeadlineAt           int64                  `json:"deadline_at,omitempty"`
 	Store                *pgdb.ExplorationStore `json:"-"`
@@ -87,15 +87,15 @@ type Task struct {
 	trigMu          sync.Mutex
 	pendingTriggers []agent.TriggerEvent
 
-	// 自动收尾（v0.5.0）：runRound 只登记原因，plannerLoop 在本轮 inflight
-	// 释放后再执行 settle，避免 settle 的 drain 等自己。goal_met 在有在跑
-	// 意图时也会先挂起，等 frontier 抽干后的下一次唤醒直接收尾。
+	// 자동 마무리(v0.5.0): runRound는 원인만 등록하고, plannerLoop는 이번 라운드 inflight
+	// 해제 후 settle을 실행해 settle의 drain이 자신을 기다리지 않도록 합니다. goal_met은 실행 중인 작업이 있을 때
+	// 의도 시에도 먼저 보류하고, frontier가 고갈된 후 다음 깨어날 때 바로 마무리합니다.
 	settleMu            sync.Mutex
 	pendingSettleReason string
 	pendingSettleDetail string
 
-	// autopilot 是自主推进开关的运行态镜像（每次现查，关掉开关下一次规划/执行
-	// 就回到普通任务语义）。持久化在 tasks.autopilot。
+	// autopilot은 자율 진행 스위치의 런타임 상태 미러입니다(매번 즉시 확인하며, 스위치를 끄면 다음 계획/실행
+	// 그러면 일반 작업 의미로 돌아갑니다). tasks.autopilot에 영속화됩니다.
 	autopilot atomic.Bool
 }
 
@@ -107,9 +107,9 @@ func (t *Task) SetAutopilot(on bool) { t.autopilot.Store(on) }
 
 // NotifyAutopilotStall wakes the planner with an autopilot stall trigger.
 //
-// 刻意**不复用 hint**：hint 会进 freshDirection（新增方向），在 auto_finish 里
-// 触发 ResetTaskProgress 把 idle 计数清零——看门狗一唤醒就等于宣布「有新进展」，
-// 恰好把要判定的停滞信号抹掉。这个 kind 只唤醒、不改方向、不重置进度。
+// 의도적으로 **hint를 재사용하지 않음**: hint는 freshDirection(신규 방향)으로 들어가며, auto_finish에서
+// ResetTaskProgress를 트리거해 idle 카운트를 0으로 만듭니다—워치독이 한 번 깨어나면 곧 '새로운 진전이 있음'을 선언하는 것과 같습니다,
+// 판정하려는 정체 신호를 정확히 지워 버립니다. 이 kind는 깨우기만 하고 방향을 바꾸지 않으며 진행률을 재설정하지 않습니다.
 func (t *Task) NotifyAutopilotStall(detail string) {
 	if t == nil || strings.TrimSpace(detail) == "" {
 		return
@@ -120,7 +120,7 @@ func (t *Task) NotifyAutopilotStall(detail string) {
 	t.Notify()
 }
 
-// requestSettle 登记自动收尾原因（不在此处执行 settle）。重复登记以最后一条为准。
+// requestSettle는 자동 마무리 사유를 등록합니다(여기서 settle을 실행하지 않음). 중복 등록 시 마지막 항목이 기준입니다.
 func (t *Task) requestSettle(reason, detail string) {
 	if reason == "" {
 		return
@@ -128,8 +128,8 @@ func (t *Task) requestSettle(reason, detail string) {
 	t.settleMu.Lock()
 	t.pendingSettleReason, t.pendingSettleDetail = reason, detail
 	t.settleMu.Unlock()
-	// 登记点必须留痕：「登记了」与「消费了」是收尾链上的两个独立事件，缺前者时
-	// 只能看到任务迟迟不结束而没有任何线索。
+	// 등록 지점은 반드시 흔적을 남겨야 한다: 「등록됨」과 「소비됨」은 마무리 체인의 두 독립 이벤트이며, 전자가 없을 때
+	// 작업이 계속 끝나지 않는 것만 보이고 아무런 단서도 없다.
 	log.Printf("[settle] task %s 종료 판정 기준 %s 등록(%s)", t.ID, reason, detail)
 }
 
@@ -145,8 +145,8 @@ func (t *Task) clearSettle() {
 	t.settleMu.Unlock()
 }
 
-// hasPendingFreshDirection 检查尚未消费的 trigger 里是否有用户新增目标/提示。
-// 用于挂起收尾的瞬间：用户刚加目标时不能先 settle 再丢目标。
+// hasPendingFreshDirection은 아직 소비되지 않은 trigger에 사용자가 새로 추가한 목표/힌트가 있는지 확인합니다.
+// 일시 중단 및 마무리 순간에 사용: 사용자가 막 목표를 추가했을 때 먼저 settle한 뒤 목표를 잃으면 안 됩니다.
 func (t *Task) hasPendingFreshDirection() bool {
 	t.trigMu.Lock()
 	defer t.trigMu.Unlock()
@@ -310,30 +310,30 @@ type Manager struct {
 	pg          *pgdb.DB
 	assets      *pgdb.AssetStore
 	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
-	oast        *port_oast.OAST        // 带外回调监听器（config oast.enabled=false 时为 nil）
-	mihomo      *mihomo.Manager        // 本机 Clash.Meta 内核（订阅 YAML → mixed-port → 代理池入口）
-	transparent *egress.Transparent    // 透明代理转发：本地 SOCKS5 + iptables REDIRECT + DNS 远端解析（裸 socket 出站身份隐藏；config.json egress.transparent）
+	oast        *port_oast.OAST        // 대역 외 콜백 리스너(config oast.enabled=false일 때 nil)
+	mihomo      *mihomo.Manager        // 로컬 Clash.Meta 코어(구독 YAML → mixed-port → 프록시 풀 진입점)
+	transparent *egress.Transparent    // 투명 프록시 전달: 로컬 SOCKS5 + iptables REDIRECT + DNS 원격 해석(원시 socket 아웃바운드 신원 숨김; config.json egress.transparent)
 	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
 	vulnintel   *vulnintel.Store       // public CVE/KEV intel store (agent search_vulns reads it)
 	nucleiDir   string                 // local nuclei-templates checkout (synced by vulnintel goroutine)
-	// 漏洞情报同步的互斥与状态：定时循环与页面「立即同步」共用一把锁，保证同一时刻
-	// 只有一轮，避免并发写 vuln_sync_state、抢 NVD 限速。
+	// 취약점 정보 동기화의 상호 배제와 상태: 정기 루프와 페이지의 「즉시 동기화」가 하나의 잠금을 공유해 같은 시점에
+	// 한 라운드만 수행하여 vuln_sync_state 동시 쓰기와 NVD 속도 제한 경합을 피합니다.
 	vulnSyncMu        sync.Mutex
 	vulnSyncRunning   atomic.Bool
 	vulnSyncStartedAt atomic.Int64
-	// vulnSyncCancel 存当前那轮的可取消 ctx 的 CancelFunc（经 atomic.Value 包一层）；
-	// vulnSyncPhase 是当前阶段的人读描述（状态页展示「同步进行到哪一步」）。
-	// 两者都只在持有 vulnSyncMu 的那一轮里写，CancelVulnIntelSync 只读。
+	// vulnSyncCancel은 현재 회차의 취소 가능한 ctx의 CancelFunc를 저장합니다(atomic.Value로 한 겹 감쌈);
+	// vulnSyncPhase는 현재 단계의 사람이 읽는 설명입니다(상태 페이지에서 "동기화가 어디까지 진행됐는지" 표시).
+	// 둘 다 vulnSyncMu를 보유한 그 라운드에서만 쓰며, CancelVulnIntelSync는 읽기 전용입니다.
 	vulnSyncCancel atomic.Value // context.CancelFunc
 	vulnSyncPhase  atomic.Value // string
-	// 近期高危快通道的互斥：与主同步【不共用锁】——主同步一轮最长 30 分钟，
-	// 快通道必须能在那期间照常把新披露的高危送进库（共用锁会被拖到 30 分钟
-	// 一次，等于没有快通道）。快通道自己内部也互斥，避免重复拉同一窗口。
+	// 최근 고위험 고속 채널의 상호 배제: 주 동기화와【락을 공유하지 않음】— 주 동기화 1회는 최대 30분,
+	// 패스트 채널은 그동안 새로 공개된 고위험 항목을 평소처럼 DB에 넣을 수 있어야 합니다(공유 락은 30분까지 끌려갈 수 있음
+	// 한 번뿐이면 빠른 채널이 없는 것과 같습니다). 빠른 채널 내부도 상호 배제하여 동일 창을 중복으로 가져오지 않습니다.
 	vulnFastLaneMu sync.Mutex
-	// 代理池主动健康检查的开关与节流状态（proxypool_health_* settings）。
+	// 프록시 풀 능동 상태 검사의 켜기/끄기 스위치와 스로틀 상태(proxypool_health_* settings).
 	proxyCheckInFlight atomic.Bool
-	// proxyCheckMu 保护代理池「最近一次验证」的快照(页面回显用)。
+	// proxyCheckMu는 프록시 풀의 '최근 검증' 스냅샷을 보호합니다(페이지 표시용).
 	proxyCheckMu   sync.Mutex
 	proxyCheckLast map[string]any
 
@@ -345,12 +345,12 @@ type Manager struct {
 	mu             sync.RWMutex
 	tasks          map[string]*Task
 	active         string
-	trafficOn      bool   // 流量捕获是否开启（trafficMode != off）
-	trafficMode    string // off/evidence/full（settings.traffic_mode；存量由 traffic_capture 推导）
-	llmRecOn       bool   // LLM 录制开关（默认关；settings.llm_record）
-	llmRecBodyMode string // off|errors|full；默认 errors（成功调用只记元数据）
-	// 联网搜索开关与来源（默认关；settings.web_search_*）。brave-free 需要 braveKey；tavily 需要 tavilyKey。
-	// webSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关。
+	trafficOn      bool   // 트래픽 캡처 활성화 여부(trafficMode != off)
+	trafficMode    string // off/evidence/full(settings.traffic_mode; 기존 값은 traffic_capture에서 유도)
+	llmRecOn       bool   // LLM 기록 스위치(기본 꺼짐; settings.llm_record)
+	llmRecBodyMode string // off|errors|full; 기본값 errors(성공 호출은 메타데이터만 기록)
+	// 웹 검색 토글 및 소스(기본값 꺼짐; settings.web_search_*). brave-free에는 braveKey가 필요하고 tavily에는 tavilyKey가 필요합니다.
+	// webSearchProxy는 독립 아웃바운드 프록시(http/https/socks5)이며, 트래픽을 기록하는 MITM 프록시와 무관합니다.
 	webSearchOn      bool
 	webSearchBackend string
 	braveKey         string
@@ -361,12 +361,12 @@ type Manager struct {
 	// capture is on it becomes the MITM's upstream; when capture is off it is
 	// injected into agent bash env / WebFetch directly. See ProxyAddr.
 	globalProxy string
-	// lifeCtx 覆盖 Manager 生命周期：录制代理重试循环等后台协程用它感知关闭。
+	// lifeCtx는 Manager 수명 주기를 커버: 녹화 프록시 재시도 루프 등 백그라운드 코루틴이 이를 사용해 종료를 감지.
 	lifeCtx    context.Context
 	lifeCancel context.CancelFunc
-	// recorderDown 表示录制代理启动失败/异常退出：此时不能继续把工具指向 ProxyAddr
-	// （那里已经没人监听，所有目标请求都会 connection refused），ProxyAddr 会回退
-	// 池/全局，并把原因带到状态接口；后台按退避重试恢复。
+	// recorderDown은 녹화 프록시 시작 실패/비정상 종료를 의미합니다. 이때 도구를 계속 ProxyAddr로 지정할 수 없습니다.
+	// (이미 아무도 리슨하지 않아 모든 대상 요청이 connection refused가 됨), ProxyAddr은 폴백
+	// 풀/전역으로 하고 원인을 상태 인터페이스에 전달하며, 백그라운드에서 백오프로 재시도해 복구합니다.
 	recorderDown atomic.Bool
 	recorderErr  atomic.Value // string
 }
@@ -402,9 +402,9 @@ func (m *Manager) OAST() *port_oast.OAST {
 	return m.oast
 }
 
-// chooseRecorderAddr 优先使用配置端口；被占用时向后找空闲端口再打开录制代理。
-// 旧实现端口被占（升级瞬间旧进程未退出、本机已有代理占 8788）会让 traffic.Open/Start
-// 直接失败，而工具仍被指向 ProxyAddr → 所有目标请求 connection refused、且没有录制。
+// chooseRecorderAddr는 설정 포트를 우선 사용한다. 점유된 경우 뒤로 가며 빈 포트를 찾은 후 녹화 프록시를 연다.
+// 기존 구현에서 포트가 점유되면(업그레이드 순간 기존 프로세스가 종료되지 않았고, 로컬에 이미 프록시가 8788을 점유) traffic.Open/Start가
+// 바로 실패하지만, 도구는 여전히 ProxyAddr을 가리켜 → 모든 대상 요청이 connection refused되고 기록도 없습니다.
 func chooseRecorderAddr(raw string) string {
 	host, portStr, err := net.SplitHostPort(raw)
 	if err != nil {
@@ -433,12 +433,12 @@ func chooseRecorderAddr(raw string) string {
 	return raw
 }
 
-// startRecordingProxy 运行录制代理并在异常退出后按退避重试。Start 在绑定失败时
-// 立即返回错误，成功时阻塞直到关闭；因此重试循环只在出错时继续，重试前必须
-// 确认端口已释放（旧 socket TIME_WAIT/残留进程）。
+// startRecordingProxy는 녹화 프록시를 실행하며 비정상 종료 후 백오프로 재시도합니다. Start는 바인딩 실패 시
+// 즉시 오류를 반환하고, 성공 시에는 닫힐 때까지 블록합니다; 따라서 재시도 루프는 오류가 났을 때만 계속되며, 재시도 전에 반드시
+// 포트가 해제되었는지 확인(이전 socket TIME_WAIT/잔여 프로세스).
 //
-// Start 成功时会一直阻塞（直到关闭），因此不能先置 ready：先按不可用处理，
-// 等它活过启动窗口再宣布 listeners 已就绪，绑定失败立即重试。
+// Start가 성공하면 (종료될 때까지) 계속 블로킹되므로 먼저 ready로 설정할 수 없습니다: 먼저 사용 불가로 처리하고,
+// 시작 윈도우를 넘겨 살아남은 뒤에야 listeners 준비 완료를 선언하고, 바인딩 실패 시 즉시 재시도.
 func (m *Manager) startRecordingProxy(tr *traffic.Traffic) {
 	go func() {
 		delay := 5 * time.Second
@@ -455,7 +455,7 @@ func (m *Manager) startRecordingProxy(tr *traffic.Traffic) {
 			select {
 			case err = <-errCh:
 			case <-time.After(300 * time.Millisecond):
-				// 活过了启动窗口：监听已就绪。
+				// 시작 윈도우를 넘겼습니다: 리스닝이 준비되었습니다.
 				m.recorderDown.Store(false)
 				m.recorderErr.Store("")
 				delay = 5 * time.Second
@@ -463,7 +463,7 @@ func (m *Manager) startRecordingProxy(tr *traffic.Traffic) {
 				err = <-errCh
 			}
 			if err == nil {
-				return // 正常关闭
+				return // 정상 종료
 			}
 			m.recorderDown.Store(true)
 			m.recorderErr.Store(err.Error())
@@ -483,8 +483,8 @@ func (m *Manager) startRecordingProxy(tr *traffic.Traffic) {
 // Settings keys the UI toggles at runtime.
 const (
 	settingTrafficCapture = "traffic_capture"
-	// 三段式流量留存：off=不抓；evidence=抓取但只长期保留证据相关（短窗口 + pin）；
-	// full=按正常保留期全量保存。存量只有 bool：true→full，false→off。
+	// 3단계 트래픽 보존: off=캡처 안 함; evidence=캡처하되 증거 관련만 장기 보존(짧은 윈도 + pin);
+	// full=정상 보존 기간에 따라 전체 저장. 기존 값은 bool뿐: true→full, false→off.
 	settingTrafficMode         = "traffic_mode"
 	settingAgentTrafficBinding = "agent_traffic_binding"
 	settingWebSearchOn         = "web_search_enabled"
@@ -496,51 +496,51 @@ const (
 	// (http/https/socks5). Empty = direct. Distinct from web_search_proxy (which
 	// only routes the search backend) and the per-profile LLM proxy.
 	settingGlobalProxy = "global_proxy"
-	// settingEgressStrict 是「严格出口」开关（公开版默认关，UI 可开）：
-	// 池已配置但全部熔断/不可用时，不回退直连，而让目标请求失败——配置了代理
-	// 就不允许真实 IP 漏出去。
+	// settingEgressStrict는 「엄격 송신(egress)」 스위치입니다(공개판 기본 꺼짐, UI에서 켤 수 있음):
+	// 풀이 구성되었지만 모두 서킷 브레이커/사용 불가이면 직접 연결로 폴백하지 않고 대상 요청을 실패시킵니다 — 프록시가 구성된 경우
+	// 실제 IP가 유출되어서는 안 됩니다.
 	settingEgressStrict = "egress_strict_proxy"
-	// settingEgressDirectFallback 是严格出口下的「直连但仍录制」兜底（默认关）。
+	// settingEgressDirectFallback은 엄격한 이그레스에서의 「직접 연결하되 계속 기록」 폴백입니다(기본 꺼짐).
 	settingEgressDirectFallback = "traffic_direct_record_fallback"
-	// settingInstallProxy 是「装东西」用的出网代理(http/https/socks5,空=直连)。
-	// 只作用于宿主工具安装时的 apt / curl / GitHub 下载,与 agent 的目标流量代理
-	// (settingGlobalProxy)、搜索代理、LLM 代理完全独立——国内环境常常需要一个
-	// 能出网的代理才能装上 nuclei 这类走 GitHub Release 的工具。
+	// settingInstallProxy는 '무언가 설치'에 쓰는 외부 연결 프록시입니다(http/https/socks5, 비어 있음=직접 연결).
+	// 호스트 도구 설치 시의 apt / curl / GitHub 다운로드에만 적용되며, agent의 대상 트래픽 프록시와는
+	// (settingGlobalProxy), 검색 프록시, LLM 프록시와 완전히 독립적입니다——중국 내 환경에서는 흔히 하나가 필요합니다
+	// 네트워크에 나갈 수 있는 프록시만 nuclei 같은 GitHub Release를 통해 배포되는 도구를 설치할 수 있습니다.
 	settingInstallProxy = "install_proxy"
-	// 漏洞情报库（vulnintel）同步开关，默认开——同步自带限速、延迟启动与每轮上限，
-	// agent 的 search_vulns/get_vuln 读它；关闭只是停同步，已入库数据仍可查。
+	// 취약점 인텔리전스 DB(vulnintel) 동기화 스위치, 기본 켜짐——동기화에 속도 제한, 지연 시작 및 라운드당 상한이 내장됨,
+	// agent의 search_vulns/get_vuln이 이를 읽습니다; 비활성화는 동기화만 중지하며 이미 DB에 저장된 데이터는 계속 조회할 수 있습니다.
 	settingVulnIntelOn = "vulnintel_enabled"
-	// NVD API key（可选）：匿名 5 req/30s，配 key 50 req/30s，首次回填快 ~10 倍。
+	// NVD API key(선택): 익명 5 req/30s, key 설정 시 50 req/30s, 최초 백필이 ~10배 빠름.
 	settingNvdApiKey         = "nvd_api_key"
 	settingWorkers           = "workers"
 	settingLLMRecord         = "llm_record"
 	settingLLMRecordBodyMode = "llm_record_body_mode"
-	// 冷节点压缩的输出预算与墙钟上限。默认 0 = 用代码里的默认值
-	// (32768 token / 20 分钟)。这两个值存在的原因见 agent.Compactor.outTokens:
-	// 思考型模型(强制 adaptive thinking)的思考长度随 max_tokens 预算线性膨胀,
-	// 预算给小了模型会一直想、正文一个字都吐不出来。
+	// 콜드 노드 압축의 출력 예산과 월클록 상한. 기본값 0 = 코드의 기본값 사용
+	// (32768 token / 20분). 이 두 값이 존재하는 이유는 agent.Compactor.outTokens: 참조.
+	// 사고형 모델(adaptive thinking 강제)의 사고 길이는 max_tokens 예산에 따라 선형으로 증가하며,
+	// 예산을 너무 작게 주면 모델이 계속 생각만 하고 본문은 한 글자도 내놓지 못한다.
 	settingCompactionTokens  = "compaction_max_tokens"
 	settingCompactionTimeout = "compaction_timeout_seconds"
-	// 单次压缩请求的成员节点数上限。0 = 用代码默认值。
-	// 思考型模型能否收尾取决于**单次输入规模**而非预算大小(实测 3 节点正常、
-	// 26 节点把 32768 预算烧光也不出正文),所以超大连通块必须切分。
+	// 단일 압축 요청의 멤버 노드 수 상한. 0 = 코드 기본값 사용.
+	// 사고형 모델이 마무리할 수 있는지는 **단일 입력 규모**에 달려 있지 예산 크기가 아니다(실측 3 노드 정상,
+	// 26 노드가 32768 예산을 모두 소진해도 본문이 나오지 않음), 그래서 초대형 연결 블록은 반드시 분할해야 함.
 	settingCompactionMaxMembers = "compaction_max_members"
-	// 冷节点压缩器钉住的 LLM 配置 id（B10）。空/0 = 跟随任务链上的 planner 配置；
-	// >0 = 压缩器的一次性 Complete 调用永远跑在这个 profile 上（绑定语义：不参与
-	// 任务链轮转）。让用户能把长会话留给贵模型、把机械压缩留给便宜模型。
+	// 콜드 노드 압축기가 고정한 LLM 구성 id(B10). 비어 있음/0 = 작업 체인의 planner 구성을 따름;
+	// >0 = 압축기의 일회성 Complete 호출이 항상 이 profile에서 실행됩니다(바인딩 의미: 참여하지 않음
+	// 작업 체인 순환). 사용자가 긴 세션은 비싼 모델에 맡기고 기계적 압축은 저렴한 모델에 맡길 수 있게 합니다.
 	settingCompactorProfileID = "compactor_profile_id"
-	// LLM 轮询(故障转移)。默认关闭——开启后走「全局激活配置」的 agent 在当前配置
-	// 不可用(余额不足/key 失效/限流/服务异常)时自动切到下一个配置。
-	// settingLLMPoolBindFallback 仅在轮询开启时有意义:默认关闭,即 agent/任务显式
-	// 绑定了某个配置就只用它、失败即失败;开启后绑定的配置失败也会回落到轮询链。
+	// LLM 폴링(장애 조치). 기본 꺼짐——켜면 「전역 활성화 설정」을 따르는 agent가 현재 설정에서
+	// 사용 불가(잔액 부족/key 무효/요청 제한/서비스 이상) 시 자동으로 다음 구성으로 전환합니다.
+	// settingLLMPoolBindFallback는 폴링이 켜져 있을 때만 의미가 있습니다: 기본은 꺼짐, 즉 agent/작업이 명시적으로
+	// 특정 구성에 바인딩되면 그것만 사용하고, 실패하면 실패; 켜면 바인딩된 구성이 실패해도 폴링 체인으로 폴백.
 	settingLLMPoolOn           = "llm_pool_enabled"
 	settingLLMPoolBindFallback = "llm_pool_bind_fallback"
-	// 任务并发上限:开关 + 上限数。默认关闭;开启后默认上限 5(见 defaultConcurrencyLimit)。
+	// 작업 동시성 상한: 토글 + 상한 수. 기본값은 꺼짐; 켜면 기본 상한 5(defaultConcurrencyLimit 참고).
 	settingConcurrencyOn    = "task_concurrency_enabled"
 	settingConcurrencyLimit = "task_concurrency_limit"
-	// 实验功能:noa 模型驱动上下文压缩(norma v0.4.0)。默认关闭——开启后平台接入的四类
-	// agent(planner/worker/主 agent/对话)由 noa 接管上下文压缩,取代内置 compaction。
-	// 每 run 读一次,切换只影响之后启动的 run。
+	// 실험 기능: noa 모델 기반 컨텍스트 압축(norma v0.4.0). 기본값은 꺼짐——켜면 플랫폼에 연결된 네 가지 유형
+	// agent(planner/worker/메인 agent/대화)의 컨텍스트 압축은 noa가 인계받아 내장 compaction을 대체합니다.
+	// 매 run마다 한 번씩 읽고, 전환은 이후에 시작되는 run에만 영향을 줍니다.
 	settingNoaCompaction = "noa_compaction"
 	// defaultWebSearchBackend is used when web search is on but no backend was picked.
 	defaultWebSearchBackend = "ddgs"
@@ -584,9 +584,9 @@ func (m *Manager) SetConcurrency(enabled bool, limit int) error {
 // Workers returns the configured concurrent work-agent count (default 3). Read
 // per-task at engine.Run, so a change applies to tasks started afterwards.
 //
-// 资源自适应只填「显式未配置」这一档：数据库里有 workers（老库/用户手动设过）
-// 就永远以它为准；只有从未配置且用户显式开启了自动调优时，才用计划推导值。
-// 因此升级到带资源自适应的版本不会悄悄改掉任何存量部署的并发数。
+// 리소스 자동 적응은 '명시적으로 미설정' 단계만 채웁니다: 데이터베이스에 workers가 있으면(구 DB/사용자가 수동 설정)
+// 그러면 항상 그것을 기준으로 삼습니다; 설정된 적이 없고 사용자가 자동 튜닝을 명시적으로 켠 경우에만 계획에서 도출된 값을 사용합니다.
+// 따라서 리소스 적응형 버전으로 업그레이드해도 기존 배포의 동시성 수가 조용히 바뀌지 않는다.
 func (m *Manager) Workers() int {
 	v, ok, err := m.pg.GetSetting(settingWorkers)
 	if err != nil {
@@ -595,8 +595,8 @@ func (m *Manager) Workers() int {
 	if ok {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil || n <= 0 {
-			// 显式配置损坏时退回默认值，而不是改吃自动计划——配置坏了不应该
-			// 变成“自动”，否则用户更难发现输入错了。
+			// 명시적 설정이 손상되면 자동 계획으로 전환하지 않고 기본값으로 되돌립니다—설정이 깨졌다고 해서 그래서는 안 됩니다
+			// “자동”으로 전환해야 하며, 그렇지 않으면 사용자가 입력 오류를 더 발견하기 어렵습니다.
 			return defaultWorkers
 		}
 		return n
@@ -617,7 +617,7 @@ func (m *Manager) SetWorkers(n int) error {
 	return m.pg.SetSetting(settingWorkers, strconv.Itoa(n))
 }
 
-// CompactionTokens 返回冷节点压缩的输出预算。0/未配 = 用 agent 包的默认值。
+// CompactionTokens는 콜드 노드 압축의 출력 예산을 반환합니다. 0/미설정 = agent 패키지의 기본값 사용.
 func (m *Manager) CompactionTokens() int {
 	if m == nil || m.pg == nil {
 		return 0
@@ -633,7 +633,7 @@ func (m *Manager) CompactionTokens() int {
 	return n
 }
 
-// SetCompactionTokens 持久化压缩的输出预算。n<=0 表示恢复默认(清空设置)。
+// SetCompactionTokens는 압축 출력 예산을 영구 저장. n<=0은 기본값으로 복원(설정 비움)을 의미.
 func (m *Manager) SetCompactionTokens(n int) error {
 	if m == nil || m.pg == nil {
 		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
@@ -644,7 +644,7 @@ func (m *Manager) SetCompactionTokens(n int) error {
 	return m.pg.SetSetting(settingCompactionTokens, strconv.Itoa(n))
 }
 
-// CompactionTimeout 返回单次后台压缩的墙钟上限(秒)。0/未配 = 用 agent 包的默认值。
+// CompactionTimeout은 백그라운드 압축 1회의 벽시계 상한(초)을 반환합니다. 0/미설정 = agent 패키지 기본값 사용.
 func (m *Manager) CompactionTimeout() int {
 	if m == nil || m.pg == nil {
 		return 0
@@ -660,7 +660,7 @@ func (m *Manager) CompactionTimeout() int {
 	return n
 }
 
-// SetCompactionTimeout 持久化压缩的墙钟上限(秒)。n<=0 表示恢复默认(清空设置)。
+// SetCompactionTimeout은 압축의 월클록 상한(초)을 영구 저장합니다. n<=0이면 기본값으로 복원합니다(설정을 비움).
 func (m *Manager) SetCompactionTimeout(secs int) error {
 	if m == nil || m.pg == nil {
 		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
@@ -671,7 +671,7 @@ func (m *Manager) SetCompactionTimeout(secs int) error {
 	return m.pg.SetSetting(settingCompactionTimeout, strconv.Itoa(secs))
 }
 
-// CompactionMaxMembers 返回单次压缩请求的成员节点数上限。0/未配 = 用默认值。
+// CompactionMaxMembers는 단일 컴팩션 요청의 멤버 노드 수 상한을 반환합니다. 0/미설정 = 기본값 사용.
 func (m *Manager) CompactionMaxMembers() int {
 	if m == nil || m.pg == nil {
 		return 0
@@ -687,7 +687,7 @@ func (m *Manager) CompactionMaxMembers() int {
 	return n
 }
 
-// SetCompactionMaxMembers 持久化单次压缩请求的成员节点数上限。n<=0 = 恢复默认。
+// SetCompactionMaxMembers는 단일 압축 요청의 멤버 노드 수 상한을 영구 저장합니다. n<=0 = 기본값 복원.
 func (m *Manager) SetCompactionMaxMembers(n int) error {
 	if m == nil || m.pg == nil {
 		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
@@ -698,8 +698,8 @@ func (m *Manager) SetCompactionMaxMembers(n int) error {
 	return m.pg.SetSetting(settingCompactionMaxMembers, strconv.Itoa(n))
 }
 
-// CompactorProfileID 返回压缩器钉住的 LLM profile id（B10）。0/未设置 = 跟随任务链上
-// 的 planner 配置（历史行为）。
+// CompactorProfileID는 압축기가 고정한 LLM profile id를 반환(B10). 0/미설정 = 작업 체인을 따름
+// 의 planner 구성(과거 동작).
 func (m *Manager) CompactorProfileID() int64 {
 	if m == nil || m.pg == nil {
 		return 0
@@ -715,8 +715,8 @@ func (m *Manager) CompactorProfileID() int64 {
 	return n
 }
 
-// SetCompactorProfileID 持久化压缩器钉住的 profile id。id<=0 = 恢复跟随 planner（清空设置）。
-// 调用方负责由此触发的 agent 重建（putSettings 走 invalidateTaskAgents）。
+// SetCompactorProfileID는 컴팩터가 고정한 profile id를 영속화합니다. id<=0 = planner를 다시 따르도록 복원(설정 비우기).
+// 호출자는 이로 인해 트리거되는 agent 재구성을 담당합니다(putSettings는 invalidateTaskAgents를 사용).
 func (m *Manager) SetCompactorProfileID(id int64) error {
 	if m == nil || m.pg == nil {
 		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
@@ -770,14 +770,14 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err := pg.EnsureLLMUsageTable(); err != nil {
 		log.Printf("[llmusage] create table: %v", err)
 	}
-	// LLM 额度卡片（v0.11 移植）：IF NOT EXISTS 幂等建表；失败只告警不阻塞启动。
+	// LLM 할당량 카드(v0.11 이식): IF NOT EXISTS로 멱등 테이블 생성; 실패 시 경고만 하고 시작을 차단하지 않음.
 	ensureLLMQuotaSchema(pg)
 	mihomoMgr := mihomo.New(dir)
 	m := &Manager{dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg), mihomo: mihomoMgr}
 	m.lifeCtx, m.lifeCancel = context.WithCancel(context.Background())
 	if proxyAddr != "" {
-		// 录制端口被占时向后顺延（升级瞬间旧进程未退出、本机已有代理占 8788 等），
-		// 不让录制直接失败后工具仍指向空代理。
+		// 녹화 포트가 사용 중이면 다음 포트로 넘깁니다(업그레이드 순간 이전 프로세스가 아직 종료되지 않았거나, 로컬에 이미 프록시가 8788을 점유한 경우 등).
+		// 녹화가 바로 실패한 뒤에도 도구가 빈 프록시를 가리키지 않게 한다.
 		proxyAddr = chooseRecorderAddr(proxyAddr)
 		tr, err := traffic.Open(filepath.Join(dir, "traffic"), proxyAddr)
 		if err != nil {
@@ -806,11 +806,11 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			m.startRecordingProxy(tr)
 		}
 	}
-	// 透明代理转发（出站身份隐藏核心，config.json egress.transparent）：
-	// 本地 SOCKS5 承接工具代理流量，Linux 下 iptables REDIRECT 把裸 socket
-	// （nmap 半连接）与 DNS 查询也强截进代理链。与流量捕获并存：捕获管 HTTP
-	// 类流量的录制，透明代理管裸 socket/DNS 的出口强制。启动失败 fail-closed
-	// （m.transparent 保留非 Running 句柄，ProxyAddr 返回哨兵让请求失败）。
+	// 투명 프록시 전달(아웃바운드 신원 숨김 핵심, config.json egress.transparent):
+	// 로컬 SOCKS5가 도구 프록시 트래픽을 받아 처리하고, Linux에서는 iptables REDIRECT가 원시 socket을
+	// (nmap 반연결)과 DNS 쿼리도 프록시 체인에 강제로 태움. 트래픽 캡처와 공존: 캡처는 HTTP 담당
+	// 트래픽 유사 기록, 투명 프록시는 원시 socket/DNS의 출구 강제를 관리합니다. 시작 실패 fail-closed
+	// (m.transparent는 Running이 아닌 핸들을 유지하고, ProxyAddr는 센티널을 반환해 요청을 실패시킵니다).
 	tc := config.Load().Egress.Transparent
 	if tc.Enabled {
 		ec := egress.TransparentConfig{
@@ -825,8 +825,8 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			ExcludeCIDRs:  tc.ExcludeCIDRs,
 		}
 		if strings.EqualFold(strings.TrimSpace(ec.Upstream), "mihomo") {
-			// upstream=mihomo：动态取当前 mihomo mixed-port（重启内核换端口也跟随，
-			// 但仅启动时解析一次；mihomo 未运行则保持 fail-closed）。
+			// upstream=mihomo: 현재 mihomo mixed-port를 동적으로 가져옴(커널 재시작으로 포트가 바뀌어도 따라감,
+			// 단 시작 시 한 번만 파싱; mihomo가 실행 중이 아니면 fail-closed 유지).
 			st := mihomoMgr.Status()
 			if !st.Running || st.Port <= 0 {
 				log.Printf("[egress] 투명 프록시 upstream=mihomo이지만 mihomo가 실행 중이 아닙니다: 먼저 Clash 커널을 시작하거나 외부 socks5로 전환하세요; 투명 프록시는 fail-closed입니다(대상 요청 실패, 직접 연결하지 않음)")
@@ -842,8 +842,8 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	// Asset auto-completion engine (§5): HTTP probes routed through the recording
 	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
-	// 三段式流量模式。存量只有 traffic_capture bool：false→off，true→full
-	// （保持旧版本语义，不改变公开版默认关闭的安全边界）。
+	// 3단계 트래픽 모드. 기존 설정에는 traffic_capture bool만 존재: false→off, true→full
+	// (이전 버전 의미를 유지하고, 공개 버전에서 기본적으로 꺼져 있는 보안 경계를 바꾸지 않음).
 	mode := ""
 	if v, ok, _ := pg.GetSetting(settingTrafficMode); ok && strings.TrimSpace(v) != "" {
 		mode = strings.ToLower(strings.TrimSpace(v))
@@ -861,7 +861,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	_ = pg.SetBool(settingTrafficCapture, mode != "off")
 	m.trafficMode = mode
 	m.trafficOn = mode != "off"
-	// LLM 录制开关（默认关）。录制器每次调用时读取此标志。
+	// LLM 기록 스위치(기본 꺼짐). 기록기는 호출할 때마다 이 플래그를 읽습니다.
 	m.llmRecOn = pg.GetBool(settingLLMRecord, false)
 	m.llmRecBodyMode = "errors"
 	if v, ok, _ := pg.GetSetting(settingLLMRecordBodyMode); ok {
@@ -896,12 +896,12 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		if err := m.traffic.SetUpstreamProxy(m.globalProxy); err != nil {
 			log.Printf("[proxy] 전역 프록시 %q이(가) 유효하지 않아 무시됨: %v", m.globalProxy, err)
 		}
-		// 严格出口（默认关；UI 开关）。池全熔断时 fail-closed，禁止真实 IP 直连。
+		// 엄격 출구(기본 꺼짐; UI 스위치). 풀 전체가 서킷 브레이커일 때 fail-closed, 실제 IP 직접 연결 금지.
 		strict := pg.GetBool(settingEgressStrict, false)
 		m.traffic.SetStrictEgress(strict)
 		m.traffic.SetDirectRecordFallback(pg.GetBool(settingEgressDirectFallback, false))
-		// 代理池恢复(upstream 钩子是"池优先",池非空时覆盖上面的单代理)。
-		// 放 manager 的字段恢复段之后,与 capture 状态无关(池只影响出口选择)。
+		// 프록시 풀 복구(upstream 훅은 "풀 우선", 풀이 비어 있지 않으면 위의 단일 프록시를 덮어씁니다).
+		// manager의 필드 복구 블록 뒤에 위치하며, capture 상태와 무관합니다(풀은 출구 선택에만 영향을 줍니다).
 		if pool := loadProxyPoolState(pg); pool != nil {
 			entries := pool.Entries
 			if !pg.GetBool(settingProxyAllowSocks5, true) {
@@ -915,43 +915,43 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 				entries = kept
 			}
 			if !pool.Enabled {
-				entries = nil // 总开关关闭：与「池为空」同义
+				entries = nil // 전체 스위치 꺼짐: 「풀이 비어 있음」과 같은 의미
 			}
 			if err := m.traffic.SetProxyPool(entries, pool.Strategy); err != nil {
 				log.Printf("[proxypool] 풀 복구 실패: %v", err)
 			} else if len(entries) > 0 {
 				log.Printf("[proxypool] %d개의 업스트림 프록시 복구됨(정책 %s, 풀이 전역 프록시보다 우선)", len(entries), pool.Strategy)
-				m.restoreProxyBreaks() // 重启后保留「已知不通」，避免死代理复活
+				m.restoreProxyBreaks() // 재시작 후 「알려진 불통」을 유지하여 죽은 프록시가 되살아나지 않도록 합니다
 			}
 		}
-		// 池为空或全部熔断时，后台探测本机 Clash 混合端口（不阻塞启动）。
+		// 풀이 비어 있거나 모두 서킷 브레이커 상태이면 백그라운드에서 로컬 Clash 혼합 포트를 탐지합니다(시작을 막지 않음).
 		go autoDetectLocalProxyForManager(context.Background(), m)
 	}
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
 	// restart with capture already on keeps Playwright routed through the proxy.
 	m.syncBrowserMCPProxy()
-	// 漏洞情报库：store 全局共享（agent 的 search_vulns/get_vuln 经包级注入读取）。
-	// 同步走独立 goroutine：延迟 90s 起跑避开启动风暴，默认每 6h 一轮；关闭开关只
-	// 停同步，已入库数据仍可查。
+	// 취약점 정보 라이브러리: store는 전역 공유(agent의 search_vulns/get_vuln은 패키지 수준 주입을 통해 읽음).
+	// 동기화는 별도 goroutine으로 실행됩니다: 90s 지연 후 시작하여 시작 폭주를 피하고, 기본적으로 6h마다 한 라운드; 스위치를 끄면 단지
+	// 동기화를 중지해도 이미 저장된 데이터는 계속 조회할 수 있습니다.
 	m.vulnintel = vulnintel.New(m.pg)
 	m.nucleiDir = vulnintel.TemplatesDir(m.dir)
 	agent.SetVulnIntelStore(m.vulnintel)
 	agent.SetNucleiTemplatesDir(m.nucleiDir)
 	if pg.GetBool(settingVulnIntelOn, true) && !vulnSyncDisabled {
 		go m.runVulnIntelSync()
-		// 近期高危快通道：独立 goroutine + 独立锁，不被主同步的 30 分钟一轮拖住。
+		// 최근 고위험 고속 채널: 독립 goroutine + 독립 락으로, 메인 동기화의 30분 주기 라운드에 발목 잡히지 않습니다.
 		go m.runVulnIntelFastLane()
 	} else {
 		log.Printf("[vulnintel] 동기화가 꺼져 있습니다(settings.%s=false). agent 도구는 비활성으로 반환됩니다", settingVulnIntelOn)
 	}
-	// 代理池主动健康检查：定时探测已启用上游，不通的立刻熔断。
-	// 间隔为 0 时关闭（设置项 proxypool_health_minutes）。
+	// 프록시 풀 능동 헬스 체크: 활성화된 업스트림을 주기적으로 프로브하고, 연결 불가 시 즉시 서킷 브레이크.
+	// 간격이 0이면 끔(설정 항목 proxypool_health_minutes).
 	m.StartProxyPoolHealthCheck()
-	// 带外回调检测（OAST）：config oast.enabled=false（默认）时跳过。开启后只绑
-	// loopback（listen_addr 默认 127.0.0.1:16515），目标经操作员自建的隧道/端口
-	// 转发回连（external_base 配置公网入口）。启动失败只告警不阻塞主服务：
-	// agent 的 oast_token/oast_poll 调用时会返回未启用。
+	// 대역 외 콜백 탐지(OAST): config oast.enabled=false(기본값)이면 건너뜁니다. 활성화하면 ...만 바인딩
+	// loopback(listen_addr 기본값 127.0.0.1:16515), 대상은 운영자가 직접 구축한 터널/포트를 통해
+	// 콜백 전달(external_base로 공인 진입점 구성). 시작 실패는 경고만 하고 주 서비스를 차단하지 않습니다:
+	// agent의 oast_token/oast_poll을 호출하면 비활성화 상태가 반환됩니다.
 	if cfg := config.Load().OAST; cfg.Enabled {
 		addr := strings.TrimSpace(cfg.ListenAddr)
 		if addr == "" {
@@ -966,7 +966,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			log.Printf("[oast] 시작 실패(agent의 oast_token/oast_poll이 미활성으로 보고됨): %v", err)
 		} else {
 			m.oast = o
-			o.SetCallbackHook(m.oastFindingDraft) // 回调命中 → 自动生成发现草稿
+			o.SetCallbackHook(m.oastFindingDraft) // 콜백 적중 → 발견 초안 자동 생성
 			ext := o.ExternalBase()
 			if ext == "" {
 				ext = "미설정(loopback만 접근 가능, 동일 머신에서 검증)"
@@ -1035,7 +1035,7 @@ func (m *Manager) SetTrafficMode(mode string) error {
 }
 
 // LLMRecordEnabled reports whether LLM request/response recording is on
-// (默认关；settings.llm_record). The recorder consults this per call, so the
+// (기본값 꺼짐; settings.llm_record). 레코더는 호출마다 이를 참조하므로, 그
 // toggle takes effect immediately without rebuilding agents.
 func (m *Manager) LLMRecordEnabled() bool {
 	m.mu.RLock()
@@ -1082,7 +1082,7 @@ func (m *Manager) SetLLMRecordBodyMode(mode string) error {
 }
 
 // NoaCompactionEnabled reports whether the experimental noa context-compression
-// mechanism is on (默认关；settings.noa_compaction). Read per agent run via the
+// mechanism is on (기본값 꺼짐; settings.noa_compaction). Read per agent run via the
 // injected resolver, so a toggle takes effect on the next run without rebuild.
 func (m *Manager) NoaCompactionEnabled() bool {
 	return m.pg.GetBool(settingNoaCompaction, false)
@@ -1094,7 +1094,7 @@ func (m *Manager) SetNoaCompaction(on bool) error {
 	return m.pg.SetBool(settingNoaCompaction, on)
 }
 
-// LLMPoolEnabled reports whether LLM failover ("轮询") is on (默认关；
+// LLMPoolEnabled는 LLM failover("폴링")가 켜져 있는지 보고합니다(기본값 꺼짐;
 // settings.llm_pool_enabled). Read when the provider chain is built (applyLLM),
 // so a change requires a rebuild — putSettings does that.
 func (m *Manager) LLMPoolEnabled() bool {
@@ -1109,8 +1109,8 @@ func (m *Manager) LLMPoolEnabled() bool {
 func (m *Manager) SetLLMPoolEnabled(on bool) error { return m.pg.SetBool(settingLLMPoolOn, on) }
 
 // LLMPoolBindFallback reports whether an agent/task that is BOUND to a specific
-// profile still falls back to the chain when that profile fails (默认关：绑定即
-// 独占，失败即失败). Only meaningful while LLMPoolEnabled.
+// profile이 실패하면 여전히 chain으로 폴백합니다(기본값 꺼짐: 바인딩 즉
+// 독점, 실패는 실패). Only meaningful while LLMPoolEnabled.
 func (m *Manager) LLMPoolBindFallback() bool {
 	if m.pg == nil {
 		return false
@@ -1160,7 +1160,7 @@ func (m *Manager) WebSearchOpts() agent.WebSearchOpts {
 // profile can actually drive server-side search — DeepSeek exposes it only on
 // the Anthropic-format endpoint — is deliberately NOT validated here: the UI
 // states the requirement and the user decides. A profile that can't serve it
-// simply fails at search time (or at the settings page's 测试 button), which is
+// simply fails at search time (or at the settings page's 테스트 button), which is
 // the same feedback every other backend gives for a bad key.
 func (m *Manager) deepSeekSearchCreds() (baseURL, apiKey, model string) {
 	p, err := m.pg.ActiveProfile()
@@ -1365,9 +1365,9 @@ func (m *Manager) Traffic() *traffic.Traffic { return m.traffic }
 // capturing, in the agent's own bash env / WebFetch when not.
 func (m *Manager) ProxyAddr() string {
 	if m.traffic != nil && m.TrafficEnabled() {
-		// 录制代理启动失败/异常退出时不能把工具指向没人监听的 ProxyAddr
-		// （所有目标请求都会 connection refused）：回退池/全局出口；严格模式
-		// 只在没有池/全局出口时失败关闭，不让真实 IP 漏出去。
+		// 녹화 프록시 시작 실패/비정상 종료 시 도구를 아무도 수신하지 않는 ProxyAddr로 지정하면 안 됩니다
+		// (모든 대상 요청이 connection refused 됨): 폴백 풀/전역 출구; 엄격 모드
+		// 풀/전역 이그레스가 없을 때만 fail-closed 처리해 실제 IP 유출을 막는다.
 		if m.recorderDown.Load() {
 			if p := m.traffic.ProxyPoolPick(""); p != "" {
 				return p
@@ -1385,24 +1385,24 @@ func (m *Manager) ProxyAddr() string {
 		}
 		return m.traffic.ProxyAddr()
 	}
-	// 透明代理转发开启（且捕获关闭）时：本地 SOCKS5 承接全部工具代理流量，
-	// Linux 下 iptables 同时强截裸 socket 与 DNS。开启但链路未就绪时
-	// fail-closed：返回哨兵让请求失败，绝不回退直连（身份隐藏优先）。
+	// 투명 프록시 전달이 켜지고 캡처가 꺼져 있을 때: 로컬 SOCKS5가 모든 도구 프록시 트래픽을 담당하며,
+	// Linux에서 iptables가 동시에 raw socket과 DNS를 강제로 가로챕니다. 활성화했지만 링크가 준비되지 않았을 때
+	// fail-closed: sentinel을 반환하여 요청을 실패시키고, 절대 직접 연결로 폴백하지 않습니다(신원 숨김 우선).
 	if t := m.transparent; t != nil {
 		if t.Running() {
 			return t.Socks5URL()
 		}
 		return strictEgressBlockProxy
 	}
-	// 捕获关闭时池仍然生效：直接从池里挑一个出口注入 Agent 的 HTTP_PROXY。
-	// 池空/全部熔断返回空串，回退全局代理或直连。
+	// 캡처 종료 시에도 풀은 여전히 유효: 풀에서 출구 하나를 골라 Agent의 HTTP_PROXY에 직접 주입합니다.
+	// 풀이 비었거나 전부 서킷 브레이커 상태이면 빈 문자열을 반환하고, 전역 프록시 또는 직접 연결로 폴백합니다.
 	if m.traffic != nil {
 		if p := m.traffic.ProxyPoolPick(""); p != "" {
 			return p
 		}
 		if m.traffic.StrictEgress() && m.traffic.ProxyPoolConfigured() {
-			// 池已配置但全部熔断：有全局代理就走全局代理（仍是代理），
-			// 没有就返回哨兵地址让请求失败——绝不回退直连。
+			// 풀이 구성됐지만 전부 서킷 브레이커가 열렸다면: 전역 프록시가 있을 경우 전역 프록시를 사용합니다(여전히 프록시),
+			// 없으면 센티널 주소를 반환해 요청 실패—절대 직접 연결로 폴백하지 않음.
 			m.mu.RLock()
 			g := m.globalProxy
 			m.mu.RUnlock()
@@ -1450,8 +1450,8 @@ func proxyDisplayAddr(raw string) string {
 	return maskProxyURL(raw)
 }
 
-// strictEgressBlockProxy 是严格出口的哨兵地址（连接必然失败）：宁可请求失败，
-// 也不让目标流量从真实 IP 直连出去。语义同 traffic.strictBlockProxy。
+// strictEgressBlockProxy는 엄격한 이그레스의 센티널 주소(연결이 반드시 실패함)입니다: 차라리 요청이 실패하더라도,
+// 대상 트래픽이 실제 IP에서 직접 나가지 않도록 합니다. 의미는 traffic.strictBlockProxy와 같습니다.
 const strictEgressBlockProxy = "http://127.0.0.1:1"
 
 // ProxyCACert returns the CA cert path agents must trust to verify HTTPS through
@@ -1473,19 +1473,19 @@ func (m *Manager) ProxyCACert() string {
 // off in the UI takes effect without a restart. No shutdown channel: the
 // process exit reaps it, same as the traffic proxy goroutine.
 func (m *Manager) runVulnIntelSync() {
-	time.Sleep(90 * time.Second) // 避开启动风暴（LLM 链接、traffic proxy 起动期）
+	time.Sleep(90 * time.Second) // 시작 폭풍 회피(LLM 링크, traffic proxy 시작 기간)
 	for {
 		if !m.pg.GetBool(settingVulnIntelOn, true) {
 			log.Printf("[vulnintel] 동기화가 비활성화되어 대기 상태로 전환합니다 (nuclei 템플릿 트리는 계속 새로고침)")
-			// 模板树与情报同步解耦：scan_with_nuclei 是独立功能，开关关掉也不该让它烂在原地。
-			// 仍拿同一把锁，避免与页面「立即同步」并发跑 git。
+			// 템플릿 트리와 인텔리전스 동기화를 분리: scan_with_nuclei는 독립 기능이므로 스위치를 꺼도 방치되어서는 안 됩니다.
+			// 여전히 같은 락을 잡아, 페이지의 '즉시 동기화'와 git이 동시에 실행되지 않게 합니다.
 			if m.vulnSyncMu.TryLock() {
 				m.refreshNucleiTemplates(m.vulnIntelProxy())
 				m.vulnSyncMu.Unlock()
 			}
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
-			// TryLock 保证与页面「立即同步」不并发：同一时刻只允许一轮。
+			// TryLock은 페이지 「즉시 동기화」와 동시에 실행되지 않도록 보장합니다: 한 번에 한 라운드만 허용합니다.
 			if err := m.runVulnIntelPass(ctx); err != nil {
 				log.Printf("[vulnintel] 이번 회차 건너뜀: %v", err)
 			}
@@ -1502,11 +1502,11 @@ func (m *Manager) GlobalProxy() string {
 	return m.globalProxy
 }
 
-// maintenanceProxy resolves the egress proxy for MAINTENANCE traffic (CVE/KEV 同步、
-// nuclei 模板树、拉更新、装宿主工具): 装机代理 → 全局代理 → 搜索代理 → 直连。
-// 语义上装机代理最贴切(它本来就是为连 GitHub 拉东西配的),老部署没配过它时按原样
-// 回落到全局代理,行为不变。与 Server.maintenanceProxy 是同一套回退链——那里住的是
-// HTTP 侧的调用方,这里住的是后台同步协程。
+// maintenanceProxy는 MAINTENANCE 트래픽의 이그레스 프록시를 확인합니다(CVE/KEV 동기화,
+// nuclei 템플릿 트리, 업데이트 가져오기, 호스트 도구 설치): 설치 프록시 → 전역 프록시 → 검색 프록시 → 직접 연결.
+// 의미상 설치 에이전트가 가장 적절하다(원래 GitHub에 연결해 무언가를 당겨오도록 구성된 것이다), 오래된 배포에서 이를 구성한 적이 없으면 원래대로
+// 전역 프록시로 폴백하며 동작은 동일합니다. Server.maintenanceProxy와 같은 폴백 체인입니다—거기에 있는 것은
+// HTTP 측 호출자, 여기에는 백그라운드 동기화 코루틴이 있습니다.
 func (m *Manager) maintenanceProxy() string {
 	if m == nil || m.pg == nil {
 		return ""
@@ -1514,8 +1514,8 @@ func (m *Manager) maintenanceProxy() string {
 	if v, _, _ := m.pg.GetSetting(settingInstallProxy); strings.TrimSpace(v) != "" {
 		return strings.TrimSpace(v)
 	}
-	// 环境变量兜底：Docker 形态没有 config.json，install.sh 只能通过 compose
-	// 传进来；这里让它与数据库 setting 同等生效（数据库优先，可被页面改写）。
+	// 환경 변수 폴백: Docker 형태에는 config.json이 없어 install.sh는 compose를 통해서만 가능하다
+	// 전달됩니다. 여기서는 데이터베이스 setting과 동일하게 적용되게 합니다(데이터베이스 우선, 페이지에서 재정의 가능).
 	if v := strings.TrimSpace(os.Getenv("POJUN_INSTALL_PROXY")); v != "" {
 		return v
 	}
@@ -1559,7 +1559,7 @@ func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.lifeCancel != nil {
-		m.lifeCancel() // 停掉录制代理重试循环等后台协程
+		m.lifeCancel() // 녹화 프록시 재시도 루프 등 백그라운드 코루틴을 중지합니다
 	}
 	if m.mihomo != nil {
 		_ = m.mihomo.Stop()
@@ -1646,7 +1646,7 @@ func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task
 }
 
 // CreateTask creates a task + its exploration and makes it active.
-// timeoutSeconds is the task-level wall-clock budget (0 = 不限时).
+// timeoutSeconds is the task-level wall-clock budget (0 = 시간 제한 없음).
 func (m *Manager) CreateTask(description, goal string, llmProfileID *int64, timeoutSeconds, planHeartbeatSeconds int) (*Task, error) {
 	var ids []int64
 	if llmProfileID != nil {
@@ -1815,7 +1815,7 @@ func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, e
 
 // ReplaceTaskLLMProfiles resets a task's ordered provider chain and mirrors the
 // committed state onto the live task handle. Terminal tasks are editable too —
-// their 主 Agent 对话 keeps running on the chain after the task finishes.
+// 해당 메인 Agent 대화는 작업이 끝난 후에도 체인에서 계속 실행됩니다.
 func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activeProfileID int64) (int64, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
@@ -1833,10 +1833,10 @@ func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activePr
 		task.setLLMState(pt.LLMProfileID, pt.ActiveLLMProfileID, pt.LLMProfileIDs, pt.LLMChainRevision, pt.LLMFailoverState, pt.LLMFailoverReason)
 	}
 	m.mu.Unlock()
-	// 终态任务不重开额度阻塞意图:任务已经没有 worker 在跑,重开只会把它们从
-	// blocked 挪到 open——那里既没人执行,也不再满足「重跑意图」的可重跑条件,
-	// 反而变成死状态。终态任务想接着跑,走重跑意图/新增目标,那条路会把任务重新
-	// admit 回运行态。
+	// 종료 상태 작업은 쿼터 차단 의도를 다시 열지 않습니다: 작업에 더 이상 실행 중인 worker가 없고, 다시 열면 그들을 ...에서
+	// blocked를 open으로 이동——거기서는 아무도 실행하지 않고, 더 이상 「재실행 의도」의 재실행 가능 조건도 충족하지 않음,
+	// 오히려 죽은 상태가 됩니다. 종료된 작업을 이어서 실행하려면 재실행 의도/새 대상 추가 경로를 써야 하며, 그 경로가 작업을 다시
+	// admit은 실행 상태로 복귀.
 	if pgdb.IsTerminal(pt.Status) {
 		return 0, nil
 	}
@@ -1928,7 +1928,7 @@ func (m *Manager) SetTaskPeakHold(id string, hold bool) error {
 	return nil
 }
 
-// SetTaskAutopilot 持久化单任务自主推进开关，并同步运行态镜像与留痕。
+// SetTaskAutopilot는 단일 작업 자율 진행 스위치를 영속화하고, 런타임 상태 미러와 흔적을 동기화합니다.
 func (m *Manager) SetTaskAutopilot(id string, on bool) (*Task, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -2168,7 +2168,7 @@ func (m *Manager) TaskStatus(id string) string {
 }
 
 // StampTaskFirstRun stamps first_run_at + deadline_at on the first real run (idempotent
-// in DB) and mirrors deadline_at on the live handle. Returns the deadline unix (0 = 不限).
+// DB에 저장)하고 라이브 핸들의 deadline_at을 미러링합니다. deadline unix를 반환합니다(0 = 무제한).
 func (m *Manager) StampTaskFirstRun(id string) (int64, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -2340,8 +2340,8 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 		return result, nil
 	}
 
-	// 作业清理必须在 staging（rename 工作区）**之前**：目录被移走后
-	// KillJobsForTaskDir 读不到 shared/jobs，正在跑的扫描会成为无主进程。
+	// 작업 정리는 staging(작업 공간 rename) **이전**에 해야 함: 디렉터리가 옮겨진 뒤
+	// KillJobsForTaskDir가 shared/jobs를 읽지 못하면 실행 중인 스캔이 고아 프로세스가 됩니다.
 	if n := agent.KillJobsForTaskDir(filepath.Join(m.dir, "tasks", id)); n > 0 {
 		log.Printf("[delete] task %s 삭제 전 백그라운드 작업 %d개 정리", id, n)
 	}
@@ -2354,8 +2354,8 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 		result.FilesDeleted = fileStage.deleted
 	}
 
-	// cutoff 是删除请求时刻：后台 worker 只删不晚于它的流量，绝不碰删除之后
-	// 新录的数据（同一 host 可能已属于另一个新任务）。
+	// cutoff는 삭제 요청 시각입니다. 백그라운드 worker는 cutoff보다 늦지 않은 트래픽만 삭제하며, 삭제 이후의 트래픽은 절대 건드리지 않습니다.
+	// 새로 기록된 데이터(동일 host가 이미 다른 새 작업에 속해 있을 수 있다).
 	cutoff := time.Now().Unix()
 	queued := false
 	var prepare func(*sql.Tx, pgdb.TaskDeletePreparation) error
@@ -2763,8 +2763,8 @@ func (s *taskFileDeleteStage) rollback() error {
 	return errors.Join(errs...)
 }
 
-// removeAllRetry 在 Windows 上重试目录删除：杀毒/索引/句柄释放会让
-// os.RemoveAll 偶发 ENOTEMPTY，稍等即可成功；重试耗尽后仍返回原错误。
+// removeAllRetry는 Windows에서 디렉터리 삭제를 재시도합니다: 백신/인덱싱/핸들 해제로 인해
+// os.RemoveAll은 간헐적으로 ENOTEMPTY가 발생하며, 잠시 기다리면 성공합니다; 재시도가 소진된 후에도 원래 오류를 반환합니다.
 func removeAllRetry(path string, attempts int) error {
 	var err error
 	for i := 0; i < attempts; i++ {
@@ -2832,8 +2832,8 @@ func (m *Manager) List() []*Task {
 	for _, t := range m.tasks {
 		out = append(out, t)
 	}
-	// 置顶任务优先，组内按置顶时间倒序；普通任务按 id 倒序。m.tasks 是 map，
-	// 每次轮询都必须重排，id 则为同刻创建任务提供稳定且唯一的兜底顺序。
+	// 고정 작업 우선, 그룹 내 고정 시간 내림차순; 일반 작업은 id 내림차순. m.tasks는 map,
+	// 매 폴링마다 반드시 재정렬해야 하며, id는 같은 시각에 생성된 작업에 안정적이고 유일한 최후 순서를 제공합니다.
 	sort.Slice(out, func(i, j int) bool {
 		iState := out[i].lifecycleSnapshot()
 		jState := out[j].lifecycleSnapshot()
@@ -2881,9 +2881,9 @@ func (t *Task) NotifyFinding(intentID int64, summary string) {
 	t.Notify()
 }
 
-// NotifyReview (B2) 记录一个意图以 exhausted 收场且**零写回**（事实/资产/漏报全 0）——
-// 「烧了一整轮却什么都没留下」。Detail 带着该方向最近几步的实动作摘要，planner 下一轮
-// 直接拿它复盘落 fact，不用再整跑轨迹。事件同样能穿过早退的收场轮（drain 在门后）。
+// NotifyReview (B2)는 하나의 의도가 exhausted로 종료되고 **쓰기 반환 0**임을 기록합니다(사실/자산/누락 보고 모두 0) —
+// '한 라운드를 다 태웠지만 아무것도 남기지 못했다'. Detail은 해당 방향의 최근 몇 단계 실제 동작 요약을 담고, planner는 다음 라운드
+// 그대로 사용해 fact를 재검토해 기록하고, 전체 트레이스를 다시 돌릴 필요가 없습니다. 이벤트 또한 조기 종료된 마무리 라운드를 통과할 수 있습니다(drain은 문 뒤에).
 func (t *Task) NotifyReview(intentID int64, detail string) {
 	if intentID > 0 {
 		t.trigMu.Lock()
@@ -2895,8 +2895,8 @@ func (t *Task) NotifyReview(intentID int64, detail string) {
 
 // NotifyGoal records that one OR MORE goals were added in a single set_goals call —
 // by the human via the main agent — then wakes the planner, so the next round spells
-// out "人新增了 N 个目标：…" instead of the planner having to spot new open goals in
-// the overview. One call → one trigger event (set_goals 的一次批量算一条，不逐条刷屏).
+// out "사람이 N개의 목표를 추가했습니다: …" instead of the planner having to spot new open goals in
+// the overview. One call → one trigger event (set_goals의 일괄 1회는 1건으로 집계, 건별로 도배하지 않음).
 // The event survives an early-returning terminal round (drain happens after the gate),
 // so a set_goals that revives a done task still surfaces it once the task is running.
 func (t *Task) NotifyGoal(texts []string) {
@@ -2911,7 +2911,7 @@ func (t *Task) NotifyGoal(texts []string) {
 
 // NotifyHint records that one OR MORE hints were added in a single add_hint call —
 // by the human via the main agent, or by cross-task orchestration — then wakes the
-// planner, so the next round is told "人新增了 N 条战略提示：…" and looks at them
+// planner, so the next round is told "사람이 전략 힌트 N개를 추가했습니다: …" and looks at them
 // directly instead of having to spot the new hint folded into the graph overview.
 // One call → one trigger event (a batched add_hint counts as one, not one per hint).
 func (t *Task) NotifyHint(texts []string) {
@@ -2924,7 +2924,7 @@ func (t *Task) NotifyHint(texts []string) {
 	t.Notify()
 }
 
-// NotifyGoalDeleted records that the human deleted a goal (via 总览的目标管理), then
+// NotifyGoalDeleted는 사람이 목표를 삭제했음을 기록합니다(개요의 목표 관리에서), 그런 다음
 // wakes the planner so the next round spells out which goal was removed. The event
 // survives an early-returning terminal round (drain happens after the gate).
 func (t *Task) NotifyGoalDeleted(text string) {
@@ -2938,7 +2938,7 @@ func (t *Task) NotifyGoalDeleted(text string) {
 	t.Notify()
 }
 
-// NotifyGoalEdited records that the human edited a goal (via 总览的目标管理), then wakes
+// NotifyGoalEdited는 사람이 목표를 편집했음을 기록한 뒤(개요의 목표 관리를 통해) 깨웁니다
 // the planner so the next round spells out the old→new change. The event survives an
 // early-returning terminal round (drain happens after the gate).
 func (t *Task) NotifyGoalEdited(oldText, newText string) {
@@ -2952,7 +2952,7 @@ func (t *Task) NotifyGoalEdited(oldText, newText string) {
 	t.Notify()
 }
 
-// NotifyCancelled records that the human deleted intentID (reason = 删除原因), then
+// NotifyCancelled records that the human deleted intentID (reason = 삭제 이유), then
 // wakes the planner so the next round spells out which intent was removed and why.
 // summary is the intent's text captured before deletion — needed for hard delete,
 // where the node is gone by the time the planner reads the trigger. Applies to both

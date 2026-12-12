@@ -19,10 +19,10 @@ func TestNormalizeBaseURL(t *testing.T) {
 		{FormatAnthropic, "https://api.deepseek.com/anthropic", "https://api.deepseek.com/anthropic", false, false},
 		{FormatAnthropic, "https://relay.test/v1/messages", "https://relay.test", true, true},
 		{FormatOpenAI, "ftp://x.test", "ftp://x.test", false, false},
-		// 已正确的地址必须零变化（默认行为不变）。
+		// 이미 올바른 주소는 변경 없이 유지되어야 합니다(기본 동작 불변).
 		{FormatOpenAI, "https://api.openai.com/v1", "https://api.openai.com/v1", false, false},
 		{FormatAnthropic, "https://api.anthropic.com", "https://api.anthropic.com", false, false},
-		// 完整 /models 端点同样去掉。
+		// 전체 /models 엔드포인트도 마찬가지로 제거합니다.
 		{FormatOpenAI, "https://relay.test/v1/models", "https://relay.test/v1", true, true},
 	}
 	for _, c := range cases {
@@ -48,7 +48,7 @@ func TestBaseCandidatesAddsV1(t *testing.T) {
 	if len(raw) < 2 || raw[1] != "https://relay.test/llm/v1" {
 		t.Fatalf("非标准路径应追加 /v1 候选: %v", raw)
 	}
-	// Anthropic：归一后没有 /v1 时也补一个候选（部分网关实际挂在 /v1 下）。
+	// Anthropic: 정규화 후 /v1이 없으면 후보를 하나 보충한다(일부 게이트웨이는 실제로 /v1 아래에 붙어 있음).
 	ant := BaseCandidates(FormatAnthropic, "https://relay.test")
 	if len(ant) < 2 || ant[1] != "https://relay.test/v1" {
 		t.Fatalf("Anthropic 候选应包含 /v1: %v", ant)
@@ -74,8 +74,8 @@ func TestProtocolHint(t *testing.T) {
 	if p, _ := ProtocolHint(FormatOpenAI, "https://relay.test/v1", "deepseek-v4"); p != "" {
 		t.Fatalf("无强信号时不应建议，得到 %q", p)
 	}
-	// 地址与模型给出一致信号时不重复建议；信号冲突时仍以强信号为准（此处
-	// compatible-mode 是 OpenAI 地址、claude 模型名是 Anthropic 信号，后者胜出）。
+	// 주소와 모델이 일치된 신호를 주면 제안을 중복하지 않음; 신호가 충돌해도 강한 신호를 기준으로 함 (여기서
+	// compatible-mode는 OpenAI 주소, claude 모델명은 Anthropic 신호이며, 후자가 승리한다).
 	if p, _ := ProtocolHint(FormatOpenAI, "https://dashscope.aliyuncs.com/compatible-mode/v1", "deepseek-v4"); p != "" {
 		t.Fatalf("协议已匹配时不应建议，得到 %q", p)
 	}
@@ -97,9 +97,9 @@ func TestLookupModelDefaults(t *testing.T) {
 	if c.MaxTokens != 8192 || c.ContextK != 200 {
 		t.Fatalf("claude 应补 max_tokens=8192: %+v", c)
 	}
-	// 同一个模型走 OpenAI 协议时不应套用 Anthropic 的 max_tokens 默认。
+	// 같은 모델이 OpenAI 프로토콜을 사용할 때 Anthropic의 max_tokens 기본값을 적용해서는 안 됩니다.
 	cOpenAI := LookupModelDefaults("claude-sonnet-4-5", FormatOpenAI)
-	if cOpenAI.MaxTokens != 8192 { // 输出上限来自元数据，与协议无关
+	if cOpenAI.MaxTokens != 8192 { // 출력 상한은 메타데이터에서 오며 프로토콜과 무관합니다.
 		t.Fatalf("claude 在 openai 协议下输出上限来自 meta: %+v", cOpenAI)
 	}
 	if unknown := LookupModelDefaults("no-such-model-xyz", FormatOpenAI); unknown.Source != SourceNone || unknown.MaxTokens != 0 {

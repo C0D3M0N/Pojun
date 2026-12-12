@@ -55,7 +55,7 @@ func TestProgramProfileHeaderInjected(t *testing.T) {
 	if got != "acme" {
 		t.Fatalf("X-Bug-Bounty = %q, want acme", got)
 	}
-	// 显式 header 优先，不被 profile 覆盖。
+	// 명시적 header가 우선이며, profile로 덮어쓰이지 않는다.
 	got = ""
 	out = ts.doHTTP(context.Background(), httpArgs{URL: srv.URL, Headers: "X-Bug-Bounty: explicit"}, nil)
 	if out.Err != nil {
@@ -78,7 +78,7 @@ func TestProgramProfileDryRunBlocksWrites(t *testing.T) {
 	if !strings.Contains(res.Flatten(), "dry-run") {
 		t.Fatalf("POST should be blocked: %q", res.Flatten())
 	}
-	// GET 不在 dry-run 拦截范围（会真的发请求，这里只验证未被 dry-run 文案拦下）。
+	// GET은 dry-run 차단 범위가 아닙니다(실제로 요청을 보내며, 여기서는 dry-run 문구에 의해 차단되지 않았는지만 검증).
 	res, err = tool.Call(context.Background(), json.RawMessage(`{"url":"http://127.0.0.1:1/x","method":"GET"}`), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestProgramProfileClearedBySetTaskID(t *testing.T) {
 	ts.SetProgramProfile(&db.ProgramProfile{RPS: 10})
 	ts.SetTaskID(123)
 	ts.SetProgramProfile(nil)
-	// 清空后不应有残留限速：连续 wait 应瞬时返回（用 rps=0 的行为验证）。
+	// 비운 후 잔여 속도 제한이 없어야 합니다: 연속 wait는 즉시 반환되어야 합니다(rps=0 동작으로 검증).
 	ConfigureProgramRPS(123, 0)
 	if err := waitProgramRPS(context.Background(), 123); err != nil {
 		t.Fatal(err)

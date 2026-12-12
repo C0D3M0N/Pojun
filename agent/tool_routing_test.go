@@ -74,7 +74,7 @@ VALUES ($1,$2,'worker',$3,$4,$5)`, task.ExplorationID, intent, kind, tool, isErr
 	if !strings.Contains(block, "http_request") || !strings.Contains(block, "Bash") {
 		t.Fatalf("routing block missing stats:\n%s", block)
 	}
-	// 样本不足（同维度只有 1 个工具）时不注入，避免噪声。
+	// 샘플이 부족할 때(동일 차원에 도구가 1개뿐)는 주입하지 않아 노이즈를 피합니다.
 	if got := toolRoutingBlock(es, &db.Node{Payload: []byte(`{"dimension":"authz"}`)}, 5); got != "" {
 		t.Fatalf("sparse dimension should not inject: %q", got)
 	}

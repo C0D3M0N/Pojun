@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// DB CHECK 约束的前置校验。回归背景：契约巡检发现
-// POST /api/llm/profiles 与 POST /api/mcp 在 format/transport 非法时返回
-// 500 + SQLSTATE 23514（数据库约束错误直接冒给用户），而 POST
-// /api/llm/profiles/active 在 profile 不存在时也返回 500。
-// 三者都应是 4xx：调用方能据此纠正请求，而不是看到「服务器内部错误」。
+// DB CHECK 제약의 사전 검증입니다. 회귀 배경: 계약 점검에서 발견
+// POST /api/llm/profiles와 POST /api/mcp는 format/transport가 유효하지 않을 때 반환
+// 500 + SQLSTATE 23514(데이터베이스 제약 오류를 사용자에게 그대로 노출), 그리고 POST
+// /api/llm/profiles/active는 profile이 없을 때도 500을 반환함.
+// 세 가지 모두 4xx여야 합니다: 호출자가 이를 통해 요청을 바로잡을 수 있어야 하며, '서버 내부 오류'를 보면 안 됩니다.
 
 func TestCheckEnumRejectsInvalidValues(t *testing.T) {
 	if msg := checkEnum("format", "openai", validLLMProfileFormats); msg != "" {
@@ -31,8 +31,8 @@ func TestCheckEnumRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-// 合法值集合必须与 db/schema.sql 的 CHECK 保持一致，否则前置校验会放行
-// 数据库仍然拒绝的值（又变回 500）。
+// 합법 값 집합은 db/schema.sql의 CHECK와 일치해야 하며, 그렇지 않으면 사전 검증이 통과시킨다
+// 데이터베이스가 여전히 거부하는 값(다시 500으로 돌아감).
 func TestValidSetsMatchSchemaConstraints(t *testing.T) {
 	for _, f := range []string{"openai", "anthropic", "openai-responses"} {
 		if !validLLMProfileFormats[f] {

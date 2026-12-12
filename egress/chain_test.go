@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// fakeSocks5Upstream 是一个可编排的假上游 SOCKS5 服务器：记录 greeting 里
-// 客户端提供的方法、CONNECT 的目标（ATYP/host/port），然后按配置回应答。
+// fakeSocks5Upstream는 오케스트레이션 가능한 가짜 업스트림 SOCKS5 서버입니다: greeting에 기록
+// 클라이언트가 제공한 메서드, CONNECT 대상(ATYP/host/port), 그다음 설정에 따라 응답합니다.
 type fakeSocks5Upstream struct {
 	ln           net.Listener
 	mu           sync.Mutex
@@ -22,8 +22,8 @@ type fakeSocks5Upstream struct {
 	port         int
 	user         string
 	pass         string
-	selectNoAuth bool // 握手时选 no-auth（即使客户端提供了 user/pass）
-	rep          byte // CONNECT 应答（默认 0x00）
+	selectNoAuth bool // 핸드셰이크 시 no-auth 선택(클라이언트가 user/pass를 제공하더라도)
+	rep          byte // CONNECT 응답(기본값 0x00)
 	tunneled     [][]byte
 }
 
@@ -153,7 +153,7 @@ func (f *fakeSocks5Upstream) handle(c net.Conn) {
 	if rep != socks5RepSuccess {
 		return
 	}
-	// 隧道：回显收到的字节。
+	// 터널: 수신한 바이트를 에코합니다.
 	for {
 		n, err := c.Read(buf)
 		if n > 0 {
@@ -212,8 +212,8 @@ func TestNewUpstreamChainParse(t *testing.T) {
 	})
 }
 
-// TestChainDialSendsDomainATYP 验证 socks5h 语义核心：域名目标以 ATYP=0x03
-// 原样交给上游，本地不解析。
+// TestChainDialSendsDomainATYP는 socks5h 의미론의 핵심을 검증합니다: 도메인 대상은 ATYP=0x03을 사용합니다.
+// 그대로 업스트림에 전달하며 로컬에서는 파싱하지 않습니다.
 func TestChainDialSendsDomainATYP(t *testing.T) {
 	t.Parallel()
 	up := newFakeSocks5Upstream(t)
@@ -228,7 +228,7 @@ func TestChainDialSendsDomainATYP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	// 隧道回显验证。
+	// 터널 에코 검증.
 	if _, err := conn.Write([]byte("ping")); err != nil {
 		t.Fatal(err)
 	}

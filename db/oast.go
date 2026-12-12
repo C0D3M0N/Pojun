@@ -6,14 +6,14 @@ import (
 	"time"
 )
 
-// OAST（Out-of-band Application Security Testing）带外回调检测的持久化。
+// OAST(Out-of-band Application Security Testing) 대역 외 콜백 탐지의 영속화.
 //
-// 移植自 failsafe-artex/oast（HTTP-only 阶段）：token 按任务铸造并注入 payload，
-// 任何携带已知 token 的回调都会追加到 oast_interactions；token 与 interaction
-// 运行时永不更新/删除，证据链 append-only，留存由操作员负责。
+// failsafe-artex/oast에서 이식(HTTP-only 단계): token은 작업별로 발행되어 payload에 주입됩니다,
+// 알려진 token을 포함한 모든 콜백은 oast_interactions에 추가됩니다; token과 interaction
+// 실행 중에는 절대 업데이트/삭제하지 않으며, 증거 체인은 append-only이고, 보존은 운영자가 책임집니다.
 //
-// 表结构与 db/schema.sql 的 OAST 段保持一致（两处同步维护）；EnsureOASTTables
-// 在监听器启动时执行同一份 DDL，功能自包含、幂等，不依赖 schema 已应用。
+// 테이블 구조는 db/schema.sql의 OAST 섹션과 일치해야 합니다(두 곳을 동기화 유지). EnsureOASTTables
+// 리스너 시작 시 동일한 DDL을 실행하며, 기능은 자체 포함적이고 멱등적이며 schema가 이미 적용되었는지에 의존하지 않음.
 
 const oastSchema = `
 CREATE TABLE IF NOT EXISTS oast_tokens (
@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_oast_interactions_token ON oast_interactions(toke
 CREATE INDEX IF NOT EXISTS idx_oast_interactions_task ON oast_interactions(task_id, id);
 `
 
-// OASTToken 是一枚已铸造的回调 token。
+// OASTToken은 이미 발행된 콜백 token입니다.
 type OASTToken struct {
 	Token     string    `json:"token"`
 	TaskID    int64     `json:"task_id"`
@@ -52,9 +52,9 @@ type OASTToken struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// OASTInteraction 是监听器收到的一次带外回调。Body 以文本存储，可能是截断预览
-// （写入前已在 port_oast 层截断到上限）。FindingID 是命中后自动生成的发现草稿 id
-// （0 = 未联动）。
+// OASTInteraction은 리스너가 받은 한 번의 대역 외 콜백입니다. Body는 텍스트로 저장되며, 잘린 미리보기일 수 있습니다
+// (쓰기 전에 port_oast 계층에서 상한까지 잘렸습니다). FindingID는 적중 후 자동 생성되는 발견 초안 id입니다
+// (0 = 연동 안 됨).
 type OASTInteraction struct {
 	ID        int64     `json:"id"`
 	Token     string    `json:"token"`
@@ -70,8 +70,8 @@ type OASTInteraction struct {
 	FindingID int64     `json:"finding_id,omitempty"`
 }
 
-// EnsureOASTTables 创建 OAST 表（不存在时）。OAST 默认关闭，本方法只在操作员
-// 开启监听器时由 port_oast.Open 调用。
+// EnsureOASTTables는 OAST 테이블을 생성합니다(없는 경우). OAST는 기본적으로 꺼져 있고, 이 메서드는 운영자가
+// 리스너 활성화 시 port_oast.Open에서 호출됩니다.
 func (d *DB) EnsureOASTTables() error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -87,8 +87,8 @@ func (d *DB) EnsureOASTTables() error {
 	return tx.Commit()
 }
 
-// InsertOASTToken 记录一枚刚铸造的 token。token 随机且为主键，碰撞会使插入失败
-// 而不是覆盖他人 token（调用方以重试兜底）。
+// InsertOASTToken은 방금 발급된 token 하나를 기록합니다. token은 무작위이며 기본 키이므로 충돌하면 삽입이 실패합니다
+// 다른 사람의 token을 덮어쓰지 않음(호출 측은 재시도로 대비).
 func (d *DB) InsertOASTToken(token string, taskID int64, label string, expiresAt time.Time) error {
 	_, err := d.Exec(`
 INSERT INTO oast_tokens(token, task_id, label, expires_at)
@@ -96,8 +96,8 @@ VALUES($1,$2,$3,$4)`, token, taskID, label, expiresAt)
 	return err
 }
 
-// LookupOASTToken 返回 token 行；token 未知时 ok=false。过期与否由调用方决定
-// （过期 token 的行保留作审计轨迹）。
+// LookupOASTToken은 token 행을 반환합니다. token을 모르면 ok=false입니다. 만료 여부는 호출자가 결정합니다
+// (만료된 token 행은 감사 추적용으로 보존합니다).
 func (d *DB) LookupOASTToken(token string) (OASTToken, bool, error) {
 	var t OASTToken
 	err := d.QueryRow(`
@@ -113,7 +113,7 @@ FROM oast_tokens WHERE token=$1`, token).
 	return t, true, nil
 }
 
-// InsertOASTInteraction 追加一次回调并返回其 id。received_at 走列默认 now()。
+// InsertOASTInteraction은 콜백을 한 번 추가하고 그 id를 반환합니다. received_at은 열 기본값 now()를 사용합니다.
 func (d *DB) InsertOASTInteraction(in OASTInteraction) (int64, error) {
 	var id int64
 	err := d.QueryRow(`
@@ -124,8 +124,8 @@ RETURNING id`,
 	return id, err
 }
 
-// ListOASTInteractions 返回某 token 的回调，按 id 升序、严格大于 afterID。
-// limit 截到 1..100。
+// ListOASTInteractions는 특정 token의 콜백을 id 오름차순으로, afterID보다 엄격히 큰 값만 반환합니다.
+// limit은 1..100으로 자릅니다.
 func (d *DB) ListOASTInteractions(token string, afterID int64, limit int) ([]OASTInteraction, error) {
 	if limit < 1 {
 		limit = 20
@@ -156,14 +156,14 @@ LIMIT $3`, token, afterID, limit)
 	return out, rows.Err()
 }
 
-// MarkOASTInteractionFinding 把一次回调挂到其命中的发现草稿（回调→finding 联动）。
+// MarkOASTInteractionFinding은 한 번의 콜백을 그 콜백이 적중한 finding 초안에 연결(콜백→finding 연동).
 func (d *DB) MarkOASTInteractionFinding(id, findingID int64) error {
 	_, err := d.Exec(`UPDATE oast_interactions SET finding_id=$2 WHERE id=$1`, id, findingID)
 	return err
 }
 
-// OASTFirstFindingID 返回某 token 已联动的发现草稿 id（同一 token 只建一条草稿，
-// 后续回调挂到同一条）；尚无联动时返回 0。
+// OASTFirstFindingID는 특정 token에 이미 연동된 발견 초안 id를 반환합니다(동일 token에는 초안을 하나만 생성하고,
+// 후속 콜백은 동일한 항목에 연결됨); 아직 연동이 없으면 0을 반환합니다.
 func (d *DB) OASTFirstFindingID(token string) (int64, error) {
 	var id int64
 	err := d.QueryRow(`

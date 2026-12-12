@@ -2,8 +2,8 @@ package db
 
 import "testing"
 
-// 本地靶场实测：GET /api/commands?size=100000 一次返回 4.4 MB / 1935 条；
-// LLM 记录同样没有上限。单页大小必须收口。
+// 로컬 테스트 환경 실측: GET /api/commands?size=100000 한 번에 4.4 MB / 1935건 반환;
+// LLM 기록 역시 상한이 없다. 단일 페이지 크기는 반드시 제한해야 한다.
 func TestClampListSize(t *testing.T) {
 	cases := map[int]int{-5: 50, 0: 50, 1: 1, 499: 499, 500: 500, 501: 500, 100000: 500}
 	for in, want := range cases {

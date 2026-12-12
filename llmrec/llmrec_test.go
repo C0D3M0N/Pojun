@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/chu0119/pojun/db"
 	"github.com/google/uuid"
 )
 
@@ -49,7 +49,7 @@ func TestParseSessionFallbackIsExplorationScoped(t *testing.T) {
 	if intent != 99 {
 		t.Fatalf("B7: intent suffix i99 should parse as 99, got %d", intent)
 	}
-	// 无后缀 / 非 i<n> 后缀 → intent 0（planner、compactor 等不挂意图的调用）。
+	// 접미사 없음 / i<n>이 아닌 접미사 → intent 0(planner, compactor 등 의도를 붙이지 않는 호출).
 	if taskID, worker, intent := parseSession("exp2-planner"); taskID != "2" || worker != "planner" || intent != 0 {
 		t.Fatalf("planner session should carry intent 0, got (%q,%q,%d)", taskID, worker, intent)
 	}
@@ -102,8 +102,8 @@ func TestSideUsageRecordedOnceOnConsumerCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pg.Close()
-	// llm_usage 表由服务启动路径(server/manager.go)确保存在；干净库（CI）上
-	// db.Open 不会建它，测试必须自建，否则查询报 42P01。
+	// llm_usage 테이블은 서비스 시작 경로(server/manager.go)에서 존재를 보장합니다; 클린 DB(CI)에서
+	// db.Open은 그것을 생성하지 않으므로 테스트에서 직접 만들어야 하며, 그렇지 않으면 쿼리 시 42P01이 발생한다.
 	if err := pg.EnsureLLMUsageTable(); err != nil {
 		t.Fatal(err)
 	}

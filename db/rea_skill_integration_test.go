@@ -10,13 +10,13 @@ import (
 	"github.com/Autumn-27/norma/skill"
 )
 
-// rea 技能线（issue #119）守门测试：三条技能线来自 morluto/rea（MIT）方法论翻译，
-// 必须能被 norma 加载、有默认可见性绑定、保留出处标注、随包带齐
-// 中文参考件与上游原文镜像，且版本记录（pin）完整——任何一条断了，技能
-// 就「存在但用不了 / 用了但说不清出处」。
+// rea 스킬 라인(issue #119) 게이트 테스트: 세 스킬 라인은 morluto/rea(MIT) 방법론 번역에서 유래,
+// norma에서 로드될 수 있어야 하고, 기본 가시성 바인딩이 있어야 하며, 출처 표기를 유지하고, 패키지에 빠짐없이 포함되어야 합니다
+// 중국어 참고 자료와 업스트림 원문 미러, 그리고 버전 기록(pin)이 완전해야 합니다—어느 하나라도 끊기면 스킬
+// 즉 「존재하지만 사용 불가 / 사용했지만 출처 불명」.
 
 var reaSkills = map[string]struct {
-	descKeywords []string // description 里的触发线索（模型靠它决定要不要点开）
+	descKeywords []string // description의 트리거 단서(모델이 이를 보고 열지 여부를 결정)
 }{
 	"rea-binary-reversing": {
 		descKeywords: []string{"바이너리", "ELF", "리버싱"},
@@ -29,8 +29,8 @@ var reaSkills = map[string]struct {
 	},
 }
 
-// 三个 rea skill 必须能被 norma 的 LoadDir 正常加载，
-// 且 description 带足触发线索（格式错 = 静默消失，见 skill_visibility_test.go 的教训）。
+// 세 개의 rea skill은 norma의 LoadDir에서 정상적으로 로드될 수 있어야 합니다.
+// 또한 description에 트리거 단서를 충분히 담아야 합니다(형식 오류 = 조용히 사라짐, skill_visibility_test.go의 교훈 참고).
 func TestReaSkillsLoadWithNormaLoader(t *testing.T) {
 	reg, err := skill.LoadDir(shippedSkillDir(t))
 	if err != nil {
@@ -59,9 +59,9 @@ func TestReaSkillsLoadWithNormaLoader(t *testing.T) {
 	}
 }
 
-// 可见性绑定（issue #119 要求：执行类绑 worker/pentest，方向类另绑 planner）：
-// 二进制逆向与逆向后验证是执行面手法；App 行为分析产出接口/行为线索，
-// planner 要能据此判断「往这个方向投入」。
+// 가시성 바인딩(issue #119 요구 사항: 실행 계열은 worker/pentest에 바인딩, 방향 계열은 별도로 planner에 바인딩):
+// 바이너리 리버싱과 리버싱 후 검증은 실행면 기법이고, App 동작 분석은 인터페이스/행동 단서를 산출하며,
+// planner는 이를 토대로 '이 방향에 투입'할지 판단할 수 있어야 합니다.
 func TestReaSkillsVisibilityBound(t *testing.T) {
 	want := map[string][]string{
 		"rea-binary-reversing":      {"pentest", "worker"},
@@ -90,7 +90,7 @@ func TestReaSkillsVisibilityBound(t *testing.T) {
 	}
 }
 
-// 许可合规（质量门槛）：rea 为 MIT，翻译成 Pojun skill 必须保留出处标注。
+// 라이선스 준수(품질 게이트): rea는 MIT이므로 Pojun skill로 번역할 때 출처 표기를 반드시 유지해야 한다.
 func TestReaSkillsKeepUpstreamAttribution(t *testing.T) {
 	skillDir := shippedSkillDir(t)
 	for name := range reaSkills {
@@ -106,8 +106,8 @@ func TestReaSkillsKeepUpstreamAttribution(t *testing.T) {
 	}
 }
 
-// 三条技能线必须随包带齐：中文参考件（手写翻译）+ 上游原文镜像（脚本同步），
-// 且镜像文件头部有脚本生成的出处头注。
+// 세 가지 스킬 라인은 패키지에 모두 포함되어야 합니다: 중국어 참조 파일(수동 번역) + 업스트림 원문 미러(스크립트 동기화),
+// 또한 이미지 파일 헤더에는 스크립트가 생성한 출처 헤더 주석이 있다.
 func TestReaSkillsShipReferencesAndUpstreamMirrors(t *testing.T) {
 	skillDir := shippedSkillDir(t)
 	zhRefs := map[string]string{
@@ -142,7 +142,7 @@ func TestReaSkillsShipReferencesAndUpstreamMirrors(t *testing.T) {
 	}
 }
 
-// 版本记录文件必须存在、可解析、pin 与上游镜像数量匹配——脚本化更新的「版本 pin」落点。
+// 버전 기록 파일은 반드시 존재하고, 파싱 가능하며, pin이 업스트림 이미지 수와 일치해야 합니다 — 스크립트화된 업데이트의 '버전 pin' 적용 지점.
 func TestReaVersionFilePinnedAndComplete(t *testing.T) {
 	p := filepath.Join(shippedSkillDir(t), "rea-version.json")
 	raw, err := os.ReadFile(p)
@@ -175,8 +175,8 @@ func TestReaVersionFilePinnedAndComplete(t *testing.T) {
 		t.Fatalf("files 数量 %d，期望 5（上游镜像映射表与脚本不一致）", len(v.Files))
 	}
 	skillDir := shippedSkillDir(t)
-	// 版本文件里的 local 是相对仓库根的路径（skills/...），skillDir 是仓库根的 skills/，
-	// 所以要回到仓库根再拼。
+	// 버전 파일의 local은 저장소 루트 기준 상대 경로(skills/...)이고, skillDir은 저장소 루트의 skills/입니다,
+	// 그래서 저장소 루트로 돌아가 다시 조합해야 한다.
 	repoRoot := filepath.Dir(skillDir)
 	for _, f := range v.Files {
 		if f.BlobSHA1 == "" || len(f.BlobSHA1) < 40 {

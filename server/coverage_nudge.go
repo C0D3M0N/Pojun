@@ -11,14 +11,14 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 覆盖矩阵缺口提醒（v0.4.100 重写）。
+// 커버리지 매트릭스 공백 알림(v0.4.100 재작성).
 //
-// 旧实现（v0.4.63）用 6 类关键词正则扫意图文本，和 planner prompt 的 10 类清单、
-// graph_overview 的“被 fact 碰过的资产占比”是三套互不一致的口径。现在统一到
-// agent.CoverageMatrix（asset × dimension）：引擎只在矩阵里挑“未测数量最多、
-// 价值最高”的 1–2 个格子提醒，点名资产样本与维度打法。
+// 이전 구현(v0.4.63)은 6가지 키워드 정규식으로 의도 텍스트를 스캔했으며, planner prompt의 10개 범주 목록,
+// graph_overview의 'fact가 건드린 자산 비율'은 서로 일치하지 않는 세 가지 집계 기준입니다. 이제 다음으로 통일합니다
+// agent.CoverageMatrix(asset × dimension): 엔진은 매트릭스에서 “미검증 수가 가장 많은,
+// 가치가 가장 높은” 1–2개 셀을 알림으로 제시하고, 자산 샘플과 차원별 전술을 짚습니다.
 //
-// 每格每任务 6 小时内只提醒一次；任务意图太少（<5）时不提醒。
+// 각 슬롯·작업당 6시간 내 1회만 알림; 작업 의도가 너무 적으면(<5) 알리지 않음.
 const coverageNudgeThrottle = 6 * time.Hour
 
 func (e *Engine) nudgeCoverageGaps(t *Task) {
@@ -27,7 +27,7 @@ func (e *Engine) nudgeCoverageGaps(t *Task) {
 	}
 	intents, err := t.Store.ListByKind(db.KindIntent, 1000)
 	if err != nil || len(intents) < 5 {
-		// 意图太少（刚开局/测试场景）时先不谈覆盖缺口。
+		// 의도가 너무 적으면(초반/테스트 시나리오) 커버리지 공백은 우선 논하지 않습니다.
 		return
 	}
 	tid, _ := strconv.ParseInt(t.ID, 10, 64)

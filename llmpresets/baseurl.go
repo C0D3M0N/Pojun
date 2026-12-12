@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// LLM 地址与模型参数的确定性知识。
+// LLM 주소와 모델 파라미터에 대한 결정론적 지식.
 //
-// 自定义中转站最常见的两类配置错误：
-//  1. Base URL 少写/多写版本后缀（如 DashScope 兼容模式缺 /v1，Anthropic 网关多 /v1）；
-//  2. 协议（OpenAI/Anthropic）与地址不匹配。
-// 这里只做「能确定就改、不能确定就建议」，不猜测任意网关的路径——拿不准的
-// 交给 /api/llm/probe 实测，而不是凭地址形状硬改。
+// 사용자 지정 중계소에서 가장 흔한 두 가지 구성 오류:
+//  1. Base URL에 버전 접미사 누락/중복(예: DashScope 호환 모드는 /v1 누락, Anthropic 게이트웨이는 /v1 초과);
+//  2. 프로토콜(OpenAI/Anthropic)과 주소가 일치하지 않음.
+// 여기서는 "확실하면 수정하고, 확실하지 않으면 제안"만 하며 임의 게이트웨이의 경로를 추측하지 않습니다—확신할 수 없는
+// /api/llm/probe에 맡겨 실측하며, 주소 형태만 보고 억지로 바꾸지 않습니다.
 
 const (
 	FormatOpenAI          = "openai"
@@ -22,8 +22,8 @@ const (
 
 var versionSegmentRE = regexp.MustCompile(`(?i)^v\d+[a-z0-9.]*$`)
 
-// URLNormalization 是一次 Base URL 归一的结论。
-// Confident=false 时调用方只应展示建议，不要直接改写用户输入。
+// URLNormalization은 한 번의 Base URL 정규화 결론입니다.
+// Confident=false일 때 호출자는 제안만 표시해야 하며, 사용자 입력을 직접 수정해서는 안 됩니다.
 type URLNormalization struct {
 	Normalized string
 	Changed    bool
@@ -31,8 +31,8 @@ type URLNormalization struct {
 	Note       string
 }
 
-// endpointSuffixes 是「SDK 会自己拼」的完整端点后缀。用户从厂商文档直接复制的
-// 往往是完整 URL（.../chat/completions），拼上 SDK 的路径就会 404。
+// endpointSuffixes는 'SDK가 직접 붙이는' 전체 엔드포인트 접미사입니다. 사용자가 공급업체 문서에서 그대로 복사한
+// 흔히 전체 URL(.../chat/completions)이라 SDK 경로를 붙이면 404가 됨.
 var endpointSuffixes = []string{
 	"/chat/completions",
 	"/responses",
@@ -41,7 +41,7 @@ var endpointSuffixes = []string{
 	"/models",
 }
 
-// NormalizeBaseURL 按协议把用户输入的 Base URL 收敛成「SDK 拼接端点前」的形态。
+// NormalizeBaseURL은 프로토콜에 따라 사용자가 입력한 Base URL을 'SDK가 엔드포인트를 붙이기 전' 형태로 수렴합니다.
 func NormalizeBaseURL(format, raw string) URLNormalization {
 	in := strings.TrimSpace(raw)
 	out := URLNormalization{Normalized: in}
@@ -55,7 +55,7 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 		return out
 	}
 	var notes []string
-	// query/fragment 对 SDK 拼路径没有意义（常见于从网页复制带 ? 的地址）。
+	// query/fragment는 SDK가 경로를 조합하는 데 의미가 없습니다(웹페이지에서 ?가 붙은 주소를 복사할 때 흔함).
 	if u.RawQuery != "" || u.Fragment != "" {
 		u.RawQuery, u.Fragment = "", ""
 		notes = append(notes, "쿼리 매개변수/프래그먼트 제거됨")
@@ -78,7 +78,7 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 	}
 	if path != originalPath {
 		notes = append(notes, "전체 엔드포인트 접미사 제거됨")
-		out.Confident = true // 完整端点 URL 去掉后缀是无歧义的
+		out.Confident = true // 전체 엔드포인트 URL에서 접미사를 제거하면 모호하지 않습니다
 	}
 
 	switch format {
@@ -103,9 +103,9 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 			notes = append(notes, "/v1 보완 완료")
 			out.Confident = true
 		case versionedPath(path):
-			// 形如 /v1、/v1beta、/api/v1、/api/paas/v4：保持
+			// /v1, /v1beta, /api/v1, /api/paas/v4 같은 형태: 유지
 		default:
-			// 非标准路径不猜：只提示常见写法，由探测接口验证。
+			// 비표준 경로는 추측하지 않음: 흔한 표기만 안내하고 프로브 인터페이스에서 검증합니다.
 			out.Note = "이 주소에는 버전 접미사가 없을 수 있습니다(보통 <base>/v1). 「연결 테스트」를 클릭하면 자동으로 감지합니다"
 			return out
 		}
@@ -127,7 +127,7 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 	return out
 }
 
-// BaseCandidates 返回协议对应的地址候选（首个是归一结果），用于连通探测。
+// BaseCandidates는 프로토콜에 해당하는 주소 후보를 반환한다(첫 번째는 정규화 결과). 연결성 프로브에 사용된다.
 func BaseCandidates(format, raw string) []string {
 	format = normalizeFormat(format)
 	norm := NormalizeBaseURL(format, raw)
@@ -157,10 +157,10 @@ func BaseCandidates(format, raw string) []string {
 	return out
 }
 
-// ProtocolHint 按地址/模型名给出协议建议；空串表示没有强信号。
+// ProtocolHint는 주소/모델명에 따라 프로토콜 제안을 제공합니다; 빈 문자열은 강한 신호가 없음을 의미합니다.
 //
-// 只做建议，**不自动切换**：网关的路径后缀与它实际接受的协议并不总是一致
-// （定制反代常见），改协议会连带改请求头与请求体形状，必须由用户确认。
+// 제안만 수행하고 **자동 전환하지 않는다**: 게이트웨이의 경로 접미사와 실제로 허용하는 프로토콜이 항상 일치하지는 않는다
+// (맞춤형 리버스 프록시에서 흔함), 프로토콜 변경은 요청 헤더와 요청 본문 형태도 함께 바꾸므로 사용자 확인이 필요함.
 func ProtocolHint(format, baseURL, model string) (suggested, reason string) {
 	format = normalizeFormat(format)
 	u, err := url.Parse(strings.TrimSpace(baseURL))
@@ -191,7 +191,7 @@ func ProtocolHint(format, baseURL, model string) (suggested, reason string) {
 	return "", ""
 }
 
-// ModelDefaults 是模型参数的确定性默认值；只返回能确定的字段。
+// ModelDefaults는 모델 매개변수의 결정적 기본값입니다. 확정할 수 있는 필드만 반환합니다.
 type ModelDefaults struct {
 	ContextK        int
 	MaxOutputK      int
@@ -200,15 +200,15 @@ type ModelDefaults struct {
 	MaxTokensField  string
 	ThinkingType    string
 	ReasoningEffort string
-	// Vision 是否支持图片输入；VisionSource 说明结论来源
-	// （profile/preset/name/default，见 ResolveVision）。
+	// Vision이 이미지 입력을 지원하는지 여부; VisionSource는 결론 출처를 설명합니다
+	// (profile/preset/name/default, ResolveVision 참조).
 	Vision       bool
 	VisionSource string
 	Source       string // preset | meta | none
 }
 
-// LookupModelDefaults 先精确匹配预设模型条目（带厂商推荐的字段名/参数），
-// 再回落到元数据表给安全默认。调用方只应把结果填进**空值**，不覆盖用户手改。
+// LookupModelDefaults는 먼저 사전 설정 모델 항목(공급사 권장 필드명/매개변수 포함)을 정확히 매칭하고,
+// 그다음 메타데이터 테이블로 폴백하여 안전한 기본값을 제공합니다. 호출자는 결과를 **빈 값**에만 채워야 하며 사용자가 수정한 값을 덮어쓰지 않아야 합니다.
 func LookupModelDefaults(model, format string) ModelDefaults {
 	id := strings.ToLower(strings.TrimSpace(model))
 	format = normalizeFormat(format)
@@ -219,10 +219,10 @@ func LookupModelDefaults(model, format string) ModelDefaults {
 		return out
 	}
 	out.Vision, out.VisionSource = ResolveVision(id, "")
-	// context/reasoning 的出处保持 LookupMeta 的原有语义（meta 优先于 preset）。
+	// context/reasoning의 출처는 LookupMeta의 기존 의미(meta가 preset보다 우선)를 유지합니다.
 	e, source := LookupMeta(id)
 	out.ContextK, out.MaxOutputK, out.Reasoning, out.Source = e.ContextK, e.MaxOutput, e.Reasoning, source
-	// 预设模型条目里的「必需/推荐请求参数」优先（即使 context 来自 meta）。
+	// 사전 설정 모델 항목의 "필수/권장 요청 파라미터"가 우선합니다(context가 meta에서 왔더라도).
 	for _, p := range All() {
 		for _, m := range p.Models {
 			if strings.ToLower(m.ID) != id {
@@ -257,10 +257,10 @@ func LookupModelDefaults(model, format string) ModelDefaults {
 	return out
 }
 
-// cappedOutput 把「元数据里的输出上限(K)」压成一个保守的 max_tokens。
+// cappedOutput은 '메타데이터의 출력 상한(K)'을 보수적인 max_tokens로 압축합니다.
 //
-// 为什么不直接乘 1000 全给：不少网关对 max_tokens 有自己的上限（或按它预留
-// 额度），给足模型的物理上限会让请求直接 400。8192 是各家都接受的常见值。
+// 왜 그냥 1000을 곱해 전부 주지 않는가: 많은 게이트웨이가 max_tokens에 자체 상한을 두거나(또는 그에 맞춰 예약
+// 할당량), 모델에 충분한 물리적 상한을 주면 요청이 바로 400이 된다. 8192는 각 제공사가 모두 받아들이는 흔한 값이다.
 func cappedOutput(maxOutputK int) int {
 	n := maxOutputK * 1000
 	if n > 8192 {

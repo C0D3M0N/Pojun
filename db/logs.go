@@ -80,14 +80,14 @@ func (d *DB) ListLogsBefore(beforeID int64, limit int) ([]*DBLog, error) {
 	return out, nil
 }
 
-// LogLevelCount 是一段窗口内某个 level/tag 的日志行数。
+// LogLevelCount는 한 윈도 내 특정 level/tag의 로그 라인 수이다.
 type LogLevelCount struct {
 	Level string
 	Tag   string
 	Count int64
 }
 
-// LogCluster 是一组归一化后相同的日志（用于错误/panic 聚合）。
+// LogCluster는 정규화 후 동일한 로그 그룹입니다(오류/panic 집계용).
 type LogCluster struct {
 	Level    string
 	Tag      string
@@ -98,7 +98,7 @@ type LogCluster struct {
 	SampleID int64
 }
 
-// LogLevelCounts 返回 since 之后按 level/tag 的行数（诊断包用）。
+// LogLevelCounts는 since 이후 level/tag별 행 수를 반환한다(진단 패키지용).
 func (d *DB) LogLevelCounts(since time.Time) ([]LogLevelCount, error) {
 	rows, err := d.QueryContext(context.Background(),
 		`SELECT level, tag, count(*) FROM server_logs
@@ -118,8 +118,8 @@ func (d *DB) LogLevelCounts(since time.Time) ([]LogLevelCount, error) {
 	return out, rows.Err()
 }
 
-// LogErrorClusters 返回 since 之后按“前 4KB 文本”聚合的错误簇，按次数降序。
-// 用 left(text,4000) 聚合，避免同一 panic 栈里的地址/线程号产生上千个不同簇。
+// LogErrorClusters는 since 이후 “앞 4KB 텍스트”로 집계한 오류 클러스터를 횟수 내림차순으로 반환합니다.
+// left(text,4000)으로 집계하여, 동일 panic 스택의 주소/스레드 번호가 수천 개의 서로 다른 클러스터를 만드는 것을 피한다.
 func (d *DB) LogErrorClusters(since time.Time, limit int) ([]LogCluster, error) {
 	if limit <= 0 {
 		limit = 200
@@ -146,8 +146,8 @@ func (d *DB) LogErrorClusters(since time.Time, limit int) ([]LogCluster, error) 
 	return out, rows.Err()
 }
 
-// LogSampleByLevel 返回 since 之后指定 level 的日志，按 tag 每组最多 perTag 条，
-// 用于 warn/info 的分层采样（避免某一类刷屏把整段日志挤掉）。
+// LogSampleByLevel은 since 이후 지정된 level의 로그를 반환하며, tag별 각 그룹 최대 perTag개,
+// warn/info용 계층 샘플링(한 유형의 과다 출력이 전체 로그를 밀어내지 않도록).
 func (d *DB) LogSampleByLevel(since time.Time, level string, perTag int) ([]*DBLog, error) {
 	if perTag <= 0 {
 		perTag = 20
@@ -176,8 +176,8 @@ func (d *DB) LogSampleByLevel(since time.Time, level string, perTag int) ([]*DBL
 	return out, rows.Err()
 }
 
-// PruneLogs 清理过期/超量的服务端日志：先按时间窗删，再把行数压到 maxRows 以内。
-// 返回删除行数。诊断包只需要窗口内的聚合，历史日志无其它用途。
+// PruneLogs는 만료/초과된 서버 로그를 정리합니다: 먼저 시간 범위로 삭제한 뒤, 행 수를 maxRows 이내로 줄입니다.
+// 삭제된 행 수를 반환합니다. 진단 패키지에는 창 내 집계만 필요하며, 과거 로그는 다른 용도가 없습니다.
 func (d *DB) PruneLogs(retain time.Duration, maxRows int64) error {
 	ctx := context.Background()
 	if retain > 0 {

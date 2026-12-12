@@ -373,9 +373,9 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 		WebSearch        *bool `json:"web_search"`
 		InteractiveShell *bool `json:"interactive_shell"`
 		LocalExec        *bool `json:"local_exec"`
-		// llm_profile_id 三态:字段缺省=不动;显式 null=解绑(跟随任务/全局);数字=绑定该 profile。
+		// llm_profile_id 3상태: 필드 생략=변경 없음; 명시적 null=바인딩 해제(작업/전역 따름); 숫자=해당 profile 바인딩.
 		LLMProfileID json.RawMessage `json:"llm_profile_id"`
-		// P3 触发后处理策略(三者一起可选,提供任一即整体写入;未提供则不动)。
+		// P3 트리거 후처리 정책(세 가지 함께 선택 사항, 하나라도 제공하면 전체 기록; 미제공 시 변경 없음).
 		TriggerRunMode     *string `json:"trigger_run_mode"`
 		TriggerMergeMode   *string `json:"trigger_merge_mode"`
 		TriggerMaxParallel *int    `json:"trigger_max_parallel"`
@@ -385,13 +385,13 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profileChanged := false
-	if req.LLMProfileID != nil { // key present (数字 或 null)
+	if req.LLMProfileID != nil { // key present (숫자 또는 null)
 		var id *int64
 		if err := json.Unmarshal(req.LLMProfileID, &id); err != nil {
 			writeErr(w, 400, "llm_profile_id 형식이 잘못되었습니다")
 			return
 		}
-		if id != nil { // 绑定:校验目标 profile 有效
+		if id != nil { // 바인딩: 대상 profile이 유효한지 검증
 			if _, ok := s.loadProfileConfig(*id); !ok {
 				writeErr(w, 400, "지정된 LLM 구성이 존재하지 않거나 유효하지 않습니다")
 				return
@@ -441,8 +441,8 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// P3 触发策略:三者作为一组写入(SetAgentTriggerBehavior 一次写三列),缺的字段用
-	// 当前存量值回填,避免只传一个把另两个覆盖成默认。
+	// P3 트리거 정책: 세 항목을 한 그룹으로 기록(SetAgentTriggerBehavior가 한 번에 세 컬럼을 기록), 누락된 필드는 ...
+	// 현재 기존 값을 다시 채워, 하나만 전달해 나머지 둘을 기본값으로 덮어쓰는 것을 방지합니다.
 	if req.TriggerRunMode != nil || req.TriggerMergeMode != nil || req.TriggerMaxParallel != nil {
 		runMode, mergeMode, maxPar := a.TriggerRunMode, a.TriggerMergeMode, a.TriggerMaxParallel
 		if req.TriggerRunMode != nil {
@@ -501,7 +501,7 @@ func (s *Server) pgGetAgent(w http.ResponseWriter, r *http.Request) {
 	if sk == nil {
 		sk = []string{}
 	}
-	// 可选 LLM 配置列表(id/name/model/是否默认),供前端渲染 "默认模型" 下拉;当前绑定见 agent.llm_profile_id。
+	// 선택 가능한 LLM 구성 목록(id/name/model/기본 여부), 프런트엔드에서 "기본 모델" 드롭다운을 렌더링하기 위함; 현재 바인딩은 agent.llm_profile_id 참고.
 	profs, _ := pg.ListProfiles()
 	llmProfiles := make([]map[string]any, 0, len(profs))
 	for _, p := range profs {
@@ -512,13 +512,13 @@ func (s *Server) pgGetAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"agent": agentDTO(a), "prompt": cur, "variables": vars, "versions": vers,
 		"visibility":   map[string]any{"mcp": mcp, "skill": sk},
-		"llm_profiles": llmProfiles, // 可绑定的 LLM 配置候选
+		"llm_profiles": llmProfiles, // 바인딩 가능한 LLM 구성 후보
 
-		"wrapup_prompt":            a.WrapupPrompt,                  // 已保存的收尾提示词(空=用内置默认)
-		"wrapup_default":           agent.WrapupDefault(a.Key),      // 内置默认(供占位/恢复默认)
-		"wrapup_max_turns":         a.WrapupMaxTurns,                // 已保存的收尾轮数(0=用内置默认)
-		"wrapup_max_turns_default": agent.WrapupTurnsDefault(a.Key), // 内置默认轮数(供 "0=默认N" 提示)
-		// 任务级超时收尾词(仅 worker/planner 有内置默认;task_timeout_supported 供前端决定是否显示该分区)
+		"wrapup_prompt":            a.WrapupPrompt,                  // 저장된 마무리 프롬프트(비어 있음=내장 기본값 사용)
+		"wrapup_default":           agent.WrapupDefault(a.Key),      // 내장 기본값(자리 표시/기본값 복원용)
+		"wrapup_max_turns":         a.WrapupMaxTurns,                // 저장된 마무리 라운드 수(0=내장 기본값 사용)
+		"wrapup_max_turns_default": agent.WrapupTurnsDefault(a.Key), // 내장 기본 라운드 수("0=기본N" 힌트용)
+		// 작업 수준 타임아웃 종료 문구(worker/planner에만 내장 기본값 있음; task_timeout_supported는 프런트엔드가 해당 섹션 표시 여부를 결정하는 데 사용)
 		"task_timeout_wrapup_supported":         agent.TaskTimeoutWrapupDefault(a.Key) != "",
 		"task_timeout_wrapup_prompt":            a.TaskTimeoutWrapupPrompt,
 		"task_timeout_wrapup_default":           agent.TaskTimeoutWrapupDefault(a.Key),
@@ -551,7 +551,7 @@ func (s *Server) pgSavePrompt(w http.ResponseWriter, r *http.Request) {
 }
 
 // pgResetPrompt restores an agent's prompt body to the in-code built-in default
-// (段 [A]). Only built-in agents have a code default; custom agents have none.
+// (섹션 [A]). Only built-in agents have a code default; custom agents have none.
 func (s *Server) pgResetPrompt(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
@@ -640,7 +640,7 @@ func (s *Server) pgSaveTaskTimeoutWrapup(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 400, err.Error())
 		return
 	}
-	turns := a.TaskTimeoutWrapupMaxTurns // 未传则保留原值
+	turns := a.TaskTimeoutWrapupMaxTurns // 전달하지 않으면 원래 값 유지
 	if body.MaxTurns != nil {
 		turns = *body.MaxTurns
 		if turns < 0 {
@@ -756,7 +756,7 @@ func (s *Server) pgSetAgentVisibility(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// ---------- tools (内置工具目录) ----------
+// ---------- tools (내장 도구 디렉터리) ----------
 
 func (s *Server) pgListTools(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -822,7 +822,7 @@ func (s *Server) pgUpdateTool(w http.ResponseWriter, r *http.Request) {
 }
 
 // pgResetTool overwrites a tool row with its code-defined defaults (description,
-// schema, agent binding) and re-enables it — the explicit "恢复默认" action, since
+// schema, agent binding) and re-enables it — the explicit "기본값 복원" action, since
 // startup seeding is first-insert-only and never overwrites edits.
 func (s *Server) pgResetTool(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -888,8 +888,8 @@ func (s *Server) pgSaveMCP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// transport 受 DB CHECK 约束（stdio/http/sse）。前置校验，非法值返回 400
-	// 而不是让 DB 约束以 500 的形式冒出来。
+	// transport는 DB CHECK 제약을 받는다(stdio/http/sse). 사전 검증하며, 잘못된 값은 400을 반환한다
+	// DB 제약이 500 형태로 드러나게 하지 않기 위해서입니다.
 	if msg := checkEnum("transport", m.Transport, validMCPTransports); msg != "" {
 		writeErr(w, 400, msg)
 		return
@@ -979,7 +979,7 @@ func (s *Server) pgMCPTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"tools": tools})
 }
 
-// ---------- skills (文件系统) ----------
+// ---------- skills (파일 시스템) ----------
 
 type skillFileNode struct {
 	Name          string    `json:"name"`
@@ -1013,7 +1013,7 @@ func (s *Server) fsListSkills(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// 标准化标签（CWE/ATT&CK/class）：可选元数据，解析失败只是没有标签。
+	// 표준화 태그(CWE/ATT&CK/class): 선택적 메타데이터이며, 파싱 실패는 단지 태그가 없는 것뿐입니다.
 	tagsByDir := LoadSkillTags(s.skillDir)
 	// Usage is best-effort decoration: a ledger read failure leaves the counts at
 	// zero rather than failing the skill list itself.
@@ -1307,7 +1307,7 @@ func skillNameFromFrontmatter(md []byte) string {
 		}
 		if inFM && strings.HasPrefix(t, "name:") {
 			v := strings.TrimSpace(strings.TrimPrefix(t, "name:"))
-			return strings.Trim(v, `"'`) // name: "中文技能" 也认
+			return strings.Trim(v, `"'`) // name: "중국어 스킬"도 인식합니다
 		}
 	}
 	return ""
@@ -1337,7 +1337,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// entries carry UTF-8-decoded names (GBK 包也能读) and exclude archiver junk.
+	// entries는 UTF-8-decoded 이름을 담고(GBK 패키지도 읽을 수 있음), archiver junk는 제외한다.
 	entriesAll := skillZipEntries(zr)
 	if err := checkSkillZipMethods(entriesAll); err != nil {
 		writeErr(w, 400, err.Error())
@@ -1461,8 +1461,8 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 覆盖安装：旧目录先改名备份，新目录成功后再清理；换名失败则恢复旧目录。
-	// 直接 RemoveAll 再安装，一旦 Rename 失败（磁盘满/权限）旧技能就永久丢了。
+	// 덮어쓰기 설치: 기존 디렉터리는 먼저 이름을 바꿔 백업하고, 새 디렉터리가 성공한 뒤 정리합니다; 이름 변경 실패 시 기존 디렉터리를 복원합니다.
+	// 곧바로 RemoveAll 후 다시 설치하면, Rename이 실패하는 순간(디스크 가득 참/권한) 기존 스킬을 영구히 잃는다.
 	backup := ""
 	if overwrite {
 		if _, err := os.Stat(skillPath); err == nil {
@@ -1527,7 +1527,7 @@ func (s *Server) fsDeleteSkill(w http.ResponseWriter, r *http.Request) {
 const skillPathBlocked = `\%#?*:"<>|`
 
 // skillPathRune reports whether r may appear in a client-supplied skill path.
-// It is a blacklist over Unicode rather than an ASCII whitelist so that 中文 (and any
+// Unicode에 대한 블랙리스트이며 ASCII 화이트리스트가 아니므로 중국어(및 모든
 // other script) file names work, while everything that makes path validation hard is
 // still refused: control/format characters, look-alike whitespace, separators.
 func skillPathRune(r rune) bool {
@@ -1537,9 +1537,9 @@ func skillPathRune(r rune) bool {
 	case strings.ContainsRune(skillPathBlocked, r):
 		return false
 	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Co, r), unicode.Is(unicode.Cs, r):
-		return false // zero-width joiners, bidi overrides (RLO 文件名伪装), private use
+		return false // zero-width joiners, bidi overrides (RLO 파일명 위장), private use
 	case r != ' ' && unicode.IsSpace(r):
-		return false // NBSP / 全角空格 之类：看着是空格，其实不是
+		return false // NBSP / 전각 공백 같은 것: 공백처럼 보이지만 실제로는 아닙니다
 	}
 	return true
 }
@@ -1577,10 +1577,10 @@ func skillRelPath(file string) (string, string) {
 	}
 	// 4. Normalize and final safety re-check after Clean.
 	//    filepath.Clean removes redundant separators and resolves single dots.
-	//    Windows 的 Clean 会产出反斜杠，而本函数的字符白名单拒绝反斜杠、
-	//    对外契约（前端/zip 相对路径）也统一正斜杠——ToSlash 归一后再终检，
-	//    否则 Windows 上 walkSkillFiles 列出的子目录文件会被这里的白名单
-	//    拒掉，「列表→读取」回路整个是断的（实测 2026-10-29）。
+	//    Windows의 Clean은 역슬래시를 만들어내지만, 이 함수의 문자 화이트리스트는 역슬래시를 거부하며,
+	//    외부 계약(프런트엔드/zip 상대 경로)도 슬래시(/)로 통일——ToSlash로 정규화한 후 최종 검사,
+	//    그렇지 않으면 Windows에서 walkSkillFiles가 나열한 하위 디렉터리 파일은 여기의 화이트리스트에 포함됩니다
+	//    거부되어 '목록→읽기' 루프 전체가 끊겨 있음(실측 2026-10-29).
 	clean := filepath.ToSlash(filepath.Clean(file))
 	if clean == "." || filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
 		return "", "invalid path"
@@ -1603,8 +1603,8 @@ func walkSkillFiles(root string) ([]string, error) {
 		if relErr != nil || rel == "." {
 			return nil
 		}
-		// 对外统一正斜杠（Windows 的 Rel 产出反斜杠；skillRelPath 的白名单
-		// 只收正斜杠，前端也按 / 拼路径）。
+		// 외부에는 포워드 슬래시로 통일(Windows의 Rel은 백슬래시를 출력; skillRelPath의 화이트리스트
+		// 정슬래시만 허용하고, 프런트엔드도 /로 경로를 연결).
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			entries = append(entries, rel+"/")
@@ -1850,13 +1850,13 @@ func (s *Server) pgListProfiles(w http.ResponseWriter, r *http.Request) {
 			p.Prompt, p.PromptMode, p.PromptApplyInherited = pi.Text, pi.Mode, pi.ApplyInherited
 		}
 	}
-	// 反向引用：哪些 Agent 覆盖了本配置的强度。读取失败不阻断列表（这是辅助信息）。
+	// 역참조: 어떤 Agent가 이 구성의 강도를 재정의했는지. 읽기 실패는 목록을 막지 않는다(보조 정보임).
 	if ovs, err := pg.AllEffortOverrides(); err == nil {
 		for _, p := range ps {
 			p.EffortOverrides = ovs[p.ID]
 		}
 	}
-	// 反向引用：哪些 Agent 覆盖/关闭了本配置的默认提示词。同样只是辅助信息。
+	// 역참조: 어떤 Agent가 이 구성의 기본 프롬프트를 덮어썼거나 껐는지. 역시 보조 정보일 뿐이다.
 	if ovs, err := pg.AllAgentProfilePrompts(); err == nil {
 		for _, p := range ps {
 			p.PromptOverrides = ovs[p.ID]
@@ -1879,11 +1879,11 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 		db.LLMProfile
 		APIKey    string `json:"api_key"`
 		Streaming *bool  `json:"streaming"`
-		// 视觉三态影子指针：缺省=保留原值；""=自动；on/off=写入。旧客户端/旧
-		// web bundle 不发送该字段时，不能把它悄悄重置成「自动」。
+		// 시각적 3상태 섀도 포인터: 기본값=원래 값 유지; ""=자동; on/off=기록. 구 클라이언트/구
+		// web bundle이 해당 필드를 보내지 않을 때, 그것을 조용히 「자동」으로 재설정해서는 안 됩니다.
 		VisionMode *string `json:"vision_mode"`
-		// 独立提示词三态影子指针：缺省=保留原值；""=清空；文本=写入。
-		// 沿用 Streaming *bool 的先例，避免旧客户端/旧 web bundle 一保存就清空长文。
+		// 독립 프롬프트 삼상태 섀도 포인터: 기본=원래 값 유지; ""=비우기; 텍스트=쓰기.
+		// Streaming *bool의 선례를 따라, 구 클라이언트/구 web bundle이 저장만 하면 긴 글을 지우는 일을 피합니다.
 		Prompt               *string `json:"prompt"`
 		PromptMode           *string `json:"prompt_mode"`
 		PromptApplyInherited *bool   `json:"prompt_apply_inherited"`
@@ -1895,9 +1895,9 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	p := body.LLMProfile
 	p.APIKey = body.APIKey
 	p.Streaming = body.Streaming == nil || *body.Streaming
-	// 视觉三态：显式携带则采用（含 ""=自动）；缺省则读旧值保留。读取失败拒绝
-	// 保存，避免把用户的 on/off 静默覆盖成自动。配置已不存在则按 404 结束——
-	// 这是「保存一个不存在的 id」的同一个契约，不能退化成 500。
+	// 시각적 3상태: 명시적으로 포함하면 채택합니다(""=자동 포함); 생략하면 기존 값을 읽어 유지합니다. 읽기 실패 시 거부
+	// 저장하여 사용자의 on/off를 자동으로 조용히 덮어쓰지 않게 한다. 구성이 더 이상 없으면 404로 종료——
+	// 이것은 '존재하지 않는 id 저장'과 동일한 계약이며, 500으로 퇴화하면 안 됩니다.
 	switch {
 	case body.VisionMode != nil:
 		p.VisionMode = *body.VisionMode
@@ -1915,32 +1915,32 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	default:
 		p.VisionMode = ""
 	}
-	// format 受 DB CHECK 约束（openai/anthropic/openai-responses）。非法值在
-	// 这里就挡掉，否则会以 500 + SQLSTATE 23514 的形式甩给用户，前端只能显示
-	// 「服务器内部错误」，看不出是自己填错了。
+	// format은 DB CHECK 제약을 받는다(openai/anthropic/openai-responses). 잘못된 값은
+	// 여기서 막아야 합니다. 그렇지 않으면 500 + SQLSTATE 23514 형태로 사용자에게 전달되어 프런트엔드는 표시만 할 수 있습니다
+	// 「서버 내부 오류」라서 본인이 잘못 입력한 것인지 알 수 없습니다.
 	if msg := checkEnum("format", p.Format, validLLMProfileFormats); msg != "" {
 		writeErr(w, 400, msg)
 		return
 	}
-	// 输出上限:负数无意义,归零(= 不发送该字段)。字段名开关只有 Chat Completions
-	// 用得上——anthropic 与 openai-responses 各自定死了字段名,存下来只会误导后续读者,
-	// 故非 openai 格式一律清空。未知取值同样清空,避免把 DB CHECK 的报错甩给用户。
+	// 출력 상한: 음수는 의미 없음, 0으로 처리(= 해당 필드 전송 안 함). 필드명 스위치는 Chat Completions에만
+	// 쓸 수 있음——anthropic과 openai-responses는 각각 필드명을 고정해 두었고, 저장하면 이후 독자에게 오해만 줄 뿐입니다,
+	// 따라서 openai 형식이 아니면 모두 비운다. 알 수 없는 값도 마찬가지로 비워 DB CHECK 오류를 사용자에게 그대로 던지지 않도록 한다.
 	if p.MaxTokens < 0 {
 		p.MaxTokens = 0
 	}
 	if p.Format != "openai" || p.MaxTokensField != llm.MaxTokensFieldCompletion {
 		p.MaxTokensField = ""
 	}
-	// Base URL 按协议收敛：完整端点去掉后缀、openai 缺版本段补 /v1、anthropic
-	// 去多余 /v1。只确定的部分自动改，落库后测试/运行与用户看到的一致。
+	// Base URL은 프로토콜에 따라 수렴합니다: 전체 엔드포인트는 접미사 제거, openai는 버전 세그먼트 누락 시 /v1 보충, anthropic
+	// 불필요한 /v1을 제거. 확정된 부분만 자동으로 수정하고, DB에 저장된 뒤 테스트/실행과 사용자가 보는 내용이 일치한다.
 	norm := llmpresets.NormalizeBaseURL(p.Format, p.BaseURL)
 	if norm.Changed {
 		p.BaseURL = norm.Normalized
 	}
-	// 模型参数自动补全：只对**新建**配置填默认值，且只填空值。更新时一律保留
-	// 原值——旧客户端的空串可能代表「用户显式选了协议默认字段名」，服务端没有
-	// touched 信息，替用户改掉就成了「覆盖手改」。编辑路径的补全由前端在选模型
-	// 时按 /api/llm/model-meta 做，用户可亲眼看到并改回。
+	// 모델 파라미터 자동 완성: **새로 생성된** 구성에만 기본값을 채우고, 빈 값만 채웁니다. 업데이트 시에는 항상 유지
+	// 원값——구 클라이언트의 빈 문자열은 '사용자가 프로토콜 기본 필드명을 명시적으로 선택함'을 의미할 수 있으며, 서버에는
+	// touched 정보를 사용자 대신 바꾸면 '수동 수정 덮어쓰기'가 됩니다. 편집 경로의 자동완성은 프런트엔드가 모델을 선택할 때
+	// 때에는 /api/llm/model-meta 기준으로 처리하며, 사용자가 직접 확인하고 되돌릴 수 있습니다.
 	if p.ID == 0 {
 		defaults := llmpresets.LookupModelDefaults(p.Model, p.Format)
 		if p.ContextWindowK <= 0 && defaults.ContextK > 0 {
@@ -1953,8 +1953,8 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 			p.MaxTokensField = defaults.MaxTokensField
 		}
 	}
-	// 视觉三态只接受 ''/on/off（DB CHECK 同样约束）；非法值在这里挡掉，别把
-	// SQLSTATE 23514 变成 500。
+	// 시각 3상태는 ''/on/off만 허용합니다(DB CHECK도 동일하게 제약). 잘못된 값은 여기서 차단하고,
+	// SQLSTATE 23514가 500이 됩니다.
 	p.VisionMode = strings.ToLower(strings.TrimSpace(p.VisionMode))
 	switch p.VisionMode {
 	case "", "on", "off":
@@ -1962,15 +1962,15 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "vision_mode는 비어 있음(자동), on 또는 off만 가능합니다")
 		return
 	}
-	// User-Agent 是单行 HTTP 头值：含 CR/LF 会被 Go transport 拒绝（也是 header
-	// injection 的形状），在这里直接挡掉并给明确报错，别等运行时每个请求都失败。
+	// User-Agent는 단일 행 HTTP 헤더 값입니다: CR/LF가 포함되면 Go transport에서 거부됩니다(또한 header
+	// injection 형태), 여기서 바로 차단하고 명확한 오류를 주어 런타임에 모든 요청이 실패할 때까지 기다리지 않습니다.
 	p.UserAgent = strings.TrimSpace(p.UserAgent)
 	if strings.ContainsAny(p.UserAgent, "\r\n") {
 		writeErr(w, 400, "user_agent에는 줄바꿈을 포함할 수 없습니다")
 		return
 	}
-	// 独立提示词：读旧值回填三态，再做纯文本归一与长度/枚举校验。读取失败必须
-	// 拒绝保存，否则会以零值回填并静默清空用户长文。
+	// 독립 프롬프트: 이전 값을 읽어 3가지 상태로 채운 뒤, 순수 텍스트 정규화와 길이/열거 검증을 수행합니다. 읽기 실패 시 반드시
+	// 저장을 거부합니다. 그렇지 않으면 0값으로 채워져 사용자의 긴 글이 조용히 비워집니다.
 	oldPrompt := db.PromptInfo{}
 	if p.ID != 0 {
 		// A save targeting a nonexistent profile used to return 200 after
@@ -2013,12 +2013,12 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	// profile's key/model/priority/pool_exclude edit reshapes the chain, so the
 	// engine's provider has to be rebuilt either way.
 	s.reapplyActiveProfile()
-	// 视觉自动探测：配置指纹变化（或从没测过）才在后台补测一次并落库；同配置
-	// 再次保存不消耗任何 token。用户显式选了支持/不支持时由调度器自行跳过。
+	// 시각 자동 탐지: 설정 지문이 변경되었거나(한 번도 측정한 적 없거나) 경우에만 백그라운드에서 보충 측정을 한 번 수행하고 DB에 저장한다. 동일 설정
+	// 다시 저장해도 token을 전혀 소모하지 않습니다. 사용자가 지원/미지원을 명시적으로 선택한 경우 스케줄러가 자체적으로 건너뜁니다.
 	s.scheduleVisionProbe(id)
 	resp := map[string]any{"id": id}
 	if norm.Changed {
-		// 把归一后的地址带回前端，避免输入框仍显示旧值、用户以为没生效。
+		// 정규화된 주소를 프런트엔드로 반환하여 입력창에 이전 값이 남아 사용자가 적용되지 않았다고 오해하지 않도록 한다.
 		resp["base_url"] = p.BaseURL
 		resp["normalized"] = true
 		resp["note"] = norm.Note
@@ -2026,8 +2026,8 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
-// pgGetLLMRetryPolicy 返回全局重试策略(五层各自的次数+间隔)。未配置过 → 全零，
-// 前端把零显示成「默认」。
+// pgGetLLMRetryPolicy는 전역 재시도 정책(5개 계층별 횟수+간격)을 반환한다. 설정된 적 없음 → 모두 0,
+// 프런트엔드에서 0을 '기본값'으로 표시합니다.
 func (s *Server) pgGetLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -2036,9 +2036,9 @@ func (s *Server) pgGetLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, pg.LLMRetryPolicy())
 }
 
-// pgSaveLLMRetryPolicy 保存全局重试策略。三个「跟着端点走」的层(建连/空响应/同
-// provider 安全窗口)是 provider 的构建参数或调用参数，改完必须让缓存里的 provider
-// 重建；熔断参数则直接推给进程级 Registry。
+// pgSaveLLMRetryPolicy는 전역 재시도 정책을 저장합니다. '엔드포인트를 따라가는' 세 계층(연결 수립/빈 응답/동
+// provider 안전 창)은 provider의 빌드 인수 또는 호출 인수이며, 수정 후에는 반드시 캐시에 있는 provider
+// 재구성하며, 서킷 브레이커 파라미터는 프로세스 수준 Registry로 직접 전달합니다.
 func (s *Server) pgSaveLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -2122,7 +2122,7 @@ func (s *Server) pgActivateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := pg.SetActiveProfile(body.ID); err != nil {
-		// 找不到 profile 是调用方的错（4xx），不是服务端故障。
+		// profile을 찾지 못한 것은 호출자 오류(4xx)이며, 서버 장애가 아닙니다.
 		if errors.Is(err, db.ErrLLMProfileNotFound) {
 			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
@@ -2135,9 +2135,9 @@ func (s *Server) pgActivateProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// pgLLMPoolStatus reports the failover ("轮询") switches, the resolved chain order
+// pgLLMPoolStatus reports the failover ("폴링") switches, the resolved chain order
 // and every profile's circuit-breaker state — what the LLM page renders as the
-// "轮询顺序" strip and the per-card health badges.
+// "폴링 순서" 스트립과 카드별 상태 배지.
 func (s *Server) pgLLMPoolStatus(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
 		return
@@ -2146,7 +2146,7 @@ func (s *Server) pgLLMPoolStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // pgLLMPoolReset clears a tripped profile's circuit breaker so the next call
-// tries it again immediately ("立即恢复"). id=0 clears every profile.
+// tries it again immediately ("즉시 복구"). id=0 clears every profile.
 func (s *Server) pgLLMPoolReset(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -2197,29 +2197,29 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": false, "error": lastErr})
 }
 
-// errAllEmpty 标记「候选端点全部 200 但列表为空」——/llm/check 用它区分
-// 网关兼容性问题与硬错误；/llm/models 对它仍返回 ok:true 空列表（历史行为）。
+// errAllEmpty는 '후보 엔드포인트 전부 200이지만 목록이 비어 있음'을 표시합니다—/llm/check는 이를 구분에 사용합니다
+// 게이트웨이 호환성 문제와 하드 오류; /llm/models는 여전히 ok:true 빈 목록을 반환합니다(과거 동작).
 const errAllEmpty = "all candidates returned empty lists"
 
-// llmModelsReq 是 /llm/models 与 /llm/check 共用的请求体。
+// llmModelsReq는 /llm/models 및 /llm/check가 공유하는 요청 본문입니다.
 type llmModelsReq struct {
 	Provider  string `json:"provider"` // "openai" | "anthropic"
 	BaseURL   string `json:"base_url"`
 	APIKey    string `json:"api_key"`
 	Proxy     string `json:"proxy"`
-	UserAgent string `json:"user_agent"` // 非空=与模型请求一致的 UA；空=profile 存的值
+	UserAgent string `json:"user_agent"` // 비어 있지 않음=모델 요청과 일치하는 UA; 비어 있음=profile에 저장된 값
 	ProfileID *int64 `json:"profile_id"` // fallback: use stored key from this profile
 }
 
-// decodeModelsReq 是 /llm/models 与 /llm/check 共用的请求解码与 key/UA 兜底。
-// 返回 ok=false 时已写响应。
+// decodeModelsReq는 /llm/models와 /llm/check가 공유하는 요청 디코딩 및 key/UA 폴백입니다.
+// ok=false를 반환할 때는 이미 응답을 작성한 상태다.
 func (s *Server) decodeModelsReq(w http.ResponseWriter, r *http.Request) (req llmModelsReq, apiKey, userAgent string, ok bool) {
 	if err := decode(r, &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return req, "", "", false
 	}
-	// Resolve API key: form input > profile stored key. UA 同样从 profile 兜底：
-	// 网关拦默认 UA 时，「加载模型」也应该和真实请求走同一套特征。
+	// Resolve API key: form input > profile stored key. UA 또한 profile에서 폴백합니다:
+	// 게이트웨이가 기본 UA를 차단할 때, 「모델 로드」도 실제 요청과 동일한 특징 세트를 사용해야 한다.
 	apiKey = strings.TrimSpace(req.APIKey)
 	userAgent = strings.TrimSpace(req.UserAgent)
 	if req.ProfileID != nil {
@@ -2235,9 +2235,9 @@ func (s *Server) decodeModelsReq(w http.ResponseWriter, r *http.Request) (req ll
 	return req, apiKey, userAgent, true
 }
 
-// fetchProviderModels 按协议格式试候选端点，返回首个非空模型列表。
-// lastCode/lastErr 供 /llm/check 做失败分类：lastCode 是最后一次拿到 HTTP 响应
-// 的状态码（网络错误时为 0）；lastErr==errAllEmpty 表示全 200 但列表空。
+// fetchProviderModels는 프로토콜 형식에 따라 후보 엔드포인트를 시도하고, 첫 번째 비어 있지 않은 모델 목록을 반환한다.
+// lastCode/lastErr는 /llm/check의 실패 분류에 사용: lastCode는 마지막으로 HTTP 응답을 받은 것
+// 상태 코드(네트워크 오류 시 0); lastErr==errAllEmpty는 전부 200이지만 목록이 비어 있음을 의미합니다.
 func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, userAgent string) (models []string, lastCode int, lastErr string) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	provider = strings.TrimSpace(provider)
@@ -2348,7 +2348,7 @@ func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, 
 	return nil, lastCode, lastErr
 }
 
-// --- prompt template helpers (Go text/template + catalog 白名单) ---
+// --- 프롬프트 템플릿 헬퍼 (Go text/template + catalog 허용 목록) ---
 
 // globalPromptVars are runtime variables available to EVERY agent (built-in and
 // custom) regardless of its per-agent catalog. Each agent's render path fills them

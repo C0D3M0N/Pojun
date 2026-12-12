@@ -10,24 +10,24 @@ import (
 	"time"
 )
 
-// NVD 客户端的新查询维度：按 CVE ID 精确查、按 publishedDate 查「近期披露」。
+// NVD 클라이언트의 새 조회 차원: CVE ID로 정확히 조회, publishedDate로 '최근 공개' 조회.
 //
-// 为什么需要（2026-10-22 的实测）：
+// 왜 필요한가(2026-10-22 실측):
 //
-//  1. **按 ID 查**：现有 FetchPage 只能按 lastModifiedDate 划窗口，要确认某个
-//     具体 CVE 是否存在只能扫几百天的窗口（实测 200 天扫描跑了 40 分钟还因
-//     代理 TLS 抖动中断）。cveId 参数是一次精确查询，成本是窗口查询的零头。
+//  1. **ID로 조회**: 기존 FetchPage는 lastModifiedDate로만 구간을 나눌 수 있어, 특정
+//     특정 CVE 존재 여부는 수백 일 창만 스캔할 수 있습니다(실측 200일 스캔은 40분이 걸렸고 아직 ...로 인해
+//     프록시 TLS 지터로 중단). cveId 매개변수는 정확한 1회 조회이며, 비용은 범위 조회의 극히 일부입니다.
 //
-//  2. **按 publishedDate 查**：「刚披露的高危漏洞」要的是**发布时间**，
-//     不是 lastModified——后者会把老 CVE 的元数据更新也算进来，而
-//     lastModified 窗口的跨度是 120 天、游标按窗口推进，一轮翻不完。
-//     近期快通道需要一个小窗口、窄维度的查询。
+//  2. **publishedDate 기준 조회**: 「방금 공개된 고위험 취약점」에 필요한 것은 **공개 시각**,
+//     lastModified가 아님—후자는 오래된 CVE의 메타데이터 업데이트도 포함하지만,
+//     lastModified 창의 범위는 120일이고, 커서는 창 단위로 진행되므로 한 번의 순회로는 다 끝낼 수 없습니다.
+//     최근 고속 채널에는 작은 윈도우와 좁은 차원의 쿼리가 필요합니다.
 //
-//  3. **CVSS 门槛**：快通道只留高危（CVSS≥9.0 或 KEV），避免把几万条
-//     中低危也拉进来。NVD API 不支持按分数过滤，只能拉回来后自己筛——
-//     所以 FetchPublished 的结果里要能拿到分数。
+//  3. **CVSS 임계값**: 고속 채널은 고위험(CVSS≥9.0 또는 KEV)만 남겨, 수만 건을
+//     중저위험도 끌어옵니다. NVD API는 점수로 필터링을 지원하지 않으므로, 가져온 뒤 직접 걸러야 합니다—
+//     그래서 FetchPublished 결과에서 점수를 받을 수 있어야 함.
 
-// nvdStub 起一个假 NVD，记录收到的查询参数。
+// nvdStub로 가짜 NVD를 띄우고, 수신한 쿼리 파라미터를 기록합니다.
 func nvdStub(t *testing.T, body string, gotQuery map[string]string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +41,7 @@ func nvdStub(t *testing.T, body string, gotQuery map[string]string) *httptest.Se
 	return srv
 }
 
-// 按 ID 查询必须把 cveId 传给 API，并且只返回该 ID 的记录。
+// ID로 조회하려면 cveId를 API에 전달해야 하며, 해당 ID의 레코드만 반환해야 합니다.
 func TestFetchByCVEIDPassesIDAndReturnsRecord(t *testing.T) {
 	body := `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2026-109618",
 		"published":"2026-10-01T00:00:00.000","descriptions":[{"lang":"en","value":"test vuln"}],
@@ -65,7 +65,7 @@ func TestFetchByCVEIDPassesIDAndReturnsRecord(t *testing.T) {
 	}
 }
 
-// 按 ID 查询不存在的 CVE → 0 条，不是错误。
+// ID로 존재하지 않는 CVE 조회 → 0건, 오류 아님.
 func TestFetchByCVEIDNotFoundReturnsEmpty(t *testing.T) {
 	q := map[string]string{}
 	srv := nvdStub(t, `{"totalResults":0,"vulnerabilities":[]}`, q)
@@ -80,7 +80,7 @@ func TestFetchByCVEIDNotFoundReturnsEmpty(t *testing.T) {
 	}
 }
 
-// 空 ID 直接报错，不去打 API。
+// 빈 ID는 바로 오류를 내고 API를 호출하지 않음.
 func TestFetchByCVEIDRejectsEmpty(t *testing.T) {
 	c := &NvdClient{Base: "http://127.0.0.1:1", HTTP: http.DefaultClient}
 	if _, err := c.FetchByCVEID(context.Background(), "  "); err == nil {
@@ -88,7 +88,7 @@ func TestFetchByCVEIDRejectsEmpty(t *testing.T) {
 	}
 }
 
-// 按发布时间查询必须用 pubStartDate/pubEndDate（不是 lastMod*）。
+// 게시 시간 기준 조회는 반드시 pubStartDate/pubEndDate를 사용해야 함(lastMod*가 아님).
 func TestFetchPublishedUsesPublishDateParams(t *testing.T) {
 	q := map[string]string{}
 	srv := nvdStub(t, `{"totalResults":0,"vulnerabilities":[]}`, q)
@@ -110,7 +110,7 @@ func TestFetchPublishedUsesPublishDateParams(t *testing.T) {
 	}
 }
 
-// 按发布时间查询也要能翻页（startIndex / resultsPerPage）。
+// 게시 시간 기준 조회도 페이지 넘김이 가능해야 합니다(startIndex / resultsPerPage).
 func TestFetchPublishedPaginates(t *testing.T) {
 	q := map[string]string{}
 	srv := nvdStub(t, `{"totalResults":0,"vulnerabilities":[]}`, q)
@@ -127,10 +127,10 @@ func TestFetchPublishedPaginates(t *testing.T) {
 	}
 }
 
-// RecentCritical 只保留「高危」：CVSS≥9.0 或 KEV。
+// RecentCritical은 '고위험'만 유지: CVSS≥9.0 또는 KEV.
 //
-// 用途是近期快通道：NVD API 不支持按分数过滤，只能拉回来后自己筛——
-// 不筛的话每天几万条中低危会把库和 hint 淹没。
+// 용도는 최근 고속 채널: NVD API는 점수별 필터링을 지원하지 않으므로 가져온 뒤 직접 필터링해야 합니다—
+// 필터링하지 않으면 매일 수만 건의 중저위험이 저장소와 hint를 뒤덮는다.
 func TestRecentCriticalFiltersBySeverityAndKEV(t *testing.T) {
 	mk := func(id, sev string, score float64, kev bool) map[string]any {
 		return map[string]any{
@@ -140,8 +140,8 @@ func TestRecentCriticalFiltersBySeverityAndKEV(t *testing.T) {
 		}
 	}
 	_ = mk
-	// 直接测筛选函数本身。severity 字符串刻意不出现在判据里
-	//（"CRITICAL" 而无分数是数据异常，不能据此放行）。
+	// 필터 함수 자체를 직접 테스트합니다. severity 문자열은 의도적으로 판정 기준에 포함하지 않았습니다
+	//("CRITICAL"인데 점수가 없는 것은 데이터 이상이므로, 이를 근거로 허용해서는 안 됩니다).
 	cases := []struct {
 		score  *float64
 		kev    bool
@@ -150,9 +150,9 @@ func TestRecentCriticalFiltersBySeverityAndKEV(t *testing.T) {
 		{f64(9.8), false, true},
 		{f64(9.0), false, true},
 		{f64(8.9), false, false},
-		{f64(7.5), true, true}, // KEV 优先：已在野利用
+		{f64(7.5), true, true}, // KEV 우선: 이미 실제 공격에 악용됨
 		{f64(5.0), false, false},
-		{f64(8.5), false, false}, // 分数不够
+		{f64(8.5), false, false}, // 점수 부족
 	}
 	for _, c := range cases {
 		if got := isRecentCritical(c.score, c.kev); got != c.wantOK {
@@ -162,21 +162,21 @@ func TestRecentCriticalFiltersBySeverityAndKEV(t *testing.T) {
 	}
 }
 
-// 分数缺失时（metrics 空）不应误判为高危。
+// 점수가 없을 때(metrics 비어 있음) 고위험으로 잘못 판단해서는 안 됩니다.
 func TestIsRecentCriticalHandlesMissingScore(t *testing.T) {
 	if isRecentCritical(nil, false) {
 		t.Error("无分数无 KEV 时不应判为高危")
 	}
 }
 
-// isRecentCritical 的返回值必须是「能进快通道」而不是「一定严重」。
+// isRecentCritical의 반환값은 '빠른 채널에 들어갈 수 있음'이어야 하며 '반드시 심각함'이어서는 안 됩니다.
 func TestRecentCriticalThresholdIsDocumented(t *testing.T) {
 	if recentCriticalScoreThreshold != 9.0 {
 		t.Errorf("快通道的分数门槛=%v，应为 9.0", recentCriticalScoreThreshold)
 	}
 }
 
-// 编译期确认 nvdResponse 的 JSON 标签没被改坏。
+// 컴파일 시 nvdResponse의 JSON 태그가 손상되지 않았는지 확인.
 func TestNVDResponseTagsUnchanged(t *testing.T) {
 	b, err := json.Marshal(nvdResponse{TotalResults: 7})
 	if err != nil {

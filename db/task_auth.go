@@ -8,13 +8,13 @@ import (
 	"strings"
 )
 
-// TaskAuthConfig 是任务的「目标登录凭据」配置（v0.4.8，借鉴 Shannon 的
-// authentication 模型）：worker 拿到它先登录、再在会话内测试；创建后可
-// 触发一次登录自检，凭据不可用时在开扫前就知道，而不是让 worker 盲探。
+// TaskAuthConfig는 작업의 '대상 로그인 자격 증명' 구성입니다(v0.4.8, Shannon의
+// authentication 모델）：worker가 이를 받아 먼저 로그인한 뒤 세션 내에서 테스트합니다. 생성 후에는
+// 로그인 자체 점검을 한 번 트리거해, 자격 증명을 사용할 수 없을 때 스캔 시작 전에 알 수 있게 하고 worker가 맹목적으로 탐색하지 않도록 합니다.
 //
-// 安全边界：Password / TOTPSecret 标记 json:"-"——任何 API 响应都不会回传
-// 秘密；DB 存取走 DBValue（显式带秘密）。HasPassword/HasTOTP 是只读派生标记，
-// 让前端知道"配过密码"而不暴露内容。
+// 보안 경계: Password / TOTPSecret는 json:"-"로 표시 — API 응답에 절대 반환되지 않음
+// 시크릿; DB 접근은 DBValue를 통해(명시적으로 시크릿 포함). HasPassword/HasTOTP는 읽기 전용 파생 플래그,
+// 프런트엔드가 "비밀번호가 설정됨"을 알 수 있게 하되 내용은 노출하지 않습니다.
 type TaskAuthConfig struct {
 	Enabled         bool              `json:"enabled"`
 	LoginURL        string            `json:"login_url"`
@@ -25,19 +25,19 @@ type TaskAuthConfig struct {
 	Username        string            `json:"username,omitempty"`
 	Password        string            `json:"-"`
 	HasPassword     bool              `json:"has_password,omitempty"`
-	AuthMode        string            `json:"auth_mode,omitempty"` // form|json|basic|bearer|cookie；空=form
+	AuthMode        string            `json:"auth_mode,omitempty"` // form|json|basic|bearer|cookie; 비어 있음=form
 	Token           string            `json:"-"`
 	HasToken        bool              `json:"has_token,omitempty"`
 	TOTPSecret      string            `json:"-"`
 	HasTOTP         bool              `json:"has_totp,omitempty"`
 	ExtraFields     map[string]string `json:"extra_fields,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
-	SuccessStatus   int               `json:"success_status,omitempty"`   // 0=不校验状态码
-	SuccessContains string            `json:"success_contains,omitempty"` // 响应体包含即视为成功
+	SuccessStatus   int               `json:"success_status,omitempty"`   // 0=상태 코드를 검증하지 않음
+	SuccessContains string            `json:"success_contains,omitempty"` // 응답 본문에 포함되면 성공으로 간주
 }
 
-// authWire 是 DB 存储形态：TaskAuthConfig 的 json:"-" 面向 API，DB 必须显式
-// 带上 password / totp_secret 两个秘密字段。
+// authWire는 DB 저장 형태입니다: TaskAuthConfig의 json:"-"는 API용이므로 DB는 명시적으로
+// password / totp_secret 두 비밀 필드를 함께 전달합니다.
 type authWire struct {
 	TaskAuthConfig
 	Password   string `json:"password,omitempty"`
@@ -45,7 +45,7 @@ type authWire struct {
 	Token      string `json:"token,omitempty"`
 }
 
-// DBValue 序列化含秘密字段的 JSON（写 tasks.auth_config）。
+// DBValue는 비밀 필드가 포함된 JSON을 직렬화합니다(tasks.auth_config에 기록).
 func (a *TaskAuthConfig) DBValue() ([]byte, error) {
 	if a == nil {
 		return nil, nil
@@ -53,8 +53,8 @@ func (a *TaskAuthConfig) DBValue() ([]byte, error) {
 	return json.Marshal(authWire{TaskAuthConfig: *a, Password: a.Password, TOTPSecret: a.TOTPSecret, Token: a.Token})
 }
 
-// ParseTaskAuth 解析 DB 里的 auth_config；空/nil 返回 nil。解析成功时派生
-// HasPassword/HasTOTP 供前端展示。
+// ParseTaskAuth는 DB의 auth_config를 파싱합니다; 비어 있거나 nil이면 nil을 반환합니다. 파싱에 성공하면 파생
+// HasPassword/HasTOTP는 프런트엔드 표시용.
 func ParseTaskAuth(raw []byte) *TaskAuthConfig {
 	raw = []byte(strings.TrimSpace(string(raw)))
 	if len(raw) == 0 || string(raw) == "null" || string(raw) == "{}" {
@@ -82,8 +82,8 @@ func ParseTaskAuth(raw []byte) *TaskAuthConfig {
 	return &a
 }
 
-// Normalize 校验并补默认值。只校验启用中的配置：关闭的配置保留原样（便于
-// 用户先存草稿再启用）。
+// Normalize는 검증하고 기본값을 보충합니다. 활성화된 설정만 검증합니다: 비활성화된 설정은 그대로 유지합니다(편의를 위해
+// 사용자가 먼저 초안을 저장한 뒤 활성화합니다).
 func (a *TaskAuthConfig) Normalize() error {
 	if a == nil || !a.Enabled {
 		return nil
@@ -142,8 +142,8 @@ func (a *TaskAuthConfig) Normalize() error {
 	return nil
 }
 
-// PromptBlock 渲染成注入 worker system prompt 的文本块。中性描述、不打印
-// 密码明文——凭据以「字段清单 + 值」形式给出，worker 直接用它登录。
+// PromptBlock은 worker system prompt에 주입되는 텍스트 블록으로 렌더링됩니다. 중립적 설명, 출력하지 않음
+// 비밀번호 평문 — 자격 증명은 '필드 목록 + 값' 형식으로 제공되며, worker가 이를 직접 사용해 로그인합니다.
 func (a *TaskAuthConfig) PromptBlock() string {
 	if a == nil || !a.Enabled {
 		return ""

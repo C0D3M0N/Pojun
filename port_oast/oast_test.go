@@ -16,8 +16,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// memStore 是 Store 接口的内存实现：让包内测试不依赖 PostgreSQL 跑全量语义
-// （token 铸造、回调记录、poll 语义、限速、finding 联动）。
+// memStore는 Store 인터페이스의 메모리 구현: 패키지 내 테스트가 PostgreSQL 없이 전체 의미론을 실행하도록 함
+// (token 발행, 콜백 기록, poll 의미, 속도 제한, finding 연동).
 type memStore struct {
 	mu           sync.Mutex
 	tokens       map[string]db.OASTToken
@@ -111,7 +111,7 @@ func openTestOAST(t *testing.T, cfg Config) (*OAST, *memStore) {
 	return o, store
 }
 
-// TestRandomTokenFormat：token 不可猜测性（200 枚互不重复、格式严格）+ 畸形拒绝。
+// TestRandomTokenFormat: token 추측 불가능성(200개 모두 서로 다름, 엄격한 형식) + 잘못된 형식 거부.
 func TestRandomTokenFormat(t *testing.T) {
 	seen := map[string]bool{}
 	for range 200 {
@@ -202,8 +202,8 @@ func TestRateLimiter(t *testing.T) {
 	}
 }
 
-// TestListenerRecordsKnownToken：铸造→回调→poll 全链路 + after_id 增量语义 +
-// 跨任务轮询拒绝。
+// TestListenerRecordsKnownToken: 발행→콜백→poll 전체 플로우 + after_id 증분 의미 +
+// 교차 작업 폴링 거부.
 func TestListenerRecordsKnownToken(t *testing.T) {
 	o, _ := openTestOAST(t, Config{})
 	tok, err := o.Mint(42, "ssrf payload", time.Hour)
@@ -250,7 +250,7 @@ func TestListenerRecordsKnownToken(t *testing.T) {
 		t.Fatal("received_at should be set")
 	}
 
-	// after_id 重复轮询只取新增。
+	// after_id 반복 폴링은 신규 항목만 가져옵니다.
 	more, err := o.Poll(42, tok.Token, got.ID, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestListenerRecordsKnownToken(t *testing.T) {
 		t.Fatalf("expected no new interactions, got %d", len(more))
 	}
 
-	// 跨任务轮询拒绝。
+	// 교차 작업 폴링 거부.
 	if _, err := o.Poll(99, tok.Token, 0, 10); err == nil {
 		t.Fatal("expected cross-task polling to be rejected")
 	}
@@ -371,8 +371,8 @@ func TestExternalBaseBuildsPublicCallbackURL(t *testing.T) {
 	}
 }
 
-// TestToolsMintAndPoll：两个工具的只读标记 + 铸造→回调→轮询端到端（taskID 经
-// TaskIDResolver 注入，模拟 agent 的 RunInfo）。
+// TestToolsMintAndPoll: 두 도구의 읽기 전용 플래그 + 민팅→콜백→폴링 엔드투엔드(taskID는
+// TaskIDResolver 주입, agent의 RunInfo 모의).
 func TestToolsMintAndPoll(t *testing.T) {
 	o, _ := openTestOAST(t, Config{})
 	taskIDOf := func(ctx context.Context) int64 {
@@ -448,7 +448,7 @@ func TestToolsMintAndPoll(t *testing.T) {
 		t.Fatalf("interaction should carry task id 11: %s", res.Flatten())
 	}
 
-	// 未启用（nil 接收者）时工具返回可操作错误而不是 panic。
+	// 활성화되지 않은 경우(nil 수신자) 도구는 panic 대신 조치 가능한 오류를 반환합니다.
 	zero := (&OAST{}).Tools(nil)
 	if _, err := zero[0].Call(ctx, json.RawMessage(`{}`), nil); err != nil {
 		t.Fatal(err)
@@ -457,7 +457,7 @@ func TestToolsMintAndPoll(t *testing.T) {
 
 type taskIDKey struct{}
 
-// TestCallbackHookCreatesFindingDraft：命中回调触发钩子并回写 finding_id。
+// TestCallbackHookCreatesFindingDraft: 콜백 적중 시 훅이 트리거되고 finding_id를 다시 기록합니다.
 func TestCallbackHookCreatesFindingDraft(t *testing.T) {
 	o, store := openTestOAST(t, Config{})
 	var hooked db.OASTInteraction
@@ -488,7 +488,7 @@ func TestCallbackHookCreatesFindingDraft(t *testing.T) {
 		t.Fatalf("finding id not linked back: %+v", items)
 	}
 
-	// 钩子报错：证据仍在，联动失败不影响监听。
+	// 훅 오류: 증거는 그대로 있으며, 연동 실패는 리스닝에 영향을 주지 않습니다.
 	hookErr = errors.New("finding store down")
 	resp2, err := http.Get(tok.CallbackURL)
 	if err != nil {
@@ -500,7 +500,7 @@ func TestCallbackHookCreatesFindingDraft(t *testing.T) {
 		t.Fatalf("evidence should survive a hook error, interactions=%d", len(items))
 	}
 
-	// 钩子置 nil：后续回调不再触发。
+	// 훅을 nil로 설정: 이후 콜백은 더 이상 트리거되지 않습니다.
 	o.SetCallbackHook(nil)
 	before := len(hooked.Body)
 	_ = before
@@ -525,7 +525,7 @@ func TestCloseIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestPollRejectsMalformedToken：畸形/未知 token 的轮询语义。
+// TestPollRejectsMalformedToken: 잘못된/알 수 없는 token의 폴링 의미.
 func TestPollRejectsMalformedToken(t *testing.T) {
 	o, _ := openTestOAST(t, Config{})
 	if _, err := o.Poll(0, "not-a-token", 0, 10); err == nil {

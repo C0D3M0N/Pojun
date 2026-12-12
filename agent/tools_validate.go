@@ -15,14 +15,14 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// validate_finding（v0.4.92 验证层冲刺）：按漏洞类别跑程序化验证探针并对响应做
-// 机械断言——XBOW validators / AIxCC PoV 范式的平台落地。与 evidence_check 的
-// 静态 13 项互补：这里发真实探针（走出口代理+流量录制），输出机器可判定的
-// verdict 与证据标记 validate:<token>:pass，引用进 report_finding 即完成机验闭环。
+// validate_finding(v0.4.92 검증 계층 스프린트): 취약점 범주별로 프로그래매틱 검증 프로브를 실행하고 응답에 대해
+// 기계적 단언——XBOW validators / AIxCC PoV 패러다임의 플랫폼 구현. evidence_check의
+// 정적 13개 항목과 상호 보완: 여기서 실제 프로브를 보내고(출구 프록시 경유+트래픽 기록), 기계가 판정 가능한 출력을
+// verdict와 증거 마커 validate:<token>:pass를 report_finding에 인용하면 기계 검증 루프가 완료됩니다.
 //
-// 作为工具（而非 server 内部钩子）是有意的：探针是对目标的主动请求，走 guard
-// 的 PreToolUse 审查链（规则+Judge），探针响应进证据回验台账，全部与普通工具
-// 同一纪律。v1 非阻断：validator 结果是加分证据，不影响上报路径。
+// 도구로서(server 내부 훅이 아니라) 의도된 것입니다: 프로브는 대상에 대한 능동적 요청이며, guard를 거칩니다
+// 의 PreToolUse 검토 체인(규칙+Judge), 프로브 응답은 증거 재검증 원장에 들어가며, 전부 일반 도구와
+// 동일한 규율. v1 비차단: validator 결과는 가산 증거이며, 보고 경로에 영향을 주지 않습니다.
 func (t *ToolSet) validateFinding() actool.CoreTool {
 	return writeTool("validate_finding",
 		"취약점 카테고리별로 프로그래매틱 검증 프로브를 자동 실행(XBOW validators 패러다임): 고유 token 변형을 주입하고 응답에 기계적 assertion을 수행하여 기계 판정 가능한 pass/warn/fail과 증거 마커를 출력합니다."+
@@ -120,9 +120,9 @@ func hintFor(res *validators.Result) string {
 	}
 }
 
-// runSSRFValidate 把 listener 回连通道接到 validators.RunSSRF（工具层职责：
-// 起临时监听、解析回连地址、按 token 查会话 Preview，验证完即停）。
-// 监听不可用时不阻断——OOB 探针跳过，响应型探针照跑。
+// runSSRFValidate는 listener 콜백 채널을 validators.RunSSRF에 연결합니다(도구 계층 책임:
+// 임시 리스닝을 열고, 콜백 주소를 해석하고, token으로 세션 Preview를 조회한 뒤 검증이 끝나면 즉시 중지합니다).
+// 리스닝 불가 시 차단하지 않음 — OOB 프로브는 건너뛰고 응답형 프로브는 계속 실행.
 func (t *ToolSet) runSSRFValidate(ctx context.Context, client *http.Client, targetURL, param, token string, waitSeconds int) *validators.Result {
 	wait := 8 * time.Second
 	if waitSeconds > 0 {

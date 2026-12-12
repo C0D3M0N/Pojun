@@ -241,7 +241,7 @@ func TestRetestFixedTriageOnlyAfterSuccessfulCompletion(t *testing.T) {
 	}
 }
 
-// 批量复测（v0.4.27）：候选清单（pending+无进行中复测，critical 优先）与最新复测状态映射。
+// 일괄 재테스트(v0.4.27): 후보 목록(pending+진행 중 재테스트 없음, critical 우선)과 최신 재테스트 상태 매핑.
 func TestRetestCandidatesAndStates(t *testing.T) {
 	d, _, _ := testSetup(t)
 	tk, err := d.CreateTask("批量复测测试", "目标", nil, 0, 0)
@@ -256,11 +256,11 @@ func TestRetestCandidatesAndStates(t *testing.T) {
 	}
 	f2, _ := d.AddFinding(tk.ID, 0, "注入", "候选B", "high", "sum", "ev", "worker", nil)
 	f3, _ := d.AddFinding(tk.ID, 0, "XSS", "低危不进候选", "low", "sum", "ev", "worker", nil)
-	// f2 已有一条历史（completed/fixed）→ 仍是候选（历史不算进行中），且 states 里能查到 fixed。
+	// f2에는 이미 이력(completed/fixed)이 하나 있음 → 여전히 후보(이력은 진행 중으로 치지 않음), 그리고 states에서 fixed를 조회할 수 있습니다.
 	if _, err := d.Exec(`INSERT INTO finding_retests(finding_id, snapshot, status, verdict) VALUES ($1,'{}','completed','fixed')`, f2); err != nil {
 		t.Fatalf("seed retest: %v", err)
 	}
-	// f1 有一条进行中复测 → 从候选里排除，states 里是其 running 状态。
+	// f1에 진행 중인 재검사가 하나 있음 → 후보에서 제외되며, states에는 해당 running 상태가 있습니다.
 	if _, err := d.Exec(`INSERT INTO finding_retests(finding_id, snapshot, status) VALUES ($1,'{}','running')`, f1); err != nil {
 		t.Fatalf("seed active retest: %v", err)
 	}

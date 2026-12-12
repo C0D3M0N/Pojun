@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// SOCKS5 CONNECT 握手 + 双向转发（用本地 echo 服务代替 SSH 跳板）。
+// SOCKS5 CONNECT 핸드셰이크 + 양방향 전달(SSH 점프 호스트 대신 로컬 echo 서비스 사용).
 func TestSOCKSCONNECTForwards(t *testing.T) {
-	// echo 目标
+	// echo 대상
 	target, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestSOCKSCONNECTForwards(t *testing.T) {
 		}
 	}()
 
-	// SOCKS 服务
+	// SOCKS 서비스
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestSOCKSCONNECTForwards(t *testing.T) {
 	if _, err := io.ReadFull(c, reply); err != nil || reply[0] != 0x05 || reply[1] != 0x00 {
 		t.Fatalf("greeting 失败: %v %v", reply, err)
 	}
-	// CONNECT 到 echo
+	// echo로 CONNECT
 	host, portStr, _ := net.SplitHostPort(target.Addr().String())
 	port, _ := strconv.Atoi(portStr)
 	req := []byte{0x05, 0x01, 0x00, 0x01}

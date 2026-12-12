@@ -1,11 +1,11 @@
-// Package proxyprobe:出网代理的连通性自测。
+// Package proxyprobe: 외부 프록시 연결성 자체 점검.
 //
-// 为什么要单独一个包:代理有两处使用者——install.sh 装机期(走 curl)和
-// 运行期(走 Go 的 http.Client)。两边的「怎么算通」必须一致,否则会出现
-// 「装机说通了、运行时却连不上」的割裂。判定口径统一放这里。
+// 왜 별도 패키지가 필요한가: 프록시에는 두 곳의 사용자가 있음——install.sh 설치 단계(curl 경유)와
+// 런타임(Go의 http.Client 사용). 양쪽의 '통과 판정'이 일치해야 하며, 그렇지 않으면
+// 「설치는 됐다는데 실행 시 연결되지 않는」 괴리. 판정 기준을 여기에 통일해 둔다.
 //
-// 判定标准用 GitHub API:装机流程本来就要访问它,自测与实际用途同源。
-// HTTP 200/301/302 都算通(403 是 GitHub 限流,链路本身是通的)。
+// 판정 기준은 GitHub API를 쓴다: 설치 과정에서 어차피 접근해야 하므로 자체 테스트와 실제 용도가 같은 근원이다.
+// HTTP 200/301/302는 모두 통과(403은 GitHub 속도 제한이며 링크 자체는 통과).
 package proxyprobe
 
 import (
@@ -21,7 +21,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-// Result 是一次代理自测的结果。
+// Result는 한 번의 에이전트 자체 테스트 결과입니다.
 type Result struct {
 	OK        bool   `json:"ok"`
 	Proxy     string `json:"proxy"`
@@ -33,14 +33,14 @@ type Result struct {
 	Hint      string `json:"hint,omitempty"`
 }
 
-// DefaultProbeURL 默认探测目标：GitHub 的 release API（装机流程本来就要访问它）。
+// DefaultProbeURL 기본 탐지 대상: GitHub의 release API (설치 과정에서 원래 접근하는 대상).
 const DefaultProbeURL = "https://api.github.com/repos/projectdiscovery/nuclei/releases/latest"
 
-// Validate 校验代理地址格式。空串 = 直连，返回 nil。
+// Validate는 프록시 주소 형식을 검증합니다. 빈 문자열 = 직접 연결, nil 반환.
 //
-// 只允许 http/https/socks5/socks5h：这三个协议是 hostd 的下载器、
-// apt 的 Acquire 代理、以及 curl 的 -x 都能理解的交集。写成别的（比如
-// ss:// 或 vless://）不会有任何组件能用它，静默失败比报错更糟。
+// http/https/socks5/socks5h만 허용합니다: 이 세 프로토콜은 hostd의 다운로더,
+// apt의 Acquire 프록시와 curl의 -x가 모두 이해하는 교집합입니다. 다른 형식으로 쓰면(예:
+// ss:// 또는 vless://)는 어떤 컴포넌트도 사용할 수 없으며, 조용한 실패가 오류보다 더 나쁩니다.
 func Validate(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -71,13 +71,13 @@ func Validate(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// Normalize 把用户随手写的形式补成标准 URL：
+// Normalize는 사용자가 대충 적은 형식을 표준 URL로 보완한다:
 //
-//	"10.0.0.14:7897"        → http://10.0.0.14:7897（本地代理多是 http 混合口）
-//	"10.0.0.14:7897/"       → 同上
-//	"socks5://h:1080"       → 原样
+//	"10.0.0.14:7897"        → http://10.0.0.14:7897(로컬 프록시는 대부분 http 혼합 포트)
+//	"10.0.0.14:7897/"       → 위와 같음
+//	"socks5://h:1080"       → 원본 그대로
 //
-// 空串原样返回（=直连）。
+// 빈 문자열은 그대로 반환됩니다(=직접 연결).
 func Normalize(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -91,12 +91,12 @@ func Normalize(raw string) string {
 	return s
 }
 
-// ClientFor 按协议构造带代理的 HTTP 客户端。导出给 hostd 的下载器复用，
-// 保证「装机期下载」和「运行期自测」用的是同一套代理语义。
+// ClientFor는 프로토콜에 따라 프록시가 있는 HTTP 클라이언트를 구성합니다. hostd의 다운로더가 재사용하도록 내보냅니다,
+// 「설치 시 다운로드」와 「실행 시 자체 테스트」가 같은 프록시 의미 체계를 쓰도록 보장.
 //
-// socks5 必须走 x/net/proxy 的 SOCKS5 dialer：net/http 的 ProxyURL 只懂
-// HTTP CONNECT 代理，喂它 socks5:// 会得到 "unsupported protocol scheme"——
-// 表现就是「填了 socks 代理但下载照样失败」，而用户完全看不出是协议不匹配。
+// socks5는 반드시 x/net/proxy의 SOCKS5 dialer를 거쳐야 합니다: net/http의 ProxyURL은 ...만 이해합니다
+// HTTP CONNECT 프록시에 socks5://를 주면 "unsupported protocol scheme"이 나옵니다—
+// 증상은 「socks 프록시를 설정했는데도 다운로드는 그대로 실패」이며, 사용자는 프로토콜 불일치인지 전혀 알 수 없다.
 func ClientFor(proxyURL string, timeout time.Duration) (*http.Client, error) {
 	tr := &http.Transport{Proxy: http.ProxyFromEnvironment}
 	if proxyURL != "" {
@@ -110,7 +110,7 @@ func ClientFor(proxyURL string, timeout time.Duration) (*http.Client, error) {
 			if err != nil {
 				return nil, err
 			}
-			tr.Proxy = nil // SOCKS 已在 dial 层生效
+			tr.Proxy = nil // SOCKS는 이미 dial 계층에서 적용됩니다
 			tr.DialContext = d.DialContext
 		default:
 			tr.Proxy = http.ProxyURL(u)
@@ -119,7 +119,7 @@ func ClientFor(proxyURL string, timeout time.Duration) (*http.Client, error) {
 	return &http.Client{Timeout: timeout, Transport: tr}, nil
 }
 
-// clientFor 是 ClientFor 的包内别名。
+// clientFor는 ClientFor의 패키지 내 별칭입니다.
 func clientFor(proxyURL string, timeout time.Duration) (*http.Client, error) {
 	return ClientFor(proxyURL, timeout)
 }
@@ -130,8 +130,8 @@ func (s *socksDialer) DialContext(ctx context.Context, network, addr string) (ne
 	return s.d.Dial(network, addr)
 }
 
-// newSocksDialer 把 socks5 URL 转成 dialer（带认证）。
-// socks5h 与 socks5 在此等价：DNS 解析交给代理侧（h = hostname 交给代理解析）。
+// newSocksDialer는 socks5 URL을 dialer로 변환합니다(인증 포함).
+// socks5h와 socks5는 여기서 동일합니다: DNS 해석은 프록시 측에 맡깁니다(h = hostname을 프록시가 해석).
 func newSocksDialer(u *url.URL) (*socksDialer, error) {
 	var auth *proxy.Auth
 	if u.User != nil {
@@ -145,10 +145,10 @@ func newSocksDialer(u *url.URL) (*socksDialer, error) {
 	return &socksDialer{d: d}, nil
 }
 
-// Probe 对一个代理做一次真实请求，给出可用性与诊断信息。
+// Probe는 프록시에 실제 요청을 한 번 보내 가용성과 진단 정보를 제공합니다.
 //
-// probeURL 为空时用 DefaultProbeURL。exitIPURL 非空时额外请求一次
-// 拿出口 IP（SOCKS5 场景下用户最关心「到底走没走代理」）。
+// probeURL이 비어 있으면 DefaultProbeURL을 사용합니다. exitIPURL이 비어 있지 않으면 한 번 더 요청합니다
+// 출구 IP 가져오기(SOCKS5에서는 사용자가 '과연 프록시를 거쳤는지'를 가장 궁금해함).
 func Probe(ctx context.Context, proxyURL, probeURL, exitIPURL string) Result {
 	res := Result{Proxy: proxyURL}
 	if proxyURL == "" {
@@ -192,7 +192,7 @@ func Probe(ctx context.Context, proxyURL, probeURL, exitIPURL string) Result {
 	case resp.StatusCode == 200 || resp.StatusCode == 301 || resp.StatusCode == 302:
 		res.OK = true
 	case resp.StatusCode == 403:
-		// GitHub 限流：链路是通的，只是被限流。不算失败，但要说明。
+		// GitHub 속도 제한: 연결은 정상이고 단지 속도 제한을 받은 것입니다. 실패는 아니지만 설명해야 합니다.
 		res.OK = true
 		res.Hint = "GitHub 403 반환(속도 제한), 연결은 정상이나 현재 속도 제한 중"
 	default:
@@ -208,7 +208,7 @@ func Probe(ctx context.Context, proxyURL, probeURL, exitIPURL string) Result {
 	return res
 }
 
-// fetchExitIP 读一次出口 IP。失败不影响整体判定（很多出口不提供这个服务）。
+// fetchExitIP는 아웃바운드 IP를 한 번 읽습니다. 실패해도 전체 판정에는 영향을 주지 않습니다(많은 아웃바운드가 이 서비스를 제공하지 않음).
 func fetchExitIP(ctx context.Context, c *http.Client, u string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -224,7 +224,7 @@ func fetchExitIP(ctx context.Context, c *http.Client, u string) (string, error) 
 		return "", err
 	}
 	ip := strings.TrimSpace(string(b))
-	// 有些服务返回 {"ip":"1.2.3.4"} 这样的 JSON
+	// 일부 서비스는 {"ip":"1.2.3.4"} 같은 JSON을 반환한다
 	if i := strings.Index(ip, `"ip"`); i >= 0 {
 		rest := ip[i+4:]
 		if j := strings.Index(rest, `"`); j >= 0 {
@@ -237,7 +237,7 @@ func fetchExitIP(ctx context.Context, c *http.Client, u string) (string, error) 
 	return strings.Trim(ip, `"`), nil
 }
 
-// hintFor 按错误文本给出可执行的修复建议。
+// hintFor는 오류 텍스트에 따라 실행 가능한 수정 제안을 제공합니다.
 func hintFor(scheme, errMsg string) string {
 	low := strings.ToLower(errMsg)
 	switch {

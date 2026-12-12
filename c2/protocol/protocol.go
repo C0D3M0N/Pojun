@@ -2,11 +2,11 @@
 // (PowerShell / Python): HMAC-authenticated registration plus AES-256-GCM
 // envelopes for poll/result traffic.
 //
-// 设计边界：
-//   - 不做证书固定；脚本植入体通常无法可靠校验证书，机密性由每会话密钥提供。
-//   - 重放防护：注册用时间窗 + nonce；会话流量用单调 seq + 时间窗（比 nonce
-//     集合便宜，脚本侧也好实现）。
-//   - 所有长度都有上限，调用方必须先限流再解密。
+// 설계 경계:
+//   - 인증서 고정을 하지 않음; 스크립트 임플란트는 보통 인증서를 안정적으로 검증할 수 없으므로 기밀성은 세션별 키로 제공됩니다.
+//   - 재전송 방지: 등록은 시간 창 + nonce; 세션 트래픽은 단조 seq + 시간 창(nonce보다
+//     집합은 저렴하고 스크립트 측에서도 구현하기 쉽습니다).
+//   - 모든 길이에는 상한이 있으므로 호출자는 먼저 속도를 제한한 뒤 복호화해야 합니다.
 package protocol
 
 import (
@@ -27,11 +27,11 @@ import (
 )
 
 const (
-	// MaxClockSkew 是注册/会话时间戳允许的偏差。
+	// MaxClockSkew는 등록/세션 타임스탬프에 허용되는 편차입니다.
 	MaxClockSkew = 5 * time.Minute
-	// MaxBody 是调用方应执行的请求体上限（明文或信封）。
+	// MaxBody는 호출자가 적용해야 하는 요청 본문 상한입니다(평문 또는 봉투).
 	MaxBody = 1 << 20
-	// SessionKeyLen 是 AES-256 密钥长度。
+	// SessionKeyLen은 AES-256 키 길이입니다.
 	SessionKeyLen = 32
 )
 

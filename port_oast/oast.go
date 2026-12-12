@@ -1,24 +1,24 @@
-// Package port_oast 实现带外回调检测（OAST）的 HTTP 接收端，移植自
-// failsafe-artex/oast（HTTP-only 阶段）。
+// Package port_oast는 대역 외 콜백 탐지(OAST)의 HTTP 수신 엔드포인트를 구현하며, 다음에서 이식됨
+// failsafe-artex/oast(HTTP-only 단계).
 //
-// 原理：agent 用 oast_token 铸造不可猜测的、绑定任务的回调 token，把携带
-// token 的 URL/主机名注入 payload；目标（或其服务器组件）回连监听器即证明
-// 请求成立——专门解决 WAF 吞掉回显、应用层无回显场景（盲 SSRF、XXE、无回显
-// SQLi/RCE 的 HTTP 外带）下"看不见 = 不确定"的问题。回调经 oast_poll 取回，
-// 命中后由 server 注入的钩子自动生成 Pojun 发现草稿（finding draft）。
+// 원리: agent는 oast_token으로 추측 불가능한 작업 바인딩 콜백 토큰을 발행하고, 휴대하는
+// token의 URL/호스트명을 payload에 주입; 대상(또는 해당 서버 구성 요소)이 리스너로 다시 연결하면 입증됩니다.
+// 요청 성립 — WAF가 응답 반향을 삼키거나 애플리케이션 계층에 반향이 없는 시나리오(블라인드 SSRF, XXE, 무반향
+// SQLi/RCE의 HTTP 외부 전송)에서 "보이지 않음 = 불확실" 문제. 콜백은 oast_poll을 통해 회수하며,
+// 히트 후 서버가 주입한 훅이 Pojun 발견 초안(finding draft)을 자동 생성합니다.
 //
-// 安全性质（继承源实现）：
-//   - 默认关闭，由操作员在 config.json 的 oast 段显式开启。
-//   - 监听器拒绝绑定任何非 loopback 地址。公网可达性由操作员用隧道/端口转发
-//     自行解决（external_base 配置公网入口），监听器本身永不直接绑公网。
-//   - 未知、过期或超速的回调都返回正常响应但不落库，数据库不会被未认证噪声
-//     灌满；请求体入库前截断上限。
-//   - 与 Pojun 现有 listener（回连接收器）职责区分：listener 是 agent 按需启动
-//     的 TCP 会话接收器（接住反弹 shell/OOB 连接）；port_oast 是启动时配置开启
-//     的 HTTP token 回调证明器。两者端口、表、工具完全独立，可共存。
+// 보안 속성(원본 구현 상속):
+//   - 기본적으로 꺼져 있으며, 운영자가 config.json의 oast 섹션에서 명시적으로 켭니다.
+//   - 리스너는 모든 비 loopback 주소 바인딩을 거부합니다. 공인 접근성은 운영자가 터널/포트 포워딩으로
+//     직접 해결(external_base가 공인 진입점 구성), 리스너 자체는 절대 공인망에 직접 바인딩하지 않는다.
+//   - 알 수 없거나 만료되었거나 속도가 초과된 콜백은 정상 응답을 반환하지만 DB에 기록하지 않으므로, 데이터베이스는 인증되지 않은 노이즈로
+//     채움; 요청 본문 저장 전 절단 상한.
+//   - Pojun의 기존 listener(재연결 수신기)와 책임 구분: listener는 agent가 필요에 따라 시작
+//     TCP 세션 수신기(리버스 shell/OOB 연결을 받음); port_oast는 시작 시 구성에서 켜집니다
+//     HTTP token 콜백 증명기. 두 가지는 포트, 테이블, 도구가 완전히 독립적이며 공존할 수 있습니다.
 //
-// DNS/SMTP 监听在源仓库即为 deliberate follow-up，本次同样不做：HTTP 回调已
-// 覆盖无回显场景的绝大多数情况（约 90%）。
+// DNS/SMTP 리스닝은 원본 저장소에서도 의도된 후속 작업이라 이번에도 하지 않음: HTTP 콜백은 이미
+// 에코 없는 시나리오의 대부분(약 90%)을 커버합니다.
 package port_oast
 
 import (
@@ -40,27 +40,27 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// TokenLength 是回调 token 的 base32 字符数。12 字符携带 60 比特熵，对短生命
-// 周期的任务 token 远超猜测范围。
+// TokenLength는 콜백 token의 base32 문자 수입니다. 12자는 60비트 엔트로피를 담으며, 짧은 수명
+// 주기적 작업 token은 추측 범위를 훨씬 초과합니다.
 const TokenLength = 12
 
 const (
-	// DefaultTTL 是铸造 token 的默认有效期。
+	// DefaultTTL은 token을 발급할 때의 기본 유효 기간입니다.
 	DefaultTTL = time.Hour
-	// MaxTTL 是铸造 token 的最大有效期。
+	// MaxTTL은 token 발급 시 최대 유효 기간입니다.
 	MaxTTL = 24 * time.Hour
-	// MaxBodyBytes 是回调请求体入库前的截断上限。
+	// MaxBodyBytes는 콜백 요청 본문을 저장하기 전 자르는 상한입니다.
 	MaxBodyBytes = 64 << 10
-	// maxTokenPerSec / maxGlobalPerSec 是回调限速（每 token 每秒 / 全局每秒）。
+	// maxTokenPerSec / maxGlobalPerSec는 콜백 속도 제한입니다(token당 초당 / 전역 초당).
 	maxTokenPerSec = 20
 	maxGlobalPerS  = 200
 )
 
-// tokenAlphabet 生成小写 base32 字符集（a-z2-7）。
+// tokenAlphabet는 소문자 base32 문자 집합(a-z2-7)을 생성합니다.
 var tokenAlphabet = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// Store 是 port_oast 需要的存储能力，*db.DB 满足它。定义成接口是为了让包内
-// 测试可以用内存实现跑全量语义（不依赖 PostgreSQL）。
+// Store는 port_oast에 필요한 저장 기능이며 *db.DB가 이를 충족합니다. 인터페이스로 정의한 것은 패키지 내
+// 테스트는 인메모리 구현으로 전체 의미론을 실행할 수 있다(PostgreSQL에 의존하지 않음).
 type Store interface {
 	EnsureOASTTables() error
 	InsertOASTToken(token string, taskID int64, label string, expiresAt time.Time) error
@@ -70,19 +70,19 @@ type Store interface {
 	MarkOASTInteractionFinding(id, findingID int64) error
 }
 
-// Config 控制监听器与回调地址构造。
+// Config는 리스너와 콜백 주소 구성을 제어합니다.
 type Config struct {
-	// ListenAddr 是监听地址，只接受 loopback 主机（127.0.0.1 / ::1 / localhost）。
+	// ListenAddr는 리슨 주소이며, 루프백 호스트(127.0.0.1 / ::1 / localhost)만 허용합니다.
 	ListenAddr string
-	// ExternalBase 是外部可达的回调基地址（例如操作员自建隧道的 HTTPS 端点）。
-	// 为空时铸造的 URL 指向 loopback 监听器，仅同机测试可用。
+	// ExternalBase는 외부에서 접근 가능한 콜백 기본 주소이다(예: 운영자가 직접 구축한 터널의 HTTPS 엔드포인트).
+	// 비어 있을 때 생성되는 URL은 loopback 리스너를 가리키며, 같은 머신에서만 테스트 가능하다.
 	ExternalBase string
-	// Zone 可选：设置后铸造 host 形态回调（token.zone），适配只需要主机名的
-	// payload。不启动 DNS 监听，操作员负责把泛域名指向隧道。
+	// Zone 선택 사항: 설정하면 host 형태 콜백(token.zone)을 생성하며, 호스트명만 필요한 경우에 적합
+	// payload. DNS 리스너를 시작하지 않으며, 운영자가 와일드카드 도메인을 터널로 연결해야 합니다.
 	Zone string
 }
 
-// Token 是一枚铸造好的回调 token 及 agent 应注入的地址。
+// Token은 이미 발급된 콜백 token과 agent가 주입해야 할 주소입니다.
 type Token struct {
 	Token        string    `json:"token"`
 	CallbackURL  string    `json:"callback_url"`
@@ -90,11 +90,11 @@ type Token struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
-// CallbackHook 在回调命中落库后被调用，返回为其创建的发现草稿 id（<=0 表示
-// 本次不联动）。server 注入 findings 写入实现，避免包依赖倒置。
+// CallbackHook은 콜백 적중이 저장된 후 호출되며, 이를 위해 생성된 발견 초안 id를 반환합니다(<=0은
+// 이번에는 연동하지 않음). server가 findings를 주입해 구현을 기록하여 패키지 의존성 역전을 피합니다.
 type CallbackHook func(it db.OASTInteraction) (findingID int64, err error)
 
-// OAST 是一个运行中的 HTTP 回调监听器，背后是 OAST 表。
+// OAST는 실행 중인 HTTP 콜백 리스너이며, 뒤에는 OAST 테이블이 있습니다.
 type OAST struct {
 	store   Store
 	cfg     Config
@@ -110,7 +110,7 @@ type OAST struct {
 	done      chan struct{}
 }
 
-// Open 校验配置、确保 OAST 表存在并启动 loopback 监听器。用 Close 停止。
+// Open은 설정을 검증하고 OAST 테이블이 존재하도록 보장하며 loopback 리스너를 시작합니다. Close로 중지합니다.
 func Open(store Store, cfg Config) (*OAST, error) {
 	if store == nil {
 		return nil, errors.New("port_oast: store is required")
@@ -193,7 +193,7 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Close 停止监听器，可重复调用。
+// Close는 리스너를 중지하며, 반복 호출할 수 있습니다.
 func (o *OAST) Close() error {
 	var err error
 	o.closeOnce.Do(func() {
@@ -205,13 +205,13 @@ func (o *OAST) Close() error {
 	return err
 }
 
-// Addr 返回实际绑定的监听地址（ListenAddr 用 :0 时有用）。
+// Addr는 실제 바인딩된 수신 주소를 반환합니다(ListenAddr에 :0을 사용할 때 유용).
 func (o *OAST) Addr() string { return o.ln.Addr().String() }
 
-// ExternalBase 返回配置的外部回调基地址，空 = 仅 loopback。
+// ExternalBase는 설정된 외부 콜백 기본 주소를 반환하며, 비어 있음 = loopback만.
 func (o *OAST) ExternalBase() string { return o.cfg.ExternalBase }
 
-// SetCallbackHook 注入回调命中钩子（server 用它写发现草稿）。线程安全，可置 nil 取消。
+// SetCallbackHook는 콜백 적중 훅을 주입함(server가 발견 초안 작성에 사용). 스레드 안전하며 nil 설정으로 취소 가능.
 func (o *OAST) SetCallbackHook(h CallbackHook) {
 	o.hookMu.Lock()
 	o.hook = h
@@ -224,7 +224,7 @@ func (o *OAST) hookFn() CallbackHook {
 	return o.hook
 }
 
-// Mint 为任务铸造新 token。ttl 截到 [1 分钟, 24 小时]。
+// Mint는 작업을 위해 새 token을 발행한다. ttl은 [1분, 24시간]으로 절단된다.
 func (o *OAST) Mint(taskID int64, label string, ttl time.Duration) (Token, error) {
 	if ttl <= 0 {
 		ttl = DefaultTTL
@@ -265,7 +265,7 @@ func (o *OAST) Mint(taskID int64, label string, ttl time.Duration) (Token, error
 	return Token{}, fmt.Errorf("port_oast: could not allocate a token: %w", lastErr)
 }
 
-// Poll 返回 token 在 afterID 之后的回调。taskID 非零时 token 必须属于该任务。
+// Poll은 afterID 이후의 token에 대한 콜백을 반환합니다. taskID가 0이 아니면 token은 해당 작업에 속해야 합니다.
 func (o *OAST) Poll(taskID int64, token string, afterID int64, limit int) ([]db.OASTInteraction, error) {
 	if !validToken(token) {
 		return nil, errors.New("port_oast: malformed token")
@@ -308,7 +308,7 @@ func validToken(token string) bool {
 }
 
 func (o *OAST) handle(w http.ResponseWriter, r *http.Request) {
-	// 最多读 MaxBodyBytes 字节，超大体不整体缓冲。
+	// 최대 MaxBodyBytes바이트까지 읽으며, 초대형 본문은 전체를 버퍼링하지 않습니다.
 	body, _ := readLimited(r.Body, MaxBodyBytes)
 	token := tokenFromRequest(r)
 	if !validToken(token) {
@@ -353,8 +353,8 @@ func (o *OAST) handle(w http.ResponseWriter, r *http.Request) {
 		ok(w)
 		return
 	}
-	// 回调命中 → 发现草稿联动（server 注入）。钩子失败只记日志：证据已落库，
-	// 草稿联动是锦上添花，不让它影响监听器可用性。
+	// 콜백 적중 → 발견 초안 연동(server 주입). 훅 실패는 로그만 기록: 증거는 이미 DB에 저장됨,
+	// 초안 연동은 덤일 뿐이므로 리스너 가용성에 영향을 주지 않도록 합니다.
 	if id > 0 {
 		if h := o.hookFn(); h != nil {
 			it.ID = id
@@ -377,8 +377,8 @@ func ok(w http.ResponseWriter) {
 	_, _ = w.Write([]byte("ok\n"))
 }
 
-// tokenFromRequest 从请求中识别回调 token：路径 /t/<token>/... 或主机名首标签
-// <token>.zone（含带端口的主机头）。
+// tokenFromRequest: 요청에서 콜백 token 식별: 경로 /t/<token>/... 또는 호스트명 첫 레이블
+// <token>.zone(포트가 포함된 Host 헤더).
 func tokenFromRequest(r *http.Request) string {
 	path := strings.Trim(r.URL.Path, "/")
 	if strings.HasPrefix(path, "t/") {
@@ -414,7 +414,7 @@ func truncate(s string, n int) string {
 	return s[:n]
 }
 
-// rateLimiter 执行全局与每 token 每秒预算。超速回调被丢弃，不落库。
+// rateLimiter는 전역 및 토큰별 초당 예산을 적용합니다. 속도 초과 콜백은 버려지고 DB에 기록되지 않습니다.
 type rateLimiter struct {
 	mu      sync.Mutex
 	second  int64

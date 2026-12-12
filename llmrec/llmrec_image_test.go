@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// 图片 base64 不许进审计：一张截图 ~1MB，落库会把 llm_records 撑爆，也会拖慢
-// 删任务时的清理。清洗必须发生在 all body modes（含 full）之前。
+// 이미지 base64는 감사에 포함 금지: 스크린샷 한 장 ~1MB, DB에 넣으면 llm_records가 터지고 느려짐
+// 작업 삭제 시 정리. 정화는 all body modes(full 포함) 전에 수행되어야 합니다.
 func TestApplyBodyModeScrubsImageBase64(t *testing.T) {
 	b64 := strings.Repeat("A", 4096)
 	anthropic := `{"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + b64 + `"}}]}]}`
@@ -25,8 +25,8 @@ func TestApplyBodyModeScrubsImageBase64(t *testing.T) {
 	}
 }
 
-// 小图（例如 64×64 探测图）的 base64 也可能只有几百字符：只要它是 image 块的
-// data 字段，就必须清洗，不能靠「长度 ≥512」的阈值放行。
+// 작은 이미지(예: 64×64 프로브 이미지)의 base64도 몇백 문자뿐일 수 있습니다: image 블록이기만 하면
+// data 필드는 반드시 정리해야 하며, '길이 ≥512' 임계값으로 통과시켜서는 안 됩니다.
 func TestScrubImageB64SmallImageBlock(t *testing.T) {
 	short := strings.Repeat("C", 120)
 	for _, raw := range []string{
@@ -40,7 +40,7 @@ func TestScrubImageB64SmallImageBlock(t *testing.T) {
 		if !strings.Contains(got, "omitted") {
 			t.Fatalf("缺少省略标记: %q", got)
 		}
-		// 只替换 payload：块类型与媒体类型仍要可读，否则审计日志失去排障价值。
+		// payload만 교체한다: 블록 유형과 미디어 유형은 여전히 읽을 수 있어야 하며, 그렇지 않으면 감사 로그가 문제 해결 가치를 잃는다.
 		if strings.Contains(raw, `"type":"image"`) {
 			if !strings.Contains(got, `"type":"image"`) || !strings.Contains(got, "image/png") {
 				t.Fatalf("清洗破坏了图片块的元数据: %q", got)
@@ -49,7 +49,7 @@ func TestScrubImageB64SmallImageBlock(t *testing.T) {
 	}
 }
 
-// 普通文本与短数据不能被误伤（阈值 512 字符）；decoded 长度也在 marker 里给出。
+// 일반 텍스트와 짧은 데이터는 잘못 영향받지 않아야 함(임계값 512자); decoded 길이도 marker에 제공됩니다.
 func TestScrubImageB64LeavesTextAlone(t *testing.T) {
 	text := `{"type":"text","text":"hello world"}`
 	if got := scrubImageB64(text); got != text {

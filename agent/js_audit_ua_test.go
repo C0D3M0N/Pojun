@@ -18,10 +18,10 @@ import (
 var (
 	jsAuditUAHeadRE = regexp.MustCompile(`(?s)UA = \{(.*?)\}`)
 	jsAuditUAPairRE = regexp.MustCompile(`"([A-Za-z-]+)":\s*"([^"]*)"`)
-	// tools_http.go 里 http_request 的默认 UA / Accept 赋值形态。
+	// tools_http.go에서 http_request의 기본 UA / Accept 할당 형태.
 	platformUARE     = regexp.MustCompile(`Header\.Set\("User-Agent",\s*"([^"]+)"\)`)
 	platformAcceptRE = regexp.MustCompile(`Header\.Set\("Accept",\s*"([^"]+)"\)`)
-	// 真实 Chrome 的 UA 产品令牌序列：平台标记 + AppleWebKit + (KHTML, like Gecko) + 四段式版本。
+	// 실제 Chrome의 UA 제품 토큰 순서: 플랫폼 표식 + AppleWebKit + (KHTML, like Gecko) + 4단계 버전.
 	chromeUARe = regexp.MustCompile(`^Mozilla/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit/537\.36 \(KHTML, like Gecko\) Chrome/\d+\.0\.0\.0 Safari/537\.36$`)
 )
 
@@ -38,8 +38,8 @@ func jsAuditHeaders(t *testing.T) map[string]string {
 	return h
 }
 
-// platformDefaultUA 从 tools_http.go 源码里取平台默认 UA，避免在测试里再存一份副本，
-// 从而让「脚本 UA 偏离平台默认」在两个方向上都会被这条断言抓到。
+// platformDefaultUA는 tools_http.go 소스에서 플랫폼 기본 UA를 가져와, 테스트에 사본을 또 저장하지 않도록 합니다,
+// 따라서 '스크립트 UA가 플랫폼 기본값에서 벗어남'이 양방향 모두 이 단언에 걸리게 됩니다.
 func platformDefaultUA(t *testing.T) string {
 	t.Helper()
 	src, err := os.ReadFile("tools_http.go")
@@ -53,7 +53,7 @@ func platformDefaultUA(t *testing.T) string {
 	return m[1]
 }
 
-// platformAccept 同样回读 tools_http.go，避免把 "*/*" 再抄一份、两边漂移抓不到。
+// platformAccept도 마찬가지로 tools_http.go를 다시 읽어 "*/*"를 또 복사해 양쪽이 어긋나는 것을 놓치지 않게 합니다.
 func platformAccept(t *testing.T) string {
 	t.Helper()
 	src, err := os.ReadFile("tools_http.go")
@@ -69,9 +69,9 @@ func platformAccept(t *testing.T) string {
 
 func TestJsAuditScriptHeaders(t *testing.T) {
 	got := jsAuditHeaders(t)
-	// UA 与 Accept 回读 tools_http.go 交叉断言，不在这里存副本；Accept-Language /
-	// Accept-Encoding 是本工具有意补齐的浏览器常规头（http_request 不发 Language、
-	// AE 由 Go transport 自动补 gzip），差异已在 tools_jsaudit.go 注释里写明。
+	// UA와 Accept 재조회는 tools_http.go에서 교차 검증하며, 여기에는 사본을 저장하지 않음; Accept-Language /
+	// Accept-Encoding은 이 도구가 의도적으로 보완하는 브라우저 일반 헤더입니다(http_request는 Language를 보내지 않으며,
+	// AE는 Go transport가 gzip을 자동 보충), 차이는 tools_jsaudit.go 주석에 명시됨.
 	want := map[string]string{
 		"User-Agent":      platformDefaultUA(t),
 		"Accept":          platformAccept(t),
@@ -149,16 +149,16 @@ func TestJsAuditDecodesCompressedBodies(t *testing.T) {
 		"/app.js":     "var k='AKIAABCDEFGHIJKLMNOP';\n//# sourceMappingURL=app.js.map\n",
 		"/app.js.map": `{"version":3,"sources":["src/main.js"],"sourcesContent":["const k=1;"],"mappings":""}`,
 	}
-	// Accept-Encoding 不在此断言：identity 对照组会故意把它改成 identity，
-	// 编码协商是否生效由 gzip/identity 两组结果一致性来验证。
+	// Accept-Encoding은 여기서 단언하지 않습니다. identity 대조군이 의도적으로 이를 identity로 바꾸기 때문입니다,
+	// 인코딩 협상이 적용되는지는 gzip/identity 두 그룹 결과의 일치 여부로 검증합니다.
 	wantHeaders := map[string]string{
 		"User-Agent":      platformDefaultUA(t),
 		"Accept":          platformAccept(t),
 		"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 链路上真实发出的头才算数：只对脚本源码做正则断言时，把 headers=UA 改成
-		// headers={}（或在 Request 后覆盖 UA）仍会全绿，原始缺陷会静默复发。
+		// 실제로 전송된 헤더만 유효합니다: 스크립트 소스에만 정규식 단언을 적용할 때는 headers=UA를 다음으로 변경
+		// headers={}(또는 Request 후 UA 재정의)여도 여전히 전부 통과되어 원래 결함이 조용히 재발합니다.
 		for h, want := range wantHeaders {
 			if got := r.Header.Get(h); got != want {
 				t.Errorf("链路头 %s = %q，期望 %q", h, got, want)
@@ -230,8 +230,8 @@ func TestJsAuditDecodesCompressedBodies(t *testing.T) {
 	}
 }
 
-// TestJsAuditDecodeVariants 直接驱动内嵌脚本的 _decode：端到端只跑了 gzip，这里补齐
-// zlib 头 deflate / 裸 deflate / x-gzip / identity，以及多值编码与损坏数据的告警降级。
+// TestJsAuditDecodeVariants는 내장 스크립트의 _decode를 직접 구동한다: 엔드투엔드에서는 gzip만 실행되었으므로 여기서 채운다.
+// zlib 헤더 deflate / raw deflate / x-gzip / identity, 그리고 다중 값 인코딩과 손상된 데이터에 대한 경고 다운그레이드.
 func TestJsAuditDecodeVariants(t *testing.T) {
 	py := pythonBinary(t)
 	dir := t.TempDir()
@@ -298,9 +298,9 @@ print(json.dumps(out))
 	}
 }
 
-// --ua 端到端：目标侧收到的 User-Agent 等于自定义值，Accept/Accept-Language/
-// Accept-Encoding 保持平台原值，sourcemaps_found 不因参数错位而漂移；
-// 不传 --ua 时仍收到平台默认 Chrome/131。
+// --ua 엔드투엔드: 대상 측이 받은 User-Agent가 사용자 지정 값과 같고, Accept/Accept-Language/
+// Accept-Encoding은 플랫폼 원래 값을 유지하고, sourcemaps_found는 파라미터 불일치로 흔들리지 않습니다;
+// --ua를 전달하지 않아도 여전히 플랫폼 기본 Chrome/131을 받습니다.
 func TestJsAuditUserAgentEndToEnd(t *testing.T) {
 	py := pythonBinary(t)
 	routes := map[string]string{
@@ -381,7 +381,7 @@ func TestJsAuditUserAgentEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 自定义 UA：三次请求（html/js/map）的 UA 都等于自定义值，其余头不变。
+	// 사용자 지정 UA: 세 번의 요청(html/js/map)에서 UA가 모두 사용자 지정 값과 같고, 나머지 헤더는 변경되지 않습니다.
 	summary, got := run(customUA)
 	if summary["sourcemaps_found"] != float64(1) {
 		t.Fatalf("sourcemaps_found = %v，期望 1（--ua 不应吞掉 URL 或破坏流程）", summary["sourcemaps_found"])
@@ -401,7 +401,7 @@ func TestJsAuditUserAgentEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 不传：仍为平台默认 UA。
+	// 전달하지 않으면: 여전히 플랫폼 기본 UA.
 	summary, got = run("")
 	if summary["sourcemaps_found"] != float64(1) {
 		t.Fatalf("默认路径 sourcemaps_found = %v，期望 1", summary["sourcemaps_found"])

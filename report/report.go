@@ -19,9 +19,9 @@ type Input struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.Node
-	// Goals 是逐条任务目标及其达成状态（红队版 v0.6.31 下放）；nil = 报告省略「目标达成情况」。
+	// Goals는 항목별 작업 목표 및 달성 상태입니다(레드팀 버전 v0.6.31에서 하달); nil = 보고서에서 「목표 달성 상황」 생략.
 	Goals []GoalLine
-	// Coverage 是「覆盖与排除」小节（v0.4.100）；nil = 省略。
+	// Coverage는 '커버리지 및 제외' 섹션(v0.4.100); nil = 생략.
 	Coverage *CoverageSection
 }
 
@@ -93,8 +93,8 @@ func Markdown(in Input) string {
 	}
 	b.WriteString("\n\n")
 
-	// 目标达成情况（红队版 v0.6.31 下放）：如实呈现「做完了多少」，避免只完成
-	// 部分目标却像全部完成。
+	// 목표 달성 상황(레드팀 버전 v0.6.31 하위 배포): 「얼마나 완료했는지」를 사실대로 제시하고, 단지 완료만
+	// 일부 목표인데도 전부 완료된 것처럼 보입니다.
 	if len(in.Goals) > 0 {
 		met, total := GoalTally(in.Goals)
 		fmt.Fprintf(&b, "## 목표 달성 상황\n\n")
@@ -117,8 +117,8 @@ func Markdown(in Input) string {
 		b.WriteString("\n")
 	}
 
-	// coverage / exclusion（v0.4.100）：报告不只讲发现了什么，也讲没测什么、
-	// 哪些方向试过但零产出。数据来自覆盖矩阵，与 planner 态势/引擎提醒同源。
+	// coverage / exclusion(v0.4.100): 보고서는 발견한 것뿐 아니라 테스트하지 않은 것도 설명하고,
+	// 어떤 방향을 시도했지만 산출이 없었는지. 데이터는 커버리지 매트릭스에서 오며 planner 상황/엔진 알림과 동일 출처입니다.
 	if c := in.Coverage; c != nil {
 		fmt.Fprintf(&b, "## 포함 범위 및 제외\n\n")
 		fmt.Fprintf(&b, "- 범위 내 자산: **%d**개; 도달함: **%d**개; 진행 중: **%d**개; 확인된 취약점: **%d**개.\n\n", c.Assets, c.Tested, c.InProgress, c.Findings)

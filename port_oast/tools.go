@@ -12,15 +12,15 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// maxToolBody 是 oast_poll 结果里单个回调正文的预览上限（8KiB）。
+// maxToolBody는 oast_poll 결과에서 개별 콜백 본문 미리보기 상한(8KiB)입니다.
 const maxToolBody = 8 << 10
 
-// TaskIDResolver 从工具调用的 ctx 里解析当前任务 id（agent 注入 RunInfo 读取；
-// 解耦避免 port_oast 反向依赖 agent 包）。
+// TaskIDResolver는 도구 호출의 ctx에서 현재 작업 id를 해석합니다(agent가 RunInfo를 주입해 읽음;
+// 결합을 풀어 port_oast가 agent 패키지에 역으로 의존하지 않게 합니다).
 type TaskIDResolver func(ctx context.Context) int64
 
-// TokenTool builds oast_token：铸造绑定当前任务的带外回调 token。构造期不解
-// 引用 o（seed 壳安全）；调用期 o 为零值（未初始化）时返回可操作的未启用错误。
+// TokenTool builds oast_token: 현재 작업에 바인딩된 대역 외 콜백 token을 생성합니다. 구성 중에는 해석하지 않습니다.
+// o 참조(seed 셸 안전); 호출 시 o가 제로값(미초기화)이면 실행 가능한 미활성 오류를 반환합니다.
 func (o *OAST) TokenTool(taskIDOf TaskIDResolver) actool.CoreTool {
 	allow := func(context.Context, json.RawMessage, acperm.Context) acperm.Decision {
 		return acperm.Allowed()
@@ -74,7 +74,7 @@ func (o *OAST) TokenTool(taskIDOf TaskIDResolver) actool.CoreTool {
 	})
 }
 
-// PollTool builds oast_poll：只读地列出 token 已收到的回调。
+// PollTool은 oast_poll을 빌드합니다: token이 받은 콜백을 읽기 전용으로 나열합니다.
 func (o *OAST) PollTool(taskIDOf TaskIDResolver) actool.CoreTool {
 	allow := func(context.Context, json.RawMessage, acperm.Context) acperm.Decision {
 		return acperm.Allowed()
@@ -147,14 +147,14 @@ func (o *OAST) PollTool(taskIDOf TaskIDResolver) actool.CoreTool {
 	})
 }
 
-// Tools 返回 oast_token / oast_poll 两个工具（顺序固定）。taskIDOf 为 nil 时
-// 铸造的 token 不绑定任务（仅测试/seed 场景）。
+// Tools는 oast_token / oast_poll 두 도구를 반환합니다(순서 고정). taskIDOf가 nil이면
+// 발급된 token은 작업에 바인딩되지 않습니다(테스트/seed 시나리오만).
 func (o *OAST) Tools(taskIDOf TaskIDResolver) []actool.CoreTool {
 	return []actool.CoreTool{o.TokenTool(taskIDOf), o.PollTool(taskIDOf)}
 }
 
-// SeedToolMetas 在零值接收者上构建 OAST 工具，供工具目录播种使用。调用方只
-// 允许使用返回的元数据（Name/Description/InputSchema），绝不可 Call。
+// SeedToolMetas는 제로 값 수신자에서 OAST 도구를 구성하며, 도구 카탈로그 시딩에 사용됩니다. 호출자는
+// 반환된 메타데이터(Name/Description/InputSchema) 사용은 허용되며, 절대 Call해서는 안 됩니다.
 func SeedToolMetas() []actool.CoreTool { return (&OAST{}).Tools(nil) }
 
 func marshal(v any) string {

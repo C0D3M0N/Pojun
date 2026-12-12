@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// TestLiveInstallAndStart 是手动 gate 的端到端测试：
-// 下载 mihomo → 用本机 Clash 作为上游启动 → 经 mixed-port 出网。
-// 默认跳过；需要时：
+// TestLiveInstallAndStart는 수동 gate가 걸린 엔드투엔드 테스트다:
+// mihomo 다운로드 → 로컬 Clash를 업스트림으로 시작 → mixed-port를 통해 외부 네트워크로 나감.
+// 기본적으로 건너뜁니다; 필요할 때:
 //
 //	POJUN_MIHOMO_LIVE=1 POJUN_MIHOMO_PROXY=http://127.0.0.1:7897 go test ./mihomo -run TestLiveInstallAndStart -v
 func TestLiveInstallAndStart(t *testing.T) {
@@ -34,7 +34,7 @@ func TestLiveInstallAndStart(t *testing.T) {
 	}
 	t.Logf("installed %s (%s)", res.Version, res.Path)
 
-	// 用本机 Clash 7897 作为唯一上游，验证 mixed-port 能真正出网。
+	// 로컬 Clash 7897을 유일한 업스트림으로 삼아 mixed-port가 실제로 외부 네트워크로 나가는지 검증한다.
 	yaml := `mixed-port: 7890
 allow-lan: true
 proxies:

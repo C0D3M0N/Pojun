@@ -423,7 +423,7 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 	for _, role := range []string{"mainagent", "planner", "worker", "goals", "chat"} {
 		cl, aid := len(chain), activeID
 		if role == "chat" {
-			// 对话不跑在任务上：会话 pin → Agent 绑定 → 全局，不读任务配置链。
+			// 대화는 작업 위에서 실행되지 않습니다: 세션 pin → Agent 바인딩 → 전역, 작업 구성 체인을 읽지 않습니다.
 			cl, aid = 0, nil
 		}
 		roles[role] = s.staticRoleRoute(pg, role, cl, aid, byID, presence, globalID)

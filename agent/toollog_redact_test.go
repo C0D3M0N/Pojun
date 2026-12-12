@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// v0.4.37 起活动日志的命令摘要保留原文（第一方证据需可溯源，不再脱敏）。
+// v0.4.37부터 활동 로그의 명령 요약은 원문을 유지합니다(1차 증거는 추적 가능해야 하며, 더 이상 마스킹하지 않습니다).
 func TestCmdHeadKeepsPlaintext(t *testing.T) {
 	cases := []struct {
 		in      string
@@ -23,7 +23,7 @@ func TestCmdHeadKeepsPlaintext(t *testing.T) {
 	}
 }
 
-// 摘要只取第一行并限长，避免把多行脚本整段写进活动流。
+// 요약은 첫 줄만 가져와 길이를 제한해, 여러 줄 스크립트 전체가 활동 스트림에 기록되는 것을 막습니다.
 func TestCmdHeadFirstLineAndTruncate(t *testing.T) {
 	got := cmdHead("echo one\necho two")
 	if strings.Contains(got, "echo two") || !strings.Contains(got, "echo one") {

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// MCP 健康字段是 v0.4.107 新增的 mcp_servers 列：last_ok NULL=未检查，
-// 失败保留旧 tool_count，成功才覆盖。
+// MCP 헬스 필드는 v0.4.107에서 추가된 mcp_servers 컬럼입니다: last_ok NULL=미검사,
+// 실패 시 기존 tool_count를 유지하고, 성공 시에만 덮어씁니다.
 func TestMCPHealthRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -41,12 +41,12 @@ func TestMCPHealthRoundTrip(t *testing.T) {
 		return nil
 	}
 
-	// 从未检查：LastOK 必须是 nil（前端据此显示“未检查”，而不是“异常”）。
+	// 미검사: LastOK는 nil이어야 함(프론트엔드는 이에 따라 “미검사”를 표시하며 “이상”이 아님).
 	if m := load(); m.LastOK != nil || m.LastCheckAt != nil {
 		t.Fatalf("new mcp should be unchecked: ok=%v at=%v", m.LastOK, m.LastCheckAt)
 	}
 
-	// 失败：错误入库、延迟入库、旧 tool_count 不被清零。
+	// 실패: 오류 저장, 지연 저장, 기존 tool_count가 0으로 초기화되지 않음.
 	if err := d.SaveMCPHealth(id, false, 120*time.Millisecond, "连接超时", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestMCPHealthRoundTrip(t *testing.T) {
 		t.Fatal("last_check_at should be set")
 	}
 
-	// 成功：清错误、写 tool_count。
+	// 성공: 오류를 지우고 tool_count를 씁니다.
 	if err := d.SaveMCPHealth(id, true, 80*time.Millisecond, "ignored", 7); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestMCPHealthRoundTrip(t *testing.T) {
 		t.Fatalf("health after success = %q/%d/%d", m.LastError, m.ToolCount, m.LastLatencyMS)
 	}
 
-	// 之后失败：错误置位，但上次成功的 tool_count 保留（UI 仍能显示“曾有 7 个工具”）。
+	// 이후 실패: 오류가 설정되지만 마지막 성공한 tool_count는 유지됩니다(UI는 여전히 “한때 7개의 도구가 있었다”를 표시 가능).
 	if err := d.SaveMCPHealth(id, false, 50*time.Millisecond, "network down", 0); err != nil {
 		t.Fatal(err)
 	}

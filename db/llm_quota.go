@@ -6,19 +6,19 @@ import (
 	"time"
 )
 
-// LLMQuotaConfig 是某个 LLM 配置的额度查询设置与最近一次结果。
+// LLMQuotaConfig는 특정 LLM 구성의 할당량 조회 설정과 최근 결과입니다.
 //
-// 单独成表而不是给 llm_profiles 加列：llm_profiles 的读/写/扫描在三处列清单里，
-// 加列要同步改 SaveProfile 的两条 UPDATE；额度是纯展示数据，生命周期也不同
-// （失败要保留旧快照、可单独清空）。令牌本身不进这张表，只存 vault 里的
-// credential_id 与掩码 hint。
+// llm_profiles에 컬럼을 추가하지 않고 별도 테이블로 분리: llm_profiles의 읽기/쓰기/스캔이 세 군데 컬럼 목록에 있고,
+// 컬럼을 추가할 때는 SaveProfile의 두 UPDATE도 함께 수정해야 합니다; 할당량은 순수 표시 데이터라 수명 주기도 다릅니다.
+// (실패 시 이전 스냅샷을 보존해야 하며, 개별적으로 비울 수 있음). 토큰 자체는 이 테이블에 들어가지 않고 vault에 있는
+// credential_id와 마스킹된 hint.
 type LLMQuotaConfig struct {
 	ProfileID       int64           `json:"profile_id"`
-	Template        string          `json:"template"` // 空=按 profile 自动识别
+	Template        string          `json:"template"` // 비어 있음=profile에 따라 자동 식별
 	Enabled         bool            `json:"enabled"`
-	IntervalMinutes int             `json:"interval_minutes"` // 0=仅手动刷新
-	AccountID       string          `json:"account_id"`       // Codex / NewAPI 需要
-	CredentialID    int64           `json:"-"`                // vault 条目，永不外发
+	IntervalMinutes int             `json:"interval_minutes"` // 0=수동 새로고침만
+	AccountID       string          `json:"account_id"`       // Codex / NewAPI가 필요합니다
+	CredentialID    int64           `json:"-"`                // vault 항목, 절대 외부 전송 안 함
 	CredentialHint  string          `json:"credential_hint"`
 	Status          string          `json:"status"` // ok|error|no_plan|disabled
 	Error           string          `json:"error"`
@@ -27,8 +27,8 @@ type LLMQuotaConfig struct {
 	UpdatedAt       time.Time       `json:"updated_at"`
 }
 
-// EnsureLLMQuotaTable creates the per-profile quota table. 与 llm_usage 一样由
-// 常量建表（不在 schema.sql），老库靠 IF NOT EXISTS 幂等补齐。
+// EnsureLLMQuotaTable은 프로필별 할당량 테이블을 생성합니다. llm_usage와 마찬가지로 ...에 의해
+// 상수로 테이블 생성(schema.sql에는 없음), 기존 DB는 IF NOT EXISTS로 멱등 보완.
 func (d *DB) EnsureLLMQuotaTable() error {
 	_, err := d.Exec(`
 CREATE TABLE IF NOT EXISTS llm_profile_quotas (
@@ -127,8 +127,8 @@ WHERE profile_id=$1`, profileID, status, errText, snap)
 	return err
 }
 
-// ClearLLMQuotaResult 清空上次结果并重置 fetched_at，让下一轮定时任务立即重查
-// （模板变更后旧数字会误导，且不能让「刚清空」被当成「刚查过」）。
+// ClearLLMQuotaResult는 이전 결과를 비우고 fetched_at을 재설정하여 다음 정기 작업이 즉시 다시 조회하게 합니다
+// (템플릿 변경 후 이전 숫자는 오해를 유발하며, '방금 비움'이 '방금 조회함'으로 처리되게 해서는 안 됨).
 func (d *DB) ClearLLMQuotaResult(profileID int64) error {
 	_, err := d.Exec(`UPDATE llm_profile_quotas SET status='',error='',snapshot=NULL,fetched_at=NULL,updated_at=now()
 WHERE profile_id=$1`, profileID)

@@ -23,10 +23,10 @@ func callReadJSON(t *testing.T, tool actool.CoreTool, input string) any {
 	return out
 }
 
-// 注:此前的 TestGraphOverviewExpandsAssociatedCompanyScope 已删除——它断言
-// graphOverviewData 的 coverage.scope(含 company_scope 展开),该键在 graph_overview
-// 上下文瘦身重构(upstream 0.3.x,不再把 scope 明细平铺进 planner 每轮上下文)时移除,
-// 测试未同步更新,CI 上必挂。公司 scope 展开现由 ListTaskScopeWithSources 等 API 提供。
+// 참고: 이전 TestGraphOverviewExpandsAssociatedCompanyScope는 삭제됨——그것은 단언했습니다
+// graphOverviewData의 coverage.scope(company_scope 확장 포함), 이 키는 graph_overview에
+// 컨텍스트 슬림화 리팩터링(upstream 0.3.x, 더 이상 scope 세부 정보를 planner의 매 라운드 컨텍스트에 평면적으로 넣지 않음) 시 제거됨,
+// 테스트가 함께 업데이트되지 않아 CI에서 반드시 실패합니다. 회사 scope 전개는 이제 ListTaskScopeWithSources 등의 API가 제공합니다.
 
 func TestBlackboardToolsReadDirectSources(t *testing.T) {
 	d := testDB(t)

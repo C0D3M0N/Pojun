@@ -32,7 +32,7 @@ func rawString(raw json.RawMessage) string {
 type TaskDTO struct {
 	ID                 string             `json:"id"`
 	ExplorationID      int64              `json:"exploration_id"`
-	Name               string             `json:"name"` // 可选任务名称;空=未命名
+	Name               string             `json:"name"` // 선택적 작업 이름; 비어 있음=이름 없음
 	CategoryID         *int64             `json:"category_id,omitempty"`
 	CategoryName       string             `json:"category_name,omitempty"`
 	Pinned             bool               `json:"pinned"`
@@ -50,9 +50,9 @@ type TaskDTO struct {
 	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
 	GoalsTotal         int                `json:"goals_total"`
 	GoalsMet           int                `json:"goals_met"`
-	InFlight           int                `json:"in_flight"`                // 运行中 Worker 数（state=running 的意图）
-	OpenIntents        int                `json:"open_intents"`             // 排队中的意图数（state=open）
-	Findings           FindingSeverityDTO `json:"findings"`                 // 该任务已登记的漏洞数（findings 表，按严重度分档）
+	InFlight           int                `json:"in_flight"`                // 실행 중인 Worker 수(state=running 의도)
+	OpenIntents        int                `json:"open_intents"`             // 대기 중인 인텐트 수(state=open)
+	Findings           FindingSeverityDTO `json:"findings"`                 // 해당 작업에 등록된 취약점 수(findings 테이블, 심각도별 구분)
 	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
 	LLMProfileIDs      []int64            `json:"llm_profile_ids"`
 	ActiveLLMProfileID *int64             `json:"active_llm_profile_id,omitempty"`
@@ -61,10 +61,10 @@ type TaskDTO struct {
 	SourceTaskIDs      []string           `json:"source_task_ids"`
 	ArchiveBlockedBy   string             `json:"archive_blocked_by_task_id,omitempty"`
 	CompanyIDs         []int64            `json:"company_ids"`
-	CoverageEnabled    bool               `json:"coverage_enabled"` // 资产覆盖度功能开关(创建时定)
+	CoverageEnabled    bool               `json:"coverage_enabled"` // 자산 커버리지 기능 스위치(생성 시 결정)
 }
 
-// FindingSeverityDTO 是任务列表里按严重度分档的漏洞计数（严重/高/中/低）。
+// FindingSeverityDTO는 작업 목록에서 심각도 등급별 취약점 수(심각/높음/중간/낮음)입니다.
 type FindingSeverityDTO struct {
 	Critical int `json:"critical"`
 	High     int `json:"high"`
@@ -187,11 +187,11 @@ type TaskNodeDTO struct {
 	TS           string `json:"ts"`
 	SourceTaskID string `json:"source_task_id,omitempty"`
 	Inherited    bool   `json:"inherited,omitempty"`
-	DeleteReason string `json:"delete_reason,omitempty"` // 意图假删除(state='deleted')时的删除原因
-	// BlockedReason 是意图**为什么停**的说明（exhausted/blocked/stopped 都可能有）：
-	// 撞步数上限、运行超时、任务级超时收尾、被规划者终止、执行出错……
-	// 之前这些原因完全不落库，界面上只看到一个空状态——用户看到「一堆子任务异常
-	// 中断」却不知道为什么中断。
+	DeleteReason string `json:"delete_reason,omitempty"` // 의도적 가짜 삭제(state='deleted') 시 삭제 이유
+	// BlockedReason은 **왜 멈췄는지**에 대한 의도 설명입니다(exhausted/blocked/stopped 모두 가능):
+	// 스텝 수 상한 도달, 실행 타임아웃, 작업 수준 타임아웃 종료, 플래너에 의해 중단, 실행 오류……
+	// 이전에는 이러한 원인이 전혀 DB에 저장되지 않아 화면에는 빈 상태만 보였습니다—사용자는 '여러 하위 작업 예외'를 보게 됩니다
+	// 중단」되었지만 왜 중단되었는지 알 수 없음.
 	BlockedReason string `json:"blocked_reason,omitempty"`
 }
 
@@ -215,7 +215,7 @@ func taskNodeDTO(n *db.Node) TaskNodeDTO {
 }
 
 // GoalDTO is a goal node with its payload unpacked into text/vulnclass — the shape
-// the 总览「目标管理」UI works with (vs TaskNodeDTO which carries raw payload JSON).
+// the 개요「목표 관리」UI works with (vs TaskNodeDTO which carries raw payload JSON).
 type GoalDTO struct {
 	ID        string `json:"id"`
 	Text      string `json:"text"`
@@ -223,8 +223,8 @@ type GoalDTO struct {
 	State     string `json:"state"`
 	Origin    string `json:"origin,omitempty"`
 	TS        string `json:"ts"`
-	// Unverified 表示这个目标是在「整体收官(goal_met)」时被顺带声明的，没有走
-	// prove_goal 的逐条证据链。报告与界面据此区分「被证明」和「被声称」。
+	// Unverified는 이 대상이 '전체 마무리(goal_met)' 시 부수적으로 선언되었으며, 거치지 않았음을 뜻함
+	// prove_goal의 항목별 증거 체인. 보고서와 UI는 이를 기준으로 '증명됨'과 '주장됨'을 구분한다.
 	Unverified       bool   `json:"unverified,omitempty"`
 	UnverifiedReason string `json:"unverified_reason,omitempty"`
 }
@@ -257,7 +257,7 @@ func goalDTOs(in []*db.Node) []GoalDTO {
 	return out
 }
 
-// ConstraintDTO is one operation constraint (allow/deny) for the 总览「约束管理」UI.
+// ConstraintDTO는 개요「제약 관리」UI의 하나의 작업 제약(allow/deny)입니다.
 type ConstraintDTO struct {
 	ID     string `json:"id"`
 	Kind   string `json:"kind"` // allow | deny
@@ -327,12 +327,12 @@ type FindingDTO struct {
 	ID        string `json:"id"`
 	FindingID string `json:"finding_id,omitempty"` // standalone findings-table id — the handle for status updates
 	VulnClass string `json:"vulnclass"`
-	Name      string `json:"name,omitempty"` // 漏洞名称;为空时前端回退展示 vulnclass
+	Name      string `json:"name,omitempty"` // 취약점 이름; 비어 있으면 프런트엔드가 vulnclass를 대체 표시
 	Severity  string `json:"severity"`       // critical | high | medium | low
 	Status    string `json:"status"`         // pending | in_progress | confirmed | resolved | fixed | false_positive | ignored | duplicate | risk_accepted
 	Summary   string `json:"summary"`
 	Evidence  string `json:"evidence"`
-	Report    string `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
+	Report    string `json:"report,omitempty"` // 상세 보고서(Markdown); 상세 API에서만 반환되며 목록은 비어 있음
 
 	IntentID        string            `json:"intent_id,omitempty"`
 	ParamID         string            `json:"param_id,omitempty"`
@@ -413,7 +413,7 @@ func findingDTO(n *db.Node) FindingDTO {
 }
 
 // findingDTOsForTask converts a task's finding nodes to DTOs, stamping each with
-// the owning task's id/description so the global 发现 page can group across tasks.
+// the owning task's id/description so the global 발견 page can group across tasks.
 // meta maps node id → the standalone findings row (id + status + asset ids), so the
 // per-task view shows the same triage state and anchored assets as the global page;
 // nodes with no row keep the 'pending' default and no finding_id (not editable).
@@ -559,8 +559,8 @@ type AgentDTO struct {
 	RunSecs          int    `json:"run_seconds"`
 	WebSearch        bool   `json:"web_search"`
 	InteractiveShell bool   `json:"interactive_shell"`
-	LLMProfileID     *int64 `json:"llm_profile_id"` // 绑定的 LLM 配置;null=跟随任务/全局
-	// P3 触发后处理策略(仅自定义 agent 有意义)。
+	LLMProfileID     *int64 `json:"llm_profile_id"` // 바인딩된 LLM 구성;null=작업/전역 설정 따름
+	// P3 트리거 후 처리 정책(사용자 정의 agent에서만 의미 있음).
 	TriggerRunMode     string `json:"trigger_run_mode"`
 	TriggerMergeMode   string `json:"trigger_merge_mode"`
 	TriggerMaxParallel int    `json:"trigger_max_parallel"`
@@ -614,44 +614,44 @@ type LLMProfileDTO struct {
 	ThinkingType    string  `json:"thinking_type"`
 	ReasoningEffort string  `json:"reasoning_effort"`
 	IsDefault       bool    `json:"is_default"`
-	// 轮询(故障转移)参数：priority 越大越先被选中(激活配置恒为链首)；
-	// pool_exclude=true 则不作为故障转移目标，但仍可被 agent/任务显式绑定。
+	// 폴링(장애 조치) 매개변수: priority가 클수록 먼저 선택됩니다(활성 구성은 항상 체인 맨 앞);
+	// pool_exclude=true이면 장애 조치 대상이 아니지만, 여전히 agent/작업에서 명시적으로 바인딩할 수 있다.
 	Priority    int  `json:"priority"`
 	PoolExclude bool `json:"pool_exclude"`
-	// 收发模式：true=流式(SSE) | false=非流式。没有 omitempty —— false 必须出现在
-	// 响应里，否则前端读不到「非流式」，开关会回落成默认的流式。
+	// 송수신 모드: true=스트리밍(SSE) | false=비스트리밍. omitempty 없음 —— false는 반드시 포함되어야 한다
+	// 응답에 포함되어야 하며, 그렇지 않으면 프런트엔드가 「비스트리밍」을 읽지 못해 스위치가 기본 스트리밍으로 되돌아갑니다.
 	Streaming bool `json:"streaming"`
-	// 单次回复输出上限(0=不发送，由服务端默认值决定)，以及它用哪个请求字段名
-	// (''=max_tokens | 'max_completion_tokens'，仅 openai 格式有意义)。
+	// 단일 응답 출력 상한(0=전송 안 함, 서버 기본값으로 결정), 그리고 어떤 요청 필드명을 사용하는지
+	// (''=max_tokens | 'max_completion_tokens', openai 형식에서만 의미 있음).
 	MaxTokens      int    `json:"max_tokens"`
 	MaxTokensField string `json:"max_tokens_field"`
-	// 自定义会话头名：非空时每次请求带该 HTTP 头，头值=当前会话/意图的 session id。
-	// ''=不发送。用于按 session-id 头做提示缓存/粘性路由的网关。
+	// 사용자 지정 세션 헤더 이름: 비어 있지 않으면 매 요청에 해당 HTTP 헤더를 포함하며, 헤더 값=현재 세션/의도의 session id.
+	// ''=전송 안 함. session-id 헤더 기준으로 프롬프트 캐시/스티키 라우팅을 하는 게이트웨이용입니다.
 	SessionHeaderKey string `json:"session_header_key"`
-	// LLM 请求的 User-Agent：非空时替换每个模型请求的 UA；''=保持 SDK/Go 默认。
-	// 用于某些网关/WAF 直接拦截 Go-http-client 默认 UA 的场景。
+	// LLM 요청의 User-Agent: 비어 있지 않으면 각 모델 요청의 UA를 대체; ''=SDK/Go 기본값 유지.
+	// 일부 게이트웨이/WAF가 Go-http-client 기본 UA를 직접 차단하는 상황에 사용됩니다.
 	UserAgent string `json:"user_agent"`
-	// 本配置对重试的覆盖(建连/空响应/同 provider 安全窗口)。每项 attempts:
-	// 0=继承全局策略 | -1=关闭该层重试 | >0=次数；interval_ms: 0=用默认指数退避 |
-	// >0=改用该固定毫秒间隔。全 0 = 完全跟随全局，即历史行为。
+	// 이 설정은 재시도 재정의(연결 수립/빈 응답/동일 provider 안전 창)입니다. 각 항목 attempts:
+	// 0=전역 정책 상속 | -1=해당 계층 재시도 끄기 | >0=횟수; interval_ms: 0=기본 지수 백오프 사용 |
+	// >0=해당 고정 밀리초 간격을 사용. 모두 0 = 전역을 완전히 따름, 즉 기존 동작.
 	Retry db.RetryOverride `json:"retry"`
-	// 厂商预设来源（llmpresets.ID）。'' = 手动配置或旧数据；前端据此在编辑时
-	// 显示厂商标识。纯增量字段，旧客户端忽略。
+	// 벤더 프리셋 소스(llmpresets.ID). '' = 수동 구성 또는 이전 데이터; 프런트엔드는 이를 기준으로 편집 시
+	// 제조사 식별자를 표시합니다. 순수 추가 필드이며 이전 클라이언트는 무시합니다.
 	PresetID string `json:"preset_id"`
-	// 独立提示词（v0.4.121）：纯文本，只在该配置被显式绑定到 Agent，或开启
-	// prompt_apply_inherited 后被任务链/全局选路选中时注入。'' = 未配置。
+	// 독립 프롬프트(v0.4.121): 순수 텍스트이며, 해당 구성이 Agent에 명시적으로 바인딩되거나 활성화된 경우에만
+	// prompt_apply_inherited 이후 작업 체인/전역 라우팅에 선택되면 주입됨. '' = 설정 안 됨.
 	Prompt               string `json:"prompt"`
 	PromptMode           string `json:"prompt_mode"`
 	PromptApplyInherited bool   `json:"prompt_apply_inherited"`
-	// 反向引用：哪些 Agent 覆盖了本配置的思考强度（只读，来自 effort 覆盖表）。
+	// 역참조: 어떤 에이전트가 이 구성의 사고 강도를 재정의했는지(읽기 전용, effort 재정의 테이블에서 가져옴).
 	EffortOverrides []db.AgentEffortRef `json:"effort_overrides,omitempty"`
-	// 视觉能力：vision_mode 是用户三态（''=自动/on/off），vision 是解析后的实际
-	// 能力，vision_source 说明结论来源（profile/probe/preset/name/default）。
+	// 비전 기능: vision_mode는 사용자 3상태(''=자동/on/off)이고, vision은 파싱 후 실제
+	// 능력, vision_source는 결론 출처를 설명한다(profile/probe/preset/name/default).
 	VisionMode   string `json:"vision_mode"`
 	Vision       bool   `json:"vision"`
 	VisionSource string `json:"vision_source"`
-	// 反向引用：哪些 Agent 用 (Agent × 本配置) 覆盖/关闭了本配置的默认提示词
-	// （只读，来自 agent_profile_prompts）。
+	// 역참조: 어떤 Agent가 (Agent × 이 설정)으로 이 설정의 기본 프롬프트를 덮어쓰거나 비활성화했는지
+	// (읽기 전용, agent_profile_prompts에서 가져옴).
 	PromptOverrides []db.AgentPromptRef `json:"prompt_overrides,omitempty"`
 }
 

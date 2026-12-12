@@ -259,7 +259,7 @@ func TestApplyManualClamps(t *testing.T) {
 	}
 }
 
-// applyManualForTest 暴露内部的 applyManual 给同包测试，生产代码不要用。
+// applyManualForTest는 내부 applyManual을 같은 패키지 테스트에 노출합니다. 프로덕션 코드에서는 사용하지 마세요.
 func applyManualForTest(p Plan, m Manual) Plan {
 	applyManual(&p, m)
 	return p
@@ -331,14 +331,14 @@ func TestJobGateGlobalAndPerTaskLimits(t *testing.T) {
 		t.Fatalf("second slot: %v", err)
 	}
 
-	// 全局已满：第三个槽位必须排队，ctx 取消后返回错误。
+	// 전역이 가득 참: 세 번째 슬롯은 반드시 대기해야 하며, ctx 취소 후 오류 반환.
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 	if _, err := AcquireJob(ctx, 3); err == nil {
 		t.Fatalf("third slot must block while global limit is reached")
 	}
 
-	// 释放一个后可以拿到；再验证单任务上限。
+	// 하나를 해제하면 얻을 수 있습니다. 이어서 단일 작업 상한을 검증합니다.
 	r2()
 	r2again, err := AcquireJob(context.Background(), 2)
 	if err != nil {
@@ -351,7 +351,7 @@ func TestJobGateGlobalAndPerTaskLimits(t *testing.T) {
 	}
 	r2again()
 
-	// 全局上限之外的释放在关闭计划后也要能安全调用。
+	// 전역 상한 밖의 해제는 계획 종료 후에도 안전하게 호출할 수 있어야 합니다.
 	SetPlan(NeutralPlan())
 	r1()
 	r1()

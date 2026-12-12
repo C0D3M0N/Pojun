@@ -59,12 +59,12 @@ func TestEvaluateAssetGate(t *testing.T) {
 	block := []AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)}
 	allow := []AssetInterceptRule{rule("fuzzy_domain", "example.com", true)}
 
-	// 1. 命中拦截规则 → 拒绝（拦截原因优先）。
+	// 1. 차단 규칙에 매칭 → 거부(차단 사유 우선).
 	if d := EvaluateAssetGate(block, allow, []string{"www.gov.cn"}, nil, nil); d.Allowed {
 		t.Fatal("命中拦截规则应被拒绝")
 	}
 
-	// 2. 未命中拦截、有允许规则但不命中 → 拒绝（不允许）。
+	// 2. 차단에 걸리지 않았고, 허용 규칙은 있지만 매칭되지 않음 → 거부(허용 안 됨).
 	d := EvaluateAssetGate(block, allow, []string{"foo.other.com"}, nil, nil)
 	if d.Allowed {
 		t.Fatal("有白名单且不命中应被拒绝")
@@ -73,23 +73,23 @@ func TestEvaluateAssetGate(t *testing.T) {
 		t.Fatal("拒绝应带原因")
 	}
 
-	// 3. 未命中拦截、命中允许规则 → 放行。
+	// 3. 차단 규칙 미일치, 허용 규칙 일치 → 통과.
 	if d := EvaluateAssetGate(block, allow, []string{"api.example.com"}, nil, nil); !d.Allowed {
 		t.Fatal("命中白名单应放行")
 	}
 
-	// 4. 无允许规则（白名单未启用）→ 未命中拦截即放行。
+	// 4. 허용 규칙 없음(허용 목록 미사용) → 차단에 해당하지 않으면 통과.
 	if d := EvaluateAssetGate(block, nil, []string{"foo.other.com"}, nil, nil); !d.Allowed {
 		t.Fatal("无白名单时未命中拦截应放行")
 	}
 
-	// 5. 允许规则全部禁用 → 视为白名单未启用，放行。
+	// 5. 허용 규칙이 모두 비활성화됨 → 화이트리스트가 활성화되지 않은 것으로 간주하고 통과시킵니다.
 	disabledAllow := []AssetInterceptRule{rule("fuzzy_domain", "example.com", false)}
 	if d := EvaluateAssetGate(nil, disabledAllow, []string{"foo.other.com"}, nil, nil); !d.Allowed {
 		t.Fatal("白名单全禁用时应放行")
 	}
 
-	// 6. 拦截优先于允许：同一目标既命中拦截又命中允许 → 拒绝。
+	// 6. 차단이 허용보다 우선합니다: 같은 대상이 차단과 허용에 모두 해당하면 → 거부합니다.
 	if d := EvaluateAssetGate(
 		[]AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)},
 		[]AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)},
@@ -100,7 +100,7 @@ func TestEvaluateAssetGate(t *testing.T) {
 }
 
 func TestAssetInterceptCandidates(t *testing.T) {
-	// 只带 URL 的服务资产：host 应被拆出并归入域名候选，从而被 fuzzy_domain 命中。
+	// URL만 있는 서비스 자산: host는 분리되어 도메인 후보로 분류되어 fuzzy_domain에 매칭되어야 합니다.
 	a := &Asset{Type: "service", URL: "https://portal.example.gov.cn:8443/app"}
 	domains, _, urls := a.interceptCandidates()
 	if len(urls) != 1 || urls[0] != a.URL {
@@ -120,7 +120,7 @@ func TestAssetInterceptCandidates(t *testing.T) {
 		t.Fatalf("仅带 URL 的政府服务资产应被 fuzzy_domain 命中, rule=%+v", r)
 	}
 
-	// URL host 是 IP 时应归入 IP 候选，可被 CIDR 命中。
+	// URL host가 IP이면 IP 후보에 포함되어야 하며, CIDR에 의해 매칭될 수 있습니다.
 	b := &Asset{Type: "service", URL: "http://10.1.2.3/x"}
 	_, ips, _ := b.interceptCandidates()
 	if r, _, ok := MatchAssetInterceptRules([]AssetInterceptRule{rule("cidr", "10.0.0.0/8", true)}, nil, ips, nil); !ok {

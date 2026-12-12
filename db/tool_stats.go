@@ -1,8 +1,8 @@
 package db
 
-// P2-1 工具路由学习：按「意图维度 × 工具 × 结果」聚合本任务的历史工具表现。
-// 数据来自 activity（tool_use / tool_result.is_error）与 intent_reflections
-// （终态意图的 dimension）。只做只读聚合，不改变工具选择或拦截。
+// P2-1 도구 라우팅 학습: 「의도 차원 × 도구 × 결과」 기준으로 이 작업의 과거 도구 성과를 집계합니다.
+// 데이터는 activity(tool_use / tool_result.is_error)와 intent_reflections에서 옵니다
+// (최종 상태 의도의 dimension). 읽기 전용 집계만 수행하며 도구 선택이나 차단을 변경하지 않습니다.
 
 type ToolOutcomeStat struct {
 	Tool   string `json:"tool"`

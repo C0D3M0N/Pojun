@@ -1,7 +1,7 @@
-// 漏洞情报同步的运行时配置、手动触发与并发控制。
+// 취약점 인텔리전스 동기화의 런타임 구성, 수동 트리거 및 동시성 제어.
 //
-// 定时循环（runVulnIntelSync）与页面上的「立即同步」共用同一条 pass：同一时刻
-// 只允许一轮，避免两个 goroutine 并发写 vuln_sync_state / 抢 NVD 限速。
+// 정기 루프(runVulnIntelSync)와 페이지의 「즉시 동기화」는 동일한 pass를 공유합니다: 같은 시점에
+// 한 라운드만 허용하여 두 goroutine이 vuln_sync_state를 동시에 쓰거나 NVD 속도 제한을 두고 경쟁하는 것을 피한다.
 package server
 
 import (
@@ -16,20 +16,20 @@ import (
 	"github.com/chu0119/pojun/vulnintel"
 )
 
-// 漏洞情报的可配置项（settings）。
+// 취약점 정보의 구성 가능 항목(settings).
 const (
 	settingVulnIntelGitHubToken   = "vulnintel_github_token"
 	settingVulnIntelPocEnabled    = "vulnintel_poc_enabled"
 	settingVulnIntelBackfillDays  = "vulnintel_backfill_days"
 	settingVulnIntelMaxRuntimeMin = "vulnintel_max_runtime_minutes"
-	// settingVulnIntelEPSSEnabled 是 EPSS 每日评分同步的开关。
+	// settingVulnIntelEPSSEnabled는 EPSS 일일 점수 동기화 스위치입니다.
 	//
-	// 公开版默认关闭：EPSS 是「排序增强」而非基础情报，首次同步要下载约
-	// 2.8MB 的 CSV.gz 并更新已有 CVE；默认开启会让每个新部署在无预期时多出
-	// 一次出网与一次全表更新。开启后与 NVD/KEV 共用一轮同步，但有独立预算
-	// （不会因 NVD 回填吃满 30 分钟而饿死，见 vulnintel.Run）。
+	// 공개판은 기본 비활성화: EPSS는 '정렬 강화'이지 기본 인텔리전스가 아니며, 첫 동기화 시 약
+	// 2.8MB의 CSV.gz를 처리하고 기존 CVE를 업데이트합니다. 기본으로 켜면 새 배포마다 예상치 못하게 추가로
+	// 한 번의 외부 통신과 한 번의 전체 테이블 갱신. 활성화하면 NVD/KEV와 한 라운드 동기화를 공유하지만 독립 예산이 있음.
+	// (NVD 백필이 30분을 다 먹어도 굶주리지 않음, vulnintel.Run 참조).
 	settingVulnIntelEPSSEnabled = "vulnintel_epss_enabled"
-	// 同步专用出网代理。空 = 走维护出网回退链（装机代理 → 全局 → 搜索代理）。
+	// 동기화 전용 이그레스 프록시. 비어 있음 = 유지보수 이그레스 폴백 체인 사용(프로비저닝 프록시 → 전역 → 검색 프록시).
 	settingVulnIntelProxy = "vulnintel_proxy"
 )
 
@@ -38,11 +38,11 @@ const (
 	defaultVulnIntelInterval      = 6 * time.Hour
 )
 
-// errVulnSyncRunning 表示已有一轮同步在跑；调用方按「已接受/稍后再试」处理。
+// errVulnSyncRunning은 이미 동기화 한 라운드가 실행 중임을 나타낸다; 호출자는 「수락됨/나중에 다시 시도」로 처리한다.
 var errVulnSyncRunning = errors.New("vulnintel sync already running")
 
-// vulnIntelProxy resolves the egress proxy for intel sync. 专用代理优先，然后
-// 复用维护链（装机代理 → 全局 → 搜索代理）——和拉更新/装工具走同一条出口。
+// vulnIntelProxy는 intel sync의 이그레스 프록시를 해석합니다. 전용 프록시 우선, 그다음
+// 유지보수 체인 재사용(설치 프록시 → 전역 → 검색 프록시) — 업데이트 가져오기/도구 설치와 같은 출구를 사용.
 func (m *Manager) vulnIntelProxy() string {
 	if m == nil || m.pg == nil {
 		return ""
@@ -102,9 +102,9 @@ func (m *Manager) SyncVulnIntelNow() bool {
 }
 
 // storeSyncCancel / clearSyncCancel / CancelVulnIntelSync / SyncPhase：
-// 「可中断的同步」三件套（v0.3.96）。此前一轮最长跑 45 分钟且零中断路径，
-// 卡住时用户既停不了也开不了新一轮（TryLock 拒绝），只能干等——UI 上就是
-// 「一直同步中」。
+// '중단 가능한 동기화' 3종 세트(v0.3.96). 이전 라운드는 최대 45분을 실행했고 중단 경로가 전혀 없었으며,
+// 막힌 상태에서는 사용자가 멈출 수도, 새 라운드를 시작할 수도 없고(TryLock 거부) 그냥 기다려야 합니다——UI에서는 바로
+// 「계속 동기화 중」.
 func (m *Manager) storeSyncCancel(cancel context.CancelFunc) {
 	m.vulnSyncCancel.Store(cancel)
 }
@@ -113,9 +113,9 @@ func (m *Manager) clearSyncCancel() {
 	m.vulnSyncCancel.Store(context.CancelFunc(func() {}))
 }
 
-// CancelVulnIntelSync 中断当前那轮同步（若有）。返回 false = 当前没有在跑的轮。
-// 取消是协作式的：ctx 到达 vulnintel.Run / EnsureTemplates 的 exec.CommandContext，
-// 子进程（git/curl）被杀、本轮带着「已取消」错误退出，锁与状态由 defer 复位。
+// CancelVulnIntelSync는 현재 진행 중인 동기화 라운드를 중단합니다(있는 경우). false 반환 = 현재 실행 중인 라운드 없음.
+// 취소는 협조적입니다: ctx가 vulnintel.Run / EnsureTemplates의 exec.CommandContext에 도달하며,
+// 하위 프로세스(git/curl)가 종료되고, 이번 라운드는 '취소됨' 오류로 종료되며, 잠금과 상태는 defer에 의해 복원됩니다.
 func (m *Manager) CancelVulnIntelSync() bool {
 	if !m.vulnSyncRunning.Load() {
 		return false
@@ -128,7 +128,7 @@ func (m *Manager) CancelVulnIntelSync() bool {
 	return false
 }
 
-// SetVulnSyncPhase 更新当前轮的阶段描述（状态页展示）。f = "漏洞情报同步中（CVE/KEV/GHSA/PoC）" 等。
+// SetVulnSyncPhase는 현재 라운드의 단계 설명을 갱신합니다(상태 페이지 표시). f = "취약점 정보 동기화 중(CVE/KEV/GHSA/PoC)" 등.
 func (m *Manager) SetVulnSyncPhase(f string) {
 	if m == nil {
 		return
@@ -136,7 +136,7 @@ func (m *Manager) SetVulnSyncPhase(f string) {
 	m.vulnSyncPhase.Store(f)
 }
 
-// SyncPhase 返回当前阶段描述（空串 = 未在跑或尚未设置）。
+// SyncPhase는 현재 단계 설명을 반환(빈 문자열 = 실행 중 아님 또는 아직 설정 안 됨).
 func (m *Manager) SyncPhase() string {
 	if m == nil {
 		return ""
@@ -172,64 +172,64 @@ func (m *Manager) runVulnIntelPass(ctx context.Context) error {
 	return m.vulnIntelPassLocked(runCtx)
 }
 
-// ── 近期高危快通道 ──────────────────────────────────────────────────────
+// ── 최근 고위험 고속 채널 ──────────────────────────────────────────────────────
 //
-// 主同步走 lastModifiedDate 窗口（≤120 天），游标按窗口推进、一轮 MaxRuntime
-// 翻不完——这个结构适合「补全历史目录」，但对「刚爆出来的漏洞」是错的：
-// 一条昨天披露的 CRITICAL 要等主同步的游标爬到它那个窗口才进库。
+// 주 동기화는 lastModifiedDate 윈도우(≤120일)를 사용하며, 커서는 윈도우 단위로 전진하고 한 라운드는 MaxRuntime
+// 다 못 봄—이 구조는 '과거 디렉터리 보완'에는 적합하지만 '갓 터진 취약점'에는 틀림：
+// 어제 공개된 CRITICAL 하나는 메인 동기화 커서가 해당 윈도우까지 올라가야 DB에 들어갑니다.
 //
-// 快通道按 publishedDate 拉小窗口、只留 CVSS≥9.0 或 CISA KEV，把「刚披露
-// 的高危」压缩到几十分钟进库。它与主同步**共用 vuln_cves 表**（agent 查同一
-// 个库），但**游标独立**、**锁独立**（主同步一轮 30 分钟，快通道不该被它拖住，
-// 反之亦然）。
+// 패스트 채널은 publishedDate 기준으로 작은 범위를 가져와 CVSS≥9.0 또는 CISA KEV만 남기고, ‘방금 공개된
+// 의 고위험」을 몇십 분 만에 DB에 넣도록 압축합니다. 이는 메인 동기화와 **vuln_cves 테이블을 공유**합니다(agent가 같은
+// DB), 하지만 **커서 독립**, **락 독립** (주 동기화 한 라운드 30분, 빠른 채널이 그것에 끌려가면 안 되며,
+// 그 반대도 마찬가지).
 //
-// 2026-10-22 的实测是两个真实靶子：CVE-2026-109618 / CVE-2026-109619
-// （昨天披露的 PHP CRITICAL RCE）——主同步还没爬到那个窗口，而它们的 NVD
-// 版本区间是空的（「版本待定」由 vulnintel.VersionRangeUndetermined 标记）。
+// 2026-10-22 실측 결과는 두 개의 실제 타깃: CVE-2026-109618 / CVE-2026-109619
+// (어제 공개된 PHP CRITICAL RCE) — 메인 동기화가 아직 그 윈도에 도달하지 못했고, 그들의 NVD
+// 버전 범위가 비어 있습니다(「버전 미정」은 vulnintel.VersionRangeUndetermined로 표시됩니다).
 
 const (
-	// settingVulnIntelFastLaneOn 是快通道的独立开关。
+	// settingVulnIntelFastLaneOn은 빠른 채널의 독립 스위치입니다.
 	settingVulnIntelFastLaneOn = "vulnintel_fast_lane_enabled"
-	// settingVulnIntelFastLaneMinutes 是快通道的轮询间隔（分钟）。
+	// settingVulnIntelFastLaneMinutes는 빠른 채널의 폴링 간격(분).
 	settingVulnIntelFastLaneMinutes = "vulnintel_fast_lane_interval_minutes"
-	// settingVulnIntelFastLaneWindowDays 是快通道的回看窗口（天）。
+	// settingVulnIntelFastLaneWindowDays는 빠른 채널의 조회 기간(일)입니다.
 	settingVulnIntelFastLaneWindowDays = "vulnintel_fast_lane_window_days"
-	// settingVulnIntelGhsaCursor 是 GHSA 同步的游标（上次同步到的最新 updated 时间）。
+	// settingVulnIntelGhsaCursor는 GHSA 동기화 커서임(마지막 동기화된 최신 updated 시간).
 	settingVulnIntelGhsaCursor = "vulnintel_ghsa_cursor"
 )
 
-// vulnintelSourceGhsa 是 GHSA 这个数据源在 vuln_sync_state 里的 source 名。
+// vulnintelSourceGhsa는 GHSA 데이터 소스가 vuln_sync_state에서 사용하는 source 이름입니다.
 const vulnintelSourceGhsa = "ghsa"
 
 const (
-	// defaultVulnIntelGhsaMaxPages 是 GHSA 单轮最多拉几页。
+	// defaultVulnIntelGhsaMaxPages는 GHSA 한 회차에서 최대 몇 페이지를 가져오는지 지정합니다.
 	//
-	// 3 页 × 100 条 = 300 条/轮，30 分钟一轮足够——GHSA 的价值是补版本区间，
-	// 不是补全历史目录（历史由 NVD 主同步负责）。
+	// 3페이지 × 100건 = 300건/라운드, 30분에 한 라운드면 충분—GHSA의 가치는 버전 범위를 보완하는 것,
+	// 히스토리 디렉터리를 보완하는 것이 아닙니다(히스토리는 NVD 주 동기화가 담당).
 	defaultVulnIntelGhsaMaxPages = 3
 )
 
 const (
-	// defaultVulnIntelFastLaneInterval 是快通道默认轮询间隔。
+	// defaultVulnIntelFastLaneInterval은 빠른 채널의 기본 폴링 간격입니다.
 	//
-	// 30 分钟：实测 7 天窗口拉完只要 17 秒，间隔主要决定「多快能进库」。
-	// 15 分钟意义不大（NVD 侧对新记录的索引延迟是小时级），1 小时又太慢
-	// （「刚爆出来」的价值就在几小时内）。
+	// 30분: 실측 시 7일 창을 전부 가져오는 데 17초만 걸렸고, 간격은 주로 '얼마나 빨리 DB에 들어가는지'를 결정합니다.
+	// 15분은 큰 의미가 없고(NVD 쪽 신규 레코드 인덱싱 지연은 시간 단위), 1시간은 너무 느립니다
+	// ('막 터진' 것의 가치는 몇 시간 안에 있습니다).
 	defaultVulnIntelFastLaneInterval = 30 * time.Minute
-	// defaultVulnIntelFastLaneWindowDays 是快通道默认回看窗口。
+	// defaultVulnIntelFastLaneWindowDays는 빠른 채널의 기본 조회 기간입니다.
 	//
-	// 下限由 vulnintel.fastLaneMinWindowDays 兜住（实测 1~3 天的窗口会超时）。
+	// 하한은 vulnintel.fastLaneMinWindowDays가 보장(실측 1~3일 창은 타임아웃).
 	defaultVulnIntelFastLaneWindowDays = 7
-	// defaultVulnIntelFastLaneMaxRuntime 是快通道单轮墙钟上限。
+	// defaultVulnIntelFastLaneMaxRuntime은 패스트 레인의 단일 라운드 wall-clock 상한입니다.
 	//
-	// 比主同步短：快通道的价值在及时性，不该占满一整轮的预算。
+	// 메인 동기화보다 짧다: 빠른 채널의 가치는 적시성에 있으므로 한 라운드의 예산을 모두 차지해서는 안 된다.
 	defaultVulnIntelFastLaneMaxRuntime = 5 * time.Minute
 )
 
 // fastLaneEnabled reports whether the recent-critical fast lane is on.
 //
-// 跟随总开关（vulnintel_enabled）：情报同步整体关了，快通道也没必要跑。
-// 另有一个独立开关，用于「先关掉快通道观察主同步表现」的场景。
+// 총 스위치(vulnintel_enabled)를 따릅니다: 인텔리전스 동기화가 전체적으로 꺼지면 빠른 채널도 실행할 필요가 없습니다.
+// 또한 「빠른 채널을 먼저 끄고 메인 동기화 성능을 관찰」하는 시나리오를 위한 독립 스위치가 있습니다.
 func (m *Manager) fastLaneEnabled() bool {
 	if m == nil || m.pg == nil {
 		return false
@@ -240,7 +240,7 @@ func (m *Manager) fastLaneEnabled() bool {
 	return m.pg.GetBool(settingVulnIntelFastLaneOn, true)
 }
 
-// fastLaneConfig 组装快通道配置。
+// fastLaneConfig는 고속 레인 구성을 조립합니다.
 func (m *Manager) fastLaneConfig() vulnintel.FastLaneConfig {
 	cfg := vulnintel.FastLaneConfig{
 		ProxyURL:  m.vulnIntelProxy(),
@@ -252,32 +252,32 @@ func (m *Manager) fastLaneConfig() vulnintel.FastLaneConfig {
 	if cfg.NvdAPIKey == "" {
 		cfg.NvdAPIKey = strings.TrimSpace(os.Getenv("NVD_API_KEY"))
 	}
-	// 页间隔必须按 API key 推导，不能拍脑袋。
+	// 페이지 간격은 반드시 API key로부터 도출해야 하며, 감으로 정하면 안 됩니다.
 	//
-	// NVD 匿名访问限速约 5 次/30s（约 6.5s/次），有 key 则是 50 次/30s
-	// （0.7s/次）。原来快通道硬编码 1 秒 —— 无 key 时必然撞 429
-	// （2026-10-22 首次实跑就撞了：nvd rate limited，一页都没拉下来）。
+	// NVD 익명 접근 속도 제한은 약 5회/30s(약 6.5s/회), key가 있으면 50회/30s
+	// (0.7s/회). 기존 빠른 채널은 1초로 하드코딩되어 key가 없으면 반드시 429에 걸립니다
+	// (2026-10-22 첫 실제 실행에서 바로 문제가 발생했습니다: nvd rate limited, 한 페이지도 가져오지 못했습니다).
 	//
-	// 推导逻辑与主同步共用（vulnintel 包的 pageDelayFor），免得两处各写一份
-	// 限速数字、以后改一处忘另一处。
+	// 유도 로직은 메인 동기화와 공유한다(vulnintel 패키지의 pageDelayFor). 두 곳에 각각 작성하지 않도록.
+	// 속도 제한 수치, 나중에 한 곳만 고치고 다른 곳을 잊는 일.
 	cfg.PageDelay = vulnintel.PageDelayFor(cfg.NvdAPIKey)
 	return cfg
 }
 
 // runVulnIntelFastLane drives the recent-critical fast lane.
 //
-// 独立 goroutine、独立锁：主同步一轮最长 30 分钟，快通道必须能在那期间照常
-// 把新披露的高危送进库。两者共用 vuln_cves 表，upsert 是幂等的，重叠拉到
-// 同一条记录不会出问题。
+// 독립 goroutine, 독립 락: 메인 동기화 1회는 최대 30분이며, 빠른 채널은 그동안 정상 동작해야 함
+// 새로 공개된 고위험을 DB에 넣습니다. 둘은 vuln_cves 테이블을 공유하고 upsert는 멱등적이므로, 중복분은 끌어옵니다.
+// 같은 레코드는 문제없다.
 func (m *Manager) runVulnIntelFastLane() {
-	// 起跑延迟要**大幅错开**主同步的 90s。
+	// 시작 지연은 메인 동기화의 90s와 **크게 엇갈리게** 해야 합니다.
 	//
-	// 原来只错开 30 秒 —— 主同步 90s 起跑、快通道 120s 起跑，两者都要打
-	// NVD，而 NVD 匿名访问限速是 5 次/30s（**共享额度**）。实测首次实跑：
-	// 快通道第 0 页就 "nvd rate limited"，一页都没拉下来。
+	// 원래는 30초만 어긋나 있었음 — 메인 동기화는 90s에 시작하고 빠른 채널은 120s에 시작하니, 둘 다 때려야 함
+	// NVD이며, NVD 익명 접근 속도 제한은 5회/30s(**공유 할당량**)입니다. 실제 첫 실행 측정:
+	// 패스트 채널은 0페이지에서 바로 "nvd rate limited"라 한 페이지도 가져오지 못함.
 	//
-	// 错开到 7 分钟：主同步那一轮（最长 30 分钟）基本跑完或接近跑完时，
-	// 快通道才开始，两边不抢额度。
+	// 7분으로 어긋나게 함: 메인 동기화 라운드(최대 30분)가 거의 끝나거나 끝나갈 때,
+	// 빠른 채널이 시작된 뒤에야 양측이 할당량을 두고 경쟁하지 않습니다.
 	time.Sleep(7 * time.Minute)
 	for {
 		if m.fastLaneEnabled() {
@@ -295,13 +295,13 @@ func (m *Manager) runVulnIntelFastLane() {
 
 // fastLaneOnce runs one fast-lane pass: pull → store → link assets.
 //
-// 与主同步一样，快通道拉完也要做资产联动——不然新漏洞进了库但任务那边
-// 看不到 hint，「刚爆出来的」就只停在库里。
+// 메인 동기화와 마찬가지로 패스트 채널도 가져온 뒤에는 자산 연동을 해야 합니다—그렇지 않으면 새 취약점이 DB에는 들어갔지만 작업 쪽은
+// hint를 볼 수 없으면, 「방금 터진」 항목은 DB에만 남습니다.
 func (m *Manager) fastLaneOnce() {
 	if m == nil || m.vulnintel == nil {
 		return
 	}
-	// 独立锁：快通道之间自己也不该并发（会重复拉同一窗口）。
+	// 독립 락: 빠른 채널끼리도 자체적으로 동시 실행되면 안 됩니다(같은 창을 중복으로 가져옴).
 	if !m.vulnFastLaneMu.TryLock() {
 		return
 	}
@@ -318,30 +318,30 @@ func (m *Manager) fastLaneOnce() {
 	if res.Stored > 0 {
 		log.Printf("[vulnintel] 빠른 채널: %d건 스캔, %d건 저장(버전 미정 %d건 포함), 커서 %s",
 			res.Scanned, res.Stored, res.VersionUndetermined, res.Cursor)
-		// 新漏洞进了库 → 立刻做资产联动，让受影响的任务看到。
+		// 새 취약점이 저장소에 들어오면 → 즉시 자산 연동을 수행하여 영향받는 작업에서 볼 수 있도록 합니다.
 		m.linkVulnIntelAssets()
 	}
 	if res.Truncated {
 		log.Printf("[vulnintel] 빠른 채널이 이번 라운드에 모두 가져오지 못했습니다(페이지 수/시간 한도), 커서 %s는 유지되었습니다", res.Cursor)
 	}
 
-	// GHSA 补充版本区间（第二数据源）。
+	// GHSA 보충 버전 범위(두 번째 데이터 소스).
 	//
-	// 为什么要接：NVD 对新披露的 CVE 常常不填版本区间（PHP 那两个 CVE 就是
-	// `cpe:2.3:a:php:php:*:*`），我们只能标「版本待定」——那是止损不是解法。
-	// GHSA 的版本区间是必填的，能补上这块。
+	// 연결하는 이유: NVD는 새로 공개된 CVE에 버전 범위를 자주 비워 둡니다(PHP의 그 두 CVE가 바로
+	// `cpe:2.3:a:php:php:*:*`), 우리는 '버전 미정'으로 표시할 수밖에 없다—그건 손실을 막는 것이지 해결책은 아니다.
+	// GHSA의 버전 범위는 필수이며, 이 부분을 보완할 수 있습니다.
 	//
-	// 放在快通道里而不是主同步里：GHSA 的价值就是「及时补上版本区间」，
-	// 而快通道的定位正是「刚披露的漏洞优先」。
+	// 빠른 채널에 두고 메인 동기화에는 두지 않음: GHSA의 가치는 '버전 범위를 제때 보완하는 것'입니다,
+	// 빠른 채널의 정체성은 바로 ‘방금 공개된 취약점 우선’입니다.
 	m.syncGhsaVersions(ctx)
 }
 
-// syncGhsaVersions 跑一轮 GHSA 同步，补版本区间。
+// syncGhsaVersions는 GHSA 동기화를 한 번 실행해 버전 범위를 보완합니다.
 //
-// 复用已有的 GitHub token（settingVulnIntelGitHubToken）——同一套凭据，
-// 不新增配置项。token 为空也能用（GHSA 公开 advisory 匿名可读，限速较松）。
+// 기존 GitHub token(settingVulnIntelGitHubToken) 재사용—동일한 자격 증명,
+// 구성 항목은 추가하지 않습니다. token이 비어 있어도 사용할 수 있습니다(GHSA 공개 advisory는 익명으로 읽을 수 있고, 속도 제한이 느슨함).
 //
-// 失败不影响主流程：GHSA 只是补充来源，挂了不该让 NVD 同步跟着挂。
+// 실패는 주 흐름에 영향을 주지 않습니다. GHSA는 보충 소스일 뿐이며, GHSA가 죽어도 NVD 동기화까지 죽으면 안 됩니다.
 func (m *Manager) syncGhsaVersions(ctx context.Context) {
 	if m == nil || m.vulnintel == nil {
 		return
@@ -355,8 +355,8 @@ func (m *Manager) syncGhsaVersions(ctx context.Context) {
 		log.Printf("[vulnintel] GHSA 클라이언트 초기화 실패: %v", err)
 		return
 	}
-	// 游标：上次同步时间。首轮用「7 天前」——GHSA 的 updated_at 排序配合
-	// since 过滤就是增量；首轮不追历史（历史补全交给 NVD 主同步）。
+	// 커서: 마지막 동기화 시간. 첫 회차는 「7일 전」——GHSA의 updated_at 정렬과 함께
+	// since 필터가 곧 증분입니다. 첫 회차에는 이력을 따라잡지 않습니다(이력 보완은 NVD 기본 동기화에 맡김).
 	since := time.Now().Add(-7 * 24 * time.Hour)
 	if v := strings.TrimSpace(settingString(m.pg, settingVulnIntelGhsaCursor)); v != "" {
 		if t, perr := time.Parse(time.RFC3339, v); perr == nil {
@@ -376,7 +376,7 @@ func (m *Manager) syncGhsaVersions(ctx context.Context) {
 	if len(res.Errors) > 0 {
 		log.Printf("[vulnintel] GHSA 이번 라운드 %d건 오류（첫 번째: %s）", len(res.Errors), res.Errors[0])
 	}
-	// 记游标：取本轮最晚的 updated。
+	// 커서 기록: 이번 라운드에서 가장 늦은 updated를 사용.
 	latest := m.latestGhsaUpdated(ctx)
 	if latest.After(since) {
 		_ = m.pg.SetSetting(settingVulnIntelGhsaCursor, latest.UTC().Format(time.RFC3339))
@@ -385,9 +385,9 @@ func (m *Manager) syncGhsaVersions(ctx context.Context) {
 	m.recordGhsaState(ctx, since, int64(res.Upserted+res.Merged), nil)
 }
 
-// recordGhsaState 记 GHSA 这个源的同步状态（状态页按源展示）。
+// recordGhsaState는 GHSA 소스의 동기화 상태를 기록합니다(상태 페이지는 소스별로 표시).
 //
-// 失败时把错误写进 last_error —— 状态页会据此给人话建议。
+// 실패 시 오류를 last_error에 기록한다 — 상태 페이지가 이를 근거로 사람이 이해할 수 있는 조언을 제공한다.
 func (m *Manager) recordGhsaState(ctx context.Context, cursor time.Time, total int64, syncErr error) {
 	if m == nil || m.pg == nil {
 		return
@@ -408,7 +408,7 @@ func (m *Manager) recordGhsaState(ctx context.Context, cursor time.Time, total i
 	_ = m.vulnintel.SaveSyncState(ctx, st)
 }
 
-// latestGhsaUpdated 查最近一次同步到的 GHSA 条目的 updated 时间。
+// latestGhsaUpdated는 가장 최근에 동기화된 GHSA 항목의 updated 시간을 조회합니다.
 func (m *Manager) latestGhsaUpdated(ctx context.Context) time.Time {
 	if m == nil || m.pg == nil {
 		return time.Time{}
@@ -439,8 +439,8 @@ func (m *Manager) vulnIntelPassLocked(ctx context.Context) error {
 	if err != nil {
 		log.Printf("[vulnintel] 이번 라운드 동기화가 완전히 완료되지 않았습니다: %v (커서는 유지되었으며, 다음 라운드에서 계속 실행됩니다)", err)
 	}
-	// 资产联动：新同步的 CVE 反向匹配 service 资产指纹，受影响任务挂 hint。
-	// 同步没完整完成也照跑——KEV stub 与已 upsert 的记录都已可查。
+	// 자산 연동: 새로 동기화된 CVE를 service 자산 지문에 역매칭하고, 영향을 받는 작업에 hint를 붙인다.
+	// 동기화가 완전히 끝나지 않아도 그대로 실행합니다 — KEV stub과 이미 upsert된 레코드는 모두 조회할 수 있습니다.
 	m.SetVulnSyncPhase("자산 지문 연동")
 	m.linkVulnIntelAssets()
 	m.SetVulnSyncPhase("nuclei 템플릿 트리 업데이트")
@@ -454,8 +454,8 @@ func (m *Manager) vulnIntelPassLocked(ctx context.Context) error {
 // and the tree must not rot when intel sync is switched off. Caller owns
 // vulnSyncMu.
 func (m *Manager) refreshNucleiTemplates(proxyURL string) {
-	// 15 分钟：nuclei-templates depth-1 约 100-200MB，经慢代理 5 分钟必然超时——
-	// 超时杀掉的 clone 留下半成品目录，正是 Kali「0 个模板」事故的根因（v0.3.96）。
+	// 15분: nuclei-templates depth-1은 약 100-200MB이며 느린 프록시를 거치면 5분에 반드시 타임아웃됩니다——
+	// 타임아웃으로 강제 종료된 clone이 미완성 디렉터리를 남긴 것이 Kali「0개 템플릿」사고의 근본 원인입니다(v0.3.96).
 	tplCtx, tplCancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer tplCancel()
 	if err := vulnintel.EnsureTemplates(tplCtx, m.nucleiDir, proxyURL); err != nil {

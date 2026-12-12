@@ -8,10 +8,10 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// validateFindingEvidence 高严重度证据门槛（v0.4.5，借鉴 Shannon 的 L3 门槛）：
-// critical/high 必须有达到最低篇幅的可核验证据，挡住"一句话上报严重漏洞"。
-// medium/low 不设门槛——低危经常只有一句说明，过度校验会阻碍正常上报。
-// 返回空串表示通过，否则是回灌给模型的中文纠正提示（模型可在同会话补证据或降级）。
+// validateFindingEvidence 높은 심각도 증거 기준(v0.4.5, Shannon의 L3 기준 차용):
+// critical/high에는 최소 분량을 충족하는 검증 가능한 증거가 있어야 하며, "한 문장으로 심각한 취약점 보고"를 막습니다.
+// medium/low에는 문턱을 두지 않습니다——저위험은 종종 설명 한 줄뿐이라 과도한 검증은 정상적인 보고를 방해합니다.
+// 빈 문자열을 반환하면 통과를 의미하고, 그렇지 않으면 모델에 다시 주입되는 중국어 교정 프롬프트입니다(모델은 같은 세션에서 증거를 보충하거나 다운그레이드할 수 있습니다).
 func validateFindingEvidence(severity, evidence string) string {
 	n := utf8.RuneCountInString(strings.TrimSpace(evidence))
 	switch strings.ToLower(strings.TrimSpace(severity)) {
@@ -27,36 +27,36 @@ func validateFindingEvidence(severity, evidence string) string {
 	return ""
 }
 
-// ═══ v0.4.52：机械验证凭据（借鉴 raptor 认识论闸门 + CVEngine triage 三重夹逼）═══
+// ═══ v0.4.52: 기계적 검증 자격 증명(raptor의 인식론적 게이트 + CVEngine triage의 삼중 압박 차용) ═══
 
-// EvidenceGrade 是证据的确定性等级（floor：由工具输出决定，AI 不能高于它）。
+// EvidenceGrade는 증거의 확실성 등급입니다(floor: 도구 출력에 의해 결정되며, AI는 이보다 높일 수 없습니다).
 type EvidenceGrade int
 
 const (
-	EvidenceNone     EvidenceGrade = iota // 没有机械验证凭据
-	EvidenceVersion                       // 只有版本/banner 匹配（不可靠：发行版 backport 不改版本号）
-	EvidenceBehavior                      // 有行为级验证（nuclei 命中/HTTP 200+特征/CVSS 触发）
-	EvidenceReplay                        // 有可复现回放（curl 命令+响应、截图、流量 ID）
+	EvidenceNone     EvidenceGrade = iota // 기계적 검증 증거가 없음
+	EvidenceVersion                       // 버전/banner만 일치(신뢰할 수 없음: 배포판 backport는 버전 번호를 바꾸지 않음)
+	EvidenceBehavior                      // 행위 수준 검증 있음(nuclei 적중/HTTP 200+특징/CVSS 트리거)
+	EvidenceReplay                        // 재현 가능한 재생 있음(curl 명령+응답, 스크린샷, 트래픽 ID)
 )
 
-// hasMechanicalVerification 检查 evidence 是否包含可机械复现的验证凭据。
-// 凭据定义（借鉴 raptor [GATES] 的 "tool output is the verdict"）：
-//  1. 包含 HTTP 状态码+响应特征（如 "200"、"403"、"HTTP/1.1 200 OK"）
-//  2. 包含 curl/httpx/nuclei/sqlmap 命令输出（工具名+关键输出行）
-//  3. 包含 base64/hex/hash/JSON 结构化数据
-//  4. 包含文件路径+文件大小/MD5（下载类证据）
+// hasMechanicalVerification은 evidence에 기계적으로 재현 가능한 검증 근거가 포함됐는지 확인.
+// 자격 증명 정의(raptor [GATES]의 "tool output is the verdict" 차용):
+//  1. HTTP 상태 코드+응답 특징 포함(예: "200", "403", "HTTP/1.1 200 OK")
+//  2. curl/httpx/nuclei/sqlmap 명령 출력 포함(도구 이름+핵심 출력 줄)
+//  3. base64/hex/hash/JSON 구조화 데이터 포함
+//  4. 파일 경로+파일 크기/MD5 포함(다운로드 유형 증거)
 //
-// 这些是确定性信号——LLM 编造 evidence 时很难同时伪造所有形态。
+// 이는 결정적 신호입니다—LLM이 evidence를 조작할 때 모든 형태를 동시에 위조하기는 어렵습니다.
 func hasMechanicalVerification(evidence string) bool {
 	lower := strings.ToLower(evidence)
 	signals := []string{
-		"http/1.", "http/2", // HTTP 原始响应头
-		"curl -", "curl ", // curl 命令
-		"sqlmap",                                                   // sqlmap 输出
-		"nuclei",                                                   // nuclei 模板命中
-		"status: 200", "status: 403", "status: 301", "status: 302", // 状态码
-		"\"code\":", "\"status\":", // JSON 响应字段
-		"location:", "set-cookie:", "content-type:", // HTTP 响应头字段
+		"http/1.", "http/2", // HTTP 원본 응답 헤더
+		"curl -", "curl ", // curl 명령
+		"sqlmap",                                                   // sqlmap 출력
+		"nuclei",                                                   // nuclei 템플릿 적중
+		"status: 200", "status: 403", "status: 301", "status: 302", // 상태 코드
+		"\"code\":", "\"status\":", // JSON 응답 필드
+		"location:", "set-cookie:", "content-type:", // HTTP 응답 헤더 필드
 	}
 	for _, sig := range signals {
 		if strings.Contains(lower, sig) {
@@ -66,8 +66,8 @@ func hasMechanicalVerification(evidence string) bool {
 	return false
 }
 
-// hasVersionOnlyEvidence 检查是否只有版本匹配（借鉴 CVEngine match_policy 的
-// "version ≠ vulnerability" 规则——发行版 backport 不改版本号）。
+// hasVersionOnlyEvidence는 버전 일치만 있는지 확인합니다(CVEngine match_policy의
+// "version ≠ vulnerability" 규칙 — 배포판 backport은 버전 번호를 바꾸지 않습니다).
 func hasVersionOnlyEvidence(evidence string) bool {
 	lower := strings.ToLower(evidence)
 	versionSignals := []string{"version", "banner", "server:", "x-powered-by", "powered-by"}
@@ -89,20 +89,20 @@ func hasVersionOnlyEvidence(evidence string) bool {
 	return hasVersion && !hasExploit
 }
 
-// validateMechanicalEvidence 机械验证凭据校验（v0.4.52，借鉴 raptor 认识论闸门）：
-// critical/high 漏洞必须附可机械复现的验证凭据（HTTP 响应/curl 输出/工具输出）。
-// 纯版本匹配不能作为漏洞证据（CVEngine match_policy：发行版 backport 不改版本号）。
-// 返回空串表示通过，否则是回灌给模型的纠正提示。
+// validateMechanicalEvidence 기계적 검증 증거 검사(v0.4.52, raptor 인식론 게이트 차용):
+// critical/high 취약점은 반드시 기계적으로 재현 가능한 검증 증거(HTTP 응답/curl 출력/도구 출력)를 첨부해야 합니다.
+// 순수 버전 매칭은 취약점 증거가 될 수 없습니다(CVEngine match_policy: 배포판 backport는 버전 번호를 바꾸지 않음).
+// 빈 문자열을 반환하면 통과, 그렇지 않으면 모델에 다시 주입하는 교정 프롬프트입니다.
 func validateMechanicalEvidence(severity, evidence string) string {
 	if strings.TrimSpace(evidence) == "" {
-		return "" // 空 evidence 由 validateFindingEvidence 处理
+		return "" // 빈 evidence는 validateFindingEvidence에서 처리합니다.
 	}
 	lower := strings.ToLower(severity)
 	if lower != "critical" && lower != "high" {
-		return "" // medium/low 不做机械验证校验
+		return "" // medium/low는 기계적 검증 검사를 수행하지 않습니다
 	}
 	if hasMechanicalVerification(evidence) {
-		return "" // 有机械验证凭据，通过
+		return "" // 기계적 검증 증빙이 있어 통과
 	}
 	if hasVersionOnlyEvidence(evidence) {
 		return "증거는 버전/banner 매칭뿐이고 동작 수준 검증은 없습니다——배포판 backport 패치는 버전 번호를 변경하지 않으므로 버전 매칭 ≠ 취약점." +

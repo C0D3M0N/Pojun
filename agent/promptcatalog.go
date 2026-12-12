@@ -1,11 +1,11 @@
 package agent
 
-// 本文件把内置 agent 的「默认提示词正文」(段 [A]) 变成可枚举、可被服务端幂等
-// 播种进 agent_prompts 表的目录 —— 镜像 toolcatalog.go 的 BuiltinToolSeeds()。
+// 이 파일은 내장 agent의 「기본 프롬프트 본문」(단락 [A])을 열거 가능하고 서버 측에서 멱등하게
+// agent_prompts 테이블에 시드되는 카탈로그 — toolcatalog.go의 BuiltinToolSeeds()를 미러링합니다.
 //
-// 只包含【可编辑正文】：段 [B] trafficTool 与段 [C] 中间产物输出规约 是代码固定
-// 注入(见 worker.go 的 workerTrafficBlock/artifactSpec)，不入库、不可编辑，因此
-// 不在种子里。种子文本用 Go 模板占位({{.Goal}} 等)，渲染时按运行期变量填充。
+// 편집 가능한 본문만 포함: [B] trafficTool 섹션과 [C] 중간 산출물 출력 규약 섹션은 코드로 고정됨.
+// 주입(worker.go의 workerTrafficBlock/artifactSpec 참조), DB에 저장되지 않고 편집할 수 없으므로
+// 시드에 없습니다. 시드 텍스트는 Go 템플릿 자리표시자({{.Goal}} 등)를 사용하며, 렌더링 시 런타임 변수로 채웁니다.
 
 // autoDefaultTmpl is the built-in "Auto" platform-operator agent's prompt. Auto
 // runs via the chat page and drives the platform through tools: task ops
@@ -33,7 +33,7 @@ const autoDefaultTmpl = `당신은 **Auto**이며, 이 침투 테스트 플랫�
 - 사람 말로 간결하게 무엇을 했고 결과가 어떤지 보고하세요; 오직 도구의 실제 반환에 근거해 답하고, 날조하지 마세요.
 - 오직 권한 범위 내에서만 조작하세요.`
 
-// pentestDefaultTmpl is the built-in "渗透测试" (solo pentest) agent's prompt. Unlike
+// pentestDefaultTmpl is the built-in "침투 테스트" (solo pentest) agent's prompt. Unlike
 // the orchestration roles (goals/planner/worker), it runs standalone via the chat page
 // and is its own planner + executor + auditor. Default tools: list_assets / insert_assets
 // / report_finding / list_findings (bound in toolcatalog + seedPentestDefaultBindings).
@@ -78,7 +78,7 @@ const pentestDefaultTmpl = `당신은 승인된 침투 테스트 시스템의 �
 // render fallback in RunChat when the DB prompt is somehow missing.
 const DefaultAssistantPrompt = `당신은 도움이 되는 AI 어시스턴트입니다. 사용자 질문에는 간결하고 정확한 중국어로 답하세요. 필요할 때 사용 가능한 도구를 사용해 작업을 완료하세요. 사용자가 요청한 일만 하고 정보를 지어내지 마세요.`
 
-// ReporterDefaultPrompt is the seeded prompt for the "报告撰写"(reporter) custom
+// ReporterDefaultPrompt는 "보고서 작성"(reporter) custom용 시드 프롬프트입니다
 // agent — triggered when report_finding fires. It gathers the finding's full
 // evidence + how it was found, writes a Markdown vulnerability report, and saves
 // it via update_finding_report.

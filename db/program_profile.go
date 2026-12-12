@@ -1,14 +1,14 @@
 package db
 
-// SRC/众测 program profile（v0.4.112）。
+// SRC/크라우드테스트 프로그램 프로필(v0.4.112).
 //
-// 这不是授权范围的替代品：真正的可测范围仍由 task_scope 与 task_constraints
-// 决定。profile 只承载 program 的平台/handle、公开 scope/excluded、允许的扫描器、
-// 目标 RPS、dry-run/allow_race 等元数据，用于提示模型与对原生 HTTP 工具做轻量
-// 限速。NULL=未配置，现有任务行为完全不变。
+// 이것은 권한 범위의 대체물이 아님: 실제 테스트 가능 범위는 여전히 task_scope와 task_constraints에 의해
+// 결정. profile은 program의 플랫폼/handle, 공개 scope/excluded, 허용된 스캐너만 담습니다,
+// 대상 RPS, dry-run/allow_race 등의 메타데이터는 모델에 힌트를 주고 네이티브 HTTP 도구에 경량 처리를 하는 데 사용된다.
+// 속도 제한. NULL=미설정, 기존 작업 동작은 완전히 동일합니다.
 //
-// 刻意不把凭据/API Key 放进 profile：凭据走 auth_config / vault，profile 会被
-// 诊断包与 API 原样返回。
+// 의도적으로 자격 증명/API Key를 profile에 넣지 않음: 자격 증명은 auth_config / vault를 거치며, profile은
+// 진단 패키지와 API는 그대로 반환합니다.
 
 import (
 	"database/sql"
@@ -41,14 +41,14 @@ type ProgramProfile struct {
 	ScannersAllowed []string `json:"scanners_allowed,omitempty"`
 	AllowRace       bool     `json:"allow_race,omitempty"`
 	DryRun          bool     `json:"dry_run,omitempty"`
-	RPS             float64  `json:"rps,omitempty"` // 0 = 不限速
-	// P2-4 第一批：只对原生 HTTP 执行器生效的硬边界。空 allowlist = 不限制；
-	// denied 永远优先。host 支持精确匹配或 *.example.com 通配。
+	RPS             float64  `json:"rps,omitempty"` // 0 = 속도 제한 없음
+	// P2-4 1차: 네이티브 HTTP 실행기에만 적용되는 하드 경계. 빈 allowlist = 제한 없음;
+	// denied가 항상 우선합니다. host는 정확 일치 또는 *.example.com 와일드카드를 지원합니다.
 	AllowedHosts  []string `json:"allowed_hosts,omitempty"`
 	DeniedHosts   []string `json:"denied_hosts,omitempty"`
-	WindowStart   string   `json:"window_start,omitempty"` // HH:MM（本地/指定时区）
+	WindowStart   string   `json:"window_start,omitempty"` // HH:MM(로컬/지정 시간대)
 	WindowEnd     string   `json:"window_end,omitempty"`
-	Timezone      string   `json:"timezone,omitempty"` // IANA，空=服务器本地
+	Timezone      string   `json:"timezone,omitempty"` // IANA, 비어 있음=서버 로컬
 	MaxConcurrent int      `json:"max_concurrent,omitempty"`
 }
 

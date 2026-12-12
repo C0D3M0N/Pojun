@@ -1,21 +1,21 @@
 package server
 
-// 自主推进（Autopilot）：一键把任务交给系统自己推到完成。
+// 자율 진행(Autopilot): 한 번의 클릭으로 작업을 시스템에 맡겨 스스로 완료할 때까지 진행합니다.
 //
-// 三条腿（设计见计划文件 / docs）：
-//  1. （公开版不自动放行审批：审批门与拦截规则照常生效，提示词要求 agent 绕开需要人工审批的动作）；
-//  2. 停滞看门狗：本文件每 60s 扫一次「自主推进中」的任务，长时间无进展就唤醒 planner 重规划，
-//     连续无进展则延长 deadline（次数落库、有上限）；
-//  3. 完成优先：auto_finish 的 idle/coverage 判据对 autopilot 任务不生效（见 auto_finish.go），
-//     只有 goal_met 与 auto_rounds（成本硬上限）能收尾。
+// 세 기둥(설계는 계획 파일 / docs 참조):
+//  1. (공개 버전은 승인을 자동으로 통과시키지 않습니다: 승인 게이트와 차단 규칙은 평소대로 적용되며, 프롬프트는 agent가 수동 승인이 필요한 동작을 우회하도록 요구합니다);
+//  2. 정체 워치독: 이 파일은 60초마다 '자율 진행 중' 작업을 스캔하고, 장시간 진행이 없으면 planner를 깨워 재계획합니다,
+//     연속 무진행 시 deadline을 연장합니다(횟수는 DB에 기록되고 상한 있음);
+//  3. 완료 우선: auto_finish의 idle/coverage 판정 기준은 autopilot 작업에 적용되지 않음(auto_finish.go 참고),
+//     goal_met과 auto_rounds(비용 하드 상한)만 종료할 수 있습니다.
 //
-// 关键事实（避免踩坑）：
-//   - engine.LastActivity 会被 planner 心跳（≥600s 一轮）刷新，不能用来判断停滞；
-//     这里用「图上事实/漏洞计数」做进度指纹（与 auto_finish 的 idle 口径一致）。
-//   - 停滞唤醒必须用独立的 trigger kind（autopilot_stall），不能复用 hint——
-//     hint 会被 freshDirection 当作新方向并重置 idle 计数，反过来污染收尾判定。
-//   - 被抑制的收尾原因必须从 Task 上清掉并让本轮继续规划，否则 plannerLoop 会在
-//     「有挂起收尾」分支里无条件 return，把整个任务卡死。
+// 핵심 사실(함정 회피):
+//   - engine.LastActivity는 planner 하트비트(≥600s 주기)로 갱신되므로 정체 판단에 사용할 수 없음;
+//     여기서는 「그래프상 사실/취약점 개수」로 진행 지문을 만듭니다(auto_finish의 idle 기준과 일치).
+//   - 정체 깨우기는 독립적인 trigger kind(autopilot_stall)를 써야 하며, hint를 재사용할 수 없습니다——
+//     hint는 freshDirection에 의해 새 방향으로 간주되어 idle 카운트를 초기화하고, 거꾸로 마무리 판정을 오염시킵니다.
+//   - 억제된 마무리 사유는 Task에서 지워야 하며 이번 라운드가 계획을 계속하도록 해야 합니다. 그렇지 않으면 plannerLoop가
+//     「보류된 마무리 있음」 분기에서 무조건 return하면 전체 작업이 막힙니다.
 
 import (
 	"context"
@@ -32,16 +32,16 @@ const (
 	settingAutopilotMaxExtensions = "autopilot_max_extensions"
 
 	defaultAutopilotStallMinutes = 8
-	// v0.6.12：默认 10（原 2）。relentless 模式的语义是「只要还有活就一直干」，
-	// deadline 延长次数若停在 2，长任务仍会在半路被 timeout 收掉；上限仍由
-	// ExtendTaskDeadline 守卫、可在设置页 0–10 调整。
+	// v0.6.12: 기본 10(원래 2). relentless 모드의 의미는 「할 일이 남아 있는 한 계속한다」,
+	// deadline 연장 횟수가 2에 머물면 장기 작업은 중간에 timeout으로 정리됩니다. 상한은 여전히
+	// ExtendTaskDeadline 가드, 설정 페이지에서 0–10 조정 가능.
 	defaultAutopilotMaxExtensions = 10
 
-	// 延长一次至少 15 分钟；按原预算的一半延长；单次上限 6 小时，防止一次拉到天亮。
+	// 한 번 연장 시 최소 15분; 원 예산의 절반만큼 연장; 1회 상한 6시간, 한 번에 새벽까지 끌지 않도록 방지.
 	autopilotExtendFloor = 15 * time.Minute
 	autopilotExtendCap   = 6 * time.Hour
 
-	// 连续多少次停滞唤醒无进展后触发一次预算延长。
+	// 진전 없는 정체 각성이 연속 몇 번 발생한 후 예산 연장을 한 번 트리거한다.
 	autopilotNudgesBeforeExtend = 2
 )
 
@@ -51,8 +51,8 @@ type autopilotConfig struct {
 	MaxExtensions int
 }
 
-// autopilotConfigFromPG 读全局设置并夹逼到安全范围；读库失败用默认值，
-// 绝不能因为设置查询失败让看门狗停摆。
+// autopilotConfigFromPG는 전역 설정을 읽어 안전 범위로 클램프하며, DB 읽기에 실패하면 기본값을 사용하고,
+// 설정 조회 실패 때문에 워치독이 절대 멈춰서는 안 됩니다.
 func autopilotConfigFromPG(pg *db.DB) autopilotConfig {
 	c := autopilotConfig{
 		Default:       true,
@@ -72,21 +72,21 @@ func autopilotConfigFromPG(pg *db.DB) autopilotConfig {
 	return c
 }
 
-// autopilotTrack 是单任务的看门狗内存状态（重启清零，可接受）。
+// autopilotTrack은 단일 태스크의 워치독 메모리 상태입니다(재시작 시 초기화, 허용 가능).
 type autopilotTrack struct {
 	lastProgressAt time.Time
 	lastNudgeAt    time.Time
 	nudges         int
-	baseline       int64 // facts+findings 指纹
+	baseline       int64 // facts+findings 지문
 }
 
-// trackFor 取/建某任务的看门狗状态（仅 tick 协程访问，无需额外加锁）。
+// trackFor는 특정 작업의 와치독 상태를 가져오거나 생성합니다(tick 코루틴에서만 접근하므로 추가 잠금 불필요).
 func (e *Engine) trackFor(taskID string) *autopilotTrack {
 	v, _ := e.autoTrack.LoadOrStore(taskID, &autopilotTrack{})
 	return v.(*autopilotTrack)
 }
 
-// startAutopilotLoop 启动看门狗。全进程一个，跟随 server 的 s.ctx 退出。
+// startAutopilotLoop가 워치독을 시작합니다. 전체 프로세스에 하나이며, server의 s.ctx를 따라 종료됩니다.
 func (e *Engine) startAutopilotLoop(ctx context.Context) {
 	const tick = 60 * time.Second
 	t := time.NewTicker(tick)
@@ -101,7 +101,7 @@ func (e *Engine) startAutopilotLoop(ctx context.Context) {
 	}
 }
 
-// autopilotTick 是一次完整扫描。now 可注入，便于单测。
+// autopilotTick은 전체 스캔 한 번입니다. now는 주입 가능하여 단위 테스트에 편리합니다.
 func (e *Engine) autopilotTick(now time.Time) {
 	pg := e.m.pg
 	if pg == nil {
@@ -121,11 +121,11 @@ func (e *Engine) autopilotTick(now time.Time) {
 			e.autoTrack.Delete(id)
 			continue
 		}
-		// 预算只剩不到一半时**提前**延长：在跑的 run 的 TaskClock 是启动时快照的，
-		// 真到点再延长救不回已经把 MaxDuration 夹到接近 0 的那批 worker（它们会照常
-		// 进收尾）。提前延长的次数同样受 autopilot_extensions 守卫。
-		// v0.7.6：阈值从 10% 提到 50%，单次延长从半预算改为整预算——30 分钟任务
-		// 每 15 分钟就把在跑的长链掐断一次，实测产生大量「运行超时(exhausted)」。
+		// 예산이 절반 미만으로 남았을 때 **미리** 연장: 실행 중인 run의 TaskClock은 시작 시 스냅샷이므로,
+		// 실제로 기한이 되면 연장해도 MaxDuration이 거의 0에 가깝게 클램프된 worker 무리는 구할 수 없습니다(그들은 평소처럼
+		// 마무리 진입). 조기 연장 횟수 역시 autopilot_extensions 가드의 적용을 받습니다.
+		// v0.7.6: 임계값을 10%에서 50%로 올리고, 단일 연장을 반예산에서 전체 예산으로 변경 — 30분 작업
+		// 15분마다 실행 중인 긴 체인을 끊었고, 실측 결과 다수의 '실행 시간 초과(exhausted)'가 발생했습니다.
 		if st.Unmet() && cfg.MaxExtensions > 0 && t.TimeoutSeconds > 0 {
 			if dl := e.taskDeadline(t); dl > 0 {
 				budget := time.Duration(t.TimeoutSeconds) * time.Second
@@ -134,21 +134,21 @@ func (e *Engine) autopilotTick(now time.Time) {
 				}
 			}
 		}
-		// v0.6.23：有在跑意图/LLM 调用时不再一刀切跳过——慢模型或卡住的 worker 可以
-		// 长时间「在跑但零写回」，旧逻辑永远不判定停滞，任务在 UI 上看着永久静止
-		// （交付体检实测：免费模型下两条意图 20+ 分钟零新写回、无新派单）。
-		// 现在：无在跑时按 stall 窗口判定；有在跑时窗口放宽到 2 倍（尊重 nmap 级别的
-		// 长扫描），planner 只读态势补派/纠偏，不打断 worker。
+		// v0.6.23: 실행 중인 의도/LLM 호출이 있으면 더 이상 일괄 건너뛰지 않음—느린 모델이나 멈춘 worker는 가능
+		// 장시간 '실행 중이나 쓰기 반영 0' 상태에서 기존 로직은 정체를 영원히 판정하지 않아, 작업이 UI에서 영구 정지처럼 보임
+		// (전달 점검 실측: 무료 모델에서 두 의도가 20+분 동안 새 write-back 0건, 새 dispatch 0건).
+		// 현재: 실행 중인 작업이 없으면 stall 창으로 판정; 실행 중이면 창을 2배로 완화(nmap 수준을 존중
+		// 긴 스캔), planner는 상황을 읽기만 하면서 추가 파견/교정하고 worker를 중단시키지 않습니다.
 		if !e.Started(id) || e.IsDeleting(id) || e.isSettling(id) {
 			continue
 		}
 		inflight := e.inflightCount(id) > 0 || e.ActiveLLMCalls(id) > 0
-		if !st.Unmet() { // 目标已全部达成：看门狗退场
+		if !st.Unmet() { // 모든 목표 달성: watchdog 종료
 			e.autoTrack.Delete(id)
 			continue
 		}
-		// 进度指纹 = 事实 + 漏洞 + 资产。纯事实数会被「复述/拆碎」灌水；新资产与新
-		// 漏洞才是真实推进（v0.7.0）。
+		// 진행 지문 = 사실 + 취약점 + 자산. 순수 사실 수는 '재진술/분해'로 부풀려질 수 있음; 새 자산과 새
+		// 취약점이야말로 실제 진전입니다(v0.7.0).
 		progress := st.Facts + st.Findings + st.Assets
 		tr := e.trackFor(id)
 		if tr.lastProgressAt.IsZero() || progress > tr.baseline {
@@ -160,13 +160,13 @@ func (e *Engine) autopilotTick(now time.Time) {
 		if now.Sub(tr.lastProgressAt) < stall {
 			continue
 		}
-		// v0.6.23：有 worker 在跑时把停滞窗口放宽到 2 倍——正在跑的长扫描不误判；
-		// 但「在跑却超过两个窗口零写回」说明它们空转/卡死，必须唤醒 planner。
+		// v0.6.23: worker가 실행 중일 때 정체 창을 2배로 넓힘—실행 중인 긴 스캔을 오판하지 않도록;
+		// 하지만 '실행 중인데 두 윈도 넘게 쓰기 반환이 전무'하면 공회전/정지 상태이므로 반드시 planner를 깨워야 한다.
 		if inflight && now.Sub(tr.lastProgressAt) < 2*stall {
 			continue
 		}
 		if !tr.lastNudgeAt.IsZero() && now.Sub(tr.lastNudgeAt) < stall {
-			continue // 冷却：一个停滞窗口只唤醒一次
+			continue // 쿨다운: 정체 창당 한 번만 깨움
 		}
 
 		detail := fmt.Sprintf("%d분 동안 새 사실/새 취약점/새 자산이 없었고, 목표가 아직 모두 달성되지 않았습니다(%d/%d). 즉시 다음 단계를 배정하거나 방향을 전환하세요; 「탐색 완료/정보 부족」으로 끝내지 마세요.",
@@ -184,20 +184,20 @@ func (e *Engine) autopilotTick(now time.Time) {
 		log.Printf("[autopilot] task %s이(가) %s 동안 진행 없이 정체 → planner를 깨움(%d번째)",
 			id, now.Sub(tr.lastProgressAt).Round(time.Minute), tr.nudges)
 
-		// 连续唤醒仍无进展 → 延长预算（有上限、次数落库、单次有封顶）。
+		// 연속 깨우기에도 진전이 없으면 → 예산 연장(상한 있음, 횟수는 DB에 기록, 1회당 상한 있음).
 		if tr.nudges >= autopilotNudgesBeforeExtend {
 			if e.tryAutopilotExtend(t, cfg) {
-				tr.lastProgressAt = now // 给新预算一个完整窗口
+				tr.lastProgressAt = now // 새 예산에 전체 윈도우를 부여
 				tr.nudges = 0
 			}
 		}
 	}
 }
 
-// tryAutopilotExtend 把任务的绝对 deadline 往后推。返回 true 表示已延长。
+// tryAutopilotExtend는 작업의 절대 deadline을 뒤로 미룹니다. true 반환은 연장되었음을 의미합니다.
 //
-// 只对「有时间预算且已盖章 deadline」的任务生效：没有 deadline 的任务本来就不会
-// 超时，无需延长。次数由 DB 的 autopilot_extensions 守卫，跨重启也不会无限延长。
+// 시간 예산이 있고 deadline이 확정된 작업에만 적용: deadline이 없는 작업은 원래
+// 시간 초과, 연장 불필요. 횟수는 DB의 autopilot_extensions가 보호하므로 재시작을 넘어도 무한히 연장되지 않습니다.
 func (e *Engine) tryAutopilotExtend(t *Task, cfg autopilotConfig) bool {
 	if t == nil || cfg.MaxExtensions <= 0 || t.TimeoutSeconds <= 0 {
 		return false
@@ -206,8 +206,8 @@ func (e *Engine) tryAutopilotExtend(t *Task, cfg autopilotConfig) bool {
 	if old <= 0 {
 		return false
 	}
-	// v0.7.6：按整份任务预算延长（旧实现取一半）。半预算只够覆盖一次长链的
-	// 中段，任务很快再次贴边；整预算让续杯后的 worker 有完整窗口跑完利用链。
+	// v0.7.6: 전체 작업 예산에 따라 연장합니다(이전 구현은 절반 사용). 절반 예산은 긴 체인 한 번을 커버하기에 겨우 충분합니다
+	// 중반부에서 작업이 금방 다시 경계에 닿고; 전체 예산은 리필된 worker가 익스플로잇 체인을 끝까지 실행할 완전한 창을 갖게 합니다.
 	ext := time.Duration(t.TimeoutSeconds) * time.Second
 	if ext < autopilotExtendFloor {
 		ext = autopilotExtendFloor
@@ -237,16 +237,16 @@ func (e *Engine) tryAutopilotExtend(t *Task, cfg autopilotConfig) bool {
 	return true
 }
 
-// suppressAutopilotSettle 判断某收尾原因是否应被自主推进抑制。
-// 只抑制「没进展」类判据；goal_met / timeout（延长用尽）照旧。
+// suppressAutopilotSettle은 특정 종료 사유가 자동 진행에 의해 억제되어야 하는지 판단한다.
+// 「진전 없음」류 판정만 억제하고, goal_met / timeout(연장 소진)은 그대로 둡니다.
 func suppressAutopilotSettle(t *Task, reason string) bool {
 	if t == nil || !t.AutopilotEnabled() {
 		return false
 	}
 	switch reason {
 	case "auto_idle", "auto_coverage", "auto_rounds":
-		// auto_rounds 是「规划轮数上限」成本硬上限。不达目的不罢休模式下它同样
-		// 不该收尾——用户明确要求没有预算/套现上限，只有真正穷尽才结束。
+		// auto_rounds는 '계획 라운드 수 상한'이라는 비용 하드 상한입니다. 목적을 달성할 때까지 멈추지 않는 모드에서도 똑같이
+		// 끝내면 안 됩니다 — 사용자는 예산/현금화 상한이 없다고 분명히 요구했으며, 완전히 소진될 때만 끝나야 합니다.
 		return true
 	}
 	return false

@@ -24,29 +24,29 @@ type DBFinding struct {
 	TaskID          *int64
 	NodeID          *int64
 	VulnClass       string
-	Name            string // 漏洞名称(可读标题);为空时前端回退展示 VulnClass
+	Name            string // 취약점 이름(가독성 있는 제목); 비어 있으면 프런트엔드가 VulnClass를 대체 표시
 	Severity        string
 	Summary         string
 	Evidence        string
 	Worker          string
 	AssetIDs        []int64
 	Status          string
-	Report          string // 详细报告(Markdown);仅 GetFinding 填充,列表查询不带
+	Report          string // 상세 보고서(Markdown); GetFinding에서만 채우고, 목록 조회에는 포함되지 않음
 	CreatedAt       time.Time
 	TaskDescription string // populated via LEFT JOIN on tasks
 }
 
 // Finding triage states (findings.status).
 const (
-	FindingPending       = "pending"        // 待处理
-	FindingInProgress    = "in_progress"    // 处理中
-	FindingConfirmed     = "confirmed"      // 已确认(真实漏洞,未修复)
-	FindingResolved      = "resolved"       // 已处理
-	FindingFixed         = "fixed"          // 已修复
-	FindingFalsePositive = "false_positive" // 误报
-	FindingIgnored       = "ignored"        // 忽略
-	FindingDuplicate     = "duplicate"      // 重复
-	FindingRiskAccepted  = "risk_accepted"  // 风险接受
+	FindingPending       = "pending"        // 처리 대기
+	FindingInProgress    = "in_progress"    // 처리 중
+	FindingConfirmed     = "confirmed"      // 확인됨(실제 취약점, 미수정)
+	FindingResolved      = "resolved"       // 처리됨
+	FindingFixed         = "fixed"          // 수정 완료
+	FindingFalsePositive = "false_positive" // 오탐
+	FindingIgnored       = "ignored"        // 무시
+	FindingDuplicate     = "duplicate"      // 중복
+	FindingRiskAccepted  = "risk_accepted"  // 위험 수용
 )
 
 // ValidFindingStatus reports whether s is a known triage state.
@@ -61,10 +61,10 @@ func ValidFindingStatus(s string) bool {
 
 // Finding severity levels (findings.severity).
 const (
-	SeverityCritical = "critical" // 严重
-	SeverityHigh     = "high"     // 高
-	SeverityMedium   = "medium"   // 中
-	SeverityLow      = "low"      // 低
+	SeverityCritical = "critical" // 심각
+	SeverityHigh     = "high"     // 높음
+	SeverityMedium   = "medium"   // 중
+	SeverityLow      = "low"      // 낮음
 )
 
 // ValidSeverity reports whether s is a known severity level.
@@ -128,7 +128,7 @@ func scanFindings(rows interface {
 }
 
 // ListFindings returns all findings (newest first), joined with task description.
-// Kept for the dashboard's summary; the paginated 发现 page uses ListFindingsPage.
+// 대시보드 요약을 위해 유지되며, 페이지네이션된 발견 페이지에서는 ListFindingsPage를 사용합니다.
 func (d *DB) ListFindings(limit int) ([]*DBFinding, error) {
 	if limit <= 0 {
 		limit = 500
@@ -154,20 +154,20 @@ type FindingFilter struct {
 	Severity  string // high | medium | low
 	Status    string // pending | false_positive | ignored | resolved
 	VulnClass string
-	TaskID    string // 任务 id(字符串形式;空/非法 = 不按任务筛选)
-	Query     string // 名称/类型/摘要/证据/报告正文的模糊检索关键词
+	TaskID    string // 작업 id(문자열; 비어 있음/잘못됨 = 작업 필터 없음)
+	Query     string // 이름/유형/요약/증거/보고서 본문의 퍼지 검색 키워드
 	Sort      string // "severity" | "time"
-	// ExcludeStatuses 排除的状态集合（报告交付用：误报/重复/忽略/风险接受
-	// 不该原样进客户 Word——v0.3.93 A7）。与 Status 互斥使用；空 = 不排除。
+	// ExcludeStatuses 제외 상태 집합(보고서 전달용: 오탐/중복/무시/위험 수용
+	// 고객 Word에 그대로 들어가면 안 됨——v0.3.93 A7). Status와 상호 배타적으로 사용; 비어 있음 = 제외하지 않음.
 	ExcludeStatuses []string
-	// AssetScope 是资产树的节点 key(a:<id> / c:<id> / r:<domain> / __none__),
-	// 选中一个节点等于选中它的整棵子树。空 = 不按资产筛选。
+	// AssetScope는 자산 트리의 노드 key(a:<id> / c:<id> / r:<domain> / __none__)입니다,
+	// 노드 하나를 선택하는 것은 해당 노드의 전체 하위 트리를 선택하는 것과 같다. 비어 있음 = 자산으로 필터링하지 않음.
 	AssetScope string
 
-	// 下面三个由 applyAssetScope 从 AssetScope 解析而来,调用方不用设置。
-	assetIDs  []int64 // 子树里所有资产 id
-	assetNone bool    // 只要「未关联资产」的发现
-	assetMiss bool    // 选中的节点在当前筛选下不存在 → 结果恒空
+	// 아래 세 개는 applyAssetScope가 AssetScope에서 파싱하며, 호출자가 설정할 필요가 없습니다.
+	assetIDs  []int64 // 하위 트리의 모든 자산 id
+	assetNone bool    // ‘미연결 자산’ 발견만으로
+	assetMiss bool    // 선택한 노드가 현재 필터에 없음 → 결과는 항상 비어 있음
 }
 
 // FindingUnassignedTask is the task filter sentinel for findings whose task is
@@ -191,8 +191,8 @@ func (f FindingFilter) where() (string, []any) {
 	add("severity", f.Severity)
 	add("status", f.Status)
 	add("vulnclass", f.VulnClass)
-	// 交付分拣（v0.3.93 A7）：排除集合里的状态不进结果。合法值已在 ValidFindingStatus
-	// 白名单内，直接参数化拼接，不做字符串内联。
+	// 전달 분류(v0.3.93 A7): 제외 집합에 있는 상태는 결과에 들어가지 않습니다. 유효한 값은 이미 ValidFindingStatus에 있습니다.
+	// 화이트리스트 내에서는 직접 매개변수화해 결합하고 문자열 인라인은 하지 않습니다.
 	if len(f.ExcludeStatuses) > 0 {
 		ph := make([]string, 0, len(f.ExcludeStatuses))
 		for _, st := range f.ExcludeStatuses {
@@ -206,21 +206,21 @@ func (f FindingFilter) where() (string, []any) {
 			conds = append(conds, fmt.Sprintf("f.status NOT IN (%s)", strings.Join(ph, ",")))
 		}
 	}
-	// task_id 是 bigint 列,按整数比较(不能走上面的文本 add);空/非法值忽略。
+	// task_id는 bigint 열이므로 정수로 비교합니다(위의 텍스트 add를 사용할 수 없음); 비어 있거나 잘못된 값은 무시합니다.
 	if f.TaskID == FindingUnassignedTask {
 		conds = append(conds, "(f.task_id IS NULL OR t.id IS NULL)")
 	} else if tid, err := strconv.ParseInt(f.TaskID, 10, 64); err == nil && tid > 0 {
 		args = append(args, tid)
 		conds = append(conds, fmt.Sprintf("f.task_id = $%d", len(args)))
 	}
-	// 资产筛选:asset_ids 是 jsonb 数组,@> ANY(...) 能走 idx_findings_asset_ids。
+	// 자산 필터링: asset_ids는 jsonb 배열이며, @> ANY(...)는 idx_findings_asset_ids를 탈 수 있습니다.
 	switch {
 	case f.assetMiss:
 		conds = append(conds, "FALSE")
 	case f.assetNone:
-		// 「未关联资产」= asset_ids 为空,或者里面的 id 一个都不在 assets 表里
-		// (资产已被删除)。两类都进资产树的未关联桶,这里必须同样收下,否则桶上
-		// 的计数会大于点开后能查到的条数。
+		// '연관 자산 없음' = asset_ids가 비어 있거나, 그 안의 id가 하나도 assets 테이블에 없음
+		// (자산이 삭제되었습니다). 두 유형 모두 자산 트리의 미연결 버킷으로 들어가며, 여기서도 반드시 받아들여야 합니다. 그렇지 않으면 버킷에서
+		// 의 개수가 펼친 후 조회 가능한 건수보다 큽니다.
 		conds = append(conds, `(
 			jsonb_array_length(COALESCE(f.asset_ids, '[]'::jsonb)) = 0
 			OR NOT EXISTS (
@@ -277,7 +277,7 @@ func (d *DB) ListFindingsPage(f FindingFilter, page, pageSize int) ([]*DBFinding
 
 	order := "f.created_at DESC, f.id DESC"
 	if f.Sort == "severity" {
-		// critical > high > medium > low > 其它, then newest first.
+		// critical > high > medium > low > 기타, 그다음 최신순.
 		order = `CASE f.severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC, f.created_at DESC, f.id DESC`
 	}
 	pageArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
@@ -301,7 +301,7 @@ func (d *DB) ListFindingsPage(f FindingFilter, page, pageSize int) ([]*DBFinding
 // deletion; those records intentionally share one "unassigned/deleted" bucket.
 type FindingGroup struct {
 	TaskID          *int64    `json:"task_id"`
-	TaskName        string    `json:"task_name"` // 可选任务名称;空=未命名
+	TaskName        string    `json:"task_name"` // 선택적 작업 이름; 비어 있음=이름 없음
 	TaskDescription string    `json:"task_description"`
 	TaskStatus      string    `json:"task_status"`
 	Count           int       `json:"count"`
@@ -484,10 +484,10 @@ RETURNING id, created_at`, s.expID, audit.NodeID, utf8Clean(audit.Worker), utf8C
 	return intentID, audit, nil
 }
 
-// ListFindingsForExport returns findings for the 发现 page 导出功能，携带完整
-// report 字段、不分页。ids 非空时按这批 finding id 精确导出(勾选导出),忽略
-// filter;ids 为空时按 filter 导出(导出当前筛选/全部)。结果按严重等级降序、
-// 再按时间倒序,与「导出汇总报告」的分组顺序一致。
+// ListFindingsForExport는 발견 페이지 내보내기 기능을 위해 findings를 반환하며 전체를 포함합니다
+// report 필드, 페이지네이션 없음. ids가 비어 있지 않으면 이 finding id 묶음으로 정확히 내보내기(선택 항목 내보내기), 무시
+// filter; ids가 비어 있으면 filter 기준으로 내보낸다(현재 필터/전체 내보내기). 결과는 심각도 내림차순,
+// 그다음 시간 역순으로, 「요약 보고서 내보내기」의 그룹 순서와 일치.
 func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, error) {
 	const order = `ORDER BY CASE f.severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC, f.created_at DESC`
 	cols := findingSelectCols + `, COALESCE(f.report, '')`
@@ -539,7 +539,7 @@ func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, 
 	return out, rows.Err()
 }
 
-// FindingStats is the whole-table aggregate powering the 发现 page's stat cards
+// FindingStats는 발견 페이지의 통계 카드를 구동하는 전체 테이블 집계입니다.
 // and vuln-class filter — computed server-side so it stays exact regardless of
 // pagination.
 type FindingStats struct {
@@ -550,16 +550,16 @@ type FindingStats struct {
 	Medium      int                 `json:"medium"`
 	Low         int                 `json:"low"`
 	VulnClasses []string            `json:"vulnclasses"`
-	Tasks       []FindingTaskOption `json:"tasks"` // 有漏洞的任务(供「按任务」下拉)
+	Tasks       []FindingTaskOption `json:"tasks"` // 취약점이 있는 작업(「작업별」 드롭다운용)
 }
 
-// FindingTaskOption is one entry in the 发现 page's 任务 filter: a task that has at
+// FindingTaskOption은 발견 페이지의 작업 필터에 있는 항목 하나입니다: 다음과 같은 작업
 // least one finding, with its description and finding count. Description is empty when
 // the task has since been deleted (finding rows persist), so the frontend falls back to
 // the id.
 type FindingTaskOption struct {
 	ID          int64  `json:"id"`
-	Name        string `json:"name"` // 可选任务名称;空=未命名
+	Name        string `json:"name"` // 선택적 작업 이름; 비어 있음=이름 없음
 	Description string `json:"description"`
 	Count       int    `json:"count"`
 }
@@ -595,7 +595,7 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 		return nil, err
 	}
 
-	// 任务下拉:有漏洞的任务,带描述(任务删除后为空,前端回退 id)和条数,最新有漏洞的排前。
+	// 작업 드롭다운: 취약점이 있는 작업을 설명(작업 삭제 후 비어 있음, 프런트엔드는 id로 폴백)과 개수와 함께 표시하며, 가장 최근에 취약점이 있는 작업이 앞에 온다.
 	trows, err := d.Query(`SELECT f.task_id, COALESCE(t.name, ''), COALESCE(t.description, ''), COUNT(*)
 		FROM findings f
 		LEFT JOIN tasks t ON f.task_id = t.id
@@ -669,13 +669,13 @@ func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 	return f, nil
 }
 
-// FindingsMissingReport 返回某任务下「详细报告为空」的漏洞标签（"#ID 名称"）。
+// FindingsMissingReport는 특정 작업에서 '상세 보고서가 비어 있는' 취약점 태그("#ID 이름")를 반환합니다.
 //
-// 判定必须走这个专用查询：列表查询 findingSelectCols 为了性能不 SELECT report，
-// 所以列表结果里的 DBFinding.Report 恒为 ""（见该字段注释）。拿列表结果判空，
-// 会把已写好报告的漏洞也当成缺失，收尾时每次都误报一条「缺少详细报告」。
-// 报告只有空白字符时同样算缺失（与 strings.TrimSpace 一致：空格/制表/换行等），
-// 误报/重复/忽略等状态仍按原样参与检查，只有重复上报（duplicate）与已合并行除外。
+// 판정은 반드시 이 전용 쿼리를 거쳐야 한다: 목록 쿼리 findingSelectCols는 성능을 위해 report를 SELECT하지 않는다,
+// 따라서 목록 결과의 DBFinding.Report는 항상 ""입니다(해당 필드 주석 참고). 목록 결과로 비어 있는지 판단하면,
+// 보고서가 이미 작성된 취약점도 누락으로 간주하여 마무리할 때마다 '상세 보고서 누락'을 한 건씩 잘못 보고합니다.
+// 보고서에 공백 문자만 있어도 누락으로 처리합니다(strings.TrimSpace와 동일: 공백/탭/개행 등),
+// 오탐/중복/무시 등의 상태는 그대로 검사에 참여하며, 중복 보고(duplicate)와 이미 병합된 행만 예외입니다.
 func (d *DB) FindingsMissingReport(taskID string, limit int) ([]string, error) {
 	tid, err := strconv.ParseInt(taskID, 10, 64)
 	if err != nil || tid <= 0 {
@@ -711,7 +711,7 @@ func (d *DB) FindingsMissingReport(taskID string, limit int) ([]string, error) {
 
 // DeleteFinding removes a finding entirely: the standalone findings row and its
 // originating exploration node (kind='finding'), so it disappears from the findings
-// list, the per-task 发现 Tab, and the exploration graph alike. Deleting the node
+// list, per-task 발견 Tab, 그리고 exploration graph도 마찬가지입니다. 노드를 삭제하면
 // cascades its edges + node_assets and nulls any activity referencing it. Returns
 // Finding loads one finding and verifies its originating node belongs to this
 // exploration. Returns (nil, nil) when the finding does not exist or belongs to
@@ -768,9 +768,9 @@ func (d *DB) DeleteFindingsByTask(taskID int64) (int64, error) {
 
 // SetFindingStatus updates one finding's triage state. Returns rows affected.
 //
-// 底层 setter：只改状态、不登记推送事件。生产代码改状态请走
-// SetFindingStatusWithNotify —— 直接调本函数会让「状态变更推送」静默失效。
-// 保留它是为了让不关心通知的用例（参数校验、复测流程）能单独驱动状态。
+// 저수준 setter: 상태만 변경하고 푸시 이벤트는 등록하지 않음. 프로덕션 코드에서 상태 변경 시 다음 경로를 사용하세요
+// SetFindingStatusWithNotify —— 이 함수를 직접 호출하면 '상태 변경 푸시'가 조용히 무효화됩니다.
+// 알림과 무관한 사용 사례(파라미터 검증, 재테스트 흐름)가 상태를 독립적으로 구동할 수 있게 하려고 유지합니다.
 func (d *DB) SetFindingStatus(id int64, status string) (int64, error) {
 	res, err := d.Exec(`UPDATE findings SET status=$1 WHERE id=$2`, status, id)
 	if err != nil {
@@ -788,7 +788,7 @@ func (d *DB) SetFindingReportByNodeID(nodeID int64, report string) (int64, error
 
 // setFindingCol updates one text column on the standalone finding row AND mirrors
 // the new value into the originating exploration node's payload under jsonKey, so the
-// per-task 发现 Tab (which reads the node payload, not this table) stays in sync.
+// per-task 발견 항목 Tab(이 테이블이 아니라 node payload를 읽음)은 계속 동기화됩니다.
 // Returns rows affected (0 when no finding has that id); the node sync is best-effort.
 // col and jsonKey MUST be trusted constants (they are interpolated into SQL) — never
 // pass user input.
@@ -815,13 +815,13 @@ func (d *DB) SetFindingSeverity(id int64, severity string) (int64, error) {
 	return d.setFindingCol(id, "severity", "severity", severity)
 }
 
-// SetFindingName updates one finding's 漏洞名称 (+ node payload sync). Empty name is
+// SetFindingName은 하나의 finding의 취약점 이름을 업데이트합니다 (+ node payload 동기화). 빈 이름은
 // allowed — the frontend falls back to the vuln class for display.
 func (d *DB) SetFindingName(id int64, name string) (int64, error) {
 	return d.setFindingCol(id, "name", "name", name)
 }
 
-// SetFindingVulnClass updates one finding's 漏洞类别 (+ node payload sync).
+// SetFindingVulnClass는 하나의 finding의 취약점 범주를 업데이트한다 (+ node payload sync).
 func (d *DB) SetFindingVulnClass(id int64, vulnclass string) (int64, error) {
 	return d.setFindingCol(id, "vulnclass", "vulnclass", vulnclass)
 }
@@ -845,7 +845,7 @@ func (a *AssetStore) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, e
 
 // FindingMetaByNodeID maps a task's finding node ids to their standalone-row
 // metadata, so the per-task view (which reads exploration nodes) can show and
-// edit the same status — and the same anchored assets — as the global 发现 page.
+// 전역 발견 페이지와 동일한 상태 — 그리고 동일한 앵커 자산 — 을 편집합니다.
 func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	out := map[int64]FindingMeta{}
 	if taskID <= 0 {

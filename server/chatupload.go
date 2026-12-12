@@ -28,8 +28,8 @@ type chatAttachment struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	Size int64  `json:"size"`
-	// Abs 是落盘的绝对路径(m.dir 已是绝对)。建任务前暂存(scope=staging)时前端要用它把
-	// 提示词写进描述;task/session 走 composeAgentMessage 在后端拼路径,不依赖此字段。
+	// Abs는 디스크에 기록되는 절대 경로(m.dir은 이미 절대). 작업 생성 전 임시 저장(scope=staging) 시 프런트엔드가 이것으로
+	// 프롬프트는 설명에 기록; task/session은 composeAgentMessage를 통해 백엔드에서 경로를 조합하며, 이 필드에 의존하지 않습니다.
 	Abs string `json:"abs,omitempty"`
 }
 
@@ -43,8 +43,8 @@ type chatAttachment struct {
 //
 //	scope=task    → <workDir>/tasks/<id>/uploads/
 //	scope=session → <workDir>/sessions/<id>/uploads/
-//	scope=staging → <workDir>/drafts/<id>/uploads/   (建任务前暂存:任务尚无 ID,
-//	                文件先落这里,前端按返回的 abs 绝对路径写进任务描述)
+//	scope=staging → <workDir>/drafts/<id>/uploads/   (작업 생성 전 임시 저장: 작업에 아직 ID가 없음,
+//	                파일은 먼저 여기에 저장되고, 프런트엔드는 반환된 abs 절대 경로를 작업 설명에 기록)
 func (s *Server) chatUpload(w http.ResponseWriter, r *http.Request) {
 	var sub string
 	taskScoped := false

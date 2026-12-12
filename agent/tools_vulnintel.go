@@ -1,10 +1,10 @@
 package agent
 
-// 漏洞情报工具（vulnintel）：worker/planner/mainagent 在识别出目标组件后，
-// 用 search_vulns 查公开已知漏洞（CISA KEV 优先排序），get_vuln 取单条详情
-// （完整描述 + CPE criteria 版本区间 + 参考链接）决定利用路径。
-// 情报库全库共享且对 agent 只读，因此走包级注入（同 ToolResolve 钩子的模式），
-// server 启动时 Set 一次；nil = 工具可用但提示未启用（与 asset 工具的 guard 一致）。
+// 취약점 인텔리전스 도구(vulnintel): worker/planner/mainagent는 대상 컴포넌트를 식별한 후,
+// search_vulns로 공개 알려진 취약점을 조회하고(CISA KEV 우선 정렬), get_vuln으로 단일 상세를 가져온다
+// (전체 설명 + CPE criteria 버전 범위 + 참조 링크)가 익스플로잇 경로를 결정합니다.
+// 인텔리전스 저장소는 전체 저장소에서 공유되고 agent에 대해 읽기 전용이므로 패키지 수준 주입을 사용합니다(ToolResolve 훅과 같은 패턴),
+// server 시작 시 한 번 Set하며; nil = 도구는 사용 가능하지만 알림이 활성화되지 않음(asset 도구의 guard와 동일).
 
 import (
 	"context"
@@ -41,16 +41,16 @@ var nucleiTemplatesDir string
 // SetNucleiTemplatesDir wires the template tree path; empty disables scan tool.
 func SetNucleiTemplatesDir(dir string) { nucleiTemplatesDir = dir }
 
-// cweSkillIndex 把 CWE 编号映射到按 tags.cwe 打标的方法论 skill（目录名）。
-// server 启动时从 skills 目录的 SKILL.md frontmatter 构建（server.BuildCweSkillIndex）；
-// 未注入（nil/空）时工具输出里不出现 related_skills 字段——联动是纯增量。
-// 这是能力对比 M1 的最后一环：「查到 CVE → 自动提示对应方法论 skill」。
+// cweSkillIndex는 CWE 번호를 tags.cwe로 태깅된 방법론 skill(디렉터리 이름)에 매핑합니다.
+// server가 시작할 때 skills 디렉터리의 SKILL.md frontmatter에서 빌드합니다(server.BuildCweSkillIndex);
+// 주입되지 않은(nil/빈) 경우 도구 출력에 related_skills 필드가 나타나지 않습니다——연동은 순수 증분입니다.
+// 이는 역량 비교 M1의 마지막 고리입니다: 'CVE를 조회하면 → 해당 방법론 skill을 자동으로 안내'.
 var cweSkillIndex atomic.Value // map[string][]string
 
 // SetCweSkillIndex wires the CWE→skills mapping.
 func SetCweSkillIndex(idx map[string][]string) { cweSkillIndex.Store(idx) }
 
-// relatedSkillsFor 返回覆盖任一给定 CWE 的去重 skill 名单。
+// relatedSkillsFor는 주어진 CWE 중 하나라도 커버하는 중복 제거된 skill 목록을 반환합니다.
 func relatedSkillsFor(cwes []string) []string {
 	raw, _ := cweSkillIndex.Load().(map[string][]string)
 	if len(raw) == 0 || len(cwes) == 0 {
@@ -69,8 +69,8 @@ func relatedSkillsFor(cwes []string) []string {
 	return out
 }
 
-// vulnDetailWithSkills 在 VulnDetail 之上附带 skill 联动字段
-// （内嵌扁平序列化，无联动时字段缺失、形状与原来完全一致）。
+// vulnDetailWithSkills는 VulnDetail 위에 skill 연동 필드를 덧붙입니다
+// (내장 플랫 직렬화, 연동 없을 때 필드 누락, 형태는 원래와 완전히 동일).
 type vulnDetailWithSkills struct {
 	*vulnintel.VulnDetail
 	RelatedSkills []string `json:"related_skills,omitempty"`
@@ -101,9 +101,9 @@ func (t *ToolSet) searchVulns() actool.CoreTool {
 			"product": str("컴포넌트명, 예: httpd / nginx / thinkphp / tomcat / weblogic; % 와일드카드 지원"),
 			"vendor":  str("벤더명 필터(선택 사항), 예: apache / oracle, 동일 이름 구성 요소 구분용"),
 			"version": str("대상 버전 번호(선택 사항, 예: 2.4.49): CPE 버전 세그먼트에 일치한 결과는 version_seen_in_criteria로 표시됩니다"),
-			// limit 是整数参数。之前误写成 obj(...)（嵌套对象），校验器于是要求
-			// 模型传 `limit: {}` —— 实测 41 次调用全部报
-			// "invalid tool input: limit: expected object"，这个工具等于废了一半。
+			// limit는 정수 매개변수입니다. 이전에 실수로 obj(...)(중첩 객체)로 작성해서 검증기가 요구하게 되었습니다
+			// 모델이 `limit: {}`를 전달 — 실측 41회 호출 모두 오류를 보고
+			// "invalid tool input: limit: expected object", 이 도구는 반쯤 망가진 셈.
 			"limit": intp("반환 개수 상한(기본 20, 최대 50)"),
 		}, "product"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
@@ -142,7 +142,7 @@ func (t *ToolSet) searchVulns() actool.CoreTool {
 				"vulnerabilities": hits,
 				"note":            "kev=true 는 CISA 가 실제 공격에서의 악용을 확인했음을 의미하며 가치가 가장 높습니다. 다음 단계로 get_vuln 을 사용해 단일 항목 상세(영향 버전 범위/참조 링크)를 확인하세요",
 			}
-			// CWE→skill 联动：命中条目带 CWE 时提示对应方法论 skill。
+			// CWE→skill 연동: 일치 항목에 CWE가 있으면 해당 방법론 skill을 안내.
 			var allCWEs []string
 			for _, h := range hits {
 				allCWEs = append(allCWEs, h.Cwes...)
@@ -198,18 +198,18 @@ func (t *ToolSet) getVuln() actool.CoreTool {
 
 // searchRecentCritical exposes "what critical CVEs came out recently".
 //
-// 与 search_vulns 的分工：
-//   - search_vulns 按**组件**查（已知「这是 nginx」，问 nginx 有哪些漏洞）；
-//   - 本工具按**时间**查（问「最近 7 天出了哪些高危」），不需要事先知道
-//     组件名或 CVE 号。
+// search_vulns와의 역할 분담:
+//   - search_vulns는 **컴포넌트**별로 조회('이것은 nginx'임을 아는 상태에서 nginx에 어떤 취약점이 있는지 질문);
+//   - 이 도구는 **시간** 기준으로 조회하므로(「최근 7일 동안 어떤 고위험 이슈가 있었나」 질문), 미리 알 필요가 없습니다
+//     컴포넌트 이름 또는 CVE 번호.
 //
-// 为什么需要它（2026-10-22 调研）：worker 扫到一个资产后，资产指纹往往是
-// 「PHP/8.1.2」这种形式，它知道该查 PHP，但**不知道刚出了什么**——而高危
-// 漏洞的价值窗口就是刚披露的那几天。有了这条工具，扫到组件就能直接问
-// 「最近 PHP 出了什么高危」。
+// 왜 필요한가(2026-10-22 조사): worker가 자산 하나를 스캔한 뒤, 자산 지문은 흔히
+// 'PHP/8.1.2' 같은 형식이면 PHP를 조회해야 함은 알지만 **방금 무엇이 나왔는지는 모릅니다**—그리고 고위험
+// 취약점의 가치 창은 공개된 직후 며칠입니다. 이 도구가 있으면 컴포넌트를 스캔하자마자 바로 물어볼 수 있습니다
+// 「최근 PHP에 어떤 고위험 취약점이 생겼나」.
 //
-// version_undetermined=true 表示 NVD 还没填受影响版本区间——这**不代表目标
-// 版本不受影响**，反而值得优先看（刚披露的高危通常还没补版本区间）。
+// version_undetermined=true는 NVD가 아직 영향을 받는 버전 범위를 채우지 않았음을 의미합니다——이는 **대상이라는 뜻은 아닙니다
+// 버전은 영향을 받지 않습니다**, 오히려 우선적으로 볼 가치가 있습니다(방금 공개된 고위험은 보통 아직 버전 범위가 보완되지 않았습니다).
 func (t *ToolSet) searchRecentCritical() actool.CoreTool {
 	return readTool(
 		"search_recent_critical",
@@ -300,12 +300,12 @@ func (t *ToolSet) getPoc() actool.CoreTool {
 	)
 }
 
-// nucleiSeverityRE 限定 severity 参数形态，避免把任意文本拼进命令行。
+// nucleiSeverityRE는 severity 매개변수 형태를 제한하여 임의 텍스트가 명령줄에 결합되지 않도록 합니다.
 var nucleiSeverityRE = regexp.MustCompile(`^(?i)(critical|high|medium|low|info)(,(critical|high|medium|low|info))*$`)
 
-// shellJoinArgs 把 argv 逐项单引号包裹，拼成可交给 shell 的命令行。
-// 不能直接 strings.Join：target 里的 & ; $() 反引号会被 shell 解释
-// （实测 https://t/api?id=1&x=2 会把 & 当后台符号，扫描只跑一半）。
+// shellJoinArgs는 argv의 각 항목을 작은따옴표로 감싸 shell에 넘길 수 있는 명령줄로 조립합니다.
+// strings.Join을 바로 쓸 수 없음: target 안의 & ; $() 백틱은 shell이 해석하기 때문
+// (실측 https://t/api?id=1&x=2 은 &를 백그라운드 기호로 취급해 스캔이 절반만 실행됩니다).
 func shellJoinArgs(args []string) string {
 	out := make([]string, 0, len(args))
 	for _, a := range args {
@@ -314,9 +314,9 @@ func shellJoinArgs(args []string) string {
 	return strings.Join(out, " ")
 }
 
-// nucleiScanArgs 把工具入参与当前出口代理映射成 vulnintel.ScanArgs。
-// 出口只在这一处接线：egressProxy 由 SetEgressProxy 注入（worker/planner/mainagent
-// 三处装配），与 Bash 的 HTTP(S)_PROXY 同源。单独成函数是为了无 nuclei、无 PG 也能断言。
+// nucleiScanArgs는 도구 입력 인자와 현재 이그레스 프록시를 vulnintel.ScanArgs로 매핑한다.
+// 출구는 이 한 곳에서만 배선됨: egressProxy는 SetEgressProxy로 주입됨(worker/planner/mainagent
+// 세 곳의 조립), Bash의 HTTP(S)_PROXY와 같은 출처입니다. 별도 함수로 만든 것은 nuclei 없이, PG 없이도 단언할 수 있게 하기 위함입니다.
 func (t *ToolSet) nucleiScanArgs(target, cveID, severity string) vulnintel.ScanArgs {
 	return vulnintel.ScanArgs{
 		Target:       target,
@@ -324,15 +324,15 @@ func (t *ToolSet) nucleiScanArgs(target, cveID, severity string) vulnintel.ScanA
 		Severity:     severity,
 		TimeoutTotal: 10 * time.Minute,
 		Proxy:        t.egressProxy,
-		// 资源自适应（默认关闭）：容量小按计划降速；未启用时为 0，不添加
-		// -rate-limit，命令与升级前一致。150 是 nuclei 的常见默认量级。
+		// 리소스 자동 적응(기본 비활성): 용량이 작으면 계획대로 속도 저하; 미활성화 시 0, 추가하지 않음
+		// -rate-limit, 명령은 업그레이드 전과 동일합니다. 150은 nuclei의 일반적인 기본 수준입니다.
 		RateLimit: resource.NucleiRateLimit(150),
 	}
 }
 
-// nucleiBashCommand 把 ScanArgs 变成可直接交给 Bash 的命令串：逐参数单引号包裹，
-// 有 GNU timeout 且非 Windows 时再包一层总超时。抽出来的原因：回调前面有二进制与
-// 入参校验，单测够不到 -proxy 的注入与引号，此前只能靠人工核验。
+// nucleiBashCommand는 ScanArgs를 Bash에 바로 전달할 수 있는 명령 문자열로 변환합니다: 각 인자를 작은따옴표로 감쌉니다,
+// GNU timeout이 있고 Windows가 아닐 때 총 타임아웃을 한 겹 더 감쌉니다. 분리한 이유: 콜백 앞에 바이너리와
+// 입력 인자 검증: 단위 테스트로는 -proxy의 주입과 따옴표를 커버하지 못해, 이전에는 수동 확인에만 의존했습니다.
 func nucleiBashCommand(templatesDir string, a vulnintel.ScanArgs) (string, error) {
 	cmd, cancel, err := vulnintel.BuildNucleiCmd(context.Background(), templatesDir, a)
 	if err != nil {
@@ -340,10 +340,10 @@ func nucleiBashCommand(templatesDir string, a vulnintel.ScanArgs) (string, error
 	}
 	defer cancel()
 	run := shellJoinArgs(cmd.Args)
-	// 总超时：有 GNU timeout 时包一层（Linux 生产默认有），否则依赖 Bash 工具自身超时。
-	// 秒数由 TimeoutTotal 推导，与 BuildNucleiCmd 共用 EffectiveTimeout 的 0→10m /
-	// >30m→30m 钳制，避免两处规则漂移；BuildNucleiCmd 的 context 超时从不执行，
-	// 真正上限在这里。
+	// 총 타임아웃: GNU timeout이 있으면 한 겹 감쌈(Linux 프로덕션 기본 있음), 없으면 Bash 도구 자체 타임아웃에 의존.
+	// 초 수는 TimeoutTotal에서 도출되며, BuildNucleiCmd와 EffectiveTimeout의 0→10m /
+	// >30m→30m 클램프, 두 곳의 규칙 드리프트 방지; BuildNucleiCmd의 context 타임아웃은 절대 실행되지 않음,
+	// 실제 상한은 여기에 있습니다.
 	if tp, terr := exec.LookPath("timeout"); terr == nil && runtime.GOOS != "windows" {
 		secs := int(vulnintel.EffectiveTimeout(a.TimeoutTotal) / time.Second)
 		run = quoteShell(tp) + " " + strconv.Itoa(secs) + " " + run
@@ -351,8 +351,8 @@ func nucleiBashCommand(templatesDir string, a vulnintel.ScanArgs) (string, error
 	return run, nil
 }
 
-// nucleiEgressNote 在配置了出口代理时前置一句排查提示：-silent 下出口不通可能只剩空
-// stdout，而 note 又把空输出解释为“无命中”，不提示会把出口故障读成目标无漏洞。
+// nucleiEgressNote는 이그레스 프록시가 구성된 경우 문제 해결 힌트 한 줄을 앞에 붙입니다: -silent에서는 이그레스가 막히면 빈 값만 남을 수 있습니다
+// stdout, 그리고 note가 빈 출력을 '일치 없음'으로 해석하므로, 경고하지 않으면 출구 장애를 대상에 취약점이 없는 것으로 읽게 됩니다.
 func nucleiEgressNote(proxy string) string {
 	if strings.TrimSpace(proxy) == "" {
 		return ""
@@ -391,8 +391,8 @@ func (t *ToolSet) scanWithNuclei() actool.CoreTool {
 				Severity string `json:"severity"`
 			}
 			_ = json.Unmarshal(in, &a)
-			// target/severity 来自模型（可能被目标响应二次注入）：先做语义校验，
-			// 拼 shell 命令时再逐参数单引号包裹，避免 &/;/$() 改变命令含义。
+			// target/severity는 모델에서 옵니다(대상 응답에 의해 2차 주입될 수 있음): 먼저 의미 검증을 수행하고,
+			// shell 명령을 조립할 때 각 인수를 작은따옴표로 하나씩 감싸 &/;/$()가 명령 의미를 바꾸지 않게 합니다.
 			u, uerr := url.Parse(strings.TrimSpace(a.Target))
 			if uerr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 				return actool.Errorf("target은 http(s) URL이어야 합니다"), nil
@@ -421,12 +421,12 @@ func (t *ToolSet) scanWithNuclei() actool.CoreTool {
 	)
 }
 
-// netContext 输出当前运行环境的网络上下文(网卡/路由/用户配置的回连信息),
-// 供 reverse shell / bind shell / MSF 的 LHOST/LPORT 决策。
-// 刻意不 exec ip 命令(镜像里 iproute2 不保证有),用 Go 原生枚举。
+// netContext는 현재 실행 환경의 네트워크 컨텍스트(네트워크 인터페이스/라우팅/사용자 구성의 콜백 정보)를 출력,
+// reverse shell / bind shell / MSF의 LHOST/LPORT 결정에 사용됩니다.
+// 의도적으로 ip 명령을 exec하지 않고(이미지에 iproute2가 있다고 보장되지 않음), Go 네이티브 열거를 사용한다.
 //
-// 说明按部署形态分两套：二进制部署时本机网卡就是可用地址，内网渗透直接用；
-// 容器部署时本机 IP 是容器内网地址，目标大概率连不进来，必须用宿主/公网可达地址。
+// 설명: 배포 형태에 따라 두 세트로 나뉩니다. 바이너리 배포 시 로컬 NIC가 곧 사용 가능한 주소이므로 내부망 침투에 바로 사용합니다;
+// 컨테이너 배포 시 로컬 IP는 컨테이너 내부 네트워크 주소이므로 대상이 연결해 들어올 가능성이 낮습니다. 호스트/공인 접근 가능 주소를 사용해야 합니다.
 func (t *ToolSet) netContext() actool.CoreTool {
 	inDocker := selfupdate.InDocker()
 	desc := "로컬 네트워크 컨텍스트 가져오기: 모든 네트워크 인터페이스 IP 및 플랫폼에 구성된 【콜백 도달 가능 주소】."

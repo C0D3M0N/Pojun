@@ -13,14 +13,14 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestNormalizeIdentityCommandPosition：注入只认「真正要执行的命令」的位置——
-// which/grep/pkill/rm nuclei 是查询或文件操作，改写会直接破坏命令（内部版
-// v0.10.15 修复的回归）。
+// TestNormalizeIdentityCommandPosition: 주입은 「실제로 실행할 명령」의 위치만 인정한다——
+// which/grep/pkill/rm nuclei는 조회 또는 파일 작업이므로, 재작성하면 명령이 바로 깨집니다(내부 버전
+// v0.10.15에서 수정된 회귀).
 func TestNormalizeIdentityCommandPosition(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
-		want string // "" = 不改写
+		want string // "" = 재작성 안 함
 	}{
 		{"查询命令不改写", "which nuclei", ""},
 		{"grep 不改写", "grep -r nuclei /opt", ""},
@@ -52,8 +52,8 @@ func TestNormalizeIdentityCommandPosition(t *testing.T) {
 	}
 }
 
-// TestNormalizeIdentityAppliesGuard：nmap 只在 NSE/版本探测时注入（纯端口扫描
-// 无 HTTP 面）；dalfox 只在产生请求的子命令注入；sqlmap blind 慢扫不被加 --delay。
+// TestNormalizeIdentityAppliesGuard: nmap은 NSE/버전 탐지 시에만 주입합니다(순수 포트 스캔
+// HTTP 표면 없음); dalfox는 요청을 생성하는 하위 명령에만 주입합니다; sqlmap blind 느린 스캔에는 --delay가 추가되지 않습니다.
 func TestNormalizeIdentityAppliesGuard(t *testing.T) {
 	if got, _ := NormalizeIdentity("nmap -sS -p 1-1000 http://x"); strings.Contains(got, "script-args") {
 		t.Fatalf("纯端口扫描不应注入 UA: %s", got)
@@ -70,19 +70,19 @@ func TestNormalizeIdentityAppliesGuard(t *testing.T) {
 	if got, _ := NormalizeIdentity("sqlmap -u http://x --batch"); strings.Contains(got, "--delay") {
 		t.Fatalf("sqlmap 注入不得携带 --delay（blind 取数被拖长）: %s", got)
 	}
-	// 幂等：连续两次结果一致。
+	// 멱등: 연속 두 번 결과가 일치한다.
 	once, _ := NormalizeIdentity("nuclei -u http://x")
 	twice, _ := NormalizeIdentity(once)
 	if once != twice {
 		t.Fatalf("注入不幂等:\n once=%s\ntwice=%s", once, twice)
 	}
-	// UA 与平台统一值一致。
+	// UA는 플랫폼 통일 값과 일치함.
 	if got, _ := NormalizeIdentity("sqlmap -u http://x"); !strings.Contains(got, DefaultUserAgent[:20]) {
 		t.Fatalf("注入 UA 应为平台统一值: %s", got)
 	}
 }
 
-// TestIdentityInjectOff：环境开关恢复命令原文。
+// TestIdentityInjectOff: 환경 스위치 복원 명령 원문.
 func TestIdentityInjectOff(t *testing.T) {
 	t.Setenv("POJUN_IDENTITY_INJECT", "off")
 	in := "nuclei -u http://x"
@@ -91,7 +91,7 @@ func TestIdentityInjectOff(t *testing.T) {
 	}
 }
 
-// TestEnsureIdentityHomeAndChildEnv：.curlrc/_curlrc 幂等写入 + 子环境条目。
+// TestEnsureIdentityHomeAndChildEnv: .curlrc/_curlrc 멱등 쓰기 + 자식 환경 항목.
 func TestEnsureIdentityHomeAndChildEnv(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "identity")
 	if err := EnsureIdentityHome(dir); err != nil {
@@ -106,7 +106,7 @@ func TestEnsureIdentityHomeAndChildEnv(t *testing.T) {
 			t.Fatalf("%s 缺平台 UA", name)
 		}
 	}
-	// 幂等：再写一次内容不变（mtime 可变但内容一致即可）。
+	// 멱등성: 다시 작성해도 내용은 같습니다(mtime은 달라질 수 있지만 내용이 일치하면 됨).
 	if err := EnsureIdentityHome(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestEnsureIdentityHomeAndChildEnv(t *testing.T) {
 	}
 }
 
-// TestScrubEnv：显式键表 + 后缀识别 + 空值遮蔽（值不外带）+ 代理/CA 键保留。
+// TestScrubEnv: 명시적 키 목록 + 접미사 인식 + 빈 값 마스킹(값은 외부로 내보내지 않음) + 프록시/CA 키 유지.
 func TestScrubEnv(t *testing.T) {
 	env := []string{
 		"PATH=/usr/bin",
@@ -128,7 +128,7 @@ func TestScrubEnv(t *testing.T) {
 		"MY_TOOL_API_KEY=xyz",
 		"DB_PASSWORD=hunter2",
 		"HTTP_PROXY=http://127.0.0.1:8788",
-		"SSH_KEY=/home/u/.ssh/id_ed25519", // bare _KEY 不在剥离范围（会误伤路径类变量）
+		"SSH_KEY=/home/u/.ssh/id_ed25519", // bare _KEY는 제거 범위에 없습니다(경로형 변수를 잘못 건드릴 수 있음)
 	}
 	got := ScrubEnv(env)
 	joined := strings.Join(got, "\n")
@@ -146,7 +146,7 @@ func TestScrubEnv(t *testing.T) {
 	if strings.Contains(joined, "HTTP_PROXY=") || strings.Contains(joined, "SSH_KEY=") {
 		t.Fatalf("代理/路径类键不应剥离: %s", joined)
 	}
-	// ScrubCredentials 整键移除。
+	// ScrubCredentials는 키 전체를 제거.
 	full := ScrubCredentials(env)
 	for _, kv := range full {
 		if strings.HasPrefix(kv, "POJUN_PG_DSN=") || strings.HasPrefix(kv, "MY_TOOL_API_KEY=") {
@@ -155,7 +155,7 @@ func TestScrubEnv(t *testing.T) {
 	}
 }
 
-// TestWrapBrowserHeaders：缺省头补齐、显式 UA 保留。
+// TestWrapBrowserHeaders: 기본 헤더 보충, 명시적 UA 유지.
 func TestWrapBrowserHeaders(t *testing.T) {
 	var seen http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +175,7 @@ func TestWrapBrowserHeaders(t *testing.T) {
 	if seen.Get("Accept-Language") == "" || seen.Get("Sec-Ch-Ua") == "" {
 		t.Fatalf("缺省浏览器头未补齐: %v", seen)
 	}
-	// 空 UA 透传。
+	// 빈 UA는 그대로 전달됩니다.
 	if got := WrapBrowserHeaders(http.DefaultTransport, "  "); got == nil {
 		t.Fatal("nil base 应原样返回，非 nil UA 为空也应原样返回")
 	}

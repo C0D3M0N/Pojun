@@ -26,18 +26,18 @@ type Database struct {
 	SSLMode  string `json:"sslmode"`
 }
 
-// OASTConfig 是带外回调检测（OAST）的配置段。
+// OASTConfig는 대역 외 콜백 감지(OAST)의 설정 섹션이다.
 type OASTConfig struct {
-	// Enabled 开启 HTTP 回调监听器。默认关闭；开启后只绑 loopback
-	// （listen_addr），公网可达性由操作员用隧道/端口转发自行解决。
+	// Enabled는 HTTP 콜백 리스너를 켭니다. 기본은 꺼짐; 켜면 loopback에만 바인드합니다
+	// (listen_addr), 공인망 접근성은 운영자가 터널/포트 포워딩으로 직접 해결합니다.
 	Enabled bool `json:"enabled"`
-	// ListenAddr 监听地址，只接受 loopback 主机（默认 127.0.0.1:16515）。
+	// ListenAddr는 수신 주소이며 loopback 호스트만 허용합니다(기본 127.0.0.1:16515).
 	ListenAddr string `json:"listen_addr"`
-	// ExternalBase 外部可达的回调基地址（例如隧道的 https 端点）。为空时
-	// 铸造的回调 URL 指向 loopback 监听器，仅同机测试可用。
+	// ExternalBase 외부에서 접근 가능한 콜백 기본 주소(예: 터널의 https 엔드포인트). 비어 있으면
+	// 생성된 콜백 URL은 loopback 리스너를 가리키며, 같은 머신 테스트에서만 사용할 수 있습니다.
 	ExternalBase string `json:"external_base"`
-	// Zone 可选：设置后额外铸造 host 形态回调（token.zone），适配只需要
-	// 主机名的 payload。不启动 DNS 监听，需操作员把泛域名指向隧道。
+	// Zone은 선택 사항: 설정하면 host 형태 콜백(token.zone)을 추가로 발급하여, 필요한 경우에만 대응
+	// 호스트명의 payload. DNS 리스너를 시작하지 않으며, 운영자가 와일드카드 도메인을 터널로 지정해야 합니다.
 	Zone string `json:"zone"`
 }
 
@@ -49,37 +49,37 @@ type Config struct {
 	Egress   Egress     `json:"egress"`
 }
 
-// Egress 是出口相关的文件级配置。LLM 等其余出口策略仍走应用内设置，
-// 这里只放必须在进程启动前生效的透明代理转发（出站身份隐藏）配置。
+// Egress는 아웃바운드 관련 파일 수준 구성입니다. LLM 등 나머지 아웃바운드 정책은 계속 앱 내 설정을 따르며,
+// 여기에는 프로세스 시작 전에 적용되어야 하는 투명 프록시 포워딩(아웃바운드 신원 숨김) 설정만 둡니다.
 type Egress struct {
 	Transparent Transparent `json:"transparent"`
 }
 
-// Transparent 是透明代理转发的配置（对应 egress.transparent 段）。
-// 字段语义与 server 侧 egress.TransparentConfig 一一对应；本包只做 JSON
-// 形状，不做校验（校验在 egress 包 Open 时完成，fail-closed）。
+// Transparent는 투명 프록시 포워딩 설정입니다(egress.transparent 섹션에 대응).
+// 필드 의미는 server 측 egress.TransparentConfig와 1:1 대응; 이 패키지는 JSON만 처리
+// 형태만 따르고 검증은 하지 않음(검증은 egress 패키지 Open 시 완료, fail-closed).
 type Transparent struct {
-	// Enabled 开启透明代理转发（默认 false）。开启后 Linux 上裸 socket 与 DNS
-	// 也被强截进代理链；Windows/macOS 退化为 SOCKS5 模式。
+	// Enabled는 투명 프록시 포워딩을 활성화합니다(기본 false). 활성화하면 Linux에서 베어 socket과 DNS
+	// 프록시 체인에 강제로 끼워지기도 한다; Windows/macOS에서는 SOCKS5 모드로 퇴화한다.
 	Enabled bool `json:"enabled"`
-	// ListenSocks5 本地 SOCKS5 监听地址（默认 127.0.0.1:1080）。
+	// ListenSocks5 로컬 SOCKS5 수신 주소(기본 127.0.0.1:1080).
 	ListenSocks5 string `json:"listen_socks5"`
-	// ListenTCP 透明 TCP REDIRECT 监听地址（默认 127.0.0.1:1081，仅 Linux）。
+	// ListenTCP 투명 TCP REDIRECT 수신 주소(기본 127.0.0.1:1081, Linux 전용).
 	ListenTCP string `json:"listen_tcp"`
-	// ListenDNS DNS 转发 UDP 监听地址（默认 127.0.0.1:1053）。
+	// ListenDNS DNS 전달 UDP 수신 주소(기본값 127.0.0.1:1053).
 	ListenDNS string `json:"listen_dns"`
-	// Upstream 上游代理链入口 socks5://[user:pass@]host:port。mihomo 本机
-	// mixed-port 可填 "mihomo"（server 启动时解析为当前端口）或直接写
-	// socks5://127.0.0.1:<port>；也可指向外部 socks5 服务器。
+	// Upstream 업스트림 프록시 체인 진입점 socks5://[user:pass@]host:port. mihomo 로컬
+	// mixed-port에는 "mihomo"(server 시작 시 현재 포트로 해석)를 넣거나 직접
+	// socks5://127.0.0.1:<port>; 외부 socks5 서버를 가리킬 수도 있습니다.
 	Upstream string `json:"upstream"`
-	// RemoteDNS 远端 DNS 服务器 host:port（默认 1.1.1.1:53，可填域名）。
+	// RemoteDNS 원격 DNS 서버 host:port(기본값 1.1.1.1:53, 도메인 입력 가능).
 	RemoteDNS string `json:"remote_dns"`
-	// NetNS 可选：iptables 规则应用到的网络命名空间（Linux，空=本机）。
+	// NetNS 선택 사항: iptables 규칙이 적용될 네트워크 네임스페이스(Linux, 비어 있음=로컬).
 	NetNS string `json:"netns"`
-	// ApplyIPTables 是否由平台自动挂载/清理 REDIRECT 规则（默认 false；关闭时
-	// 启动日志打印等效规则供手工执行）。仅 Linux 生效。
+	// ApplyIPTables가 플랫폼에 의해 REDIRECT 규칙을 자동 마운트/정리하는지 여부(기본 false; 꺼져 있을 때
+	// 시작 로그에 수동 실행용 동등 규칙을 출력). Linux에서만 적용됩니다.
 	ApplyIPTables bool `json:"apply_iptables"`
-	// ExcludeCIDRs REDIRECT 豁免网段（默认回环 + RFC1918 私网；全量强截时显式配 []）。
+	// ExcludeCIDRs REDIRECT 예외 네트워크(기본값 루프백 + RFC1918 사설망; 전체 강제 차단 시 명시적으로 [] 설정).
 	ExcludeCIDRs []string `json:"exclude_cidrs"`
 }
 
@@ -151,7 +151,7 @@ func Path() string {
 
 // Load reads and parses the config file. A missing/unreadable file yields a zero
 // Config (so callers fall back to defaults) rather than an error.
-// configErrOnce 保证配置解析错误只报一次：Load 会被多处高频调用，重复刷日志没意义。
+// configErrOnce는 구성 파싱 오류를 한 번만 보고하도록 보장합니다: Load는 여러 곳에서 자주 호출되므로 로그를 반복해서 남기는 것은 의미가 없습니다.
 var configErrOnce sync.Once
 
 func Load() Config {
@@ -161,7 +161,7 @@ func Load() Config {
 		return c
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
-		// 静默回退默认值会让操作员完全无感；记一次日志，仍返回零值。
+		// 기본값으로 조용히 폴백하면 운영자는 전혀 알 수 없다; 로그를 한 번 남기고 여전히 제로 값을 반환한다.
 		configErrOnce.Do(func() {
 			log.Printf("[config] 구성 파일 %s 파싱에 실패하여 기본값으로 되돌렸습니다: %v", Path(), err)
 		})

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 预设清单完整性：12 条、id 唯一、格式枚举合法、自定义中转 base_url 留空。
+// 프리셋 목록 무결성: 12개 항목, id 고유, 형식 enum 유효, 사용자 지정 중계 base_url 비어 있음.
 func TestPresetsWellFormed(t *testing.T) {
 	all := All()
 	if len(all) != 32 {
@@ -41,7 +41,7 @@ func TestPresetsWellFormed(t *testing.T) {
 	if custom.BaseURL != "" {
 		t.Fatalf("自定义中转 base_url 应留空，得 %q", custom.BaseURL)
 	}
-	// go/zen 分清（官方文档核实）：Go=单入口 Anthropic 协议；Zen=按模型分协议的标准网关
+	// go/zen 구분(공식 문서 확인): Go=단일 진입점 Anthropic 프로토콜; Zen=모델별 프로토콜로 나뉜 표준 게이트웨이
 	goP, ok := Get("opencode-go")
 	if !ok || goP.Format != "anthropic" || !strings.Contains(goP.BaseURL, "opencode.ai/zen/go") {
 		t.Fatalf("opencode-go 预设与实际用法不符: %+v", goP)
@@ -55,17 +55,17 @@ func TestPresetsWellFormed(t *testing.T) {
 	}
 }
 
-// 元数据推断：精确 / 带日期后缀前缀 / 厂商前缀 / 预设兜底 / 未命中。
+// 메타데이터 추론: 정확히 일치 / 날짜 접미사가 붙은 접두사 / 제조사 접두사 / 사전 설정 폴백 / 미일치.
 func TestLookupMeta(t *testing.T) {
 	cases := []struct {
 		model  string
 		wantK  int
 		source string
 	}{
-		{"deepseek-v4.1-flash", 1024, SourceMeta},      // OpenCode Zen 官方实测 1M
-		{"DeepSeek-V4.1-Flash", 1024, SourceMeta},      // 大小写不敏感
-		{"claude-opus-4-8-20261101", 200, SourceMeta},  // 日期后缀前缀命中
-		{"anthropic/claude-opus-4-5", 200, SourceMeta}, // 厂商前缀剥除
+		{"deepseek-v4.1-flash", 1024, SourceMeta},      // OpenCode Zen 공식 실측 1M
+		{"DeepSeek-V4.1-Flash", 1024, SourceMeta},      // 대소문자 구분 없음
+		{"claude-opus-4-8-20261101", 200, SourceMeta},  // 날짜 접미사 접두사 적중
+		{"anthropic/claude-opus-4-5", 200, SourceMeta}, // 벤더 접두사 제거
 		{"gpt-4o", 128, SourceMeta},
 	}
 	for _, c := range cases {
@@ -80,7 +80,7 @@ func TestLookupMeta(t *testing.T) {
 	if e, _ := LookupMeta(""); e.ContextK != 0 {
 		t.Fatal("空模型名应零值")
 	}
-	// 内嵌快照没有、但预设条目有的模型 → preset 来源
+	// 내장 스냅샷에는 없지만 프리셋 항목에는 있는 모델 → preset 출처
 	if _, src := LookupMeta("nvidia/nemotron-3-ultra-550b-a55b:free"); src == SourceMeta {
 		t.Fatalf("快照外模型不应来自 meta")
 	}

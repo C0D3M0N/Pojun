@@ -8,13 +8,13 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// renderBacklogHygiene 把「排太久」或「前提疑似失效」的 open 意图列进本轮规划输入，
-// 要求规划者逐条裁决（保留 / retire_intent 退役 / 按新事实重派）。
+// renderBacklogHygiene는 '너무 오래 대기 중'이거나 '전제가 의심스럽게 무효화된' open 의도를 이번 라운드 계획 입력에 넣고,
+// 플래너에게 항목별 판정을 요구합니다(유지 / retire_intent로 은퇴 / 새 사실에 따라 재파견).
 //
-// 为什么需要（2026-11-13 任务 20 核查）：规划者已经读到新结论（124/124 意图都锚定
-// 既有 fact），但没有任何工具能把「已排队的旧意图」撤回——#5225/#5226 在目标被证伪
-// 6 小时后仍是 open，worker 迟早会白跑。这里只做提示，退役动作仍由模型显式调用，
-// 保留可追溯的原因，不做自动杀。
+// 왜 필요한가(2026-11-13 작업 20 점검): 플래너는 이미 새 결론을 읽었습니다(124/124 의도 모두 고정
+// 기존 fact), 하지만 어떤 도구도 「이미 대기열에 있는 오래된 의도」를 철회할 수 없습니다—#5225/#5226은 대상이 반증되었을 때
+// 6시간 후에도 여전히 open이면 worker는 결국 헛수고하게 됩니다. 여기서는 힌트만 제공하며, 폐기 동작은 여전히 모델이 명시적으로 호출합니다,
+// 추적 가능한 원인은 남기고 자동으로 종료하지 않습니다.
 func renderBacklogHygiene(ts *db.ExplorationStore) string {
 	if ts == nil {
 		return ""
@@ -42,7 +42,7 @@ func renderBacklogHygiene(ts *db.ExplorationStore) string {
 	return b.String()
 }
 
-// clampForPrompt 截断提示词里的长文本（按 rune，保留原意开头）。
+// clampForPrompt는 프롬프트 안의 긴 텍스트를 자릅니다(rune 기준, 원래 의미의 앞부분 유지).
 func clampForPrompt(s string, n int) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
 	r := []rune(s)

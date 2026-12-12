@@ -67,13 +67,13 @@ func preview(s string, n int) string {
 	return string(r)
 }
 
-// model_error（provider/API 故障：LLM 层瞬时重试耗尽，或流已开始后中途断流）
-// 收场的 work 不是「试过没做完」也不是真失败，而是外部抖动。默认把它当永久
-// blocked 会白丢一条意图，所以这里对该终态额外重跑几次，每次之间退避一下，给
-// provider 恢复的时间；重试期间若被暂停/终止/取消则立即让位给对应分支处理。
+// model_error(provider/API 장애: LLM 계층의 순간 재시도 소진, 또는 스트림이 시작된 후 중간에 끊김)
+// 종료된 work는 '시도했지만 끝내지 못함'도 실제 실패도 아닌 외부 변동입니다. 기본적으로 영구로 간주합니다.
+// blocked는 의도 하나를 그냥 잃어버리므로, 여기서 해당 최종 상태를 몇 번 추가 재실행하며, 매번 사이에 백오프를 두어,
+// provider 복구 시간; 재시도 중 일시중지/종료/취소되면 즉시 해당 분기 처리로 양보.
 const (
-	modelErrorRetries      = 2               // model_error 收场后额外重试的次数
-	modelErrorRetryBackoff = 3 * time.Second // 每次重试前的退避
+	modelErrorRetries      = 2               // model_error 종료 후 추가 재시도 횟수
+	modelErrorRetryBackoff = 3 * time.Second // 각 재시도 전 백오프
 	workControlWaitTimeout = 30 * time.Second
 )
 
@@ -86,11 +86,11 @@ func retryableWorkerModelError(reason harness.TerminalReason, err error) bool {
 	return reason == harness.ReasonModelError && !isTaskLLMRuntimeError(err)
 }
 
-// isTransientContextCanceled：worker run 以 err 携带 context canceled 收场、但任务级
-// ctx 仍活着——取消发生在 run 内部（provider 流/内部子 ctx），不是用户暂停也不是
-// planner kill。任务 5 实测 6 条意图以 blocked(error: context canceled) 白白收场全是
-// 这种。与 model_error 同待遇：在 runIntent 的重试循环里退避重跑，重试耗尽才落
-// blocked，一条内部取消不再白丢整条意图。
+// isTransientContextCanceled: worker run이 err에 context canceled를 담아 종료되지만 작업 수준
+// ctx가 여전히 살아 있음 — 취소는 run 내부(provider 스트림/내부 서브 ctx)에서 발생했으며, 사용자 일시정지도 아니고
+// planner kill. 작업 5에서 6개 의도가 blocked(error: context canceled)로 헛되이 끝난 것은 모두
+// 이런 경우입니다. model_error와 동일하게 취급합니다: runIntent의 재시도 루프에서 백오프 후 다시 실행하고, 재시도가 모두 소진된 뒤에야 기록합니다.
+// blocked, 하나의 내부 취소가 더 이상 전체 의도를 헛되이 버리지 않습니다.
 func isTransientContextCanceled(err error) bool {
 	if err == nil {
 		return false
@@ -117,7 +117,7 @@ type Engine struct {
 	paused   sync.Map // taskID -> bool, user-paused (planner + workers idle but loops alive)
 	deleting sync.Map // taskID -> bool, delete barrier (no new task-owned writes)
 	dropCnt  sync.Map // taskID -> *int64, running count of dropped (unpersistable) activity records
-	// autoTrack: taskID -> *autopilotTrack，自主推进看门狗的内存状态。
+	// autoTrack: taskID -> *autopilotTrack, 자율 진행 워치독의 메모리 상태.
 	autoTrack sync.Map
 
 	// deleteMu makes installing the delete barrier atomic with registering a new
@@ -160,12 +160,12 @@ type Engine struct {
 
 	plannerRound sync.Map // taskID -> int, planner round counter (for UI round separators)
 
-	// 任务级超时(见 docs/任务级超时与收尾设计.md):
-	settling     sync.Map // taskID -> bool, 任务已进入收尾时序(停止派/领新意图)
-	deadline     sync.Map // taskID -> int64 unix, 绝对截止时刻(首次运行时盖章;0/缺省=不限)
-	stamped      sync.Map // taskID -> bool, first_run_at 是否已盖章(本进程内只盖一次)
-	inflight     sync.Map // taskID -> *int64, 在跑的 planner.Plan + worker.Execute 计数(用于 drain)
-	coordStarted sync.Map // taskID -> bool, deadline 协调器是否已启动(Run/reload 去重)
+	// 작업 수준 타임아웃(docs/작업 수준 타임아웃 및 마무리 설계.md 참조):
+	settling     sync.Map // taskID -> bool, 작업이 마무리 단계에 들어갔음(새 의도 배정/수령 중지)
+	deadline     sync.Map // taskID -> int64 unix, 절대 마감 시각(최초 실행 시 각인; 0/기본값=무제한)
+	stamped      sync.Map // taskID -> bool, first_run_at이 이미 스탬프되었는지 여부(이 프로세스 내에서 한 번만 스탬프)
+	inflight     sync.Map // taskID -> *int64, 실행 중인 planner.Plan + worker.Execute 카운트(drain용)
+	coordStarted sync.Map // taskID -> bool, deadline 조정기가 시작되었는지 여부(Run/reload 중복 제거)
 
 	// resolve returns a task's dedicated planner/worker (wired by the server as the
 	// authoritative task-router). nil,nil means this task is deliberately unavailable
@@ -189,7 +189,7 @@ type workExecution struct {
 	action string // user action: pause | cancel
 }
 
-// EngineTaskSnapshot 是诊断包用的引擎运行态快照（只读，不读 DB、不发请求）。
+// EngineTaskSnapshot은 진단 패키지용 엔진 실행 상태 스냅샷(읽기 전용, DB를 읽지 않고 요청을 보내지 않음).
 type EngineTaskSnapshot struct {
 	TaskID         string  `json:"task_id"`
 	WorkersTarget  int64   `json:"workers_target"`
@@ -202,8 +202,8 @@ type EngineTaskSnapshot struct {
 	DeadlineUnix   int64   `json:"deadline_unix"`
 }
 
-// Snapshot 返回所有已启动任务的引擎内存态。锁顺序：先 runtimeMu 取任务集合，
-// 再逐个读 sync.Map，避免与 kill/steer 长时间互斥。
+// Snapshot은 시작된 모든 작업의 엔진 메모리 상태를 반환합니다. 잠금 순서: 먼저 runtimeMu로 작업 집합을 가져오고,
+// 이어서 sync.Map을 하나씩 읽어 kill/steer와 장시간 상호 배제되는 것을 피함.
 func (e *Engine) Snapshot() []EngineTaskSnapshot {
 	if e == nil {
 		return nil
@@ -325,7 +325,7 @@ func runTaskRoutine(rt *taskRuntime, fn func(context.Context)) {
 // state for a successfully deleted task. The delete barrier remains installed
 // until cleanup finishes, so no new task operation can race the teardown.
 func (e *Engine) StopTask(taskID string) {
-	// 删除/停止后作业不应继续打目标（作业进程跨 run 存活，必须显式收掉）。
+	// 삭제/중지 후 작업은 계속 대상에 요청을 보내면 안 됩니다(작업 프로세스는 run을 넘어 생존하므로 명시적으로 정리해야 합니다).
 	if e.m != nil {
 		if n := agent.KillJobsForTaskDir(filepath.Join(e.m.dir, "tasks", taskID)); n > 0 {
 			log.Printf("[engine] task %s 중지 시 백그라운드 작업 %d개 정리", taskID, n)
@@ -402,9 +402,9 @@ func (e *Engine) Resume(t *Task) {
 		return
 	}
 	e.paused.Delete(t.ID)
-	// 暂停期间看门狗不更新 lastProgressAt；恢复时若保留旧值，下一个 tick 会把
-	// 暂停时长算成「无进展」，立即误触发 stall_nudge 并推进 deadline 延长计数。
-	// 恢复即重新计时。
+	// 일시정지 동안 워치독은 lastProgressAt을 갱신하지 않음; 재개 시 이전 값을 유지하면 다음 tick이
+	// 일시정지 시간이 「진행 없음」으로 계산되어 stall_nudge를 즉시 잘못 트리거하고 deadline 연장 카운트를 진행함.
+	// 재개되면 타이머가 다시 시작됩니다.
 	e.autoTrack.Delete(t.ID)
 	t.Notify()
 }
@@ -476,11 +476,11 @@ func (e *Engine) ActiveLLMCalls(taskID string) int64 {
 
 func (e *Engine) touch(taskID string) { e.lastAct.Store(taskID, time.Now().Unix()) }
 
-// autoAttributeCompany 任务首次开跑时自动归属公司（v0.4.40）。
-// 数据背景：companies 与 assets.company_id 都有归属，但任务的 company scope 全空
-// ——任务在公司维度是「无主」的，无法按公司分组/汇报。
-// 规则（保守）：范围内资产 100% 属于同一家公司，且该公司资产总量 ≤ 3×范围资产+20
-// （说明公司≈该客户）才自动写 company scope 并快照资产；否则只写建议到活动流。
+// autoAttributeCompany 작업이 최초 실행 시 자동으로 회사에 귀속됩니다(v0.4.40).
+// 데이터 배경: companies와 assets.company_id에는 모두 귀속이 있지만, 작업의 company scope는 전부 비어 있습니다.
+// —— 작업은 회사 차원에서 '무주' 상태라 회사별 그룹화/보고가 불가능합니다.
+// 규칙(보수적): 범위 내 자산이 100% 같은 회사에 속하고, 해당 회사 자산 총량 ≤ 3×범위 자산+20
+// (회사≈해당 고객임을 나타내는 경우)에만 company scope를 자동 기록하고 자산을 스냅샷하며, 그렇지 않으면 제안만 활동 스트림에 기록합니다.
 func (e *Engine) autoAttributeCompany(t *Task) {
 	if e.m == nil || e.m.pg == nil {
 		return
@@ -636,9 +636,9 @@ func truncateStopReason(s string) string {
 }
 
 // transitionIntentState atomically moves an intent from expected to state.
-// 一次瞬时 PG 错误不能让终态落库变成孤儿：running 行会永远卡住任务收尾
-// (HasActiveIntent 恒真、UI 暂停/删除 409、planner 也无法 retire)。重试 3 次，
-// 覆盖 failover/连接重置/序列化冲突这类短故障；真正的状态冲突不重试。
+// 일시적 PG 오류 한 번으로 최종 상태 저장이 고아가 되면 안 됩니다: running 행이 영원히 작업 마무리를 막습니다.
+// (HasActiveIntent는 항상 true이고, UI 일시 중지/삭제는 409이며, planner도 retire할 수 없습니다). 3회 재시도,
+// failover/연결 재설정/직렬화 충돌 같은 단기 장애를 커버; 실제 상태 충돌은 재시도하지 않음.
 func transitionIntentState(store *db.ExplorationStore, intentID int64, expected, state string) error {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -655,9 +655,9 @@ func transitionIntentState(store *db.ExplorationStore, intentID int64, expected,
 	return lastErr
 }
 
-// retryIntentTerminalAsync 为终态落库失败兜底：DB 短故障恢复后自动补写，
-// 避免意图永久停在 running（HasActiveIntent 恒真、任务无法收尾、UI 也 409）。
-// onDone 在补写成功后调用（可为 nil）；收尾判据的消费点靠它被重新唤醒。
+// retryIntentTerminalAsync는 최종 상태 저장 실패를 위한 폴백입니다: DB 일시 장애가 복구되면 자동으로 다시 기록합니다,
+// 의도가 영구적으로 running에 머무는 것을 방지합니다(HasActiveIntent 항상 참, 작업 마무리 불가, UI도 409).
+// onDone은 보충 쓰기가 성공한 뒤 호출됩니다(nil 가능). 마무리 판단 기준의 소비 지점은 이를 통해 다시 깨어납니다.
 func (e *Engine) retryIntentTerminalAsync(store *db.ExplorationStore, intentID int64, state, stopReason string, onDone func()) {
 	go func() {
 		for attempt := 0; attempt < 12; attempt++ {
@@ -674,14 +674,14 @@ func (e *Engine) retryIntentTerminalAsync(store *db.ExplorationStore, intentID i
 				return
 			}
 			if errors.Is(err, db.ErrIntentStateConflict) {
-				return // 已被其他路径改过状态，不再覆盖
+				return // 다른 경로에서 이미 상태가 변경되어 더 이상 덮어쓰지 않습니다.
 			}
 		}
 		log.Printf("[worker] 인텐트 #%d 최종 상태 %s 백그라운드 추가 기록 실패(12회 재시도함)", intentID, state)
 	}()
 }
 
-// canceledByGoalMet 判断一次取消是否来自 planner 的 goal_met 收尾。
+// canceledByGoalMet은 한 번의 취소가 planner의 goal_met 마무리에서 비롯되었는지 판단합니다.
 func canceledByGoalMet(ctx context.Context) bool {
 	if ctx == nil || ctx.Err() == nil {
 		return false
@@ -737,46 +737,46 @@ func (e *Engine) drainSteer(intentID int64) (string, bool) {
 // before each tool call it drains a queued course-correction (if any) and blocks the
 // call, handing the message back to the model — which re-plans its next step instead
 // of running the tool. No queued message → the guard behaves exactly as before.
-// 它同时负责「空转回合」的续跑（Stop）与「重复调用」拦截（PreToolUse，v0.4.28）。
+// 또한 '공회전 라운드'의 재개(Stop)와 '중복 호출' 차단(PreToolUse, v0.4.28)을 함께 담당합니다.
 type steerHooks struct {
 	inner harness.HookRunner
 	drain func() (string, bool)
-	// nudges 是本条意图已注入的空转续跑次数，上限 limit。指针:harness 持有的是
-	// steerHooks 的值拷贝，计数必须共享同一份。
+	// nudges는 이 의도에 이미 주입된 공회전 재실행 횟수이며, 상한은 limit입니다. 포인터: harness가 보유한 것은
+	// steerHooks의 값 복사본이므로, 카운트는 반드시 같은 복사본을 공유해야 한다.
 	nudges *atomic.Int64
-	// limit 是空转续跑的次数上限，由 Engine.emptyTurnNudgeLimit() 从「空响应重试
-	// 次数」解析而来。<=0 = 不介入(用户显式关掉了这层)。
+	// limit는 빈 턴으로 이어서 실행하는 횟수 상한이며, Engine.emptyTurnNudgeLimit()가 「빈 응답 재시도
+	// 횟수」에서 파싱된 값입니다. <=0 = 개입하지 않음(사용자가 이 계층을 명시적으로 껐습니다).
 	limit int
-	// label 形如 "worker-1 · #42"，只用于日志。
+	// label 형식은 "worker-1 · #42"이며 로그에만 사용됩니다.
 	label string
-	// repeats 是重复调用检测器（v0.4.28，PentAGI 机制自研）：同名工具+完全相同入参
-	// 连续 ≥3 次即拦截回喂纠正提示；同一串最多拦 2 次后放行兜底。nil = 不介入。
+	// repeats는 중복 호출 탐지기입니다(v0.4.28, PentAGI 메커니즘 자체 개발): 같은 이름의 도구+완전히 같은 입력 인자
+	// 연속 ≥3회면 즉시 차단하고 교정 프롬프트를 다시 제공합니다. 동일 문자열은 최대 2회 차단 후 통과 폴백합니다. nil = 개입하지 않음.
 	repeats *repeatTracker
-	// budgetHard 是意图预算 hard 模式（v0.4.92）的置位标志：超预算后对非收尾工具
-	// 一律拦截，只留 wrapup/写回类动作。nil = soft 模式或预算关闭。
+	// budgetHard는 의도 예산 hard 모드(v0.4.92)의 세트 플래그입니다: 예산 초과 후 비마무리 도구에 대해
+	// 일괄 차단하고 wrapup/쓰기 반환 계열 동작만 남깁니다. nil = soft 모드 또는 예산 꺼짐.
 	budgetHard    *atomic.Bool
 	budgetLimit   int64
 	budgetMinutes int
 }
 
-// 空转回合(只有思考、既无正文也无工具调用)续跑次数的默认值，与 SDK 空响应重试的
-// 内置默认(norma/llm/openai.go 的 emptyResponseRetries)保持一致——两层共用同一个
-// 旋钮，不配置时的行为也该对齐。解析见 Engine.emptyTurnNudgeLimit。
+// 공회전 턴(사고만 있고 본문도 도구 호출도 없음) 재실행 횟수 기본값, SDK 빈 응답 재시도의
+// 내장 기본값(norma/llm/openai.go의 emptyResponseRetries)과 일치시키세요—두 계층이 동일한 값을 공유합니다
+// 노브, 미설정 시 동작도 일치해야 함. 파싱은 Engine.emptyTurnNudgeLimit 참조.
 //
-// 注意这个数是「一条意图的总量」，不是「连续几次」:harness 自身的 stopHookActive
-// 已经限死了连续空转只推一次——推完那一轮若还是空转，Stop 钩子不会再被调到，run 直接
-// 收场;只有真正发生过一次工具回合，配额才刷新(norma/harness/query.go:534)。所以这个
-// 闸挡的是「工具 → 空转 → 推 → 工具 → 空转」这种病态循环，别让它把意图预算耗光。
+// 이 수는 「하나의 의도의 총량」이며 「연속 몇 회」가 아님에 주의: harness 자체의 stopHookActive
+// 연속 공회전은 한 번만 진행하도록 이미 제한했다 — 그 라운드를 진행한 뒤에도 공회전이면 Stop 훅은 다시 호출되지 않고 run은 바로
+// 마무리; 실제로 도구 라운드가 한 번 발생해야만 쿼터가 갱신됩니다(norma/harness/query.go:534). 그래서 이
+// 게이트가 막는 것은 '도구 → 공회전 → 푸시 → 도구 → 공회전' 같은 병적 순환으로, 의도 예산을 소진하게 두면 안 됩니다.
 const defaultEmptyTurnNudges = 2
 
-// emptyTurnNudge 是空转回合注入的续跑指令。
+// emptyTurnNudge는 공회전 턴에 주입되는 계속 실행 지시입니다.
 //
-// 这种回合在 harness 眼里是一次自然结束(stop_reason=end_turn 且无 tool_use)，五层
-// LLM 重试一层都不适用——它不是错误，是模型「想完了但没动手」。SDK 的空响应重试也
-// 够不着:它以「有没有 yield 过事件」判空，而思考增量本身就是事件(norma/llm/openai.go
-// 的 SEThinkingDelta)，所以 thinking-only 不算空。何况那层是原样重发整个 prompt，
-// 对这种由上下文形状决定的空转，重发只会让模型再想一遍。这里换成追加一条指令，让它
-// 带着已经产出的思考继续，输入变了才有理由给出不同的行为。
+// 이런 턴은 harness 입장에서 자연 종료(stop_reason=end_turn이고 tool_use 없음)이며, 다섯 계층
+// LLM 재시도 계층은 하나도 적용되지 않음——그것은 오류가 아니라 모델이 「생각은 끝냈지만 실행하지 않은」 것임. SDK의 빈 응답 재시도도
+// 닿지 못합니다: 그것은 「yield한 이벤트가 있는지」로 비어 있는지 판단하는데, 사고 증분 자체가 이벤트입니다(norma/llm/openai.go
+// 의 SEThinkingDelta), 따라서 thinking-only는 빈 것으로 간주되지 않습니다. 게다가 그 계층은 전체 prompt를 그대로 다시 보냅니다,
+// 이런 컨텍스트 형태로 결정되는 공회전에는 재전송이 모델을 한 번 더 생각하게 할 뿐입니다. 여기서는 지시를 하나 추가하는 방식으로 바꿔, 모델이
+// 이미 나온 사고를 유지한 채 계속 진행하고, 입력이 바뀌어야만 다른 동작을 할 근거가 생긴다.
 const emptyTurnNudge = "[공회전 알림] 지난 라운드에서는 사고 과정만 출력했고 본문 답변이나 도구 호출은 없었습니다," +
 	"이번 턴은 결과가 없는 것과 같습니다. 방금 생각한 다음 단계를 바로 실행하세요: 도구를 호출하거나 결론 텍스트를 제시하세요. 반복해서 생각하지 마세요."
 
@@ -794,9 +794,9 @@ func isThinkingOnlyTurn(messages []llm.Message) bool {
 }
 
 func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (bool, string, []byte) {
-	// 重复调用检测（v0.4.28）：拦截优先级低于 steer 纠偏——先让排队的人类/规划者
-	// 指令说话，再查重复。
-	// 预算 hard 模式（v0.4.92）：置位后拦截一切非收尾工具，逼模型立即写回收尾。
+	// 중복 호출 감지(v0.4.28): 차단 우선순위는 steer 교정보다 낮음——먼저 대기 중인 사람/플래너를
+	// 지시가 말하게 한 뒤 중복을 확인한다.
+	// budget hard 모드(v0.4.92): 설정되면 모든 마무리 외 도구를 가로막아 모델이 즉시 마무리를 작성하도록 강제합니다.
 	if h.budgetHard != nil && h.budgetHard.Load() && !agent.IsSettlementAllowedTool(name) {
 		log.Printf("[work %s] 예산 hard 차단: %s(마무리 도구 아님)", h.label, name)
 		return true, budgetHardBlockText(h.budgetLimit, h.budgetMinutes), nil
@@ -823,10 +823,10 @@ func (h steerHooks) PostToolUse(ctx context.Context, name string, input, result 
 	}
 }
 
-// Stop 在 guard 原有语义之上补一层「空转回合」续跑:模型只输出了思考、既没给正文
-// 也没调工具时，harness 会把它当成自然结束并以空 summary 收场(query.go 的
-// ReasonCompleted + asst.Text())，一条本来还没做完的意图就这样断在半路。此时注入
-// 一条续跑指令，让模型带着已有思考接着走。
+// Stop은 guard의 기존 의미 위에 '공회전 턴' 재개를 추가합니다: 모델이 생각만 출력하고 본문은 내지 않았습니다
+// 도구도 호출하지 않으면 harness가 이를 자연 종료로 간주하고 빈 summary로 마무리(query.go의
+// ReasonCompleted + asst.Text()), 원래 아직 끝나지 않은 의도가 이렇게 중간에 끊김. 이때 주입
+// 이어서 실행하라는 지시 하나로 모델이 기존 사고를 가진 채 계속 진행하게 한다.
 func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []string, string) {
 	var (
 		prevent  bool
@@ -836,8 +836,8 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 	if h.inner != nil {
 		prevent, blocking, msg = h.inner.Stop(ctx, messages)
 	}
-	// inner 已经决定硬停、或已经要注入自己的续跑消息 → 尊重它，不再叠加。
-	// limit<=0 = 用户把「空响应重试次数」配成了 -1，即显式关掉这层。
+	// inner가 이미 하드 스톱을 결정했거나 자체 재개 메시지를 주입하려 한다면 → 이를 존중하고 더 겹치지 않습니다.
+	// limit<=0 = 사용자가 「빈 응답 재시도 횟수」를 -1로 설정해 이 계층을 명시적으로 끈 것.
 	if prevent || len(blocking) > 0 || h.nudges == nil || h.limit <= 0 || !isThinkingOnlyTurn(messages) {
 		return prevent, blocking, msg
 	}
@@ -872,9 +872,9 @@ func (e *Engine) emitActivity(t *Task, r db.Activity) db.Activity {
 	id, err := e.appendActivity(t, r)
 	if err != nil {
 		// NO LONGER SILENT: dropping a record breaks command↔result pairing in the
-		// trace — a tool_use whose tool_result was lost shows as "执行中" forever, and
-		// a lost 'result'/'round' record leaves the session with no summary ("无总结").
-		// Everything needed to分析根因 goes into ONE error-level line: reason class,
+		// trace — a tool_use whose tool_result was lost shows as "실행 중" forever, and
+		// 'result'/'round' 레코드가 유실되면 세션에 요약이 남지 않습니다('요약 없음').
+		// 근본 원인 분석에 필요한 모든 것은 ONE error-level line에 담는다: reason class,
 		// summary preview, running drop count for this task, and — on the FK case — a
 		// live probe of WHY the parent exploration is unreachable.
 		n := e.bumpDrop(t.ID)
@@ -997,20 +997,20 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		e.started.Delete(t.ID)
 		return
 	}
-	// created→running：任务真正开跑后状态列必须与事实一致（此前 bootstrap 准入不写
-	// running，线上任务跑了数小时 DB 里仍是 created）。仅 created 时写，避免覆盖
-	// paused/done 等状态。
+	// created→running: 작업이 실제로 시작된 뒤 상태 컬럼은 사실과 일치해야 한다(이전 bootstrap 승인에서는 쓰지 않음
+	// running, 온라인 작업이 몇 시간 실행돼도 DB에는 여전히 created). created일 때만 기록해 덮어쓰기를 방지
+	// paused/done 등의 상태.
 	if t.Status == "created" {
 		if err := e.m.SetTaskStatus(t.ID, "running"); err == nil {
 			t.Status = "running"
 		}
-		// 任务归属公司（v0.4.40）：范围内资产 100% 属于同一家公司且公司资产规模同
-		// 量级时，自动写 company scope 并快照资产；否则只在活动流里给出建议。
+		// 작업 귀속 회사(v0.4.40): 범위 내 자산이 100% 동일 회사에 속하고 회사 자산 규모가 동일
+		// 규모일 때 company scope를 자동으로 기록하고 자산을 스냅샷하며; 그렇지 않으면 활동 피드에 제안만 제공합니다.
 		e.autoAttributeCompany(t)
-		// 开局窄面提示（v0.4.57 复盘）：范围内资产 <10 时提醒操作者预期。
+		// 초기 협소 범위 알림(v0.4.57 회고): 범위 내 자산이 <10일 때 운영자에게 예상을 알린다.
 		e.warnNarrowScope(t)
 	}
-	// 自主推进看门狗：全进程一个，跟随引擎 ctx 退出（每 60s 扫一次）。
+	// 자율 진행 와치독: 전체 프로세스에 하나, 엔진 ctx를 따라 종료(60초마다 한 번 스캔).
 	startAutopilotLoopOnce.Do(func() {
 		e.bg.Add(1)
 		go func() {
@@ -1024,18 +1024,18 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		name := fmt.Sprintf("work#%d", i+1)
 		runTaskRoutine(rt, func(loopCtx context.Context) { e.workerLoop(loopCtx, t, name) })
 	}
-	e.startDeadlineCoordinator(ctx, t) // 任务级超时定时器(仅 timeout>0;去重)
-	// 仅在「完全没有活动意图(open+running)」时才 kick 首轮规划。带种子意图的任务:种子已
-	// 是 open,或已被上面刚起的 worker 抢先 claim 成 running——两种都算「有活干」,一律跳过
-	// 首轮 planner,worker 直接领种子意图开跑,跑完由 NotifyDone/心跳唤醒 planner。
-	// ⚠️ 不能用 Frontier(只数 open):worker 领取(open→running)与本检查存在竞态,会误 kick。
-	// 重启自动恢复时也可能只剩 running 意图,同样应跳过。
+	e.startDeadlineCoordinator(ctx, t) // 작업 수준 타임아웃 타이머(timeout>0인 경우만; 중복 제거)
+	// 「활동 의도(open+running)가 전혀 없을 때」에만 첫 라운드 계획을 kick한다. 시드 의도가 있는 작업: 시드가 이미
+	// open이거나, 위에서 방금 시작된 worker가 먼저 claim하여 running이 된 경우——둘 다 「할 일이 있음」으로 간주하고 일괄 건너뜁니다.
+	// 첫 라운드에서는 planner와 worker가 시드 의도를 직접 받아 바로 시작하며, 완료되면 NotifyDone/하트비트가 planner를 깨운다.
+	// ⚠️ Frontier(open만 셈)를 쓸 수 없습니다: worker 인수(open→running)와 이 검사가 경쟁 상태라 잘못 kick합니다.
+	// 재시작 자동 복구 시에도 running 의도만 남을 수 있으므로 마찬가지로 건너뛰어야 합니다.
 	if has, _ := t.Store.HasActiveIntent(); !has {
 		t.Notify() // kick the first planning round (acted on once LLM is ready)
 	}
 }
 
-// startAutopilotLoopOnce 保证全进程只有一个看门狗协程（首个任务 Run 时启动）。
+// startAutopilotLoopOnce는 전체 프로세스에 watchdog 코루틴이 하나만 있도록 보장합니다(첫 작업 Run 시 시작).
 var startAutopilotLoopOnce sync.Once
 
 // StopAll stops every task-scoped loop and waits for it to return, and rejects
@@ -1063,32 +1063,32 @@ func (e *Engine) StopAll() {
 	e.bg.Wait()
 }
 
-// plannerRoundTimeout 是**一轮规划**自身的墙钟上限（与任务 deadline 无关）。
+// plannerRoundTimeout은 **한 라운드 계획** 자체의 wall-clock 상한입니다(작업 deadline과 무관).
 //
-// 为什么必须有（实测事故 2026-10-20 线上）：
+// 반드시 있어야 하는 이유(실측 사고 2026-10-20 온라인):
 //
-//	planner 的 MaxDuration = clampMaxDuration(deadline, 0)，任务没有 deadline 时
-//	就是 0 = 不限时；而 SDK 的 MaxDuration 只在轮边界检查、且只约束**工具执行**
-//	（LLM 调用用的是无 deadline 的 l.ctx）。于是一次上游半开连接（连上了但
-//	永不返回）就让 Plan() 永不返回。
+//	planner의 MaxDuration = clampMaxDuration(deadline, 0), 작업에 deadline이 없을 때
+//	즉 0 = 시간 제한 없음; SDK의 MaxDuration은 라운드 경계에서만 확인되고 **도구 실행**만 제한합니다
+//	(LLM 호출은 deadline이 없는 l.ctx를 사용합니다). 그래서 업스트림 반개방 연결 한 번(연결은 되었지만
+//	절대 반환하지 않음) 이면 Plan()도 절대 반환하지 않게 합니다.
 //
-//	而 runRound 是**串行**的：它没返回，后续所有唤醒（边沿 + 10 分钟心跳）就
-//	全堵在里面出不来 → planner 永久哑火。
+//	runRound는 **직렬**이다: 반환하지 않으면 이후 모든 웨이크업(엣지 + 10분 하트비트)이
+//	전부 안에 막혀 나오지 못함 → planner 영구 정지.
 //
-//	实测症状：14:30 启动后 planner 跑到 14:42（任务3）/ 15:45（任务4）就没再出
-//	规划轮；worker 自己把剩余意图跑完（最后一个 exhausted 在 16:53）；此后 6
-//	小时零规划轮、零新意图——「运行中 Worker」恒为 0，任务状态仍是 running
-//	却什么都不干。重启服务立即恢复。
+//	실측 증상: 14:30 시작 후 planner가 14:42(작업3)/15:45(작업4)까지 돌다가 더 이상 나오지 않음
+//	계획 라운드; worker가 남은 의도를 스스로 끝냅니다(마지막 exhausted는 16:53); 이후 6
+//	시간당 계획 라운드 0회, 새 의도 0개——「실행 중 Worker」는 항상 0이고 작업 상태는 여전히 running
+//	하지만 아무것도 하지 않습니다. 서비스를 재시작하면 즉시 복구됩니다.
 //
-//	15 分钟的由来：实测一轮规划（1M 上下文 + 几十次工具调用）3–5 分钟，15 分钟
-//	给三倍冗余；同时保证「上游卡死」最多浪费 15 分钟就自愈，不会无限期哑火。
+//	15분의 유래: 실측 기준 한 라운드 계획(1M 컨텍스트 + 수십 회 도구 호출)이 3–5분, 15분
+//	3배 중복성을 제공하고, 동시에 '업스트림 정지'가 최대 15분만 낭비한 뒤 자가 복구되도록 보장하여 무기한 무응답 상태가 되지 않게 합니다.
 const plannerRoundTimeout = 15 * time.Minute
 
-// plannerRoundTimeoutOverride 让测试能用秒级上限验证「规划轮卡住也不拖死
-// planner 循环」。生产路径不设置它（保持 plannerRoundTimeout）。
+// plannerRoundTimeoutOverride는 테스트가 초 단위 상한으로 「계획 라운드가 막혀도 끌려 죽지 않음
+// planner 루프」. 프로덕션 경로에서는 설정하지 않습니다(plannerRoundTimeout 유지).
 var plannerRoundTimeoutOverride time.Duration
 
-// plannerRoundLimit 返回本轮规划生效的墙钟上限。
+// plannerRoundLimit은 이번 계획에 적용되는 실제 시간 상한을 반환합니다.
 func plannerRoundLimit() time.Duration {
 	if plannerRoundTimeoutOverride > 0 {
 		return plannerRoundTimeoutOverride
@@ -1096,27 +1096,27 @@ func plannerRoundLimit() time.Duration {
 	return plannerRoundTimeout
 }
 
-// plannerRoundOutcome 是一轮规划的结果。
+// plannerRoundOutcome은 한 라운드 계획의 결과입니다.
 type plannerRoundOutcome struct {
 	met    bool
 	reason string
 	err    error
 }
 
-// runPlannerRound 在独立 goroutine 里跑一轮规划，并在 ctx 结束时**放弃这一轮**
-// 而不是等它。
+// runPlannerRound는 독립 goroutine에서 한 라운드 계획을 실행하고, ctx가 끝나면 **이번 라운드를 포기한다**
+// 그것을 기다리는 대신.
 //
-// 为什么不能直接调 Plan：Plan 可能卡在**任何**不响应 ctx 的地方——最隐蔽的是
-// 死锁（死锁的 goroutine 永远不返回，ctx 取消对它无效）。而 planner 的
-// runRound 是串行的：它不返回，后续所有唤醒（边沿 + 心跳）都堵在里面，
-// planner 就永久哑火——服务还活着、任务状态还是 running、什么日志都没有。
+// 왜 Plan을 직접 호출할 수 없나: Plan은 ctx에 응답하지 않는 **어디서든** 멈출 수 있습니다——가장 숨은 곳은
+// 데드락(데드락된 goroutine은 절대 반환하지 않고, ctx 취소가 통하지 않는다). 반면 planner의
+// runRound는 직렬입니다: 반환하지 않으므로 이후 모든 웨이크업(에지 + 하트비트)이 내부에서 막힙니다,
+// planner가 영구적으로 침묵합니다. 서비스는 살아 있고 작업 상태는 여전히 running이며 로그는 아무것도 없습니다.
 //
-// 实测（2026-10-21）：planner 哑火 1 小时 5 分钟，goroutine dump 显示它卡在
-// agent/compaction.go 的自死锁上。当时给规划轮加的 15 分钟墙钟上限对它**完全
-// 无效**（ctx 取消管不到死锁）。
+// 실측(2026-10-21): planner가 1시간 5분 동안 작동하지 않았고, goroutine dump는 그것이 멈춰 있음을 보여줬다.
+// agent/compaction.go의 자체 교착 상태에. 당시 계획 라운드에 추가한 15분 월클록 상한은 그것에 **완전히
+// 무효** (ctx 취소로는 교착 상태를 제어할 수 없음).
 //
-// 放弃一轮的代价是那个 goroutine 泄漏（Go 无法杀死 goroutine）。相比「planner
-// 永久失声」，泄漏一个 goroutine 是小得多的代价。
+// 한 라운드를 포기하는 대가는 그 goroutine 누수입니다(Go는 goroutine을 죽일 수 없음). ‘planner와 비교하면
+// 영구적 침묵', goroutine 하나를 누출하는 것은 훨씬 적은 비용이다.
 func runPlannerRound(ctx context.Context, plan func(context.Context) (bool, string, error)) plannerRoundOutcome {
 	type result struct {
 		met    bool
@@ -1136,17 +1136,17 @@ func runPlannerRound(ctx context.Context, plan func(context.Context) (bool, stri
 	}
 }
 
-// plannerHeartbeatInterval 解析任务的 planner 心跳间隔。db.CreateTask 已归一
-// (低于 600 一律抬到 600);这里再兜一次底,防内存态异常值。
+// plannerHeartbeatInterval은 작업의 planner 하트비트 간격을 파싱합니다. db.CreateTask는 이미 정규화되었습니다.
+// (600 미만은 일괄 600으로 올림); 여기서 한 번 더 보정하여 메모리 상태의 이상값을 방지합니다.
 func plannerHeartbeatInterval(t *Task) time.Duration {
 	sec := t.PlanHeartbeatSeconds
-	if sec < db.MinPlanHeartbeatSeconds { // 下限=默认=600(10min)
+	if sec < db.MinPlanHeartbeatSeconds { // 하한=기본값=600(10min)
 		sec = db.MinPlanHeartbeatSeconds
 	}
 	return time.Duration(sec) * time.Second
 }
 
-// resetPlannerTimer 安全重臂一个可能已触发的 Timer(标准 Stop→drain→Reset 模式)。
+// resetPlannerTimer는 이미 트리거되었을 수 있는 Timer를 안전하게 재무장합니다(표준 Stop→drain→Reset 패턴).
 func resetPlannerTimer(timer *time.Timer, d time.Duration) {
 	if !timer.Stop() {
 		select {
@@ -1157,9 +1157,9 @@ func resetPlannerTimer(timer *time.Timer, d time.Duration) {
 	timer.Reset(d)
 }
 
-// warnNarrowScope 任务开局提示资产面宽窄（v0.4.57 复盘：任务 16/17 类薄面站点
-// 完整跑完流程但产出有限——提前让操作者知道预期，好调整目标/预算/超时）。
-// 只在 created→running 的首次启动时随 autoAttributeCompany 一起发一次。
+// warnNarrowScope는 작업 시작 시 자산 면의 넓고 좁음을 알림(v0.4.57 회고: 작업 16/17류 얇은 표면 사이트
+// 전체 흐름을 완전히 실행하지만 산출물은 제한적입니다——운영자가 기대치를 미리 알게 해 목표/예산/타임아웃을 조정할 수 있게 합니다).
+// created→running의 최초 시작 시에만 autoAttributeCompany와 함께 한 번 전송됩니다.
 func (e *Engine) warnNarrowScope(t *Task) {
 	if e.m == nil || e.m.pg == nil || e.m.assets == nil {
 		return
@@ -1179,17 +1179,17 @@ func (e *Engine) warnNarrowScope(t *Task) {
 		Summary: fmt.Sprintf("시작 안내: 현재 범위 내 자산이 %d개뿐입니다——자산 범위가 좁아 예상 산출이 제한적입니다. 범위를 넓히거나 해당 작업의 예산/타임아웃을 낮추는 것을 고려하세요", cov.Denominator)})
 }
 
-// warnFindingsWithoutReport 在任务落终态前检查「已上报但详细报告为空」的漏洞。
-// 终局之后不再派 worker，这些缺口只能提示人在漏洞页补齐——报告导出时一条
-// 空报告漏洞会直接拉低交付质量（v0.4.56 复盘：12 个任务累计 7 条无报告漏洞）。
+// warnFindingsWithoutReport는 작업이 최종 상태가 되기 전에 「보고됨에도 상세 보고서가 빈」 취약점을 검사함.
+// 마무리 단계 이후에는 worker를 더 배정하지 않으므로, 이러한 공백은 사람이 취약점 페이지에서 채우도록 안내할 수밖에 없다——보고서를 내보낼 때 한 항목
+// 빈 보고 취약점은 납품 품질을 직접 떨어뜨린다(v0.4.56 회고: 작업 12건에 보고 없는 취약점 7건 누적).
 func (e *Engine) warnFindingsWithoutReport(t *Task) {
 	if e.m == nil || e.m.pg == nil {
 		return
 	}
-	// 注意：列表查询（findingSelectCols）为了性能不 SELECT report，
-	// 所以列表结果里的 f.Report 恒为 ""。这里若继续用 ListFindingsPage 判空，
-	// 已写好报告的漏洞也会被判成缺失 → 每个任务收尾都误报一条「缺少详细报告」
-	//（实测 v0.4.123：8 条漏洞报告齐全仍报 5 条缺失）。改用专用查询判定。
+	// 주의: 목록 조회(findingSelectCols)는 성능을 위해 SELECT report를 하지 않는다,
+	// 따라서 목록 결과의 f.Report는 항상 ""입니다. 여기서 계속 ListFindingsPage로 빈 값을 판단하면,
+	// 보고서가 작성된 취약점도 누락으로 판정됨 → 작업 마무리마다 '상세 보고서 누락'이 한 번씩 오탐됨
+	//(실측 v0.4.123: 취약점 보고서 8건이 모두 있어도 5건 누락으로 보고됨). 전용 쿼리로 판정하도록 변경.
 	missing, err := e.m.pg.FindingsMissingReport(t.ID, 5)
 	if err != nil {
 		return
@@ -1203,21 +1203,21 @@ func (e *Engine) warnFindingsWithoutReport(t *Task) {
 
 func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 	interval := plannerHeartbeatInterval(t)
-	// 心跳定时器在 loop 入口臂 = 从任务 start 计时:即使是跳过首轮 planner 的 seed 任务
-	// (Run 里 frontier 非空不 kick 首轮)、这里一直阻塞,心跳也会在「任务 start + interval」
-	// 触发第一轮规划。之后每次唤醒(边沿/心跳)都重臂 = 距上次任意规划触发的时长。
+	// 하트비트 타이머는 loop 진입 분기에서 = 작업 start부터 시간을 잰다: 첫 라운드 planner를 건너뛰는 seed 작업이라도
+	// (Run에서 frontier가 비어 있지 않으면 첫 라운드를 kick하지 않음), 여기서 계속 블로킹되고 하트비트도 「작업 start + interval」에
+	// 첫 라운드 계획을 트리거한다. 이후 모든 깨우기(엣지/하트비트)는 재무장 = 마지막 임의 계획 트리거로부터의 경과 시간이다.
 	heartbeat := time.NewTimer(interval)
 	defer heartbeat.Stop()
 
-	// runRound 跑一轮规划(含 debounce 合并 + 各 guard)。src 仅用于日志区分触发来源。
+	// runRound는 한 라운드 계획을 실행합니다(debounce 병합 + 각 guard 포함). src는 로그에서 트리거 출처를 구분하는 데만 사용됩니다.
 	runRound := func(src string) {
-		// 有挂起收尾：先尝试收尾；未满足（goal_met 仍在跑意图）就等下一次唤醒，
-		// 不再跑规划——否则 goal_met 之后又派新意图，任务永远停不下来。
-		// 例外：用户刚新增目标/提示 → 撤销非硬上限的收尾并继续规划（max_rounds 是硬上限）。
+		// 보류된 마무리 있음: 먼저 마무리 시도; 충족되지 않으면(goal_met가 아직 의도 실행 중) 다음 웨이크업 대기,
+		// 더 이상 계획을 실행하지 않음——그렇지 않으면 goal_met 이후 다시 새 의도를 배정해 작업이 영원히 멈추지 않습니다.
+		// 예외: 사용자가 방금 목표/프롬프트를 추가 → 비하드 상한의 마무리를 취소하고 계획을 계속한다(max_rounds는 하드 상한).
 		if reason, _ := t.peekSettle(); reason != "" {
 			if suppressAutopilotSettle(t, reason) {
-				// 自主推进：清掉挂起原因后**继续本轮规划**。这里绝不能 return——
-				// 否则原因一直在、每次唤醒都走这个分支，planner 被永久卡死。
+				// 자율 진행: 보류 원인을 제거한 후 **이번 라운드 계획을 계속**한다. 여기서 절대 return해서는 안 된다—
+				// 그렇지 않으면 원인이 계속 남아 매번 깨어날 때 이 분기를 거치며 planner가 영구적으로 막힙니다.
 				t.clearSettle()
 				log.Printf("[autopilot] task %s 종료 판단 기준 %s 무시하고 계획 계속", t.ID, reason)
 				_ = e.m.pg.InsertAutopilotEvent(t.ID, "settle_suppressed", "자율 진행: 무시"+reason+" 마무리 판단 기준")
@@ -1257,41 +1257,41 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		if isTerminalStatus(t.lifecycleSnapshot().Status) {
 			return
 		}
-		// 任务级超时收尾中:丢弃普通唤醒——worker 收尾写回、Resume 的 Notify 都不再
-		// 触发常规规划轮;终局那一轮由协调器(settleTask)直接驱动,不走这里。
+		// 작업 수준 타임아웃 마무리 중: 일반 깨우기를 버림 — worker 마무리 쓰기와 Resume의 Notify는 더 이상
+		// 일반 계획 라운드를 트리거합니다; 최종 라운드는 조정자(settleTask)가 직접 구동하며 여기를 거치지 않습니다.
 		if e.isSettling(t.ID) {
 			return
 		}
-		// 任务级预算（v0.4.101）：80% 注入收敛提醒；100% 直接收尾（不再跑终局 planner）。
+		// 작업 수준 예산(v0.4.101): 80%에서 수렴 알림을 주입하고, 100%에서는 바로 마무리합니다(더 이상 최종 planner를 실행하지 않음).
 		if e.enforceTaskBudget(t) {
 			return
 		}
-		// goalless（人工直投）分支：任务已无 open 目标时 planner 不跑——跑了会重判
-		// met→cancelExec 杀掉用户经主 agent 直投的意图。是否结束改由 frontier 决定：
-		// 还有 open/running 意图 → 保持 running、静默等待；意图已全部跑干 → 落 done。
-		// 整段纯 Go、不触发任何 LLM 调用，也不打规划轮 marker。
+		// goalless(수동 직접 투입) 분기: 작업에 더 이상 open 목표가 없으면 planner는 실행되지 않는다——실행되면 다시 판정한다
+		// met→cancelExec는 사용자가 메인 agent를 통해 직접 제출한 의도를 종료합니다. 종료 여부는 이제 frontier가 결정합니다:
+		// 또한 open/running 의도 → running 유지, 조용히 대기; 의도가 모두 소진됨 → done 처리.
+		// 전체가 순수 Go이며 LLM 호출을 전혀 트리거하지 않고 계획 라운드 marker도 남기지 않습니다.
 		if open, err := t.Store.HasOpenGoal(); err == nil && !open {
-			// 自主推进：目标虽然全达成，但只要还有可干的事（未测资产/高危未闭环/上一波有
-			// 新增事实），就先续杯加下一层目标、回到 planner——否则会走 goalless 分支直接
-			// 落 done。
+			// 자율 추진: 목표는 모두 달성했지만, 아직 할 일이 있으면(미테스트 자산/고위험 미해결/이전 라운드에
+			// 새 사실), 먼저 다음 계층 목표를 보충해 추가하고 planner로 돌아갑니다——그렇지 않으면 goalless 분기로 가서 바로
+			// done으로 기록.
 			if t.AutopilotEnabled() && e.maybeExtendAutopilot(t) {
 				log.Printf("[autopilot] task %s 목표는 모두 달성했지만 할 일이 남아 있어 자동으로 이어서 수행하고 종료하지 않음", t.ID)
 				return
 			}
-			t.drainTriggers() // 丢弃累积的 done/finding 触发，避免 goalless 长会话里无界增长
+			t.drainTriggers() // 누적된 done/finding 트리거를 버려 goalless 장기 세션에서 무한히 증가하는 것을 방지합니다
 			if active, err := t.Store.HasActiveIntent(); err == nil && !active {
-				// 落 done 前点名缺报告的漏洞（见 warnFindingsWithoutReport）。
+				// done으로 넘기기 전에 보고서가 빠진 취약점을 지목(warnFindingsWithoutReport 참고).
 				e.warnFindingsWithoutReport(t)
-				// 这条路径不走 settleTaskWithReason，此前只有 activity、没有进程日志：
-				// 事后无法区分「任务为什么结束」。补一条，与 [settle] 日志对齐。
+				// 이 경로는 settleTaskWithReason을 거치지 않으며, 이전에는 activity만 있고 프로세스 로그는 없습니다:
+				// 사후에는 '작업이 왜 종료됐는지' 구분할 수 없습니다. 한 항목을 추가해 [settle] 로그와 정렬합니다.
 				log.Printf("[goalless] task %s 목표가 모두 달성되었고 frontier가 모두 소진되어 마무리 후 done으로 기록", t.ID)
-				// frontier 抽干且无在跑意图 → 收尾。用 Guarded 版做 CAS，避免踩到并发的
-				// pause/delete/超时收尾的状态转换。
+				// frontier가 고갈되고 실행 중인 의도가 없으면 → 마무리합니다. Guarded 버전으로 CAS를 수행해 동시성 충돌을 피합니다.
+				// pause/delete/타임아웃 마무리 상태 전환.
 				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done"); err != nil {
 					log.Printf("[goalless] task %s를 done으로 마무리하지 못했습니다: %v", t.ID, err)
 				} else if won {
-					// 落 done 也是终态：后台作业（job_start 起的长扫描）不该在授权窗口
-					// 外继续打目标。goalless 分支不走 settleTaskWithReason，必须单独清理。
+					// done으로 끝나는 것도 종료 상태다: 백그라운드 작업(job_start로 시작한 장시간 스캔)은 권한 부여 창에서
+					// 외부에서 계속 목표를 공격합니다. goalless 분기는 settleTaskWithReason을 거치지 않으므로 반드시 따로 정리해야 합니다.
 					if n := agent.KillJobsForTaskDir(filepath.Join(e.m.dir, "tasks", t.ID)); n > 0 {
 						log.Printf("[goalless] task %s done 처리 시 백그라운드 작업 %d개 정리", t.ID, n)
 					}
@@ -1299,36 +1299,36 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 						Summary: "모든 목표가 달성되어 직접 투입 의도가 실행 완료되었고, 작업이 종료되었습니다"})
 				}
 			}
-			return // goalless 分支永不进入 planner.Plan
+			return // goalless 분기는 절대 planner.Plan에 진입하지 않는다
 		}
 		if !e.beginTaskOperation(t.ID) {
 			return
 		}
 		defer e.decInflight(t.ID)
-		e.stampFirstRun(t) // 首次真正规划 → 盖 first_run_at + 算 deadline(仅带 timeout 的任务)
+		e.stampFirstRun(t) // 최초 실제 계획 → first_run_at 스탬프 + deadline 계산(timeout이 있는 작업만)
 		e.touch(t.ID)
 		emit := func(r db.Activity) { e.emitActivity(t, r) }
-		ectx := e.clockCtx(e.execContextFor(ctx, t.ID), t, false, "") // cancellable by Pause; 带任务 deadline
+		ectx := e.clockCtx(e.execContextFor(ctx, t.ID), t, false, "") // Pause로 취소 가능; 작업 deadline 있음
 		if ectx.Err() != nil || e.IsDeleting(t.ID) {
 			return
 		}
-		// 规划轮自身的墙钟上限（与任务 deadline 无关）。
+		// 계획 라운드 자체의 실제 시간 상한(태스크 deadline과 무관).
 		//
-		// 为什么必须有：planner 的 MaxDuration 来自 clampMaxDuration(deadline, 0)，
-		// 任务没有 deadline 时它就是 0 = **不限时**；而 SDK 的 MaxDuration 只在
-		// **轮边界**检查、且只约束**工具执行**——LLM 调用用的是无 deadline 的
-		// l.ctx。一次上游半开连接（连接建立但永不返回）就会让 Plan() 永不返回，
-		// runRound 永不结束，而 runRound 是**串行**的：后续所有唤醒（边沿 + 心跳）
-		// 都堵在同一个 runRound 里出不来。
+		// 왜 반드시 있어야 하는가: planner의 MaxDuration은 clampMaxDuration(deadline, 0)에서 오며,
+		// 작업에 deadline이 없으면 이것은 0 = **시간 제한 없음**입니다. 반면 SDK의 MaxDuration은 오직
+		// **라운드 경계** 검사이며, **도구 실행**만 제약합니다——LLM 호출은 deadline 없는
+		// l.ctx. 업스트림 반개방 연결(연결은 수립되지만 영원히 응답하지 않음)이 한 번만 생겨도 Plan()이 영원히 반환되지 않습니다,
+		// runRound는 절대 끝나지 않으며, runRound는 **직렬**입니다: 이후 모든 깨우기(에지 + 하트비트)
+		// 모두 같은 runRound 안에 막혀 나오지 못합니다.
 		//
-		// 实测后果（线上 2026-10-20）：14:30 启动后 planner 跑到 14:42/15:45 就
-		// 不再出规划轮，worker 自己把剩余意图跑完（最后一个 exhausted 在 16:53），
-		// 此后 6 小时零规划轮、零新意图——「运行中 Worker」恒为 0，任务看着还在
-		// running 却什么都不干。重启服务即恢复。
+		// 실측 결과(운영 2026-10-20): 14:30 시작 후 planner가 14:42/15:45까지 실행되면
+		// 더 이상 계획 라운드를 내지 않고, worker가 남은 인텐트를 스스로 다 돌린다(마지막 exhausted는 16:53),
+		// 이후 6시간 동안 계획 라운드 0회, 새 의도 0개 — 「실행 중 Worker」는 계속 0이고, 작업은 여전히 있는 것처럼 보입니다
+		// running인데 아무것도 하지 않는다. 서비스를 재시작하면 복구된다.
 		//
-		// 15 分钟的由来：实测一轮规划（1M 上下文 + 几十次工具调用）3–5 分钟；
-		// 15 分钟给它三倍冗余，同时保证「上游卡死」最多浪费 15 分钟就能自愈，
-		// 不会像之前那样无限期哑火。
+		// 15분의 유래: 실측 기준 한 차례 계획(1M 컨텍스트 + 수십 회 도구 호출)에 3–5분;
+		// 15분을 세 배의 중복성으로 주며, 동시에 '업스트림 교착'이 최대 15분만 낭비한 뒤 자가 복구되도록 보장합니다,
+		// 이전처럼 무기한 먹통이 되지는 않는다.
 		roundCtx, roundCancel := context.WithTimeout(ectx, plannerRoundLimit())
 		defer roundCancel()
 		log.Printf("[planner] task %s 계획 중…(%s 트리거)", t.ID, src)
@@ -1363,8 +1363,8 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		})
 		e.EndLLMCall(t.ID)
 		e.handlePlannerRoundOutcome(t, int64(round), triggers, res, roundCtx, ectx)
-		// 覆盖矩阵 / 纵深缺口提醒（v0.4.63）：提示词约束不住弱模型时，
-		// 引擎侧确定性补一层。不要求本轮 res.err==nil——超时/模型故障时同样要提醒。
+		// 커버리지 매트릭스 / 심층 격차 알림(v0.4.63): 프롬프트로 약한 모델을 제어할 수 없을 때,
+		// 엔진 측에서 결정적으로 한 겹 보강합니다. 이번 라운드에 res.err==nil을 요구하지 않음——타임아웃/모델 장애 시에도 마찬가지로 알려야 합니다.
 		if ectx.Err() == nil && !e.isSettling(t.ID) {
 			e.nudgeCoverageGaps(t)
 			e.nudgeDepthGaps(t)
@@ -1377,44 +1377,44 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		case <-ctx.Done():
 			return
 		case <-t.notify:
-			runRound("edge") // worker 结束 / finding / kill / resume / seed 首轮
+			runRound("edge") // worker 종료 / finding / kill / resume / seed 첫 라운드
 			e.maybePendingSettle(ctx, t)
 		case <-heartbeat.C:
-			// 周期兜底:死锁兜底 + 唤醒去监督飞行中的 worker(steer/kill) + 周期复查。
-			// 积压满时跳过纯心跳规划轮：再规划也只会被 add_intent 拒绝、白烧 token。
-			// 边沿触发（worker 结束/finding）不受影响。
+			// 주기적 폴백: 교착 상태 폴백 + 비행 중인 worker를 깨워 감독(steer/kill) + 주기적 재검사.
+			// 백로그가 가득 차면 순수 하트비트 계획 라운드를 건너뜁니다: 다시 계획해도 add_intent에서 거부될 뿐이고 token만 낭비됩니다.
+			// 엣지 트리거(worker 종료/finding)는 영향을 받지 않습니다.
 			if !e.intentBacklogFull(t) {
 				runRound("heartbeat")
 			}
 			e.maybePendingSettle(ctx, t)
 		}
-		// 每次唤醒(边沿或心跳)后重臂心跳:任意规划触发都重算这段静置计时。
+		// 매번 깨어날 때(에지 또는 하트비트) 후 하트비트 재무장: 모든 계획 트리거가 이 정지 타이머를 재계산한다.
 		resetPlannerTimer(heartbeat, interval)
 	}
 }
 
-// handlePlannerRoundOutcome 处理一轮规划的结果：记录判定 → 登记收尾判据 →
-// 取消在跑 worker。
+// handlePlannerRoundOutcome는 한 라운드 계획의 결과를 처리한다: 판정 기록 → 종료 기준 등록 →
+// 실행 중인 worker를 취소한다.
 //
-// 这里的**顺序**是行为的一部分：cancelExec 取消的正是本轮 ectx（execContextFor
-// 缓存的 per-task ctx），若先取消再检查 ectx.Err()，goal_met 分支的收尾判据对
-// 本轮恒不可达——登记永远不成立，任务只能等心跳/超时才结束。提取成方法是为了
-// 让这个顺序能被单测钉住（engine_settle_test.go）。
+// 여기서 **순서**는 동작의 일부입니다: cancelExec가 취소하는 것은 바로 이번 라운드의 ectx입니다(execContextFor
+// 캐시된 per-task ctx), 먼저 취소한 뒤 ectx.Err()를 검사하면 goal_met 분기의 마무리 판단 기준에 부합합니다
+// 이번 라운드는 항상 도달 불가—등록이 영원히 성립하지 않아 작업은 하트비트/타임아웃을 기다려야만 끝납니다. 메서드로 추출한 이유는
+// 이 순서를 단위 테스트로 고정할 수 있게 합니다(engine_settle_test.go).
 func (e *Engine) handlePlannerRoundOutcome(t *Task, round int64, triggers []agent.TriggerEvent, res plannerRoundOutcome, roundCtx, ectx context.Context) {
 	switch {
 	case res.err != nil && roundCtx.Err() != nil && ectx.Err() == nil:
-		// 规划轮超时（本轮自身的墙钟上限到了，不是任务 deadline）。
+		// 계획 라운드 시간 초과(이번 라운드 자체의 벽시계 상한 도달, 작업 deadline 아님).
 		//
-		// 这一支必须能走到：超时时本轮作废，runRound 正常结束，
-		// planner 恢复响应——下次唤醒再规划一轮。**不能**让它走进下面的
-		// "规划出错"分支后被静默吞掉，否则会退回「永久哑火」的旧症状。
+		// 이 분기는 반드시 도달해야 합니다: 타임아웃 시 이번 라운드는 무효화되고, runRound는 정상 종료됩니다,
+		// planner가 응답을 복구합니다 — 다음 웨이크업에서 한 라운드 더 계획합니다. 아래로 들어가게 **해서는 안 됩니다**
+		// '계획 오류' 분기 후 조용히 삼켜지며, 그렇지 않으면 '영구 불발'의 예전 증상으로 돌아갑니다.
 		log.Printf("[planner] task %s 계획 라운드 시간 초과(%s), 이번 라운드 무효, 다음 웨이크업 시 재시도 대기", t.ID, plannerRoundLimit())
 	case res.err != nil && ectx.Err() == nil:
 		log.Printf("[planner] task %s 계획 오류: %v", t.ID, res.err)
 	case res.met:
-		// 自主推进续杯：目标全部达成时先问一句「还有没有活可干」。有未测资产/
-		// 高危漏洞且波次没用完 → 自动追加下一层目标，本轮不取消 worker、不
-		// settle，当作「未完成」继续规划。
+		// 자율 진행 리필: 목표가 모두 달성되면 먼저 「할 일이 더 있는지」 물어본다. 테스트되지 않은 자산이 있거나/
+		// 고위험 취약점이고 웨이브가 아직 남아 있음 → 다음 계층 대상 자동 추가, 이번 라운드에서는 worker를 취소하지 않고,
+		// settle, '미완료'로 간주하고 계획을 계속합니다.
 		if e.maybeExtendAutopilot(t) {
 			res.met = false
 			break
@@ -1423,8 +1423,8 @@ func (e *Engine) handlePlannerRoundOutcome(t *Task, round int64, triggers []agen
 	default:
 		log.Printf("[planner] task %s 계획 완료", t.ID)
 	}
-	// 自动收尾判定（v0.5.0）：只登记原因，真正 settle 由 plannerLoop 在本轮
-	// inflight 释放后执行（避免 drain 等自己）。
+	// 자동 마무리 판정(v0.5.0): 이유만 기록하고, 실제 settle은 plannerLoop가 이번 라운드에서
+	// inflight 해제 후 실행합니다(drain이 자신을 기다리는 것을 방지).
 	if res.err == nil && ectx.Err() == nil && !e.isSettling(t.ID) {
 		if res.met {
 			t.requestSettle("goal_met", "planner가 목표 달성을 판정함")
@@ -1432,13 +1432,13 @@ func (e *Engine) handlePlannerRoundOutcome(t *Task, round int64, triggers []agen
 			e.recordAndEvaluateAutoFinish(t, round, triggers)
 		}
 	}
-	// 任务已判完成 → 立刻取消在跑的 worker：它们手头的意图跑出来也没意义了。
-	// 下一轮 worker 循环撞终态门就不再领新意图;被取消的这批走下方"任务已完成"分支
-	// 归为 stopped(而非 blocked)。
+	// 작업이 완료로 판정됨 → 실행 중인 worker를 즉시 취소: 이들이 보유한 의도를 실행해도 의미가 없음.
+	// 다음 라운드 worker 루프가 종료 상태 게이트에 걸리면 더 이상 새 의도를 받지 않습니다; 취소된 이 배치는 아래 "작업 완료" 분기로 갑니다
+	// stopped로 분류됨(blocked가 아님).
 	//
-	// 必须排在 requestSettle 之后（见函数注释）。res.err==nil 沿用原 switch 的
-	// 可达性条件：半成功的轮（prove_goal 已置位 GoalMet、随后 LLM/传输出错）
-	// 不能拿来杀 worker。
+	// 반드시 requestSettle 뒤에 와야 합니다(함수 주석 참고). res.err==nil이면 원래 switch의
+	// 도달성 조건: 절반 성공한 라운드(prove_goal이 GoalMet를 설정한 후 LLM/전송 오류 발생)
+	// worker를 죽이는 데 쓸 수 없다.
 	if res.met && res.err == nil {
 		e.cancelExec(t.ID, agent.AbortGoalMet)
 	}
@@ -1471,13 +1471,13 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 			if sleepCtx(ctx, 1000*time.Millisecond) {
 				return
 			}
-			continue // 任务超时收尾中:不再领新意图(在跑的自行收尾,协调器等其 drain)
+			continue // 작업 시간 초과 마무리 중: 더 이상 새 의도를 받지 않음(실행 중인 것은 스스로 마무리하고, 코디네이터는 drain을 기다림)
 		}
 		if isTerminalStatus(e.m.TaskStatus(t.ID)) {
 			if sleepCtx(ctx, 1000*time.Millisecond) {
 				return
 			}
-			continue // 任务已终态(done/failed/timeout):停止领取遗留意图,别在完成后空跑 frontier
+			continue // 작업이 이미 종료 상태(done/failed/timeout)입니다: 남은 의도 수령을 중지하고, 완료 후 frontier를 헛돌리지 마세요
 		}
 		if !e.beginTaskOperation(t.ID) {
 			return
@@ -1512,10 +1512,10 @@ func (e *Engine) runWorkerStep(ctx context.Context, t *Task, name string, worker
 // cannot observe quiescence between the LLM return and the final DB writes.
 func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *agent.Worker, intent *db.Node, requestID, message string) bool {
 	hasChatMessage := message != ""
-	e.stampFirstRun(t) // 首次真正执行 → 盖 first_run_at + 算 deadline(仅带 timeout 的任务)
+	e.stampFirstRun(t) // 최초 실제 실행 → first_run_at 기록 + deadline 계산(timeout이 있는 작업만)
 	e.touch(t.ID)
 	emit := func(r db.Activity) { e.emitActivity(t, r) }
-	ectx := e.clockCtx(e.execContextFor(ctx, t.ID), t, false, "") // cancellable by Pause; 带任务 deadline
+	ectx := e.clockCtx(e.execContextFor(ctx, t.ID), t, false, "") // Pause로 취소 가능; 작업 deadline 있음
 	if ectx.Err() != nil || e.IsDeleting(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
 			log.Printf("[worker %s] task %s 의도 #%d를 클레임한 뒤 롤백 실패: %v", name, t.ID, intent.ID, err)
@@ -1535,12 +1535,12 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	}
 	label := fmt.Sprintf("%s · #%d", name, iid)
 	workCtx = intercept.WithTaskContext(workCtx, t.ID, label, taskEmit)
-	workCtx = intercept.WithAutopilot(workCtx, t.AutopilotEnabled) // 自主推进提示词尾巴（worker）
-	// 意图级软预算（v0.4.28）：usage 活动的累计 token 到顶 → steer 注入收尾提醒（软的，
-	// 不杀进程，一次为准）；重复调用检测器挂进 steerHooks。两者都可经 settings 关闭/调整。
-	runStart := time.Now()                  // 意图墙钟起点（跨 model_error 重试累计，结算时落 payload）
-	budgetCfg := intentBudgetFromPG(e.m.pg) // 每意图读一次（v0.4.28 口径，settings 即时生效）
-	budgetHard := &atomic.Bool{}            // hard 模式置位（v0.4.92）：watcher 与 steerHooks 共享
+	workCtx = intercept.WithAutopilot(workCtx, t.AutopilotEnabled) // 자율 추진 프롬프트 끝부분(worker)
+	// 의도 수준 소프트 예산(v0.4.28): usage 활동의 누적 token이 상한에 도달하면 → steer로 마무리 알림을 주입합니다(소프트 방식,
+	// 프로세스를 종료하지 않고 1회를 기준으로 함); 반복 호출 감지기는 steerHooks에 연결됩니다. 둘 다 settings를 통해 끄거나 조정할 수 있습니다.
+	runStart := time.Now()                  // 의도 월클록 시작점(model_error 재시도 누적, 정산 시 payload에 기록)
+	budgetCfg := intentBudgetFromPG(e.m.pg) // 의도마다 한 번 읽음(v0.4.28 기준, settings 즉시 적용)
+	budgetHard := &atomic.Bool{}            // hard 모드 설정됨(v0.4.92): watcher와 steerHooks가 공유
 	if bw := intentBudgetWatcher(budgetCfg, func(msg string) error {
 		return e.SteerWork(iid, msg)
 	}, label, runStart, func() { budgetHard.Store(true) }); bw != nil {
@@ -1550,9 +1550,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 			inner(a)
 		}
 	}
-	// 证据回验台账 + 注入告警（v0.4.29，P0b #2/#4）：tool_result 的 Detail 就是模型
-	// 实际看到的回显文本（已过 SDK 落盘截断）——台账收集它供 report_finding 逐字核对；
-	// 命中高精度注入特征时经 steer 通道在下一次工具调用前提醒「当数据不当指令」。
+	// 증거 재검증 원장 + 주입 경고(v0.4.29, P0b #2/#4): tool_result의 Detail이 바로 모델
+	// 실제로 보이는 에코 텍스트(SDK가 디스크에 기록하며 잘림 적용)——원장이 이를 수집해 report_finding에서 글자 단위로 대조합니다;
+	// 고정밀 주입 특징에 걸리면 steer 채널을 통해 다음 도구 호출 전에 「데이터를 명령으로 취급하지 말 것」을 알립니다.
 	ledger := agent.NewToolOutputLedger()
 	workCtx = agent.WithToolOutputs(workCtx, ledger, evidenceVerifyModeFromPG(e.m.pg))
 	if injectionGuardFromPG(e.m.pg) {
@@ -1580,8 +1580,8 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 			inner(a)
 		}
 	}
-	// nudges 有意建在 model_error 重跑循环之外:空转续跑的上限是「这条意图」的总量，
-	// 重跑一轮不该把额度清零重来。
+	// nudges는 의도적으로 model_error 재실행 루프 밖에 둡니다: 공회전 연속 실행의 상한은 '이 의도'의 총량입니다,
+	// 한 라운드를 다시 실행할 때 할당량을 0으로 초기화하고 처음부터 다시 하면 안 됩니다.
 	hooks := steerHooks{
 		inner:   t.Guard.Hooks(),
 		drain:   func() (string, bool) { return e.drainSteer(iid) },
@@ -1598,8 +1598,8 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	var reason harness.TerminalReason
 	var wrote agent.WriteCounts
 	var err error
-	// 每次 Execute 都是一个新 ToolSet，返回值只反映那一次；跨重试必须累加，
-	// 否则首轮写回 4 条 fact、重试轮 0 条时最终记成「零写回」，日志/复盘全错。
+	// 매 Execute는 새로운 ToolSet이고, 반환값은 해당 실행만 반영합니다; 재시도를 가로질러 누적해야 합니다,
+	// 그렇지 않으면 첫 회차에 fact 4개를 쓰고 재시도 회차에 0개일 때 최종적으로 '제로 쓰기'로 기록되어 로그/회고가 모두 틀어집니다.
 	accWrote := func(w agent.WriteCounts) { wrote = addWriteCounts(wrote, w) }
 	var w agent.WriteCounts
 	if hasChatMessage {
@@ -1609,9 +1609,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	}
 	accWrote(w)
 	e.EndLLMCall(t.ID)
-	// model_error 收场 → 额外重跑几次（退避后再试）。仅在意图仍属本 work、任务
-	// 未暂停/未终止/未取消【且未进入收尾】时重试；否则让位给对应分支处理(收尾期不
-	// 再重试,避免退避挤占其他 worker 的优雅收尾窗口)。
+	// model_error로 종료 → 추가로 몇 번 재실행(백오프 후 재시도). 오직 의도가 여전히 이 work에 속하고, 작업이
+	// 일시정지/종료/취소되지 않았고【마무리 단계에 들어가지 않았을】 때 재시도합니다; 그렇지 않으면 해당 분기 처리에 맡깁니다(마무리 기간에는
+	// 다시 재시도하여 백오프가 다른 worker의 정상 종료 창을 잠식하지 않도록 한다).
 	maxRetries, retryBackoff := e.modelErrorRetryPolicy()
 	for attempt := 1; attempt <= maxRetries &&
 		(retryableWorkerModelError(reason, err) || isTransientContextCanceled(err)) &&
@@ -1619,7 +1619,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		log.Printf("[worker %s] task %s 인텐트 #%d 일시적 장애로 종료(%v), %v 후 재시도 (%d/%d)",
 			name, t.ID, intent.ID, preview(fmt.Sprint(err), 80), retryBackoff, attempt, maxRetries)
 		if sleepCtx(workCtx, retryBackoff) {
-			break // 退避期间被取消（终止/暂停）→ 交给下方分支处理
+			break // 백오프 중 취소됨(종료/일시정지) → 아래 분기에서 처리
 		}
 		e.BeginLLMCall(t.ID)
 		var rw agent.WriteCounts
@@ -1637,7 +1637,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// unregister would always be true (unregister cancels it) → every completed
 	// work would be wrongly marked stopped.
 	workCause := context.Cause(workCtx)
-	// idle-stop 是自己收场，不是 planner 终止——排除后走下方 exhausted 分流。
+	// idle-stop은 자체 종료이며 planner 종료가 아님—제외 후 아래 exhausted 분기로 이동.
 	killed := workCtx.Err() != nil && ectx.Err() == nil && !errors.Is(workCause, agent.AbortIdleStop)
 	action, completeWork := e.detachWork(intent.ID)
 	// A caller may stop waiting and release its in-memory reservation before the
@@ -1685,8 +1685,8 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 		return true
 	}
-	// 任务超时收尾的硬兜底 cancel(非 pause、非 kill)取消了本 run → 归为 exhausted(已收尾),
-	// 不要误标 blocked。此时 worker 通常已在 settlement 阶段把结果写回。
+	// 작업 타임아웃 마무리의 하드 폴백 cancel(pause 아님, kill 아님)이 이번 run을 취소 → exhausted(마무리됨)로 분류,
+	// blocked로 잘못 표시하지 마세요. 이때 worker는 보통 settlement 단계에서 이미 결과를 기록했습니다.
 	if ectx.Err() != nil && e.isSettling(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "exhausted"); err != nil {
 			log.Printf("[worker %s] task %s 의도 #%d 타임아웃 종료 상태 DB 저장 실패: %v", name, t.ID, intent.ID, err)
@@ -1697,29 +1697,29 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		e.touch(t.ID)
 		return true
 	}
-	// goal_met：planner 判定目标达成后取消在跑 worker。任务 status 可能还没切到终态
-	// (settling 也未置位)，若不单独识别会落到下面的「服务停止」分支被退回 open，
-	// worker 立刻重领、整段重跑，而挂起的 goal_met 收尾永远等不到 HasActiveIntent=false。
+	// goal_met: planner가 목표 달성으로 판정한 후 실행 중인 worker를 취소합니다. 작업 status는 아직 최종 상태로 전환되지 않았을 수 있습니다
+	// (settling도 설정되지 않음), 별도로 식별하지 않으면 아래의 '서비스 중지' 분기로 빠져 open으로 되돌려집니다,
+	// worker가 즉시 다시 가져가 전체 구간을 다시 실행하지만, 대기 중인 goal_met 마무리는 HasActiveIntent=false를 영원히 기다린다.
 	if canceledByGoalMet(ectx) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
 			log.Printf("[worker %s] task %s 의도 #%d goal_met 중지 저장 실패(백그라운드 재시도 예약): %v", name, t.ID, intent.ID, err)
-			// 写回失败的意图会一直停在 running → HasActiveIntent 恒真 → 挂起的
-			// goal_met 收尾永远等不到「frontier 抽干」。复用终态补写，并在补写
-			// 成功后唤醒 planner（收尾判据的消费点）。
+			// 쓰기 반영 실패한 의도는 계속 running에 머물러 → HasActiveIntent가 항상 참 → 대기 중인
+			// goal_met 마무리는 'frontier 고갈'을 영원히 기다릴 수 없습니다. 종료 상태를 재사용해 보충 기록하고, 보충 기록에서
+			// 성공 후 planner를 깨운다(마무리 판단 기준의 소비 지점).
 			e.retryIntentTerminalAsync(t.Store, intent.ID, "stopped", db.IntentStopTaskDone, t.Notify)
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskDone)
 		}
 		log.Printf("[worker %s] task %s 의도 #%d: 목표 달성으로 취소됨(stopped)", name, t.ID, intent.ID)
 		e.touch(t.ID)
-		// 边沿唤醒：planner 判定 goal_met 时若还有 worker 在跑，挂起的收尾会被
-		// HasActiveIntent 挡住；最后一个 worker 写回后必须有人叫醒 planner 去消费
-		// 那个判据，否则只能等一个心跳周期（默认 600s）。
+		// 엣지 웨이크업: planner가 goal_met을 판정할 때 아직 worker가 실행 중이면, 보류된 마무리 작업은
+		// HasActiveIntent가 막습니다; 마지막 worker가 기록을 반환한 후 누군가 planner를 깨워 소비하게 해야 합니다
+		// 그 판단 기준이 있어야 하며, 그렇지 않으면 하트비트 주기(기본 600s)를 기다려야 합니다.
 		t.Notify()
 		return true
 	}
-	// 任务已判完成(done via 常规路径)→ 上面 cancelExec 取消了本 run。意图结果已无意义,
-	// 标 stopped(不是 blocked),别污染已完成任务的意图状态。
+	// 작업이 완료됨으로 판정됨(done via 일반 경로) → 위의 cancelExec가 이번 run을 취소했습니다. 의도 결과는 이제 의미 없음,
+	// stopped로 표시하세요(blocked가 아님), 완료된 작업의 의도 상태를 오염시키지 마세요.
 	if ectx.Err() != nil && isTerminalStatus(e.m.TaskStatus(t.ID)) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
 			log.Printf("[worker %s] task %s 의도 #%d 최종 상태 저장 실패: %v", name, t.ID, intent.ID, err)
@@ -1730,9 +1730,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		e.touch(t.ID)
 		return true
 	}
-	// 服务停止 / 任务范围取消（非 pause、非收尾、非终态、非 kill）：本 run 是被
-	// 进程级 ctx 取消的，不是 worker 的错。把意图放回 open，服务恢复后重新领取——
-	// 否则每次部署重启都会烧掉若干意图（实测 5 个任务累计 29 条 blocked=context canceled）。
+	// 서비스 중지 / 작업 범위 취소(pause 아님, 마무리 아님, 최종 상태 아님, kill 아님): 이 run은 ...됨
+	// 프로세스 수준 ctx 취소이며, worker의 잘못이 아닙니다. 의도를 open에 다시 넣고, 서비스가 복구되면 다시 가져오세요—
+	// 그러지 않으면 배포 재시작 때마다 인텐트 몇 개가 소모된다(실측 5개 작업에서 blocked=context canceled 누적 29건).
 	if ectx.Err() != nil && !e.isSettling(t.ID) && !isTerminalStatus(e.m.TaskStatus(t.ID)) && !killed {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
 			log.Printf("[worker %s] task %s 의도 #%d 서비스 중지 롤백 실패: %v", name, t.ID, intent.ID, err)
@@ -1758,22 +1758,22 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if err != nil {
 		log.Printf("[worker %s] intent %d: %v", name, intent.ID, err)
 	}
-	// terminal分流：撞步数上限 ≠ 完成。max_turns→exhausted（规划者据此知道这个方向
-	// 试过但没真正做完、需换角度，而非当成已覆盖永久跳过）；出错→blocked；正常→done。
+	// terminal 분기: 단계 수 상한 도달 ≠ 완료. max_turns→exhausted(플래너는 이로써 이 방향이
+	// 시도했지만 실제로 끝내지 못해 관점을 바꿔야 하며, 이미 커버됨으로 영구 건너뛰지 않음); 오류→blocked; 정상→done.
 	//
-	// 每条路径都落一个原因码到 blocked_reason：之前 exhausted/blocked/stopped 的
-	// 原因**完全没落库**，界面上只看到一个空状态——用户看到「一堆子任务异常中断」
-	// 却不知道为什么是中断的。规划者也能据此判断该不该重试。
+	// 각 경로는 blocked_reason에 사유 코드를 남깁니다: 이전 exhausted/blocked/stopped 상태의
+	// 원인**이 전혀 DB에 저장되지 않았고**, UI에서는 빈 상태만 보입니다——사용자는 「다수 하위 작업이 비정상 중단됨」을 봅니다
+	// 왜 중단되었는지는 모릅니다. 기획자도 이를 근거로 재시도 여부를 판단할 수 있습니다.
 	state := "done"
 	stopReason := ""
 	switch {
 	case errors.Is(workCause, agent.AbortIdleStop) || errors.Is(err, agent.AbortIdleStop):
-		// 无增量自动收场（issue #2）：方向探到边界，不是失败也不是完成。
+		// 증분 없음 자동 마무리(issue #2): 방향이 경계까지 탐색된 상태로, 실패도 완료도 아닙니다.
 		state = "exhausted"
 		stopReason = db.IntentStopIdleStop
 		log.Printf("[worker %s] intent %d 증분 없이 자동 종료(exhausted/idle_stop), 이번에 %s에 기록", name, intent.ID, wrote)
 	case reason == harness.ReasonStopHookPrevented:
-		// Stop hook 路径的收场（模型不再调工具后触发）——同样记 idle_stop。
+		// Stop hook 경로의 마무리(모델이 더 이상 도구를 호출하지 않은 후 트리거됨)——마찬가지로 idle_stop 기록.
 		state = "exhausted"
 		stopReason = db.IntentStopIdleStop
 		log.Printf("[worker %s] intent %d 증분 없이 자동 종료(exhausted/idle_stop, Stop hook), 이번에 %s 기록", name, intent.ID, wrote)
@@ -1806,21 +1806,21 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 	}
 	log.Printf("[worker %s] task %s 의도 #%d 종료: %s (%s에 기록)", name, t.ID, intent.ID, state, wrote)
-	// v0.4.100：终态经验确定性落库（不调 LLM）。planner/worker 下一轮直接可见，
-	// 避免重复同一种失败打法；写失败只记日志，不影响终态。
+	// v0.4.100: 최종 상태 경험을 결정적으로 DB에 저장(LLM 호출 없음). planner/worker는 다음 라운드에서 바로 볼 수 있습니다,
+	// 동일한 실패 방식의 반복을 피하고, 쓰기 실패는 로그만 기록하며 최종 상태에는 영향을 주지 않는다.
 	e.recordIntentReflection(t, intent, state, stopReason, wrote)
-	// 意图墙钟遥测（v0.4.27）：wall_ms 落 intent payload，planner 的 compactIntents
-	// 会带上它——「这条方向烧了多久」在图上可审计，不再只活在 activity 里。
+	// 의도 월클록 텔레메트리(v0.4.27): wall_ms가 intent payload에 기록되고, planner의 compactIntents
+	// 그것을 함께 가져갑니다 — '이 방향을 얼마나 오래 태웠는지'를 그래프에서 감사할 수 있어, 더 이상 activity에만 머물지 않습니다.
 	if err := t.Store.MergeIntentPayload(intent.ID, map[string]any{
 		"wall_ms":  time.Since(runStart).Milliseconds(),
 		"terminal": state,
 	}); err != nil {
 		log.Printf("[worker %s] task %s 의도 #%d 월클록 텔레메트리 DB 저장 실패: %v", name, t.ID, intent.ID, err)
 	}
-	// B2:exhausted 且零写回 = 「烧了一整轮、没留下任何事实/资产/漏报」。这不是普通
-	// 收场——把该方向的最近几步摘要随 review 触发发给 planner,让他复盘落 fact
-	// (血缘 derived_from 指向该意图),而不是让这段尝试就此蒸发。放在终态落库之后:
-	// ActivityTraceTailTerminalIntent 只对终态意图可见。
+	// B2:exhausted이며 쓰기백 0회 = 「한 라운드를 전부 태우고 어떤 사실/자산/누락 보고도 남기지 않음」. 이것은 보통의 경우가 아닙니다
+	// 마무리——해당 방향의 최근 몇 단계 요약을 review 트리거와 함께 planner에게 보내, 복기하여 fact로 남기게 합니다.
+	// (계보 derived_from이 해당 의도를 가리킴), 이 시도를 그대로 사라지게 하지 않기 위함. 최종 상태를 저장한 뒤:
+	// ActivityTraceTailTerminalIntent는 종료 상태 의도에만 보입니다.
 	if state == "exhausted" && wrote.Total() == 0 {
 		var tail string
 		if acts, aErr := t.Store.ActivityTraceTailTerminalIntent(intent.ID, 3); aErr == nil && len(acts) > 0 {
@@ -1833,7 +1833,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 				if s == "" {
 					s = strings.TrimSpace(a.Kind)
 				}
-				// 单步摘要截到 ~200 字节,3 步也不至于把触发块撑爆。
+				// 단일 단계 요약을 ~200바이트로 자르면 3단계라도 트리거 블록을 터뜨리지 않음.
 				if len(s) > 200 {
 					s = s[:200]
 				}
@@ -1929,7 +1929,7 @@ func sleepCtx(ctx context.Context, d time.Duration) (done bool) {
 
 func (e *Engine) claimNext(t *Task, name string) *db.Node {
 	fr, _ := t.Store.Frontier(20)
-	// 串行前置闸门（默认关）：带 requires_intents 的意图须等全部前置进入终态。
+	// 직렬 사전 게이트(기본 꺼짐): requires_intents가 있는 의도는 모든 사전 의도가 최종 상태에 들어갈 때까지 기다려야 함.
 	gate := intentRequiresGateFromPG(e.m.pg)
 	for _, in := range fr {
 		if gate && e.intentRequiresPending(t, in) {
@@ -1942,7 +1942,7 @@ func (e *Engine) claimNext(t *Task, name string) *db.Node {
 	return nil
 }
 
-// intentRequiresPending 判断意图的 requires_intents 里是否还有未进入终态的前置。
+// intentRequiresPending은 의도의 requires_intents에 아직 종료 상태에 이르지 않은 선행 항목이 있는지 판단한다.
 func (e *Engine) intentRequiresPending(t *Task, in *db.Node) bool {
 	var p struct {
 		Requires []int64 `json:"requires_intents"`
@@ -1955,12 +1955,12 @@ func (e *Engine) intentRequiresPending(t *Task, in *db.Node) bool {
 	}
 	states, err := t.Store.NodeStates(p.Requires)
 	if err != nil {
-		return false // 查询失败不阻塞领取（闸门是可选优化）
+		return false // 조회 실패가 수령을 막지 않음(게이트는 선택적 최적화)
 	}
 	for _, id := range p.Requires {
 		st, ok := states[id]
 		if !ok {
-			return true // 前置不存在（被删）→ 视为未终结，避免在断链上跑
+			return true // 선행 항목이 존재하지 않음(삭제됨) → 미종료로 간주해 끊어진 체인에서 실행하지 않도록 한다.
 		}
 		if st != "done" && st != "failed" && st != "deleted" && st != "met" {
 			return true

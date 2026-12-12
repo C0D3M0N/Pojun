@@ -11,7 +11,7 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// spyHook 记录转发给 inner 的调用，用来验证日志层是【旁路】而不是拦截层。
+// spyHook은 inner로 전달된 호출을 기록하며, 로그 계층이 【우회】이고 【인터셉트 계층】이 아님을 검증하는 데 사용됩니다.
 type spyHook struct {
 	preCalls  int
 	postCalls int
@@ -34,7 +34,7 @@ func (s *spyHook) Stop(_ context.Context, _ []llm.Message) (bool, []string, stri
 	return false, nil, ""
 }
 
-// 日志层不得吞掉 inner 的拦截决定：worker 的 steer/拦截全靠 inner 生效。
+// 로그 계층은 inner의 차단 결정을 삼켜서는 안 됩니다: worker의 steer/차단은 전적으로 inner를 통해 적용됩니다.
 func TestToolLogForwardsBlockDecision(t *testing.T) {
 	spy := &spyHook{block: true, msg: "被拦截"}
 	h := wrapToolLog(spy, KindWorker, "worker-1 · #1")
@@ -52,7 +52,7 @@ func TestToolLogForwardsBlockDecision(t *testing.T) {
 	}
 }
 
-// 日志层必须把三个事件都转发，且顺序为 pre→post→stop。
+// 로그 계층은 세 이벤트를 모두 전달해야 하며, 순서는 pre→post→stop이다.
 func TestToolLogForwardsAllEvents(t *testing.T) {
 	spy := &spyHook{}
 	h := wrapToolLog(spy, KindPlanner, "")
@@ -67,8 +67,8 @@ func TestToolLogForwardsAllEvents(t *testing.T) {
 	}
 }
 
-// 被平台拦截的调用，pre 行必须标 BLOCKED——日志层是【先转发 inner 再记日志】，
-// 所以它知道 inner 的拦截决定。这是「blocked」唯一可靠的判据。
+// 플랫폼에서 차단된 호출은 pre 줄에 반드시 BLOCKED로 표시해야 합니다—로그 계층은 【먼저 inner로 전달한 뒤 로그를 기록】합니다,
+// 따라서 그것은 inner의 차단 결정을 안다. 이것이 「blocked」의 유일하게 신뢰할 수 있는 판단 기준이다.
 func TestToolLogMarksBlockedPreLine(t *testing.T) {
 	spy := &spyHook{block: true, msg: "被拦截"}
 	h := wrapToolLog(spy, KindWorker, "")
@@ -92,7 +92,7 @@ func TestToolLogMarksBlockedPreLine(t *testing.T) {
 	}
 }
 
-// 未被拦截的调用不能标 BLOCKED——否则 blocked 的计数会虚高。
+// 차단되지 않은 호출은 BLOCKED로 표시할 수 없습니다 — 그렇지 않으면 blocked 카운트가 실제보다 높아집니다.
 func TestToolLogDoesNotMarkBlockedWhenAllowed(t *testing.T) {
 	h := wrapToolLog(&spyHook{}, KindWorker, "")
 	ctx := WithRunInfo(context.Background(), RunInfo{TaskID: 3, Kind: KindWorker})
@@ -108,7 +108,7 @@ func TestToolLogDoesNotMarkBlockedWhenAllowed(t *testing.T) {
 	}
 }
 
-// 无 inner 时本层就是全部：必须放行而不是误拦。
+// inner가 없으면 이 계층이 전부이므로, 잘못 차단하지 말고 반드시 허용해야 합니다.
 func TestToolLogWithoutInnerAllowsAll(t *testing.T) {
 	h := toolLogSink(KindMain)
 	ctx := WithRunInfo(context.Background(), RunInfo{TaskID: 1, Kind: KindMain})
@@ -118,7 +118,7 @@ func TestToolLogWithoutInnerAllowsAll(t *testing.T) {
 	}
 }
 
-// Bash 命令摘要只取第一行并限长——多行脚本不能把 journal 撑爆。
+// Bash 명령 요약은 첫 줄만 취하고 길이를 제한한다—여러 줄 스크립트가 journal을 너무 크게 만들면 안 된다.
 func TestSummarizeToolInputTrimsCommand(t *testing.T) {
 	in, _ := json.Marshal(map[string]string{
 		"command": "curl -s http://x/ | sh\n第二条命令很长很长很长很长很长",
@@ -132,7 +132,7 @@ func TestSummarizeToolInputTrimsCommand(t *testing.T) {
 	}
 }
 
-// 空输入不能 panic（工具入参缺失是常见情况）。
+// 빈 입력은 panic을 일으켜서는 안 됩니다(도구 입력 인자 누락은 흔한 상황입니다).
 func TestSummarizeToolInputEmpty(t *testing.T) {
 	if got := summarizeToolInput("Bash", nil); got != "" {
 		t.Fatalf("空输入应返回空串: %q", got)
@@ -142,9 +142,9 @@ func TestSummarizeToolInputEmpty(t *testing.T) {
 	}
 }
 
-// 结果分类：平台拦截（精确）与目标侧 WAF（启发式，仅 Bash）必须分开——
-// 混在一起会让 blocked 的计数完全失去意义（实测「生成漏洞报告」的命令
-// 因为输出里含漏洞描述被误判成 blocked）。
+// 결과 분류: 플랫폼 차단(정확)과 대상 측 WAF(휴리스틱, Bash만)는 반드시 분리해야 한다——
+// 섞이면 blocked 카운트가 완전히 무의미해짐(실측 '취약점 보고서 생성' 명령
+// 출력에 취약점 설명이 포함되어 blocked로 오판된 경우).
 func TestClassifyToolResult(t *testing.T) {
 	if got := classifyToolResult("Bash", []byte("boom"), true); got != "error" {
 		t.Fatalf("isErr 应判 error: %q", got)
@@ -158,7 +158,7 @@ func TestClassifyToolResult(t *testing.T) {
 	if got := classifyToolResult("Bash", []byte(platformBlockMarker+" 此操作被禁止。"), false); got != "blocked" {
 		t.Fatalf("平台拦截应判 blocked: %q", got)
 	}
-	// 回归：list_findings 返回的漏洞数据里含 403/denied，不是被拦截也不是 WAF。
+	// 회귀: list_findings가 반환한 취약점 데이터에 403/denied가 포함되며, 차단된 것도 WAF도 아닙니다.
 	data := []byte(`{"findings":[{"title":"CVE-2021-403 越权"},{"desc":"denied by WAF"}]}`)
 	if got := classifyToolResult("list_findings", data, false); got != "ok" {
 		t.Fatalf("数据类工具的输出不应判 blocked/waf: %q", got)
@@ -168,7 +168,7 @@ func TestClassifyToolResult(t *testing.T) {
 	}
 }
 
-// 日志前缀必须带出 agent 角色与归属 id——否则日志无法定位到具体意图。
+// 로그 접두사에는 agent 역할과 소속 id가 반드시 포함되어야 합니다——그렇지 않으면 로그로 구체적인 의도를 찾을 수 없습니다.
 func TestToolLogPrefixCarriesAttribution(t *testing.T) {
 	h := toolLogSink(KindWorker)
 	ctx := WithRunInfo(context.Background(), RunInfo{

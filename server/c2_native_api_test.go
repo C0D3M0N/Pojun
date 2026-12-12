@@ -16,8 +16,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// createC2TestTask 走 DB 直接建任务（C2 服务以 int64 任务 id 为硬边界；
-// HTTP API 的任务 id 是字符串表示，测试里不需要经过那层）。
+// createC2TestTask는 DB를 통해 직접 작업을 생성합니다(C2 서비스는 int64 작업 id를 하드 경계로 사용;
+// HTTP API의 작업 id는 문자열 표현이며, 테스트에서는 그 계층을 거칠 필요가 없습니다).
 func createC2TestTask(t *testing.T, s *Server) int64 {
 	t.Helper()
 	task, err := s.m.pg.CreateTask("C2 API 测试", "goal", nil, 0, 0)
@@ -53,7 +53,7 @@ func c2Itoa(n int) string {
 	return string(b)
 }
 
-// 原生 C2 管理面：建监听器 → 生成载荷 → 列表/事件可读 → 停止/删除。
+// 네이티브 C2 관리면: 리스너 생성 → 페이로드 생성 → 목록/이벤트 조회 가능 → 중지/삭제.
 func TestNativeC2ListenerAndPayloadHTTP(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -125,8 +125,8 @@ func TestNativeC2ListenerAndPayloadHTTP(t *testing.T) {
 	}
 }
 
-// 公开版审批边界（HTTP 面，真实 beacon）：注册落 pending → 未批准不能下发
-// 任务 → approve 后才能下发 → 拒绝是终态且不能再批准、审批留痕。
+// 공개 버전 승인 경계(HTTP 측, 실제 beacon): 등록은 pending으로 떨어짐 → 승인 전에는 배포 불가
+// 작업 → approve 후에만 전달 가능 → 거부는 최종 상태로 재승인 불가, 승인 이력 남음.
 func TestC2SessionApprovalFlowHTTP(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -158,7 +158,7 @@ func TestC2SessionApprovalFlowHTTP(t *testing.T) {
 		return rec.Code, out
 	}
 
-	// 建监听器 + 生成载荷（走 API，拿到真实 path_token 与 vault secret）。
+	// 리스너 생성 + 페이로드 생성(API를 통해 실제 path_token과 vault secret 획득).
 	port := freeListenerPort(t)
 	code, created := do("POST", "/api/c2n/listeners", map[string]any{
 		"task_id": taskID, "name": "appr-flow", "kind": "http", "bind_host": "127.0.0.1",
@@ -228,17 +228,17 @@ func TestC2SessionApprovalFlowHTTP(t *testing.T) {
 		return "", nil
 	}
 
-	// 会话 1：批准流。
+	// 세션 1: 승인 흐름.
 	_, sess := register("lab-approve", "flow-appr-"+c2RandHex(6))
 	if sess.Status != "pending" {
 		t.Fatalf("registered session must be pending, got %q", sess.Status)
 	}
-	// pending 会话不能下发任务。
+	// pending 세션에는 작업을 내려보낼 수 없습니다.
 	code, out := do("POST", "/api/c2n/sessions/"+c2Itoa(int(sess.ID))+"/tasks", map[string]any{"command": "id"})
 	if code == 200 {
 		t.Fatalf("enqueue to pending session must fail, got %d %v", code, out)
 	}
-	// 批准 → online。
+	// 승인 → online.
 	code, out = do("POST", "/api/c2n/sessions/"+c2Itoa(int(sess.ID))+"/approve", map[string]any{"approve": true})
 	if code != 200 {
 		t.Fatalf("approve: %d %v", code, out)
@@ -247,12 +247,12 @@ func TestC2SessionApprovalFlowHTTP(t *testing.T) {
 	if err != nil || got == nil || got.Status != "online" {
 		t.Fatalf("session after approve: %v %+v", err, got)
 	}
-	// 在线后可下发（走 manager 校验）。
+	// 온라인 후 전송 가능(manager 검증 경유).
 	if _, err := s.c2native.EnqueueTask(context.Background(), sess.ID, "id", "approved"); err != nil {
 		t.Fatalf("enqueue after approve: %v", err)
 	}
 
-	// 会话 2：拒绝流（终态 + 不能再批准 + 审批事件留痕）。
+	// 세션 2: 거부 흐름(종료 상태 + 더 이상 승인 불가 + 승인 이벤트 기록).
 	_, sess2 := register("lab-reject", "flow-rej-"+c2RandHex(6))
 	code, _ = do("POST", "/api/c2n/sessions/"+c2Itoa(int(sess2.ID))+"/approve", map[string]any{"approve": false})
 	if code != 200 {
@@ -275,8 +275,8 @@ func TestC2SessionApprovalFlowHTTP(t *testing.T) {
 	}
 }
 
-// Agent 工具面（C2ApproveTask）与 HTTP 面必须同一套拒绝语义：拒绝即终态，
-// 否则 agent 拒绝后任务还留在 pending，beacon 仍可能取到并执行。
+// Agent 도구 표면(C2ApproveTask)과 HTTP 표면은 반드시 동일한 거부 시맨틱을 사용해야 함: 거부는 곧 종료 상태,
+// 그렇지 않으면 agent가 거부한 후 작업이 pending에 남아 beacon이 여전히 가져가 실행할 수 있습니다.
 func TestC2ApproveTaskRejectTerminates(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -290,7 +290,7 @@ func TestC2ApproveTaskRejectTerminates(t *testing.T) {
 	tok := "agent-reject-token-" + c2RandHex(6)
 	l := &db.C2Listener{TaskID: taskID, Name: "agent-reject", Kind: "http",
 		BindHost: "127.0.0.1", Port: 0, PathToken: tok, Status: "stopped"}
-	// 上一次失败运行可能留下同 token 的行（path_token 唯一）。
+	// 지난번 실패한 실행이 같은 token의 행을 남겼을 수 있다(path_token 고유).
 	_, _ = m.PG().Exec(`DELETE FROM c2_listeners WHERE path_token=$1`, tok)
 	if err := m.PG().CreateC2Listener(l); err != nil {
 		t.Fatalf("create listener: %v", err)
@@ -327,7 +327,7 @@ func TestC2ApproveTaskRejectTerminates(t *testing.T) {
 	}
 }
 
-// 批准与拒绝都要写 approval 事件（审计对称）。
+// 승인과 거부 모두 approval 이벤트를 기록해야 한다(감사 대칭).
 func TestC2ApproveWritesEvent(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -365,8 +365,8 @@ func TestC2ApproveWritesEvent(t *testing.T) {
 	}
 }
 
-// 真实 beacon 链路的会话审批（HTTP 面触发，非直接调 manager）：注册 →
-// HTTP approve → poll 收到任务。同时断言 bootstrap secret/token 不进事件。
+// 실제 beacon 링크의 세션 승인(HTTP 측에서 트리거, manager 직접 호출 아님): 등록 →
+// HTTP approve → poll 로 작업을 수신합니다. 동시에 bootstrap secret/token 이 이벤트에 들어가지 않는지 단언합니다.
 func TestC2BeaconApprovalViaHTTP(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -418,7 +418,7 @@ func TestC2BeaconApprovalViaHTTP(t *testing.T) {
 		t.Fatalf("load listener: %v", err)
 	}
 
-	// 模拟植入体注册（读库里的 payload token + vault secret）。
+	// 모의 임플란트 등록(DB의 payload token + vault secret 읽기).
 	var tokenHashStr string
 	var secretRef int64
 	if err := m.PG().QueryRow(`SELECT token_hash, secret_ref FROM c2_payloads WHERE listener_id=$1 AND revoked_at IS NULL ORDER BY id DESC LIMIT 1`, lid).
@@ -429,8 +429,8 @@ func TestC2BeaconApprovalViaHTTP(t *testing.T) {
 	if err != nil || secret == "" {
 		t.Fatalf("resolve secret: %v", err)
 	}
-	// 反推原始 token：直接生成一个已知 token 的载荷行替代（token hash 单向）。
-	// 简化：再生成一个载荷但自己持有 token —— 改走 vault 前先生成 token 行。
+	// 원본 token 역산: 알려진 token의 페이로드 행을 직접 생성해 대체(token hash는 단방향).
+	// 간소화: 페이로드를 하나 더 생성하되 token은 직접 보유 — vault로 전환하기 전에 먼저 token 행을 생성한다.
 	plaintextToken := c2RandHex(16)
 	if err := m.PG().CreateC2Payload(&db.C2Payload{ListenerID: lid,
 		TokenHash: c2native.TokenHash(plaintextToken), SecretRef: secretRef,
@@ -465,12 +465,12 @@ func TestC2BeaconApprovalViaHTTP(t *testing.T) {
 		t.Fatalf("session must be pending, got %q", sessRow.Status)
 	}
 
-	// HTTP 面批准。
+	// HTTP 측 승인.
 	code, out := do("POST", "/api/c2n/sessions/"+c2Itoa(int(sessRow.ID))+"/approve", map[string]any{"approve": true})
 	if code != 200 {
 		t.Fatalf("approve: %d %v", code, out)
 	}
-	// 下发任务并从 beacon 侧 poll。
+	// 작업을 내려보내고 beacon 측에서 poll.
 	if _, err := s.c2native.EnqueueTask(context.Background(), sessRow.ID, "id", "approved"); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestC2BeaconApprovalViaHTTP(t *testing.T) {
 		t.Fatalf("post-approval poll must deliver the task: %s", pt)
 	}
 
-	// bootstrap secret / payload token 不落事件。
+	// bootstrap secret / payload token은 이벤트에 남지 않습니다.
 	events, _ := m.PG().ListC2Events(lid, 100)
 	for _, e := range events {
 		if containsAll(e.Message, secret, plaintextToken) {

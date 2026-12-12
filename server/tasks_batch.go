@@ -9,9 +9,9 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 批量建任务（S2 下放自内部版 908b1eee）：一次提交多个目标描述，逐个创建并走与
-// 单任务相同的 launchTask（seed/目标分解/并发排队）。单条失败不影响其他条目，
-// 单次上限 50。响应永远 200，逐条带 id 或 error，由调用方汇总提示。
+// 일괄 작업 생성(S2, 내부 버전 908b1eee에서 하위 적용): 여러 목표 설명을 한 번에 제출하고, 하나씩 생성해 ...와 같은 흐름으로 진행
+// 단일 작업과 동일한 launchTask(seed/목표 분해/동시 큐잉). 단일 항목 실패는 다른 항목에 영향을 주지 않습니다,
+// 1회 상한 50. 응답은 항상 200이며, 각 항목에 id 또는 error를 포함하고 호출자가 취합해 안내합니다.
 func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Items []struct {
@@ -80,8 +80,8 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 			results = append(results, itemResult{Index: i, Error: msg})
 			continue
 		}
-		// 与单任务创建同一条建后链：峰谷高峰期自动 peak_hold → launchTask
-		// （seed + 后台目标分解 + 引擎排队）→ 可选立即开启自主推进。
+		// 단일 작업 생성과 같은 빌드 후 체인을 사용합니다: 피크/밸리 피크 시간대에 자동 peak_hold → launchTask
+		// (seed + 백그라운드 목표 분해 + 엔진 대기열) → 선택적으로 즉시 자율 진행 시작.
 		s.applyPeakHoldToNewTask(t.ID)
 		s.launchTask(t, desc+" "+goal, false)
 		if req.Autopilot != nil && *req.Autopilot {

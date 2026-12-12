@@ -1,11 +1,11 @@
 package server
 
-// 任务删除后的异步清理 worker。
+// 작업 삭제 후 비동기 정리 worker.
 //
-// PostgreSQL 事务只负责删除任务行并把工作写进 cleanup_jobs；这里按顺序领取
-// 作业，把流量索引、LLM 审计、任务文件分批清完。每批都是独立的小事务，进程
-// 崩溃后作业回到 pending 继续跑；任务文件暂存目录带 journal，重启时按任务行
-// 是否存在决定“恢复文件”还是“继续删除”。
+// PostgreSQL 트랜잭션은 작업 행 삭제와 작업을 cleanup_jobs에 기록하는 일만 담당합니다; 여기서는 순서대로 가져옵니다
+// 작업: 트래픽 인덱스, LLM 감사, 작업 파일을 배치로 모두 정리합니다. 각 배치는 독립적인 소규모 트랜잭션이며, 프로세스
+// 크래시 후 작업은 pending으로 돌아가 계속 실행된다; 작업 파일 스테이징 디렉터리에 journal이 있어 재시작 시 작업 행에 따라
+// 존재 여부가 '파일 복원'인지 '삭제 계속'인지를 결정합니다.
 
 import (
 	"context"
@@ -77,7 +77,7 @@ func (s *Server) startCleanupWorker(ctx context.Context) {
 				return
 			}
 			if s.runOneCleanupJob(ctx) {
-				continue // 队列里可能还有，立刻取下一条
+				continue // 큐에 아직 있을 수 있으니 즉시 다음 항목을 가져오세요
 			}
 			select {
 			case <-ctx.Done():
@@ -118,7 +118,7 @@ func (s *Server) recoverTaskFileStaging() {
 	taskExists := func(id string) bool {
 		n, err := strconv.ParseInt(id, 10, 64)
 		if err != nil || n <= 0 {
-			return true // 解析不了就按存在处理，宁可保留也不误删
+			return true // 파싱할 수 없으면 존재로 처리해, 잘못 삭제하기보다 보존하는 쪽을 택한다
 		}
 		task, err := s.m.pg.GetTask(n)
 		if err != nil {
@@ -184,7 +184,7 @@ func (s *Server) runCleanupTraffic(ctx context.Context, job *pgdb.CleanupJob) er
 		return fmt.Errorf("트래픽 정리 매개변수 파싱: %w", err)
 	}
 	if s.m.traffic == nil {
-		return nil // 没开录制代理，本来就没有流量要清
+		return nil // 녹화 프록시가 꺼져 있어 원래 정리할 트래픽이 없습니다
 	}
 	if len(payload.Hosts) == 0 {
 		return nil

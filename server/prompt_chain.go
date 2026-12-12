@@ -52,11 +52,11 @@ type promptChainLLM struct {
 	// PromptScope says where the effective prompt comes from. The effective
 	// fields below (PromptMode/PromptChars) describe the override when one is
 	// present, otherwise the profile default.
-	//   agent_override           — 本 Agent 覆盖（覆盖永远生效，不受继承开关限制）
-	//   agent_disabled           — 本 Agent 显式关闭（覆盖行存在且正文为空）
-	//   profile_default          — 无覆盖，配置默认生效
-	//   profile_default_inactive — 无覆盖，配置默认存在但未生效（继承开关/无 Key/模式非法）
-	//   none                     — 无覆盖且配置未设置默认
+	//   agent_override           — 이 Agent 재정의(재정의는 항상 적용되며 상속 스위치 제한을 받지 않음)
+	//   agent_disabled           — 이 Agent가 명시적으로 꺼짐(오버라이드 행이 존재하고 본문이 비어 있음)
+	//   profile_default          — 재정의 없음, 구성 기본값이 적용됩니다.
+	//   profile_default_inactive — 오버라이드 없음, 구성 기본값은 존재하지만 적용되지 않음(상속 스위치/Key 없음/모드 잘못됨)
+	//   none                     — 오버라이드가 없고 구성에 기본값이 설정되지 않음
 	PromptScope string `json:"prompt_scope"`
 	// PromptMode/PromptChars describe the effective prompt (override or default).
 	PromptMode  string `json:"prompt_mode"`
@@ -119,11 +119,11 @@ type promptChainMCP struct {
 
 type promptChainSkill struct {
 	Name string `json:"name"`
-	// 完整描述，不做字符截断；模型侧的速查索引行只取首个语义单元，页面另行按行截断展示。
+	// 완전한 설명으로 문자를 자르지 않습니다; 모델 측 퀵 인덱스 행은 첫 번째 의미 단위만 취하고, 페이지는 별도로 행 단위로 잘라 표시합니다.
 	Description string `json:"description"`
 	InIndex     bool   `json:"in_index"`
-	// 它在速查块里的实际状态：described（有描述）/ name_only（预算用尽只留名称）/
-	// absent（不在速查块）。模型看到的与页面显示的是同一份文本。
+	// 퀵 레퍼런스 블록에서의 실제 상태: described(설명 있음) / name_only(예산 소진으로 이름만 남음) /
+	// absent(빠른 참조 블록에 없음). 모델이 보는 텍스트와 페이지에 표시되는 텍스트는 동일합니다.
 	IndexState string   `json:"index_state"`
 	MCPGated   []string `json:"mcp_gated"`
 }
@@ -145,7 +145,7 @@ type agentPromptChain struct {
 	Totals     promptChainTotals    `json:"totals"`
 	Warnings   []string             `json:"warnings"`
 	StaticOnly bool                 `json:"static_only"`
-	// 独立提示词上限。与 LLM 配置列表同源，页面据此渲染计数器与预校验。
+	// 독립 프롬프트 상한. LLM 설정 목록과 같은 소스이며, 페이지는 이를 기준으로 카운터와 사전 검증을 렌더링합니다.
 	PromptMaxRunes int `json:"prompt_max_runes"`
 }
 
@@ -285,7 +285,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 	}
 
 	sourceLabel := promptChainSourceLabel(source)
-	// The historical label says "继承生效", which describes the default layer —
+	// 과거 레이블은 "상속 발효"라고 표시하며, 이는 기본 계층을 설명합니다 —
 	// not an (agent × profile) override or an explicit disable.
 	switch {
 	case source == "global_profile" && scope == "agent_override":
@@ -737,7 +737,7 @@ func (s *Server) promptChainSkills(pg *db.DB, a *db.Agent) []promptChainSkill {
 		desc := ""
 		mcps := []string{}
 		if sk, ok := byDir[name]; ok {
-			// 数据层给全文（TrimSpace），不再切首句+120 字；展示层自己决定怎么省略。
+			// 데이터 계층은 전체 텍스트를 전달하고(TrimSpace), 더 이상 첫 문장 + 120자로 자르지 않습니다. 표시 계층이 어떻게 생략할지 스스로 결정합니다.
 			desc = strings.TrimSpace(sk.Description)
 			if sk.MCPs != nil {
 				mcps = sk.MCPs

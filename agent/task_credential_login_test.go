@@ -28,7 +28,7 @@ func (f *fakeTaskCredResolver) RecordTaskCredentialLogin(_ context.Context, _, _
 	return "", nil
 }
 
-// #24：凭据 ID 模式由平台解析 URL/用户名/密码，模型只传 credential_id。
+// #24: 자격 증명 ID 모드에서는 플랫폼이 URL/사용자명/비밀번호를 파싱하고, 모델은 credential_id만 전달합니다.
 func TestSessionLoginUsesTaskCredentialByID(t *testing.T) {
 	var hits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func TestSessionLoginUsesTaskCredentialByID(t *testing.T) {
 	}
 }
 
-// 熔断期内 credential_id 必须在本地拒绝，不能发出请求。
+// 서킷 브레이커 기간에는 credential_id를 로컬에서 거부해야 하며, 요청을 보낼 수 없습니다.
 func TestSessionLoginTaskCredentialLocked(t *testing.T) {
 	var hits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

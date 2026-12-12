@@ -84,7 +84,7 @@ func (c *ChatAgent) SetGuard(g *guard.Guard) { c.guard = g }
 
 // chatWorkDirSpec returns a working-directory notice appended to every chat
 // agent's system prompt. Mirrors artifactSpec but without pentest-specific
-// wording ("payload", "抓响应体") that would be odd in a general assistant.
+// wording ("payload", "응답 본문 캡처") that would be odd in a general assistant.
 func chatWorkDirSpec(workDir string) string {
 	return "\n\n**파일 출력 규약**: 파일을 작성해야 할 때는 항상 작업 디렉터리에 작성 " + workDir + "(이것은 기본 CWD이며 상대 경로는 여기에 위치합니다. 이 절대 경로도 사용할 수 있습니다) — /tmp 또는 다른 절대 경로를 쓰지 마세요."
 }
@@ -96,9 +96,9 @@ func chatSystem(agentKey, dataDir, workDir string) string {
 }
 
 func chatSystemWith(agentKey, dataDir, workDir string, pp ProfilePrompt) string {
-	// 执行/报告类对话 agent 的尾巴（workdir 规约、交战框定、影响验证/编排、SRC
-	// 报告附录）全部由 StaticTailSegments 统一声明，经 RuntimeSystem 与运行时共用，
-	// 避免页面投影与真实装配各写一份。
+	// 실행/보고 유형 대화 에이전트의 꼬리(workdir 규약, 교전 프레이밍, 영향 검증/오케스트레이션, SRC
+	// 보고서 부록) 모두 StaticTailSegments에서 일괄 선언되며 RuntimeSystem을 통해 런타임과 공유됩니다,
+	// 페이지 투영과 실제 조립을 각각 따로 작성하지 않도록 합니다.
 	out, _ := RuntimeSystem(agentKey, DefaultPromptFor(agentKey),
 		chatVars{DataDir: dataDir, Now: nowStr()}, pp, ChatTailOptions(workDir))
 	return out
@@ -161,11 +161,11 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		EnableWebFetch:  true, // 走记录代理留痕；载入代理 CA 验证 MITM 重签的 HTTPS 证书
+		EnableWebFetch:  true, // 기록 프록시를 거쳐 흔적을 남기고, 프록시 CA를 로드해 MITM 재서명된 HTTPS 인증서를 검증합니다.
 		WebFetchProxy:   c.proxyAddr,
 		WebFetchCACert:  c.proxyCACert,
-		// 联网搜索(可选)。ddgs 无需 key；brave-free 需 BraveKey；tavily 需 TavilyKey。
-		// WebSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关；空则直连。
+		// 웹 검색(선택). ddgs는 key가 필요 없고, brave-free는 BraveKey가 필요하며, tavily는 TavilyKey가 필요합니다.
+		// WebSearchProxy는 독립 출구 프록시(http/https/socks5)이며 트래픽을 기록하는 MITM 프록시와 무관합니다; 비어 있으면 직접 연결합니다.
 		EnableWebSearch:       ws.Enabled,
 		WebSearchBackend:      ws.Backend,
 		BraveSearchAPIKey:     ws.BraveKey,
@@ -174,23 +174,23 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		DeepSeekSearchAPIKey:  ws.DeepSeekAPIKey,
 		DeepSeekSearchModel:   ws.DeepSeekModel,
 		WebSearchProxy:        ws.Proxy,
-		BashEnv:               bashChildEnv(c.proxyAddr, c.proxyCACert), // Bash 子命令默认走代理+信任 CA+凭据遮蔽+身份环境
+		BashEnv:               bashChildEnv(c.proxyAddr, c.proxyCACert), // Bash 하위 명령은 기본으로 프록시+CA 신뢰+자격 증명 마스킹+ID 환경 사용
 		WorkingDir:            sessionWorkDir,
 		MaxTurns:              maxTurns,
 		MaxDuration:           maxDuration,
 		Compaction:            compactionConfig(c.window),
 		Todos:                 actool.NewTodoStore(),
 		// large tool output spills to cmd-output/ under the session dir.
-		// 截断上限用 SDK 默认(tool.Capture 的 30000 字符)。
+		// 잘림 상한은 SDK 기본값(tool.Capture의 30000자)을 사용합니다.
 		ToolOutputDir: filepath.Join(sessionWorkDir, "cmd-output"),
-		// 命中预算(步数)→ SDK 跑收尾:输出一句总结。Prompt 与收尾轮数按本 agent key 后台可编辑
-		// (自定义 agent 各自一份;留空/0 用通用默认:10 轮)。
+		// 히트 예산(스텝 수)→ SDK가 마무리 실행: 한 문장 요약 출력. Prompt와 마무리 라운드 수는 이 agent key 기준으로 백엔드에서 편집 가능
+		// (사용자 지정 agent별로 각각 하나; 비워 두거나 0이면 공통 기본값: 10라운드).
 		Settlement:   wrapupSettlement(agentKey, nil),
-		NonStreaming: c.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    c.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
+		NonStreaming: c.nonStreaming(), // 해당 profile이 비스트리밍을 선택하면 Provider.Complete로 처리합니다.
+		MaxTokens:    c.maxTokens(),    // 0 = 상한 미전송, 서버 기본값으로 결정
 	}
 	if c.guard != nil {
-		// 日志层套在拦截链外侧（先记后转发），纯旁路。
+		// 로그 계층은 인터셉트 체인 바깥에 씌워집니다(먼저 기록 후 전달), 순수 바이패스입니다.
 		opts.Hooks = wrapToolLog(c.guard.Hooks(), KindChat, "")
 	} else {
 		opts.Hooks = toolLogSink(KindChat)
@@ -199,7 +199,7 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		opts.Transcript = c.tx
 		opts.SessionID = sessionID
 	}
-	// 实验功能:开启后由 noa 接管上下文压缩(归档集中在 <workDir>/noa/<SessionID> 下,持久)。
+	// 실험 기능: 활성화하면 noa가 컨텍스트 압축을 담당합니다(아카이브는 <workDir>/noa/<SessionID> 아래에 집중되며 영구적).
 	enableNoa(&opts, c.noaEnabledFn, c.workDir, "chat-"+sessionID, noaWarn("chat-"+sessionID))
 	ctx = attachSideCapture(ctx, &opts)
 	s := agentcore.NewSession(opts)

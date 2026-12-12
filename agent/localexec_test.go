@@ -6,13 +6,13 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// local_exec 关掉的 agent 必须丢掉一切本机执行/写文件工具，只留只读检查与平台工具——
-// 否则「用 spawn_task 派活」就只是一句提示词，模型手里仍握着 Bash，实测会直接自己动手。
+// local_exec가 꺼진 agent는 모든 로컬 실행/파일 쓰기 도구를 버리고 읽기 전용 검사와 플랫폼 도구만 남겨야 합니다—
+// 그렇지 않으면 'spawn_task로 작업 할당'은 한낱 프롬프트일 뿐이고, 모델은 여전히 Bash를 쥐고 있어 실제 테스트에서 바로 직접 행동하게 된다.
 func TestDropLocalExecTools(t *testing.T) {
 	base := actool.DefaultTools()
-	// 平台/编排工具没有 SDK 行，必须原样保留。
+	// 플랫폼/오케스트레이션 도구에는 SDK 행이 없으므로 원문 그대로 보존해야 합니다.
 	spawn := actool.Build(actool.Spec{Name: "spawn_task", Description: "d"})
-	// shell_* 是交互式 PTY 会话族：与 Bash 同一件事的另一个入口，也必须摘掉。
+	// shell_*는 대화형 PTY 세션 계열입니다: Bash와 같은 일을 하는 또 다른 진입점이므로 역시 제거해야 합니다.
 	shellOpen := actool.Build(actool.Spec{Name: "shell_open", Description: "d"})
 	base = append(base, spawn, shellOpen)
 

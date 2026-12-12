@@ -8,9 +8,9 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 规划纠偏（S2 下放自内部版 plan_review.go）：任务详情抽屉在同一个 task 绑定会话里
-// 与 planreview agent 对话，只调整既有计划（优先级/暂停恢复/纠偏终止/新方向提案），
-// 不直接执行目标操作。规划者仍是唯一意图写者。
+// 기획 보정(S2는 내부 버전 plan_review.go에서 하향): 작업 상세 드로어는 동일한 task 바인딩 세션에서
+// planreview agent와 대화하며 기존 계획만 조정합니다(우선순위/일시정지·재개/교정·종료/새 방향 제안),
+// 대상 작업을 직접 실행하지 않음. 플래너가 여전히 유일한 의도 작성자.
 
 const planReviewAgentKey = "planreview"
 const planReviewOrigin = "plan_review"
@@ -65,7 +65,7 @@ func (s *Server) planReviewGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // planReviewCreate handles POST /api/tasks/{id}/plan-review — same as GET but
-// explicit, used by the drawer's "开始纠偏" action.
+// explicit, used by the drawer's "교정 시작" action.
 func (s *Server) planReviewCreate(w http.ResponseWriter, r *http.Request) {
 	s.planReviewEnsure(w, r, true)
 }

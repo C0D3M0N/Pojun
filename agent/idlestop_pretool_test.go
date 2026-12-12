@@ -10,30 +10,30 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// 持续调工具的 worker，空转判据也必须能收场。
+// 도구를 계속 호출하는 worker라면 공회전 판정도 끝낼 수 있어야 합니다.
 //
-// 回归背景（2026-10-21 线上实测）：任务 5 的 5 个意图跑了 34~58 轮、
-// **一次写回都没有**（tool_result 里只有 Bash/Read/WebFetch，没有一次
-// record_fact / report_finding / insert_assets），却一直不被收场。
+// 회귀 배경(2026-10-21 라이브 실측): 작업 5의 5개 의도가 34~58라운드를 돌았고,
+// **write-back이 한 번도 없음**(tool_result에는 Bash/Read/WebFetch만 있고, 한 번도
+// record_fact / report_finding / insert_assets), 그러나 계속 마무리되지 않습니다.
 //
-// 根因：idlestop 挂在 harness 的 **Stop** hook 上，而 SDK 只在
-// `len(toolUses) == 0`（模型该轮没调工具）时才调用 Stop
-// （harness/query.go:466）。一个持续干活的 worker 每轮都调工具 →
-// **Stop 永远不被调用** → 空转判据形同虚设。
+// 근본 원인: idlestop은 harness의 **Stop** hook에 걸려 있고, SDK는 오직
+// `len(toolUses) == 0`(모델이 해당 턴에 도구를 호출하지 않음)일 때만 Stop을 호출합니다
+// (harness/query.go:466). 계속 작업하는 worker가 매 라운드 도구를 호출 →
+// **Stop은 절대 호출되지 않음** → 공회전 판단 기준이 무의미해진다.
 //
-// 而 PreToolUse（harness/tools.go:78）才是**每次工具调用前**都调的钩子，
-// steer_work 的纠偏机制正是挂在它上面生效的。空转判据必须搬到那里。
+// 반면 PreToolUse(harness/tools.go:78)가 **매 도구 호출 전**마다 호출되는 훅이며,
+// steer_work의 교정 메커니즘은 바로 그 위에 붙어서 동작한다. 공회전 판정 기준은 반드시 그곳으로 옮겨야 한다.
 func TestIdleStopFiresWhileWorkerKeepsCallingTools(t *testing.T) {
 	fw := &fakeWrites{}
 	hooks := wrapIdleStop(nil, fw.get, func(reason string) {})
-	ageStopper(hooks.stop, time.Hour) // 越过起跑宽限期
+	ageStopper(hooks.stop, time.Hour) // 시작 유예 기간 초과
 
-	// 模拟一个持续调工具的 worker：每一轮 PreToolUse 都过，工具也都执行了，
-	// 但始终没有任何写回。**期间不调用 Stop**（SDK 在这种场景下不会调它）。
+	// 도구를 계속 호출하는 worker를 시뮬레이션합니다: 매 라운드 PreToolUse를 통과하고 도구도 모두 실행되었습니다,
+	// 그러나 끝까지 어떤 쓰기 반영도 없습니다. **그동안 Stop을 호출하지 않습니다**(SDK는 이러한 상황에서 이를 호출하지 않습니다).
 	for round := 0; round < idleStopRounds+2; round++ {
 		block, msg, _ := hooks.PreToolUse(context.Background(), "Bash", []byte(`{"command":"true"}`))
 		if block {
-			// 被拦住说明空转判据生效：提示模型收场并写回。
+			// 차단됨은 공회전 판정이 발동했음을 의미: 모델에 마무리를 알리고 다시 기록하게 함.
 			if !strings.Contains(msg, "写回") {
 				t.Errorf("拦截消息应说明要写回: %q", msg)
 			}
@@ -42,20 +42,20 @@ func TestIdleStopFiresWhileWorkerKeepsCallingTools(t *testing.T) {
 			}
 			return
 		}
-		// 工具「执行」了，但没有任何写回 → 下一轮仍然零增量。
+		// 도구가 「실행」됐지만 쓰기 반영이 전혀 없음 → 다음 라운드도 여전히 증가분 0.
 		hooks.PostToolUse(context.Background(), "Bash", []byte(`{}`), []byte(`ok`), false)
 	}
 	t.Fatalf("连续 %d 轮调工具且零写回后，空转判据应拦住本次工具调用", idleStopRounds+2)
 }
 
-// 持续产出的 worker 绝不能被 PreToolUse 拦住——深度探索不受影响。
+// 지속적으로 산출하는 worker는 절대 PreToolUse에 막혀서는 안 됩니다——심층 탐색은 영향을 받지 않습니다.
 func TestIdleStopDoesNotBlockProductiveWorker(t *testing.T) {
 	fw := &fakeWrites{}
 	hooks := wrapIdleStop(nil, fw.get, func(string) {})
 	ageStopper(hooks.stop, time.Hour)
 
 	for round := 0; round < 10; round++ {
-		fw.addFacts(1) // 每轮都有写回
+		fw.addFacts(1) // 매 라운드마다 write-back이 수행됩니다.
 		block, _, _ := hooks.PreToolUse(context.Background(), "Bash", []byte(`{}`))
 		if block {
 			t.Fatalf("第 %d 轮有写回却被拦住——持续产出的 worker 必须能一直跑", round+1)
@@ -64,18 +64,18 @@ func TestIdleStopDoesNotBlockProductiveWorker(t *testing.T) {
 	}
 }
 
-// PreToolUse 的拦截必须只在「零写回达到阈值」时发生，且要给一次缓冲：
-// 第一次拦住是提示，模型若仍不停，第二次才真收场。
+// PreToolUse 차단은 '제로 쓰기 도달 임계값'일 때만 발생해야 하며, 한 번의 버퍼를 줘야 합니다:
+// 첫 번째 차단은 경고이며, 모델이 계속 멈추지 않으면 두 번째에야 실제로 종료된다.
 func TestIdleStopPreToolUseNudgesThenStops(t *testing.T) {
 	fw := &fakeWrites{}
 	stoppedReason := ""
 	hooks := wrapIdleStop(nil, fw.get, func(reason string) { stoppedReason = reason })
 	ageStopper(hooks.stop, time.Hour)
 
-	// 阈值是连续 idleStopRounds 轮无写回，所以前几轮都放行。
-	// 计数由 PostToolUse 推进（工具执行后），判据在 PreToolUse（工具执行前）——
-	// 所以「第 N 次工具执行」被拦是在「第 N+1 次 PreToolUse」上。循环跑够
-	// idleStopRounds+1 次，必然撞上拦截。
+	// 임계값은 연속 idleStopRounds 라운드 동안 쓰기 백이 없는 것이며, 그래서 처음 몇 라운드는 모두 통과시킵니다.
+	// 카운트는 PostToolUse(도구 실행 후)에서 증가하고, 판정 기준은 PreToolUse(도구 실행 전)에 있습니다 —
+	// 따라서 'N번째 도구 실행'이 차단되는 것은 'N+1번째 PreToolUse'에서입니다. 루프가 충분히 실행되면
+	// idleStopRounds+1회면 반드시 차단에 걸림.
 	var block bool
 	var msg string
 	for i := 0; i < idleStopRounds+1; i++ {
@@ -83,7 +83,7 @@ func TestIdleStopPreToolUseNudgesThenStops(t *testing.T) {
 		if block {
 			break
 		}
-		// 工具执行了（零写回）→ 推进一轮计数。
+		// 도구 실행됨(쓰기 없음) → 라운드 카운트를 1 증가시킵니다.
 		hooks.PostToolUse(context.Background(), "Bash", []byte(`{}`), []byte(`ok`), false)
 	}
 	if !block {
@@ -96,11 +96,11 @@ func TestIdleStopPreToolUseNudgesThenStops(t *testing.T) {
 		t.Error("第一次拦截不应直接收场（要给模型写回的机会）")
 	}
 
-	// 模型收到提示后仍不停（继续零写回）：先继续拦截提醒，到 prevent 轮
-	// 才真收场（v0.4.62：nudge 3 轮 + prevent 5 轮，不再无限 block 辩论）。
+	// 모델이 알림을 받고도 멈추지 않으면(계속 쓰기 없이): 먼저 계속 차단 알림을 하고, prevent 라운드에
+	// 이제야 진짜 종료(v0.4.62: nudge 3회 + prevent 5회, 더 이상 무한 block 논쟁 없음).
 	var block2 bool
-	// nudge 后再推进 prevent-nudge 轮；cancel 发生在「到 prevent 轮的那次
-	// PreToolUse」上（peek 判据），所以循环后再补一次 PreToolUse 触发。
+	// nudge 후 prevent-nudge 라운드로 진행합니다. cancel은 "prevent 라운드에 도달한 그때" 발생합니다
+	// PreToolUse」에(peek 판단 기준) 있으므로, 루프 후 PreToolUse 트리거를 한 번 더 추가합니다.
 	for i := 0; i < idleStopPreventRounds-idleStopRounds; i++ {
 		block2, _, _ = hooks.PreToolUse(context.Background(), "Bash", []byte(`{}`))
 		if !block2 {
@@ -117,28 +117,28 @@ func TestIdleStopPreToolUseNudgesThenStops(t *testing.T) {
 	}
 }
 
-// 拦住工具调用时，inner（guard 管控链）仍要照常被调用——不能因为我们的
-// 空转判据就绕过了拦截规则。
+// 도구 호출을 가로막을 때에도 inner(guard 제어 체인)는 평소처럼 호출되어야 합니다 — 우리의
+// 공전 판정 기준이 차단 규칙을 우회한다.
 func TestIdleStopPreToolUseStillCallsInner(t *testing.T) {
 	fw := &fakeWrites{}
 	inner := &recordingHookRunner{}
 	hooks := wrapIdleStop(inner, fw.get, func(string) {})
 	ageStopper(hooks.stop, time.Hour)
 
-	// 零写回达到阈值 → 我们的判据要拦住。
+	// 제로 라이트백이 임계값에 도달 → 우리 판정 기준이 막아야 합니다.
 	for i := 0; i < idleStopRounds; i++ {
 		if block, _, _ := hooks.PreToolUse(context.Background(), "Bash", []byte(`{}`)); !block {
 			hooks.PostToolUse(context.Background(), "Bash", []byte(`{}`), []byte(`ok`), false)
 		}
 	}
 
-	// inner 至少被调用过一次（说明链路没被短路）。
+	// inner가 최소 한 번은 호출되었습니다(체인이 단락되지 않았음을 의미).
 	if inner.preCalls == 0 {
 		t.Error("inner.PreToolUse 未被调用——拦截链被短路了")
 	}
 }
 
-// recordingHookRunner 记录 PreToolUse 被调了几次。
+// recordingHookRunner는 PreToolUse가 몇 번 호출되었는지 기록합니다.
 type recordingHookRunner struct {
 	preCalls int
 }
@@ -157,16 +157,16 @@ func (r *recordingHookRunner) Stop(ctx context.Context, messages []llm.Message) 
 
 var _ harness.HookRunner = (*recordingHookRunner)(nil)
 
-// 写回类工具绝不能被空转判据拦住。
+// 쓰기 반영형 도구는 절대 공회전 판정에 막히면 안 된다.
 //
-// 回归风险：worker 攒了一堆成果正要 record_fact 写回，这时被拦住 = 成果全丢。
-// 那比空转更糟——空转只是浪费时间，拦住写回是丢数据。
+// 회귀 위험: worker가 여러 성과를 모아 record_fact로 기록하려는 순간 차단되면 = 성과가 전부 유실됩니다.
+// 그건 공회전보다 더 나쁩니다——공회전은 시간만 낭비하지만, 쓰기 저장을 막는 것은 데이터 유실입니다.
 func TestIdleStopNeverBlocksWriteBackTools(t *testing.T) {
 	fw := &fakeWrites{}
 	hooks := wrapIdleStop(nil, fw.get, func(string) {})
 	ageStopper(hooks.stop, time.Hour)
 
-	// 先把计数推到阈值（连续零写回）。
+	// 먼저 카운트를 임계값까지 밀어 올린다(연속 0 쓰기 반영).
 	for i := 0; i < idleStopRounds+1; i++ {
 		if block, _, _ := hooks.PreToolUse(context.Background(), "Bash", []byte(`{}`)); !block {
 			hooks.PostToolUse(context.Background(), "Bash", []byte(`{}`), []byte(`ok`), false)
@@ -181,15 +181,15 @@ func TestIdleStopNeverBlocksWriteBackTools(t *testing.T) {
 	}
 }
 
-// 写回类工具不推进空转计数——写回本身就是「有产出」（writes 增长会让计数
-// 被 refreshLocked 清零），不该再额外 +1，否则「一轮有产出」会被算成两轮，
-// 阈值从 3 轮缩到 1.5 轮。
+// 쓰기 반영 계열 도구는 공회전 카운트를 올리지 않습니다—쓰기 반영 자체가 '산출이 있음'입니다(writes 증가는 카운트를
+// refreshLocked에 의해 0으로 초기화됨), 추가로 +1 해서는 안 됩니다. 그렇지 않으면 '한 라운드에 산출물 있음'이 두 라운드로 계산됩니다,
+// 임계값을 3회에서 1.5회로 줄임.
 func TestIdleStopWriteBackDoesNotAdvanceCounter(t *testing.T) {
 	fw := &fakeWrites{}
 	hooks := wrapIdleStop(nil, fw.get, func(string) {})
 	ageStopper(hooks.stop, time.Hour)
 
-	// 两轮探测工具（零写回）→ 计数 2。
+	// 2회차 탐지 도구(쓰기 없음) → 카운트 2.
 	for i := 0; i < 2; i++ {
 		hooks.PreToolUse(context.Background(), "Bash", []byte(`{}`))
 		hooks.PostToolUse(context.Background(), "Bash", []byte(`{}`), []byte(`ok`), false)
@@ -199,7 +199,7 @@ func TestIdleStopWriteBackDoesNotAdvanceCounter(t *testing.T) {
 		t.Fatalf("两轮探测后计数 = %d, want 2", roundsAfterProbes)
 	}
 
-	// 一次写回工具：计数不应变化（写回会让 writes 增长 → refreshLocked 清零）。
+	// 한 번의 쓰기 도구: 카운트는 변하지 않아야 합니다(쓰기는 writes를 증가시키고 → refreshLocked가 0으로 만듭니다).
 	hooks.PreToolUse(context.Background(), "record_fact", []byte(`{}`))
 	hooks.PostToolUse(context.Background(), "record_fact", []byte(`{}`), []byte(`ok`), false)
 	if hooks.stop.rounds != roundsAfterProbes {

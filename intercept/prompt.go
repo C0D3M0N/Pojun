@@ -168,10 +168,10 @@ func stripCodeFence(text string) string {
 // Never extract a decision keyword from prose, arguments, or a broken JSON
 // reply. Invalid/incomplete responses follow the configured model-failure path.
 //
-// 格式容错（normalizeComment）：模型偶尔会用半角冒号/分号、换行或多余空格。
-// 这些是**排版偏差**，不是「裁决无效」——原先一律判为无法解析、直接走失败
-// 策略，开着思考的模型尤其容易多几个换行，于是每次裁决都掉进兜底。
-// 这里只做排版归一（标点与空白），**不改写语义**：三段缺一段仍然判无效。
+// 형식 오차 허용(normalizeComment): 모델이 간혹 반각 콜론/세미콜론, 줄바꿈, 여분의 공백을 사용합니다.
+// 이는 **조판 편차**이며 '판정 무효'가 아닙니다 — 원래는 모두 파싱 불가로 판정해 바로 실패로 처리했습니다
+// 정책상, 사고가 켜진 모델은 특히 줄바꿈이 몇 개 더 생기기 쉬워 매번 판정이 폴백으로 빠집니다.
+// 여기서는 조판 정규화(구두점과 공백)만 수행하며, **의미를 바꾸지 않습니다**: 세 단락 중 하나라도 빠지면 여전히 무효입니다.
 func ParseVerdict(text string) Verdict {
 	d := json.NewDecoder(strings.NewReader(stripCodeFence(text)))
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
@@ -191,11 +191,11 @@ func ParseVerdict(text string) Verdict {
 		if d.Decode(&value) != nil || value == nil {
 			return Verdict{}
 		}
-		// 允许模型多给字段（实测有回复带 reason/explanation 等）。只要
-		// decision 与 comment 都在，就按它们裁决；**不能**因为多了字段就
-		// 整条判无效——那等于让模型的额外解释变成裁决失败的唯一原因。
+		// 모델이 필드를 더 제공하는 것은 허용한다(실측에서 reason/explanation 등을 포함한 응답이 있음). 단지
+		// decision과 comment가 모두 있으면 그에 따라 판정한다; **필드가 더 많다고 해서** 달라져서는 안 된다
+		// 전체를 무효로 판정—그건 모델의 추가 설명이 실패 판정의 유일한 원인이 되게 함.
 		if _, dup := fields[key]; dup {
-			return Verdict{} // 同名重复：无法确定用哪个
+			return Verdict{} // 동명 중복: 어느 것을 사용할지 확정할 수 없음
 		}
 		fields[key] = *value
 	}
@@ -215,8 +215,8 @@ func ParseVerdict(text string) Verdict {
 	if len(reason) > 2400 {
 		return Verdict{}
 	}
-	// 有标签时严格按标签解析：任一段为空 = 裁决说明不完整 = 无效。
-	// 不在这里兜底 —— 兜底只用于「压根没有标签」的情况。
+	// 태그가 있을 때는 태그에 따라 엄격히 파싱합니다: 어느 한 세그먼트라도 비어 있으면 = 판정 설명 불완전 = 무효.
+	// 여기서 폴백하지 않음 —— 폴백은 「태그가 전혀 없는」 경우에만 사용됩니다.
 	const (
 		opLabel   = "실제 작업："
 		consLabel = "성공 후 결과："
@@ -242,7 +242,7 @@ func ParseVerdict(text string) Verdict {
 }
 
 // splitThreeSegments is the fallback for a comment that has the three parts but
-// lost the labels ("读取文件；返回内容；命中规则 A5"). It only SPLITS on the
+// lost the labels ("파일 읽기; 내용 반환; 규칙 A5 일치"). It only SPLITS on the
 // full-width semicolon — it never rewrites the content, and a comment with
 // fewer than three non-empty parts stays invalid.
 func splitThreeSegments(action, reason string) Verdict {
@@ -261,44 +261,44 @@ func splitThreeSegments(action, reason string) Verdict {
 	return Verdict{Action: action, Reason: reason}
 }
 
-// normalizeComment 把 comment 归一到协议要求的形态：半角冒号/分号换成全角、
-// 换行与连续空白压成单个空格。**只动排版，不动内容**——三段缺一段仍然无效。
+// normalizeComment는 comment를 프로토콜이 요구하는 형태로 정규화: 반각 콜론/세미콜론을 전각으로,
+// 줄바꿈과 연속 공백은 단일 공백으로 압축. **레이아웃만 바꾸고 내용은 바꾸지 않음** — 세 구간 중 하나라도 빠지면 여전히 무효.
 //
-// 分隔符有三种可能：全角「；」、半角「;」、以及换行（模型常把三段写成三行）。
-// 所以先把「换行/多空格」压成空格，再把两个分隔关键字**之前**的任意标点
-// （; ； , ， 、）统一换成「；」。
+// 구분자는 세 가지 가능성이 있습니다: 전각 '；', 반각 ';', 그리고 줄바꿈(모델은 종종 세 부분을 세 줄로 씁니다).
+// 그래서 먼저 「줄바꿈/여러 공백」을 공백으로 압축한 뒤, 두 구분 키워드 **앞**의 임의 문장 부호를
+// （; ； , ， 、）를 모두 「；」로 통일한다.
 func normalizeComment(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return ""
 	}
-	// 折叠空白（含换行）为单个空格。
+	// 공백(줄바꿈 포함)을 단일 공백으로 축약.
 	s = strings.Join(strings.Fields(s), " ")
 
-	// 兼容旧版中文标签，再把关键字的冒号统一成全角。
+	// 구버전 중국어 태그와 호환되도록 한 뒤, 키워드의 콜론을 전각으로 통일합니다.
 	for _, pair := range [][2]string{{"실제 작업", "실제 작업"}, {"성공 후 결과", "성공 후 결과"}, {"일치한 규칙", "일치한 규칙"}} {
 		s = strings.ReplaceAll(s, pair[0], pair[1])
 	}
 	for _, k := range []string{"실제 작업", "성공 후 결과", "일치한 규칙"} {
 		s = strings.ReplaceAll(s, k+":", k+"：")
 	}
-	// 分隔符：两个分隔关键字之前的标点统一成「；」。
-	// 用「查找关键字 → 回看它前面最近的标点」的方式，避免误伤句内标点。
+	// 구분자: 두 구분 키워드 앞의 문장 부호는 「；」로 통일합니다.
+	// 「키워드 검색 → 바로 앞의 가장 가까운 구두점 역추적」 방식으로 문장 내 구두점을 잘못 건드리지 않도록 합니다.
 	s = normalizeSeparatorBefore(s, "성공 후 결과", "；")
 	s = normalizeSeparatorBefore(s, "일치한 규칙", "；")
 	return s
 }
 
-// normalizeSeparatorBefore 把 sep 之前（忽略空格）的那一个分隔标点换成 want。
-// 找不到标点时补一个 want（模型用换行分段时，压缩成空格后就丢了分隔符）。
+// normalizeSeparatorBefore는 sep 이전(공백 무시)의 구분 문장 부호 하나를 want로 바꿈.
+// 구두점을 찾지 못하면 want를 하나 보충한다(모델이 개행으로 단락을 나눌 때 공백으로 압축되면 구분자가 사라진다).
 func normalizeSeparatorBefore(s, keyword, want string) string {
 	i := strings.Index(s, keyword)
 	if i < 0 {
 		return s
 	}
 	head := s[:i]
-	// 往前找最近的非空白字符。注意按 rune 处理：中文标点是多字节 UTF-8，
-	// 按 byte 比较会拿到尾字节而匹配不上。
+	// 앞으로 가며 가장 가까운 비공백 문자를 찾습니다. rune 단위로 처리해야 합니다: 중국어 문장 부호는 멀티바이트 UTF-8이며,
+	// byte 단위로 비교하면 끝 바이트를 얻어 일치하지 않습니다.
 	runes := []rune(head)
 	k := len(runes) - 1
 	for k >= 0 && (runes[k] == ' ' || runes[k] == '\t') {
@@ -309,7 +309,7 @@ func normalizeSeparatorBefore(s, keyword, want string) string {
 		case ';', '；', ',', '，', '、', '|':
 			runes[k] = []rune(want)[0]
 		default:
-			// 没有标点（换行分段被压成空格后就是这样）→ 补一个分隔符。
+			// 구두점이 없음(줄바꿈 단락이 공백으로 압축되면 이렇게 됨) → 구분자를 하나 추가.
 			runes = append([]rune(strings.TrimRight(string(runes), " \t")), []rune(want)...)
 		}
 	} else {

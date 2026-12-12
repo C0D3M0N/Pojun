@@ -9,12 +9,12 @@ import (
 	"testing"
 )
 
-// 本文件覆盖 doJSON 的 HTTP 层错误分级。
+// 이 파일은 doJSON의 HTTP 계층 오류 등급 분류를 다룹니다.
 //
-// 为什么要单独测：各渠道适配器只管平台自己的业务错误码（钉钉 errcode、
-// 飞书 code、Telegram ok 字段），而**HTTP 层**的分级是 doJSON 统一做的，
-// 两者是两道独立的防线。少了这道，一个返回 503 的中转网关会被当成永久失败、
-// 直接放弃重试；而一个 403 会被当成可重试、白白退避三轮。
+// 왜 따로 테스트하나: 각 채널 어댑터는 플랫폼 자체 비즈니스 오류 코드만 처리합니다(딩톡 errcode,
+// Feishu code, Telegram ok 필드), 그리고 **HTTP 계층**의 분류는 doJSON이 일괄 처리하며,
+// 둘은 두 개의 독립적인 방어선이다. 이 방어선이 없으면 503을 반환하는 중계 게이트웨이가 영구 실패로 처리되고,
+// 바로 재시도를 포기한다; 반면 403은 재시도 가능으로 간주되어 세 번의 백오프를 헛되게 소비한다.
 
 func replyServer(t *testing.T, status int, body string) *httptest.Server {
 	t.Helper()
@@ -61,9 +61,9 @@ func TestDoJSONClassifiesHTTPStatus(t *testing.T) {
 				t.Fatalf("HTTP %d 的 permanent 判定错误：期望 %v 得到 %v (%v)",
 					tc.status, tc.permanent, got, err)
 			}
-			// 状态码必须出现在错误里，否则用户无从判断是自己配错了还是对端挂了。
-			// 断言数字而不是 Go 的英文 StatusText：本包的文案是中文的
-			// （与项目其它部分一致），数字才是语言无关、可稳定断言的部分。
+			// 상태 코드는 반드시 오류에 포함되어야 합니다. 그렇지 않으면 사용자가 자신의 설정 오류인지 상대 측 장애인지 판단할 수 없습니다.
+			// Go의 영문 StatusText가 아니라 숫자를 단언하세요: 이 패키지의 문구는 중국어입니다
+			// (프로젝트의 다른 부분과 일치), 숫자만이 언어 독립적이고 안정적으로 단언할 수 있는 부분이다.
 			if !strings.Contains(err.Error(), strconv.Itoa(tc.status)) {
 				t.Errorf("错误信息应带上 HTTP 状态码 %d，得到 %v", tc.status, err)
 			}
@@ -71,8 +71,8 @@ func TestDoJSONClassifiesHTTPStatus(t *testing.T) {
 	}
 }
 
-// TestDoJSONIncludesResponseSnippet 覆盖 snippet：对端返回的错误说明要带回来，
-// 否则用户只知道「失败了」，不知道对端为什么拒绝。
+// TestDoJSONIncludesResponseSnippet은 snippet을 커버합니다: 상대방이 반환한 오류 설명을 함께 가져와야 합니다,
+// 그렇지 않으면 사용자는 「실패했다」만 알 뿐, 상대가 왜 거부했는지는 모릅니다.
 func TestDoJSONIncludesResponseSnippet(t *testing.T) {
 	srv := replyServer(t, 400, `{"error":"invalid webhook token"}`)
 	_, err := doJSON(context.Background(), "GET", srv.URL, nil, nil)
@@ -84,10 +84,10 @@ func TestDoJSONIncludesResponseSnippet(t *testing.T) {
 	}
 }
 
-// TestDoJSONSnippetIsSingleLineAndBounded 约束 snippet 的形态：
-// 它对端响应会原样进 last_error 列与前端表格，多行/超长会破坏排版与载荷。
+// TestDoJSONSnippetIsSingleLineAndBounded는 snippet의 형태를 제약:
+// 상대방 응답은 그대로 last_error 열과 프런트엔드 표에 들어가며, 여러 줄/너무 긴 내용은 레이아웃과 페이로드를 깨뜨립니다.
 func TestDoJSONSnippetIsSingleLineAndBounded(t *testing.T) {
-	// 带换行、制表符与 5000 字符超长内容的响应。
+	// 줄바꿈, 탭 및 5000자 초과 길이 내용이 포함된 응답.
 	long := strings.Repeat("x", 5000)
 	srv := replyServer(t, 500, "line1\nline2\r\n\tline3 "+long)
 	_, err := doJSON(context.Background(), "GET", srv.URL, nil, nil)
@@ -98,14 +98,14 @@ func TestDoJSONSnippetIsSingleLineAndBounded(t *testing.T) {
 	if strings.ContainsAny(msg, "\r\n\t") {
 		t.Errorf("错误信息应压成单行，得到 %q", msg)
 	}
-	// snippet 上限 200 字符 + 固定前缀，总量必须远小于原始响应。
+	// snippet 상한 200자 + 고정 접두사, 전체 양은 원본 응답보다 훨씬 작아야 합니다.
 	if len(msg) > 400 {
 		t.Errorf("错误信息过长（%d 字节），应被 snippet 截断: %q", len(msg), msg)
 	}
 }
 
-// TestDoJSONRejectsOversizedResponse 确认读取有上限：对端异常返回超大内容时
-// 不能把整个响应读进内存（投递历史里每一条都会存一份 last_error）。
+// TestDoJSONRejectsOversizedResponse는 읽기에 상한이 있음을 확인합니다: 상대가 비정상적으로 초대형 내용을 반환할 때
+// 전체 응답을 메모리로 읽을 수 없습니다(전달 기록의 각 항목에 last_error가 하나씩 저장됨).
 func TestDoJSONRejectsOversizedResponse(t *testing.T) {
 	huge := strings.Repeat("A", 1<<20) // 1 MiB
 	srv := replyServer(t, 400, huge)

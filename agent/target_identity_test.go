@@ -11,16 +11,16 @@ import (
 	"github.com/chu0119/pojun/agent/validators"
 )
 
-// brandTokens 是不得出现在 **target-facing 产物** 里的平台/能力标识。
+// brandTokens는 **target-facing 산출물**에 나타나면 안 되는 플랫폼/기능 식별자입니다.
 //
-// 为什么需要这条守卫：这些字符串不是日志、不是内部注释——它们会变成发给目标的
-// HTTP 请求（SSRF 参数值、multipart boundary、上传正文）、写进目标业务库的测试
-// 对象名，或落成 agent 手里的脚本，而被模型抄进后续命令。客户侧蓝队会把它当成
-// 攻击者的签名，产生指向本产品的假 IoC。
+// 이 가드가 필요한 이유: 이 문자열들은 로그도 내부 주석도 아닙니다—대상에게 보내질
+// HTTP 요청(SSRF 파라미터 값, multipart boundary, 업로드 본문), 대상 업무 DB에 기록하는 테스트
+// 객체 이름이나 agent가 가진 스크립트로 남아 모델이 후속 명령에 그대로 옮겨 적게 된다. 고객 측 블루팀은 이것을
+// 공격자의 시그니처로, 본 제품을 가리키는 가짜 IoC를 생성합니다.
 //
-// 范围刻意限定在 target-facing 与模型可见的产物，**不扫全仓**：日志、错误文案、
-// CLI 名、报告导出、发往 GitHub/GHSA 等第三方的 UA 都不在内——那些要么到不了
-// 目标，要么自报身份反而是正常且有益的。一个会误报的 lint 最后一定会被关掉。
+// 범위는 의도적으로 target-facing 및 모델에 보이는 산출물로 제한하며, **저장소 전체를 스캔하지 않음**: 로그, 오류 문구,
+// CLI 이름, 보고서 내보내기, GitHub/GHSA 등 제3자에게 보내는 UA는 포함되지 않음—그런 것들은 도달하지 못하거나
+// 대상이거나, 스스로 신원을 밝히는 것이 오히려 정상이고 유익합니다. 잘못 보고하는 lint는 결국 반드시 꺼지게 됩니다.
 var brandTokens = []string{"pojun", "破军", "spa-api-recon"}
 
 func assertNoBrand(t *testing.T, what, body string) {
@@ -33,8 +33,8 @@ func assertNoBrand(t *testing.T, what, body string) {
 	}
 }
 
-// PoC 脚手架的模板正文会原样进入发给目标的请求：
-// SSRF 的参数值、上传请求的 multipart boundary、写进目标磁盘的文件正文。
+// PoC 스캐폴드의 템플릿 본문은 대상에 보내는 요청에 그대로 들어갑니다:
+// SSRF의 파라미터 값, 업로드 요청의 multipart boundary, 대상 디스크에 기록되는 파일 본문.
 func TestPocScaffoldHasNoBrand(t *testing.T) {
 	assertNoBrand(t, "pocCommon", pocCommon)
 	if len(pocTemplates) == 0 {
@@ -45,7 +45,7 @@ func TestPocScaffoldHasNoBrand(t *testing.T) {
 	}
 }
 
-// 落盘脚本的正文会出现在 agent 的工作目录里，返回值把路径与命令原样交给模型。
+// 디스크에 기록된 스크립트 본문이 agent의 작업 디렉터리에 나타나며, 반환값은 경로와 명령을 그대로 모델에 전달합니다.
 func TestGeneratedScriptsHaveNoBrand(t *testing.T) {
 	assertNoBrand(t, "httpProbeScript", httpProbeScript)
 	assertNoBrand(t, "jsAuditScript", jsAuditScript)
@@ -53,7 +53,7 @@ func TestGeneratedScriptsHaveNoBrand(t *testing.T) {
 	assertNoBrand(t, "diffScriptSource", diffScriptSource)
 }
 
-// 脚本文件名同样会在工具返回值里回显。
+// 스크립트 파일명도 도구 반환값에 그대로 표시됩니다.
 func TestGeneratedScriptNamesHaveNoBrand(t *testing.T) {
 	names := []string{probeScriptName, jsAuditScriptName, contractScriptName, diffScriptName}
 	for _, name := range names {
@@ -61,10 +61,10 @@ func TestGeneratedScriptNamesHaveNoBrand(t *testing.T) {
 	}
 }
 
-// 代码内置、每轮追加到 agent 系统提示的段落。
+// 코드에 내장되어 매 라운드 agent 시스템 프롬프트에 추가되는 단락.
 //
-// 它们不是发给目标的字节，但它们是模型的写作素材：段落里反复出现的品牌词，
-// 模型会顺手复用到载荷里。减少供给比事后拦截可靠。
+// 이것들은 대상에 전송되는 바이트는 아니지만, 모델의 글쓰기 소재입니다: 문단에 반복 등장하는 브랜드 단어,
+// 모델이 자연스럽게 페이로드에 재사용합니다. 공급을 줄이는 것이 사후 차단보다 안정적입니다.
 func TestInjectedPromptFragmentsHaveNoBrand(t *testing.T) {
 	frags := map[string]string{
 		"engagementFraming":             engagementFraming,
@@ -88,8 +88,8 @@ func TestInjectedPromptFragmentsHaveNoBrand(t *testing.T) {
 	}
 }
 
-// 技能脚本随技能分发到 agent 的工作目录，模型会直接执行它们；
-// 里面的 UA 等字面量会出现在目标侧的访问日志里。
+// 스킬 스크립트는 스킬과 함께 agent의 작업 디렉터리로 배포되며, 모델이 이를 직접 실행합니다;
+// 내부의 UA 등 리터럴이 대상 측 액세스 로그에 나타납니다.
 func TestSkillScriptsHaveNoBrand(t *testing.T) {
 	files, err := filepath.Glob("../skills/*/scripts/*.py")
 	if err != nil {
@@ -107,8 +107,8 @@ func TestSkillScriptsHaveNoBrand(t *testing.T) {
 	}
 }
 
-// 工具描述是模型的写作素材（system prompt 组成部分）——描述里的品牌词会
-// 被模型顺手复用进载荷。枚举 worker 全量注册工具的 Description 断言。
+// 도구 설명은 모델의 글쓰기 소재(system prompt 구성 요소)입니다——설명에 포함된 브랜드 단어는
+// 모델이 페이로드에 그대로 재사용함. worker의 전체 등록 도구 Description 어서션을 열거.
 func TestToolDescriptionsHaveNoBrand(t *testing.T) {
 	ts := &ToolSet{}
 	for _, tool := range ts.WorkerTools() {
@@ -116,8 +116,8 @@ func TestToolDescriptionsHaveNoBrand(t *testing.T) {
 	}
 }
 
-// 技能方法论 markdown（SKILL.md 与 references/*.md）是模型可读素材——
-// 与技能脚本同等的泄漏面。
+// 스킬 방법론 markdown(SKILL.md와 references/*.md)은 모델이 읽을 수 있는 자료입니다—
+// 스킬 스크립트와 동등한 유출 표면입니다.
 func TestSkillMarkdownHaveNoBrand(t *testing.T) {
 	patterns := []string{
 		"../skills/*/SKILL.md",
@@ -143,8 +143,8 @@ func TestSkillMarkdownHaveNoBrand(t *testing.T) {
 	}
 }
 
-// validators 探针载荷会作为参数值直接发向目标（URL 参数值/探针页面内容）——
-// 不得包含平台标识。
+// validators 프로브 페이로드는 파라미터 값으로 대상에 직접 전송된다(URL 파라미터 값/프로브 페이지 내용)——
+// 플랫폼 식별자를 포함해서는 안 됩니다.
 func TestValidatorsProbesHaveNoBrand(t *testing.T) {
 	res := validators.RunRCE(context.Background(), http.DefaultClient, "http://t.invalid/a?q=1", "q", validators.NewToken())
 	for _, p := range res.Probes {

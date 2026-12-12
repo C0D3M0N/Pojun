@@ -1,16 +1,16 @@
 package egress
 
-// 本地 SOCKS5 服务器：承接工具代理流量（curl -x socks5h://…、sqlmap
-// --proxy=socks5://…、ALL_PROXY 环境变量等），把每个 CONNECT 经上游代理链拨出。
+// 로컬 SOCKS5 서버: 도구 프록시 트래픽을 처리합니다(curl -x socks5h://…, sqlmap
+// --proxy=socks5://…, ALL_PROXY 환경 변수 등), 각 CONNECT를 업스트림 프록시 체인을 통해 연결한다.
 //
-// 关键语义：
-//   - socks5h：CONNECT 里的域名不在本地解析，直接交给上游链（见 chain.go），
-//     DNS 泄漏面归零；
-//   - 只认 CONNECT：BIND 与 UDP ASSOCIATE 一律 0x07（命令不支持），保证范围最小；
-//   - 默认仅回环可达：非回环客户端在认证阶段直接 0xFF 拒绝，避免变成开放代理；
-//     显式绑定非回环地址（netns veth 场景）时放行，但启动日志会打警告。
-//   - 认证从宽：回环客户端提供 no-auth 或 user/pass 皆可（任意凭据通过）。信任
-//     边界是回环而非凭据，凭据只是让带 userinfo 的客户端 URL 能连上。
+// 핵심 의미:
+//   - socks5h: CONNECT의 도메인을 로컬에서 해석하지 않고 업스트림 체인에 직접 넘깁니다(chain.go 참조),
+//     DNS 유출 표면을 0으로;
+//   - CONNECT만 인정: BIND와 UDP ASSOCIATE는 일괄 0x07(명령 미지원)로, 범위를 최소로 보장한다;
+//   - 기본적으로 루프백에서만 접근 가능: 비루프백 클라이언트는 인증 단계에서 바로 0xFF로 거부하여 오픈 프록시가 되지 않도록 합니다;
+//     명시적으로 비루프백 주소(netns veth 시나리오)에 바인딩할 때는 허용하지만, 시작 로그에 경고를 출력한다.
+//   - 인증 완화: 루프백 클라이언트는 no-auth 또는 user/pass 모두 가능(임의 자격 증명 통과). 신뢰
+//     경계는 루프백이지 자격 증명이 아닙니다. 자격 증명은 userinfo가 포함된 클라이언트 URL이 연결되게 할 뿐입니다.
 
 import (
 	"context"
@@ -26,7 +26,7 @@ import (
 	"time"
 )
 
-// RFC 1928 / RFC 1929 协议常量。
+// RFC 1928 / RFC 1929 프로토콜 상수.
 const (
 	socks5Version      = 0x05
 	socks5AuthNone     = 0x00
@@ -53,7 +53,7 @@ const (
 	socks5RepAtypNotSupported   = 0x08
 )
 
-// 本地 SOCKS5 默认参数。
+// 로컬 SOCKS5 기본 매개변수.
 const (
 	defaultSocks5Addr             = "127.0.0.1:1080"
 	defaultSocks5MaxConcurrent    = 64
@@ -62,19 +62,19 @@ const (
 	defaultSocks5IdleTimeout      = 2 * time.Minute
 )
 
-// SOCKS5Config 配置本地 SOCKS5 监听器。
+// SOCKS5Config는 로컬 SOCKS5 리스너를 구성합니다.
 type SOCKS5Config struct {
-	// Addr 是 TCP 监听地址（默认 127.0.0.1:1080）。
+	// Addr은 TCP 수신 대기 주소(기본 127.0.0.1:1080).
 	Addr string
-	// MaxConcurrent 限制同时活跃的 CONNECT 流（默认 64）。
+	// MaxConcurrent는 동시에 활성화되는 CONNECT 스트림을 제한합니다(기본값 64).
 	MaxConcurrent int
-	// HandshakeTimeout 约束 greeting/auth/CONNECT 阶段（默认 10s）。
+	// HandshakeTimeout은 greeting/auth/CONNECT 단계를 제한합니다(기본값 10s).
 	HandshakeTimeout time.Duration
-	// DialTimeout 约束出站拨号（默认 30s）。
+	// DialTimeout은 아웃바운드 다이얼을 제한합니다(기본 30s).
 	DialTimeout time.Duration
-	// IdleTimeout 是转发阶段的双向空闲超时（默认 2m）。
+	// IdleTimeout은 포워딩 단계의 양방향 유휴 타임아웃(기본 2m).
 	IdleTimeout time.Duration
-	// Dial 打开出站连接：本地不解析域名（socks5h 语义）。生产环境指向上游链。
+	// Dial은 아웃바운드 연결을 엽니다: 로컬에서 도메인을 해석하지 않습니다(socks5h 의미). 프로덕션 환경에서는 업스트림 체인을 가리킵니다.
 	Dial func(ctx context.Context, target string) (net.Conn, error)
 }
 
@@ -106,7 +106,7 @@ func (c SOCKS5Config) withDefaults() SOCKS5Config {
 type socks5Server struct {
 	cfg         SOCKS5Config
 	ln          net.Listener
-	allowRemote bool // 监听非回环地址时放行任意来源（netns veth 场景；有开放代理风险）
+	allowRemote bool // 비루프백 주소를 수신 대기할 때 임의 출처를 허용합니다(netns veth 시나리오; 개방형 프록시 위험 있음).
 	sem         chan struct{}
 	stop        chan struct{}
 	once        sync.Once
@@ -116,7 +116,7 @@ type socks5Server struct {
 	active map[net.Conn]struct{}
 }
 
-// startSOCKS5 绑定并启动本地 SOCKS5 监听器，返回实际监听地址。
+// startSOCKS5는 로컬 SOCKS5 리스너를 바인딩하고 시작하며 실제 리스닝 주소를 반환합니다.
 func startSOCKS5(cfg SOCKS5Config) (*socks5Server, error) {
 	cfg = cfg.withDefaults()
 	ln, err := net.Listen("tcp", cfg.Addr)
@@ -143,7 +143,7 @@ func startSOCKS5(cfg SOCKS5Config) (*socks5Server, error) {
 	return s, nil
 }
 
-// addr 返回实际监听地址。
+// addr은 실제 수신 대기 주소를 반환합니다.
 func (s *socks5Server) addr() string {
 	if s == nil || s.ln == nil {
 		return ""
@@ -235,8 +235,8 @@ func (s *socks5Server) handleConn(client net.Conn) {
 		_ = writeSOCKS5Reply(client, rep, nil)
 		return
 	}
-	// readSOCKS5Request 只对 CONNECT 返回成功（BIND/UDP ASSOCIATE 已回 0x07），
-	// 此处 cmd 必为 socks5CmdConnect。
+	// readSOCKS5Request는 CONNECT에 대해서만 성공을 반환합니다(BIND/UDP ASSOCIATE는 이미 0x07 반환),
+	// 여기서 cmd는 반드시 socks5CmdConnect여야 합니다.
 
 	select {
 	case s.sem <- struct{}{}:
@@ -260,7 +260,7 @@ func (s *socks5Server) handleConn(client net.Conn) {
 	defer s.untrack(upstream)
 	defer upstream.Close()
 
-	// 握手完成，进入转发阶段：清除 deadline，回成功应答（BND.ADDR = 上游本地地址）。
+	// 핸드셰이크 완료, 포워딩 단계 진입: deadline을 지우고 성공 응답을 반환(BND.ADDR = 업스트림 로컬 주소).
 	_ = client.SetDeadline(time.Time{})
 	if err := writeSOCKS5Reply(client, socks5RepSuccess, upstream.LocalAddr()); err != nil {
 		return
@@ -278,8 +278,8 @@ func (s *socks5Server) dialTarget(target string) (net.Conn, byte) {
 	return conn, socks5RepSuccess
 }
 
-// negotiateAuth 执行 RFC 1928 greeting 与可选的 RFC 1929 认证。非回环客户端
-// （未显式放行时）一律 0xFF 拒绝。
+// negotiateAuth는 RFC 1928 greeting과 선택적 RFC 1929 인증을 수행. 비루프백 클라이언트
+// (명시적으로 허용하지 않으면) 일괄 0xFF로 거부한다.
 func (s *socks5Server) negotiateAuth(conn net.Conn) bool {
 	var hdr [2]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
@@ -305,7 +305,7 @@ func (s *socks5Server) negotiateAuth(conn net.Conn) bool {
 			hasUserPass = true
 		}
 	}
-	// 回环信任边界内凭据从宽：客户端 URL 带 userinfo 时优先 user/pass，任意值通过。
+	// 루프백 신뢰 경계 내에서는 자격 증명을 관대하게 처리한다: 클라이언트 URL에 userinfo가 있으면 user/pass를 우선하고, 임의 값도 통과시킨다.
 	if hasUserPass {
 		if _, err := conn.Write([]byte{socks5Version, socks5AuthUserPass}); err != nil {
 			return false
@@ -322,7 +322,7 @@ func (s *socks5Server) negotiateAuth(conn net.Conn) bool {
 	return false
 }
 
-// readSOCKS5UserPass 解析 RFC 1929 子协商（任意凭据通过）。
+// readSOCKS5UserPass는 RFC 1929 하위 협상을 파싱합니다(임의 자격 증명 통과).
 func readSOCKS5UserPass(conn net.Conn) bool {
 	var head [2]byte
 	if _, err := io.ReadFull(conn, head[:]); err != nil {
@@ -351,8 +351,8 @@ func readSOCKS5UserPass(conn net.Conn) bool {
 	return true
 }
 
-// readSOCKS5Request 解析 CONNECT 请求（VER CMD RSV ATYP DST.ADDR DST.PORT）。
-// 只接受 CONNECT：BIND 与 UDP ASSOCIATE 返回 0x07。
+// readSOCKS5Request는 CONNECT 요청을 파싱합니다(VER CMD RSV ATYP DST.ADDR DST.PORT).
+// CONNECT만 허용: BIND와 UDP ASSOCIATE는 0x07을 반환합니다.
 func readSOCKS5Request(conn net.Conn) (cmd byte, host string, port int, rep byte) {
 	var hdr [4]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
@@ -364,7 +364,7 @@ func readSOCKS5Request(conn net.Conn) (cmd byte, host string, port int, rep byte
 	cmd = hdr[1]
 	atyp := hdr[3]
 
-	// 先按帧读完整地址与端口，再判定命令是否支持——保证流边界干净。
+	// 먼저 프레임 단위로 전체 주소와 포트를 읽은 뒤 명령 지원 여부를 판정합니다—스트림 경계를 깨끗하게 유지합니다.
 	switch atyp {
 	case socks5AtypIPv4:
 		var ip [4]byte
@@ -405,7 +405,7 @@ func readSOCKS5Request(conn net.Conn) (cmd byte, host string, port int, rep byte
 	port = int(binary.BigEndian.Uint16(pbuf[:]))
 
 	if cmd != socks5CmdConnect {
-		// 范围最小：BIND（0x02）与 UDP ASSOCIATE（0x03）都不支持。
+		// 범위 최소: BIND(0x02)와 UDP ASSOCIATE(0x03)는 모두 지원하지 않습니다.
 		return cmd, "", 0, socks5RepCmdNotSupported
 	}
 	if port <= 0 || port > 65535 {
@@ -414,7 +414,7 @@ func readSOCKS5Request(conn net.Conn) (cmd byte, host string, port int, rep byte
 	return cmd, host, port, socks5RepSuccess
 }
 
-// writeSOCKS5Reply 编码并写出 RFC 1928 应答（VER REP RSV ATYP BND.ADDR BND.PORT）。
+// writeSOCKS5Reply는 RFC 1928 응답(VER REP RSV ATYP BND.ADDR BND.PORT)을 인코딩해 기록합니다.
 func writeSOCKS5Reply(conn net.Conn, rep byte, bindAddr net.Addr) error {
 	var bndIP net.IP
 	var bndPort int
@@ -466,7 +466,7 @@ func mapDialErrorToSOCKS5Reply(err error) byte {
 	return socks5RepGeneralFailure
 }
 
-// isLoopbackRemote 判定客户端来源是否回环。
+// isLoopbackRemote는 클라이언트 출처가 루프백인지 판정합니다.
 func isLoopbackRemote(addr net.Addr) bool {
 	if addr == nil {
 		return false
@@ -484,7 +484,7 @@ func isLoopbackRemote(addr net.Addr) bool {
 	}
 }
 
-// relayBidirectional 双向转发，支持半关闭；idle>0 时任一方向空闲超时即断开。
+// relayBidirectional은 양방향 전달을 수행하고 half-close를 지원합니다. idle>0이면 어느 방향이든 유휴 타임아웃 시 연결을 끊습니다.
 func relayBidirectional(a, b net.Conn, idle time.Duration) {
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -514,7 +514,7 @@ func relayBidirectional(a, b net.Conn, idle time.Duration) {
 	wg.Wait()
 }
 
-// closeWrite 半关闭写端（TCP 下 CloseWrite），不支持则忽略。
+// closeWrite는 쓰기 쪽을 반만 닫고(TCP에서는 CloseWrite), 지원되지 않으면 무시합니다.
 func closeWrite(c net.Conn) {
 	type halfCloser interface {
 		CloseWrite() error

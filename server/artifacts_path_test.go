@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// v0.4.99：证据路径允许用 .. 回到任务根（小程序产物在 tasks/<id>/miniapp/），
-// 但不得越出任务目录。
+// v0.4.99: 증거 경로는 ..를 사용해 작업 루트로 돌아갈 수 있습니다(미니앱 산출물은 tasks/<id>/miniapp/에 있음),
+// 단, 작업 디렉터리를 벗어나서는 안 됩니다.
 func TestResolveArtifactPath(t *testing.T) {
 	root := t.TempDir()
 	taskRoot := filepath.Join(root, "tasks", "1")
@@ -39,7 +39,7 @@ func TestResolveArtifactPath(t *testing.T) {
 	if _, err := resolveArtifactPath(taskRoot, runDir, "   "); err == nil {
 		t.Fatal("空 path 应拒绝")
 	}
-	// 名字以 .. 开头但不是父目录（如 ..foo）应允许。
+	// 이름이 ..로 시작하지만 상위 디렉터리가 아닌 경우(예: ..foo)는 허용해야 합니다.
 	if err := os.WriteFile(filepath.Join(runDir, "..foo"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}

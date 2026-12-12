@@ -1,15 +1,15 @@
 package main
 
-// 知识库内容包的离线校验与导入。
+// 지식 베이스 콘텐츠 패키지의 오프라인 검증 및 가져오기.
 //
 //	pojun-maint library lint   --pack skills/web-attack-methods/kb-packs/kb-web-api
 //	pojun-maint library import --pack <dir> --config /opt/pojun/config.json [--status approved]
 //
-// lint 不连数据库，可放进 CI；import 走与启动播种同一套 SeedKBEntriesBatch，
-// 同一 id+version 只播一次，不覆盖用户已有条目。
+// lint는 DB에 연결하지 않으므로 CI에 넣을 수 있고, import는 시작 시 시딩과 동일한 SeedKBEntriesBatch를 사용합니다,
+// 동일 id+version은 한 번만 재생되며 사용자의 기존 항목을 덮어쓰지 않습니다.
 //
-// 外部导入默认 draft：manifest 里的 review_status 可能是上游自填的，不能作为
-// 「已人工审核」的证据。只有显式 --status approved 才直接进默认检索。
+// 외부 가져오기의 기본값은 draft입니다: manifest의 review_status는 업스트림이 자체 기입했을 수 있으므로 신뢰 기준으로 사용할 수 없습니다
+// ‘수동 검토 완료’ 증거. 명시적 --status approved일 때만 기본 검색에 바로 들어갑니다.
 
 import (
 	"flag"
@@ -27,7 +27,7 @@ var (
 	ipv4RE             = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
 )
 
-// publicIPs 返回正文里的非文档/非内网 IPv4。Go RE2 不支持负向前瞻，故先匹配再过滤。
+// publicIPs는 응답 본문의 문서/내부망이 아닌 IPv4를 반환한다. Go RE2는 부정 lookahead를 지원하지 않으므로 먼저 매칭한 뒤 필터링한다.
 func publicIPs(s string) []string {
 	var out []string
 	for _, ip := range ipv4RE.FindAllString(s, -1) {
@@ -50,7 +50,7 @@ func publicIPs(s string) []string {
 		if strings.HasPrefix(ip, "100.") {
 			var b int
 			if _, err := fmt.Sscanf(ip, "100.%d.", &b); err == nil && b >= 64 && b <= 127 {
-				continue // 100.64.0.0/10 运营商级 NAT / 云元数据
+				continue // 100.64.0.0/10 통신사급 NAT / 클라우드 메타데이터
 			}
 		}
 		out = append(out, ip)
@@ -136,7 +136,7 @@ func importKBPack(dir, cfgPath, status string) error {
 	if err != nil {
 		return err
 	}
-	// 外部导入默认 draft，不信任 manifest 自填的 review_status。
+	// 외부 가져오기는 기본적으로 draft이며, manifest에 스스로 적힌 review_status를 신뢰하지 않습니다.
 	target := db.KBStatusDraft
 	if strings.TrimSpace(status) != "" {
 		target = strings.TrimSpace(status)

@@ -7,12 +7,12 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// capabilityGoalTerms 是「目标要求拿到实际能力/高危结果」的关键词。命中这些
-// 词的目标不能用「未发现入口」这类否定性事实或 low/medium 信息发现来证明，
-// 否则 planner 可以借 prove_goal 把所有目标标 met，绕过 goal_met 的收官闸门，
-// 让任务以 done 结束而实际没有拿到要求的能力。
+// capabilityGoalTerms는 '목표가 실제 능력/고위험 결과를 얻도록 요구'하는 키워드입니다. 이것들이 적중하면
+// 단어의 목표는 「진입점 미발견」 같은 부정적 사실이나 low/medium 정보 발견으로 증명할 수 없다,
+// 그렇지 않으면 planner가 prove_goal을 이용해 모든 목표를 met로 표시하고 goal_met의 마무리 게이트를 우회할 수 있음,
+// 작업이 done으로 끝나지만 실제로는 요구된 능력을 얻지 못하게 합니다.
 //
-// 只列结果性词，不列「管理员」这种会出现在侦察目标里的宽泛词。
+// 결과성 단어만 나열하고, 정찰 대상에 나타날 수 있는 「관리자」 같은 광범위한 단어는 나열하지 않습니다.
 var capabilityGoalTerms = []string{
 	"rce", "원격 코드 실행", "명령 실행", "코드 실행",
 	"getshell", "webshell", "리버스 셸", "리버스 셸", "reverse shell",
@@ -21,8 +21,8 @@ var capabilityGoalTerms = []string{
 	"거점", "foothold", "민감 데이터", "데이터 유출", "고위험 데이터", "무단 접근", "권한 초과 유출", "민감 정보 유출",
 }
 
-// capabilityGoalNegativePhrases 表示目标是「确认是否存在/排查」，不是「拿到」。
-// 这类目标用否定性 fact 证明是合法的，不能套用能力型门槛。
+// capabilityGoalNegativePhrases는 목표가 「존재 여부 확인/조사」이며 「획득」이 아님을 나타낸다.
+// 이런 목표는 부정적 fact로 증명하는 것이 타당하며, 능력형 임계값을 적용할 수 없습니다.
 var capabilityGoalNegativePhrases = []string{
 	"존재 여부", "가능 여부", "확인 여부", "문제 해결", "탐지", "존재 여부 평가",
 	"유무", "whether", "check if", "test if", "probe for",

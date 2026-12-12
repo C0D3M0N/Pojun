@@ -23,29 +23,29 @@ const (
 	maxWorkspaceUpload = 512 << 20 // 512 MiB per upload request
 )
 
-// workspaceProtectedDirs 是工作空间里**不可删除**的系统内部目录。
+// workspaceProtectedDirs는 워크스페이스에서 **삭제할 수 없는** 시스템 내부 디렉터리입니다.
 //
-// 工作空间根目录就是 s.m.dir（data 目录），系统把运行时数据直接放在它下面。
-// 文件管理器的路径约束只保证「不越出根目录」，但根目录里的这些子目录是
-// 系统自己在用的：删掉之后要么不可再生，要么要花很久重建。
+// 작업 공간 루트 디렉터리는 곧 s.m.dir(data 디렉터리)이며, 시스템은 런타임 데이터를 그 바로 아래에 둔다.
+// 파일 관리자의 경로 제약은 「루트 디렉터리를 벗어나지 않음」만 보장하지만, 루트 디렉터리 내의 이러한 하위 디렉터리는
+// 시스템 자체가 사용 중: 삭제하면 재생성할 수 없거나 재구축에 오래 걸립니다.
 //
-//	traffic          —— 流量采集库（实测 3.3G / 34 万条）。删了历史请求
-//	                    响应全丢，漏洞报告里的 HTTP 证据链随之断掉。
-//	evidence         —— 漏洞绑定的流量正文（按 sha256 存 blob）。删了
-//	                    findings 里的绑定全部变成空指针。
-//	nuclei-templates —— 漏洞模板库（实测 934M / 14077 个模板）。删了要
-//	                    重新 git clone 一遍。
+//	traffic          —— 트래픽 수집 라이브러리(실측 3.3G / 34만 건). 과거 요청 삭제됨
+//	                    응답이 모두 유실되면 취약점 보고서의 HTTP 증거 체인도 끊어진다.
+//	evidence         —— 취약점에 연결된 트래픽 본문(sha256별 blob 저장). 삭제됨
+//	                    findings의 바인딩이 모두 null 포인터가 됩니다.
+//	nuclei-templates —— 취약점 템플릿 라이브러리(실측 934M / 14077개 템플릿). 삭제하면
+//	                    git clone을 다시 한 번 수행.
 //
-// 任务数据（tasks / sessions / transcripts）**不在**这份名单里：它们属于
-// 某个任务，要清就通过 DELETE /api/tasks/{id} 走正规路径，而不是在工作
-// 空间里顺手删一棵目录树。
+// 작업 데이터(tasks / sessions / transcripts)는 **이 목록에 없습니다**: 이들은 ...에 속합니다
+// 특정 작업을 정리하려면 작업 중이 아니라 DELETE /api/tasks/{id}를 통해 정규 경로로 가야 한다
+// 공간에서 디렉터리 트리 하나를 함께 삭제합니다.
 //
-// 只拦删除，不禁读写——agent 仍要能往这些目录里写东西。
+// 삭제만 막고 읽기/쓰기는 금지하지 않습니다 — agent는 여전히 이 디렉터리에 쓸 수 있어야 합니다.
 var workspaceProtectedDirs = []string{"traffic", "evidence", "nuclei-templates"}
 
-// workspaceSecretNames 是平台自己的密钥/凭据文件：工作区**删除**必须拦截。
-// jwt.key 能自签登录 token，vault.key 是凭据保险库主密钥——通过文件管理器
-// 删掉它们等于破坏认证与加密根基（旧版本/手工放置在 data 根下时兜底）。
+// workspaceSecretNames는 플랫폼 자체의 키/자격 증명 파일입니다: 워크스페이스 **삭제**는 반드시 차단해야 합니다.
+// jwt.key로 로그인 token을 자체 서명할 수 있으며, vault.key는 크리덴셜 보관소의 마스터 키입니다——파일 관리자를 통해
+// 이를 삭제하면 인증 및 암호화 기반이 손상됩니다(구버전/수동으로 data 루트에 배치한 경우 폴백).
 var workspaceSecretNames = map[string]bool{
 	"vault.key": true, "jwt.key": true,
 }
@@ -53,9 +53,9 @@ var workspaceSecretNames = map[string]bool{
 // wsProtected reports whether an absolute path is one of the protected system
 // directories (the directory itself, or anything under it).
 //
-// 判定必须基于**解析符号链接后的真实路径**：工作区里的 alias -> traffic
-// 词法上只是 data/alias，但实际写入会落进 traffic。只按词法前缀判断等于
-// 给符号链接留了一条写穿保护目录的路。
+// 판정은 **심볼릭 링크를 해석한 실제 경로**를 기준으로 해야 합니다: 작업 공간의 alias -> traffic
+// 어휘상으로는 data/alias일 뿐이지만 실제 쓰기는 traffic에 들어갑니다. 어휘 접두사만으로 판단하는 것은
+// 심볼릭 링크에 보호 디렉터리를 관통해 쓰는 경로를 남겼습니다.
 func (s *Server) wsProtected(abs string) bool {
 	baseReal := filepath.Clean(s.m.dir)
 	if resolved, err := filepath.EvalSymlinks(baseReal); err == nil {
@@ -63,8 +63,8 @@ func (s *Server) wsProtected(abs string) bool {
 	}
 	real, ok := evalExistingPath(abs)
 	if !ok {
-		// 无法解析（权限/异常路径）时保守拒绝，宁可挡住正常写入也不放行
-		// 一个无法证明安全的目标。
+		// 해석할 수 없을 때(권한/예외 경로)는 보수적으로 거부하여, 정상 쓰기를 막더라도 통과시키지 않습니다.
+		// 안전을 입증할 수 없는 대상.
 		return true
 	}
 	for _, name := range workspaceProtectedDirs {
@@ -81,13 +81,13 @@ func (s *Server) wsProtected(abs string) bool {
 func (s *Server) wsSecret(abs string) bool {
 	real, ok := evalExistingPath(abs)
 	if !ok {
-		return false // 不存在/不可解析的目标交给上层按 404 处理
+		return false // 존재하지 않거나 해석할 수 없는 대상은 상위 계층에서 404로 처리하도록 넘깁니다.
 	}
 	if workspaceSecretNames[strings.ToLower(filepath.Base(real))] {
 		return true
 	}
-	// data/tls 下的 key.pem / ca.key 也是平台凭据：删走即可冒充站点证书、
-	// 复用 ACME 账号私钥，所以整棵目录按密钥处理（不只是按文件名）。
+	// data/tls 아래의 key.pem / ca.key도 플랫폼 자격 증명이다. 삭제해 가면 사이트 인증서를 사칭할 수 있고,
+	// ACME 계정 개인 키를 재사용하므로 전체 디렉터리를 키로 처리합니다(파일 이름만이 아니라).
 	baseReal := filepath.Clean(s.m.dir)
 	if resolved, err := filepath.EvalSymlinks(baseReal); err == nil {
 		baseReal = filepath.Clean(resolved)
@@ -136,9 +136,9 @@ func (s *Server) wsResolve(rel string) (string, bool) {
 	if abs != base && !strings.HasPrefix(abs, base+string(os.PathSeparator)) {
 		return "", false
 	}
-	// 符号链接需要第二道校验：Clean+HasPrefix 是词法判断，工作区内的链接
-	// 仍可能指向 /etc 或 JWT key。已存在的目标解析真实路径；新目标则解析
-	// 最近的存在父目录后再接受。这是 check-then-use 防护，非 openat 竞态修复。
+	// 심볼릭 링크는 두 번째 검증이 필요: Clean+HasPrefix는 어휘적 판단, 워크스페이스 내 링크
+	// 여전히 /etc 또는 JWT key를 가리킬 수 있습니다. 기존 대상은 실제 경로를 해석하고; 새 대상은 해석합니다
+	// 가장 가까운 기존 상위 디렉터리를 확인한 후 수용합니다. 이는 check-then-use 보호이며 openat 경쟁 조건 수정은 아닙니다.
 	baseReal := base
 	if resolved, err := filepath.EvalSymlinks(base); err == nil {
 		baseReal = filepath.Clean(resolved)
@@ -151,7 +151,7 @@ func (s *Server) wsResolve(rel string) (string, bool) {
 	} else if !os.IsNotExist(err) {
 		return "", false
 	}
-	// 目标尚不存在：校验最近存在的父目录，剩余后缀在已验证的真实父目录之下创建。
+	// 대상이 아직 존재하지 않음: 가장 가까이 존재하는 상위 디렉터리를 검증하고, 나머지 접미사는 검증된 실제 상위 디렉터리 아래에 생성합니다.
 	parent := filepath.Dir(abs)
 	for {
 		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
@@ -226,7 +226,7 @@ func (s *Server) wsList(w http.ResponseWriter, r *http.Request) {
 			MTime: info.ModTime().UnixMilli(),
 		})
 	}
-	// 目录在前，各自按名称排序。
+	// 디렉터리가 먼저, 각각 이름순으로 정렬됩니다.
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Dir != out[j].Dir {
 			return out[i].Dir
@@ -284,7 +284,7 @@ func (s *Server) wsWrite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "잘못된 경로")
 		return
 	}
-	// 覆盖系统数据目录里的文件同样会破坏数据（traffic 索引、证据 blob）。
+	// 시스템 데이터 디렉터리의 파일을 덮어쓰는 것도 데이터를 손상시킨다(traffic 인덱스, 증거 blob).
 	if s.wsProtected(abs) {
 		writeErr(w, 403, "시스템 데이터 디렉터리에 쓸 수 없음 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 		return
@@ -413,8 +413,8 @@ func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 		if !okd {
 			continue
 		}
-		// 目录本身可能安全，但同名文件可能是指向保护目录的符号链接；每个
-		// 最终目标都要按真实路径再检查一次。
+		// 디렉터리 자체는 안전할 수 있지만 같은 이름의 파일이 보호 디렉터리를 가리키는 심볼릭 링크일 수 있습니다; 각
+		// 최종 대상은 모두 실제 경로로 다시 한 번 확인해야 합니다.
 		if s.wsProtected(destAbs) {
 			writeErr(w, 403, "시스템 데이터 디렉터리에 쓸 수 없음 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 			return

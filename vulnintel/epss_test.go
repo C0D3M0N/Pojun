@@ -86,8 +86,8 @@ func TestParseEPSSFromGzip(t *testing.T) {
 	}
 }
 
-// NaN/Inf 能通过 strconv.ParseFloat，但 encoding/json 无法编码，批量 upsert 会
-// 整批失败并丢掉后面的所有行。解析阶段就要跳过这些行。
+// NaN/Inf는 strconv.ParseFloat를 통과하지만 encoding/json은 인코딩할 수 없으므로 일괄 upsert 시
+// 전체 배치가 실패하고 뒤의 모든 행을 버립니다. 파싱 단계에서 바로 이 행들을 건너뛰어야 합니다.
 func TestParseEPSSSkipsNonFinite(t *testing.T) {
 	raw := `#model_version:v2025.03.14,score_date:2026-11-23T00:00:00Z
 cve,epss,percentile
@@ -165,7 +165,7 @@ func TestUpsertEPSSSkipsUnknownCVE(t *testing.T) {
 	}
 }
 
-// 批量路径（json_to_recordset）必须与逐条更新语义一致：空日期保留原值。
+// 배치 경로(json_to_recordset)는 행별 업데이트 의미론과 일치해야 합니다: 빈 날짜는 원래 값을 유지합니다.
 func TestUpsertEPSSBatchPreservesDate(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()
@@ -210,7 +210,7 @@ func TestUpsertEPSSBatchPreservesDate(t *testing.T) {
 	}
 }
 
-// 跨批（>5000）时每条 CVE 都要命中，且只更新存在的行。
+// 배치 간(>5000)일 때 각 CVE가 모두 매칭되어야 하며, 존재하는 행만 업데이트합니다.
 func TestUpsertEPSSBulkAcrossBatches(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()
@@ -240,7 +240,7 @@ func TestUpsertEPSSBulkAcrossBatches(t *testing.T) {
 	}
 }
 
-// 排序：KEV > EPSS > 版本区间命中 > CVSS。版本区间只在 EPSS 同为 NULL 时生效。
+// 정렬: KEV > EPSS > 버전 범위 일치 > CVSS. 버전 범위는 EPSS가 NULL일 때만 적용된다.
 func TestSearchVulnsEPSSRanking(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()
@@ -259,14 +259,14 @@ func TestSearchVulnsEPSSRanking(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 最后一条用不同版本：版本号不在 criteria 里，用于验证「版本命中」优先于 CVSS。
+	// 마지막 항목은 다른 버전 사용: 버전 번호가 criteria에 없으며, '버전 일치'가 CVSS보다 우선하는지 검증하기 위한 것.
 	if err := st.UpsertCVE(ctx, cve(ids[4], "acme", "rankwidget", "2.0", 9.8)); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.MarkKEV(ctx, ids[0], time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	// KEV 行同时被最小 CPE 索引行覆盖，确保加入同一检索池。
+	// KEV 행이 동시에 최소 CPE 인덱스 행으로 덮여 동일 검색 풀에 포함되도록 보장함.
 	if _, err := st.db.Exec(`UPDATE vuln_cves SET cvss_score=1 WHERE cve_id=$1`, ids[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +276,8 @@ func TestSearchVulnsEPSSRanking(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// ver/cvss 两条无 EPSS，但都命中版本字符串；cvss 一条 CVSS 更高、ver 一条
-	// 版本区间命中。版本命中应排在纯 CVSS 之前。
+	// ver/cvss 두 항목은 EPSS가 없지만 모두 버전 문자열에 매칭됨; cvss 항목은 CVSS가 더 높고, ver 항목은
+	// 버전 범위 적중. 버전 적중은 순수 CVSS보다 앞에 와야 합니다.
 	if _, err := st.db.Exec(`UPDATE vuln_cves SET cvss_score=9.8 WHERE cve_id=$1`, ids[4]); err != nil {
 		t.Fatal(err)
 	}
@@ -350,8 +350,8 @@ func TestEPSSStatusCoverage(t *testing.T) {
 	}
 }
 
-// syncEPSS 的端到端路径：本地 httptest 返回 gzip CSV，验证 URL 覆盖、解压、
-// 落库与状态水位；失败路径必须写 last_error 而不是伪成功。
+// syncEPSS의 엔드투엔드 경로: 로컬 httptest가 gzip CSV를 반환하면 URL 커버리지, 압축 해제,
+// DB 저장과 상태 워터마크; 실패 경로는 가짜 성공 대신 last_error를 반드시 기록해야 합니다.
 func TestSyncEPSSHTTP(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()
@@ -443,8 +443,8 @@ func TestSyncEPSSEmptyFeedRecordsError(t *testing.T) {
 	}
 }
 
-// 回归：json_to_recordset 的列类型必须与 float64 精度匹配（早期版本用 real，
-// 0.123456789 会被截断到单精度）。这里只断言往返误差在可接受范围内。
+// 회귀: json_to_recordset의 컬럼 타입은 float64 정밀도와 일치해야 함(초기 버전은 real 사용,
+// 0.123456789는 단정밀도로 잘립니다). 여기서는 왕복 오차가 허용 범위 내에 있는지만 확인합니다.
 func TestUpsertEPSSPrecision(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()

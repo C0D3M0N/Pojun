@@ -11,19 +11,19 @@ import (
 	"github.com/chu0119/pojun/hosttools"
 )
 
-// AI 环境修复（issue #104 第二条）：宿主环境页「AI 诊断修复」一键触发 hostfix
-// agent。会话是全局一条（task_id NULL + origin=hostenv），幂等复用；首条消息由
-// 前端用返回的 first_message 发送（走既有 pgSendConversationMessage 链路，
-// busy 锁与活动流全部复用）。
+// AI 환경 복구(issue #104 두 번째 항목): 호스트 환경 페이지의 「AI 진단 복구」에서 원클릭으로 hostfix를 트리거
+// agent. 세션은 전역 하나(task_id NULL + origin=hostenv)이며 멱등 재사용; 첫 메시지는 ...에 의해
+// 프론트엔드는 반환된 first_message로 전송합니다(기존 pgSendConversationMessage 경로 사용,
+// busy 잠금과 활동 스트림을 모두 재사용).
 //
-// 安装执行面在 hostd 特权助手；hostenv_* 工具只绑 hostfix（toolcatalog seed），
-// 主对话/任务 agent 拿不到——范围收敛代替审批门。
+// 설치 실행면은 hostd 특권 도우미에 있으며; hostenv_* 도구는 hostfix(toolcatalog seed)에만 바인딩됩니다,
+// 메인 대화/작업 agent는 얻을 수 없습니다—범위 축소가 승인 게이트를 대신합니다.
 
 const hostFixAgentKey = "hostfix"
 const hostFixOrigin = "hostenv"
 
-// hostFixFirstMessage 把体检缺失清单组装成首条用户消息：模型不需要再猜
-// 「要修什么」，inventory 工具留给它核对与看安装方式细节。
+// hostFixFirstMessage는 상태 점검 누락 목록을 첫 사용자 메시지로 조립합니다: 모델이 더는 추측할 필요가 없습니다
+// "무엇을 고칠지"는 inventory 도구가 확인하고 설치 방식 세부 정보를 보도록 남겨 둡니다.
 func hostFixFirstMessage() string {
 	var missing []map[string]any
 	var manual []map[string]any
@@ -74,8 +74,8 @@ func joinToolIDs(list []map[string]any) string {
 	return strings.Join(ids, ", ")
 }
 
-// hostFixEnsure 是 GET/POST /api/hostenv/fix 的实现：幂等复用全局 hostfix 会话。
-// create=true（POST）时会话不存在则创建，并回传组装好的首条消息。
+// hostFixEnsure는 GET/POST /api/hostenv/fix의 구현으로, 전역 hostfix 세션을 멱등적으로 재사용합니다.
+// create=true(POST)일 때 세션이 없으면 생성하고, 조립된 첫 메시지를 반환합니다.
 func (s *Server) hostFixEnsure(w http.ResponseWriter, r *http.Request, create bool) {
 	if s.m.pg == nil {
 		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
@@ -112,9 +112,9 @@ func (s *Server) hostFixEnsure(w http.ResponseWriter, r *http.Request, create bo
 func (s *Server) hostFixGet(w http.ResponseWriter, r *http.Request)    { s.hostFixEnsure(w, r, false) }
 func (s *Server) hostFixCreate(w http.ResponseWriter, r *http.Request) { s.hostFixEnsure(w, r, true) }
 
-// hostEnvCallbacks 把宿主环境操作暴露给 agent 域工具（buildDomainReg 装配）。
-// Inventory 直接读 hosttools（进程内体检）；Install/Job 走 hostd 转发，
-// 白名单/KindManual/已装拒全部由 hostd 侧兜底。
+// hostEnvCallbacks는 호스트 환경 작업을 agent 도메인 도구에 노출합니다(buildDomainReg 조립).
+// Inventory는 hosttools를 직접 읽고(프로세스 내 점검); Install/Job은 hostd를 통해 전달하며,
+// 화이트리스트/KindManual/설치됨 거부는 모두 hostd 측에서 보완 처리.
 func (s *Server) hostEnvCallbacks() *agent.HostEnvCallbacks {
 	return &agent.HostEnvCallbacks{
 		Inventory: func() (any, error) { return hosttools.Inventory(), nil },
@@ -136,8 +136,8 @@ func (s *Server) hostEnvCallbacks() *agent.HostEnvCallbacks {
 	}
 }
 
-// hostFixInstall 批量转发安装（与 hostenvInstallBatch 同一条链：白名单 Lookup →
-// 顺序转发 → 逐项 started/skipped），供 hostenv_install 工具调用。
+// hostFixInstall 일괄 전달 설치(hostenvInstallBatch와 동일한 체인: 화이트리스트 Lookup →
+// 순서대로 전달 → 항목별 started/skipped), hostenv_install 도구 호출에 사용됩니다.
 func (s *Server) hostFixInstall(ctx context.Context, ids []string) (any, error) {
 	if len(ids) == 0 {
 		return nil, errHostFixEmpty{}
@@ -171,7 +171,7 @@ func (s *Server) hostFixInstall(ctx context.Context, ids []string) (any, error) 
 		}
 		body, code, err := s.forwardHostInstall(ctx, tool, proxy, sources)
 		if err != nil {
-			// 助手整体不可用：直接返回，模型会向用户解释助手离线。
+			// 어시스턴트 전체가 사용 불가: 바로 반환하며, 모델이 사용자에게 어시스턴트 오프라인을 설명합니다.
 			return nil, err
 		}
 		if code/100 != 2 {

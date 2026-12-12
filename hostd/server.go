@@ -30,22 +30,22 @@ import (
 	"github.com/chu0119/pojun/selfupdate"
 )
 
-// State 任务状态。
-// scriptInstallTimeout 是 script 类安装的墙钟上限。给足慢网络的空间（下载 +
-// 解压 + 编译），但绝不允许无限挂起：超时后记失败，队列继续推进下一项。
+// State 작업 상태.
+// scriptInstallTimeout은 script 유형 설치의 벽시계 상한입니다. 느린 네트워크를 위한 여유를 충분히 줍니다(다운로드 +
+// 압축 해제 + 컴파일), 그러나 무한 대기는 절대 허용하지 않습니다: 타임아웃 후 실패로 기록하고 큐는 다음 항목으로 계속 진행합니다.
 const scriptInstallTimeout = "900"
 
 const (
-	// execWaitDelay 是 cmd.Wait 在进程退出/取消后继续等 I/O 管道关闭的上限。
+	// execWaitDelay는 프로세스 종료/취소 후 cmd.Wait가 I/O 파이프가 닫힐 때까지 계속 기다리는 상한입니다.
 	//
-	// 安装命令的 stdout/stderr 接的是内存 logWriter（非 *os.File），Go 会建
-	// os.Pipe 并由 goroutine 拷贝；孙进程继承写端时，不设这个上限 Wait 会一直
-	// 等管道 EOF，任务与容量 1 的安装队列随之卡死（2026-11-28 审计确认）。
+	// 설치 명령의 stdout/stderr는 메모리 logWriter(*os.File 아님)에 연결되며, Go는 생성합니다
+	// os.Pipe로 만들고 goroutine이 복사합니다; 손자 프로세스가 쓰기 끝을 상속할 때 이 상한을 두지 않으면 Wait가 계속
+	// 등의 파이프 EOF로 작업 및 용량 1의 설치 큐가 함께 멈춥니다(2026-11-28 감사에서 확인).
 	execWaitDelay = 10 * time.Second
 
-	// cancelWaitTimeout 是取消后等待进程组真正消失的上限，与主服务
-	// jobWaitGone 的 2s 口径一致：SIGKILL 只是入队，不等退出就放行下一次
-	// 安装会撞上残留的 apt/dpkg 锁。
+	// cancelWaitTimeout은 취소 후 프로세스 그룹이 실제로 사라질 때까지 기다리는 상한이며, 메인 서비스와
+	// jobWaitGone의 2s 기준과 일치: SIGKILL은 단지 큐에 넣을 뿐, 종료를 기다리지 않고 다음 회차를 통과시킵니다
+	// 설치가 남아 있는 apt/dpkg 잠금과 충돌한다.
 	cancelWaitTimeout = 2 * time.Second
 )
 
@@ -60,11 +60,11 @@ const (
 )
 
 const (
-	maxLogBytes = 256 << 10 // 单个任务保留的最大日志(超出截尾)
+	maxLogBytes = 256 << 10 // 단일 작업에서 보존하는 최대 로그(초과분은 끝을 자름)
 	binDir      = "/usr/local/bin"
 )
 
-// Job 一次安装任务。
+// Job은 한 번의 설치 작업입니다.
 type Job struct {
 	ID        string    `json:"id"`
 	ToolID    string    `json:"tool_id"`
@@ -86,7 +86,7 @@ func (j *Job) append(line string) {
 	defer j.mu.Unlock()
 	j.buf.WriteString(line)
 	if j.buf.Len() > maxLogBytes {
-		// 掐掉前半段,保留尾部(安装失败原因通常在最后)
+		// 앞부분을 잘라내고 끝부분을 유지합니다(설치 실패 원인은 보통 마지막에 있습니다)
 		b := j.buf.Bytes()
 		keep := b[len(b)-maxLogBytes:]
 		j.buf.Reset()
@@ -111,30 +111,30 @@ func (j *Job) setErr(err error) {
 	j.mu.Unlock()
 }
 
-// Server 任务管理器 + HTTP 接口。
+// Server 작업 관리자 + HTTP 인터페이스.
 type Server struct {
 	mu     sync.Mutex
 	jobs   map[string]*Job
-	sem    chan struct{} // 串行执行:apt/dpkg 不允许并发
+	sem    chan struct{} // 직렬 실행: apt/dpkg는 동시 실행 불가
 	pkgMgr PkgMgr
 	logger *log.Logger
-	// base 是任务的父 ctx。**绝不能**用 HTTP 请求的 ctx:handler 返回后它立刻被取消,
-	// 排队中的任务会当场变成 cancelled(实测踩过)。
+	// base는 작업의 부모 ctx. **절대** HTTP 요청의 ctx를 쓰면 안 됨: handler 반환 후 즉시 취소됨,
+	// 대기 중인 작업은 즉시 cancelled로 바뀝니다(실측으로 겪음).
 	base context.Context
 
-	// Version 是助手的构建版本,SelfPath 是它自己的可执行文件(由 main 注入)。
-	// 助手装在 root 拥有的 /usr/local/bin,主服务被 ProtectSystem=strict 锁死写不进去,
-	// 所以「助手自身的升级」只能由助手自己做。
+	// Version은 어시스턴트의 빌드 버전이고, SelfPath는 자체 실행 파일입니다(main에서 주입).
+	// 도우미는 root 소유의 /usr/local/bin에 설치되고, 메인 서비스는 ProtectSystem=strict로 잠겨 있어 쓸 수 없습니다,
+	// 따라서 '어시스턴트 자체의 업그레이드'는 어시스턴트만 할 수 있습니다.
 	Version  string
 	SelfPath string
 
 	upgrading atomic.Bool
 
-	// fw 管理 ACME 用的临时防火墙放行（只碰 80/443，用完撤销）。
+	// fw는 ACME용 임시 방화벽 허용을 관리합니다(80/443만 건드리고, 사용 후 철회).
 	fw *firewallManager
 }
 
-// NewServer 构造。base 为进程级生命周期 ctx(随守护进程退出而取消);传 nil 用 Background。
+// NewServer 생성자. base는 프로세스 수명 주기 ctx(데몬 프로세스 종료 시 취소됨)이며, nil을 전달하면 Background를 사용합니다.
 func NewServer(base context.Context, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.Default()
@@ -158,8 +158,8 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// Start 发起一次安装。toolID 必须命中 hosttools 白名单,否则拒绝。
-// parent 必须是进程级 ctx,不能传 HTTP 请求的 ctx(见 Server.base 注释)。
+// Start는 설치를 한 번 시작합니다. toolID는 hosttools 화이트리스트에 포함되어야 하며, 그렇지 않으면 거부됩니다.
+// parent는 프로세스 수준 ctx여야 하며, HTTP 요청의 ctx를 전달하면 안 됩니다(Server.base 주석 참조).
 func (s *Server) Start(parent context.Context, toolID, proxy string) (*Job, error) {
 	return s.start(parent, toolID, proxy, InstallSources{})
 }
@@ -195,8 +195,8 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 	s.logger.Printf("[audit] install start job=%s tool=%s proxy=%q", j.ID, tool.ID, cleanProxy)
 	go func() {
 		defer cancel()
-		// 排队等令牌时要能被取消：原来是无条件阻塞发送，被取消的任务只能
-		// 等前一个任务释放令牌后才走到检查点，用户看到的是「取消无效」。
+		// 토큰을 기다리는 동안 취소될 수 있어야 함: 기존에는 무조건 블로킹 전송이라 취소된 작업은 …
+		// 이전 작업이 토큰을 해제한 뒤에야 체크포인트에 도달하므로, 사용자에게는 「취소가 무효」로 보입니다.
 		select {
 		case s.sem <- struct{}{}:
 		case <-ctx.Done():
@@ -225,9 +225,9 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 			j.setState(StateFailed)
 			j.append(fmt.Sprintf("[fail] %v\n", err))
 		default:
-			// 命令退出 0 不等于工具可用：脚本可能静默失败、装到 PATH 之外，
-			// 或装完仍是旧版本。不复检的话，任务显示「安装完成」而体检页
-			// 继续显示缺失，用户会反复点安装（2026-11-28 审计发现的死循环）。
+			// 명령 종료 코드 0이 도구 사용 가능을 의미하지 않습니다: 스크립트가 조용히 실패하거나 PATH 밖에 설치될 수 있습니다,
+			// 또는 설치 후에도 여전히 구버전입니다. 재확인하지 않으면 작업은 '설치 완료'로 표시되고 점검 페이지는
+			// 누락이 계속 표시되면 사용자는 설치를 반복해서 클릭합니다(2026-11-28 감사에서 발견된 무한 루프).
 			if !tool.AvailableInPath() {
 				err = fmt.Errorf("%s 설치 명령이 종료되었지만 도구는 여전히 사용할 수 없습니다", tool.Name)
 				j.setErr(err)
@@ -244,7 +244,7 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 	return j, nil
 }
 
-// Get 取任务快照。
+// Get은 작업 스냅샷을 가져옵니다.
 func (s *Server) Get(id string) (*Job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -252,7 +252,7 @@ func (s *Server) Get(id string) (*Job, bool) {
 	return j, ok
 }
 
-// List 全部任务(新→旧)。
+// List 모든 작업(최신→오래됨).
 func (s *Server) List() []*Job {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -263,11 +263,11 @@ func (s *Server) List() []*Job {
 	return out
 }
 
-// Cancel 取消任务。
+// Cancel 작업을 취소합니다.
 //
-// 取消要「用户意图 + 立即可见」：这里同时把状态落到 cancelled，前端下一次
-// 轮询就能看到；进程树的清理由 execLogged 的进程组 kill + WaitDelay 保证。
-// 已处于终态的任务保持幂等（返回 true、不改状态），调用方应读快照判断真实状态。
+// 취소는 「사용자 의도 + 즉시 가시성」이어야 한다: 여기서 동시에 상태를 cancelled로 반영하고, 프런트엔드는 다음 번
+// 폴링으로 볼 수 있습니다; 프로세스 트리 정리는 execLogged의 프로세스 그룹 kill + WaitDelay로 보장됩니다.
+// 이미 종료 상태인 태스크는 멱등성을 유지하며(true 반환, 상태 변경 없음), 호출자는 스냅샷을 읽어 실제 상태를 판단해야 합니다.
 func (s *Server) Cancel(id string) bool {
 	s.mu.Lock()
 	j, ok := s.jobs[id]
@@ -286,9 +286,9 @@ func (s *Server) Cancel(id string) bool {
 	return true
 }
 
-// ── 执行 ─────────────────────────────────────────
+// ── 실행 ─────────────────────────────────────────
 
-// run 按配方执行,返回退出码与错误。
+// run은 레시피에 따라 실행되고 종료 코드와 오류를 반환합니다.
 func (s *Server) run(ctx context.Context, j *Job, tool hosttools.Tool, proxy string, sources InstallSources) (int, error) {
 	switch tool.Kind {
 	case hosttools.KindApt:
@@ -298,10 +298,10 @@ func (s *Server) run(ctx context.Context, j *Job, tool hosttools.Tool, proxy str
 	case hosttools.KindPip:
 		return s.runPip(ctx, j, tool, proxy, sources.PyPI)
 	case hosttools.KindScript:
-		// 所有 script 类安装统一套 wall-clock 超时：catalog 的脚本里包含 GitHub/
-		// 镜像下载，网络窗口差时 curl 没有内建超时会无限等待，把串行安装队列卡死
-		// （实测 jadx 的 release 下载阻塞 install-all 15 分钟以上）。
-		// timeout 命令来自 coreutils，Debian/Kali 默认自带；不存在时退回无超时。
+		// 모든 script 유형 설치에는 wall-clock 타임아웃을 일괄 적용: catalog의 스크립트에는 GitHub/
+		// 이미지 다운로드 시 네트워크 상황이 나쁠 때 curl에 내장 타임아웃이 없으면 무한 대기하여 직렬 설치 큐를 막아버린다
+		// (실측 시 jadx의 release 다운로드가 install-all을 15분 이상 차단함).
+		// timeout 명령은 coreutils에서 오며 Debian/Kali에 기본 포함되어 있습니다; 없으면 타임아웃 없이 대체합니다.
 		limit := scriptInstallTimeout
 		if _, err := exec.LookPath("timeout"); err == nil {
 			return s.execLogged(ctx, j, "timeout", []string{limit, "/bin/sh", "-c", tool.Script}, proxyEnv(proxy))
@@ -311,14 +311,14 @@ func (s *Server) run(ctx context.Context, j *Job, tool hosttools.Tool, proxy str
 	return 1, fmt.Errorf("지원되지 않는 설치 방식: %s", tool.Kind)
 }
 
-// execLogged 执行一条命令,输出实时追加到任务日志。
+// execLogged는 명령 하나를 실행하고 출력을 작업 로그에 실시간으로 추가합니다.
 //
-// 取消语义（2026-11-28 修复）：
-//   - 命令自成进程组，取消时杀整组——否则只杀直接子进程（script 类下是
-//     timeout），sh/curl/npm 等孙进程会成孤儿继续以 root 写系统。
-//   - 显式设置 WaitDelay：孙进程继承并持有 stdout/stderr 写端时，Wait 不会
-//     无限等管道 EOF，任务和串行安装队列不会被永久卡住。
-//   - 取消后等待进程组退出（有界），避免下一次安装撞上残留的 apt/dpkg 锁。
+// 취소 의미론(2026-11-28 수정):
+//   - 명령은 자체 프로세스 그룹을 이루며, 취소 시 그룹 전체를 종료합니다—그렇지 않으면 직접 자식 프로세스만 종료됩니다(script 유형에서는
+//     timeout), sh/curl/npm 등의 손자 프로세스는 고아가 되어 root 권한으로 계속 시스템에 기록합니다.
+//   - WaitDelay를 명시적으로 설정: 손자 프로세스가 stdout/stderr 쓰기 끝을 상속해 보유하면 Wait는 반환되지 않습니다
+//     무한 대기 파이프 EOF, 작업 및 직렬 설치 큐가 영구적으로 막히지 않습니다.
+//   - 취소 후 프로세스 그룹이 종료되기를 기다린다(제한된 시간). 다음 설치가 남은 apt/dpkg 잠금과 충돌하는 것을 피한다.
 func (s *Server) execLogged(ctx context.Context, j *Job, name string, argv []string, env []string) (int, error) {
 	j.append(fmt.Sprintf("$ %s %s\n", name, strings.Join(argv, " ")))
 	cmd := exec.CommandContext(ctx, name, argv...)
@@ -363,7 +363,7 @@ func (s *Server) runApt(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 		sourceArgs = args
 		j.append(fmt.Sprintf("[*] APT 미러: %s\n", preset))
 	}
-	// 先刷新索引;失败不致命(可能只是某个源不可达),继续尝试安装
+	// 먼저 인덱스를 새로 고칩니다; 실패해도 치명적이지 않으며(일부 소스에 연결할 수 없을 뿐일 수 있음), 설치를 계속 시도합니다.
 	update := aptUpdateArgv(s.pkgMgr, proxy)
 	updateArgs := update[1:]
 	if len(sourceArgs) > 0 {
@@ -393,11 +393,11 @@ func (s *Server) runPip(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 	if err == nil {
 		return code, nil
 	}
-	// 网络抖动重试两层：
-	// 1) 原样重试 1 次（PyPI 连接重置是常态——实测 kube-hunter 手动第二次即成功，
-	//    旧实现只重试一次 --ignore-installed，恰好落在抖动窗口里就漏装）；
-	// 2) 仍失败再换 --ignore-installed（Debian/Ubuntu 的 dist-packages 没有 RECORD
-	//    文件，pip 卸载会报 uninstall-no-record-file）。
+	// 네트워크 지터 재시도 두 계층:
+	// 1) 그대로 1회 재시도(PyPI 연결 리셋은 흔함 — 실제로 kube-hunter는 수동 두 번째 시도에 성공,
+	//    기존 구현은 --ignore-installed를 한 번만 재시도하므로, 마침 지터 구간에 걸리면 설치를 놓칩니다);
+	// 2) 그래도 실패하면 --ignore-installed로 전환합니다(Debian/Ubuntu의 dist-packages에는 RECORD가 없습니다
+	//    파일, pip 제거 시 uninstall-no-record-file이 보고됩니다).
 	for attempt := 1; attempt <= 2; attempt++ {
 		j.append(fmt.Sprintf("[warn] pip 설치 실패, %d초 후 재시도(%d/2번째)\n", attempt*5, attempt))
 		select {
@@ -415,7 +415,7 @@ func (s *Server) runPip(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 	return s.execLogged(ctx, j, argv[0], argv[1:], env)
 }
 
-// appendIgnoreInstalled 在 pip 的 install 子命令后插入 --ignore-installed。
+// appendIgnoreInstalled는 pip의 install 하위 명령 뒤에 --ignore-installed를 삽입합니다.
 func appendIgnoreInstalled(argv []string) []string {
 	out := make([]string, 0, len(argv)+1)
 	for _, a := range argv {
@@ -427,12 +427,12 @@ func appendIgnoreInstalled(argv []string) []string {
 	return out
 }
 
-// proxyEnv 把已校验的代理注入子进程环境，供 curl/git/pip/gem 等脚本使用。
+// proxyEnv는 검증된 프록시를 하위 프로세스 환경에 주입하여 curl/git/pip/gem 등의 스크립트에서 사용할 수 있게 합니다.
 func proxyEnv(proxy string) []string {
 	env := []string{
 		"PIP_DISABLE_PIP_VERSION_CHECK=1",
 		"DEBIAN_FRONTEND=noninteractive",
-		// hostd 的 ProtectHome=true 会让 /root 不可写；pip/gem 默认把缓存写 HOME。
+		// hostd의 ProtectHome=true는 /root를 쓰기 불가능하게 만들며, pip/gem은 기본적으로 캐시를 HOME에 씁니다.
 		"HOME=/var/lib/pojun-hostd",
 		"XDG_CACHE_HOME=/var/cache/pojun-hostd",
 		"PIP_CACHE_DIR=/var/cache/pojun-hostd/pip",
@@ -446,7 +446,7 @@ func proxyEnv(proxy string) []string {
 	return append(env, "NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost")
 }
 
-// runGitHub 从 GitHub Release 取单文件二进制并装到 /usr/local/bin。
+// runGitHub는 GitHub Release에서 단일 파일 바이너리를 가져와 /usr/local/bin에 설치합니다.
 func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, proxy string) (int, error) {
 	client := httpClient(proxy)
 
@@ -455,8 +455,8 @@ func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, pro
 	if err != nil {
 		return 1, fmt.Errorf("최신 버전 파싱 실패(설치 프록시 구성 후 재시도 가능): %w", err)
 	}
-	// 资产名支持 "候选1||候选2" 多候选：上游资产命名随版本/架构变化（feroxbuster
-	// v2.14 起 arm64 只发 .zip），404 时依次尝试每个候选。
+	// 자산 이름은 "후보1||후보2" 다중 후보를 지원합니다: 업스트림 자산 이름은 버전/아키텍처에 따라 변합니다(feroxbuster
+	// v2.14부터 arm64는 .zip만 배포), 404 시 각 후보를 차례로 시도합니다.
 	var urls []string
 	for _, tmpl := range strings.Split(tool.AssetTmpl, "||") {
 		if tmpl = strings.TrimSpace(tmpl); tmpl != "" {
@@ -498,23 +498,23 @@ func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, pro
 			}
 		}
 		if len(blob) > 0 {
-			break // 本候选下载成功
+			break // 이 후보 다운로드 성공
 		}
-		// 全部重试失败 → 换下一个候选资产（未命中 404 时换 URL 也没意义，直接结束）
+		// 모든 재시도 실패 → 다음 후보 자산으로 전환(404 미적중 시 URL을 바꿔도 의미 없음, 바로 종료)
 	}
 	if lastErr != nil {
 		return 1, fmt.Errorf("다운로드 실패: %w", lastErr)
 	}
 	j.append(fmt.Sprintf("[*] %.1f MB 다운로드 완료, 압축 해제 중…\n", float64(len(blob))/(1<<20)))
 
-	// 归档格式各家不一：ProjectDiscovery 系是 .zip，gitleaks/chisel/amass 是
-	// .tar.gz 或 .gz，feroxbuster 是 .tar.gz。按内容嗅探决定走哪条解压路径，
-	// 而不是靠资产名的后缀猜（后缀拼错就直接装不上）。
+	// 아카이브 형식은 벤더마다 다름: ProjectDiscovery 계열은 .zip, gitleaks/chisel/amass는
+	// .tar.gz 또는 .gz, feroxbuster는 .tar.gz입니다. 콘텐츠 스니핑으로 어떤 압축 해제 경로를 사용할지 결정하며,
+	// 자산 이름의 접미사로 추측하는 것이 아니라(접미사 철자가 틀리면 바로 설치할 수 없음).
 	return installFromArchive(j, blob, tool)
 }
 
-// installFromArchive 从归档里取出目标二进制装到 /usr/local/bin。
-// 支持 zip / tar(.gz) / 单文件 gz 三种形态。
+// installFromArchive는 아카이브에서 대상 바이너리를 꺼내 /usr/local/bin에 설치합니다.
+// zip / tar(.gz) / 단일 파일 gz 세 가지 형태를 지원.
 func installFromArchive(j *Job, blob []byte, tool hosttools.Tool) (int, error) {
 	if tool.Raw {
 		return installBinary(j, tool, blob)
@@ -538,28 +538,28 @@ func installFromArchive(j *Job, blob []byte, tool hosttools.Tool) (int, error) {
 			return 1, fmt.Errorf("gzip을 파싱할 수 없습니다: %w", err)
 		}
 		defer gr.Close()
-		// 单文件 gz（内部就是那个二进制）或 tar.gz
+		// 단일 파일 gz(내부가 바로 그 바이너리) 또는 tar.gz
 		raw, err := io.ReadAll(io.LimitReader(gr, 256<<20))
 		if err != nil {
 			return 1, err
 		}
-		// 可能是 tar.gz（多个条目），也可能是单文件 gz（内部就是那个二进制）。
-		// 用「能否在 tar 流里找到目标文件」区分：找到就装 tar 里的那个，
-		// 找不到就把解压结果整体当成那个二进制。
+		// tar.gz(여러 항목)일 수도 있고, 단일 파일 gz(내부가 바로 그 바이너리)일 수도 있음.
+		// 「tar 스트림에서 대상 파일을 찾을 수 있는지」로 구분합니다: 찾으면 tar 안의 것을 설치하고,
+		// 찾지 못하면 압축 해제 결과 전체를 그 바이너리로 취급합니다.
 		if data, ok := findInTar(raw, tool); ok {
 			return installBinary(j, tool, data)
 		}
 		return installBinary(j, tool, raw)
 	}
-	// 纯 tar
+	// 순수 tar
 	if data, ok := findInTar(blob, tool); ok {
 		return installBinary(j, tool, data)
 	}
 	return 1, fmt.Errorf("인식할 수 없는 아카이브 형식")
 }
 
-// findInTar 在 tar（tar.gz 解压后）里找目标二进制的内容。
-// 找不到返回 ok=false——调用方据此回退到「整个文件就是那个二进制」。
+// findInTar는 tar(tar.gz 압축 해제 후) 안에서 대상 바이너리의 내용을 찾습니다.
+// 찾지 못하면 ok=false 반환——호출자는 이에 따라 「파일 전체가 해당 바이너리」로 폴백.
 func findInTar(blob []byte, tool hosttools.Tool) ([]byte, bool) {
 	want := tool.BinInZip
 	if want == "" {
@@ -582,7 +582,7 @@ func findInTar(blob []byte, tool hosttools.Tool) ([]byte, bool) {
 	}
 }
 
-// installBinary 把二进制内容原子地装到 /usr/local/bin。
+// installBinary는 바이너리 내용을 원자적으로 /usr/local/bin에 설치한다.
 func installBinary(j *Job, tool hosttools.Tool, data []byte) (int, error) {
 	want := tool.BinInZip
 	if want == "" {
@@ -670,35 +670,35 @@ func installFromZip(j *Job, zr *zip.Reader, tool hosttools.Tool) (int, error) {
 	return 1, fmt.Errorf("압축 파일에서 바이너리 %q를 찾을 수 없습니다", want)
 }
 
-// ── 辅助 ─────────────────────────────────────────
+// ── 보조 ─────────────────────────────────────────
 
-// httpClient 构造带代理的 HTTP 客户端。
+// httpClient는 프록시가 있는 HTTP 클라이언트를 구성합니다.
 //
-// socks5 必须走 golang.org/x/net/proxy 的 SOCKS5 dialer：
-// http.ProxyURL 只懂 HTTP CONNECT 代理，喂它 socks5:// 会得到
-// "unsupported protocol scheme" —— 表现为「填了 socks 代理但下载照样失败」，
-// 而用户完全看不出是协议不匹配。
+// socks5는 반드시 golang.org/x/net/proxy의 SOCKS5 dialer를 사용해야 합니다:
+// http.ProxyURL은 HTTP CONNECT 프록시만 이해하므로 socks5://를 주면 얻게 되는 것은
+// "unsupported protocol scheme" — 「socks 프록시를 입력했는데도 다운로드가 계속 실패」로 나타남,
+// 하지만 사용자는 프로토콜 불일치라는 점을 전혀 알 수 없습니다.
 //
-// 客户端构造统一走 proxyprobe 包：运行期的自测 API 用的是同一套逻辑，
-// 避免出现「装机说代理通了、运行期却连不上」的口径割裂。
+// 클라이언트 구성은 모두 proxyprobe 패키지를 거친다: 런타임 자체 테스트 API도 같은 로직을 사용한다,
+// ‘설치 시에는 프록시가 통한다고 하지만 런타임에는 연결되지 않음’ 같은 기준 불일치가 생기지 않도록 한다.
 func httpClient(proxy string) *http.Client {
 	c, err := proxyprobe.ClientFor(proxy, 10*time.Minute)
 	if err != nil {
-		// 代理串不合法时退回直连：让安装继续，错误由调用方在日志里报出来，
-		// 而不是整个客户端建不起来。
+		// 프록시 문자열이 잘못되면 직접 연결로 폴백합니다: 설치를 계속하게 하고, 오류는 호출자가 로그에 보고하도록,
+		// 전체 클라이언트를 구축할 수 없는 것은 아니다.
 		return &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
 	}
 	return c
 }
 
 func latestTag(ctx context.Context, client *http.Client, apiURL string) (string, error) {
-	// 通道 1：GitHub API。共享出口 IP 常被 403 限流（Kali 实测 5 个 PD 工具全挂在这）。
+	// 채널 1: GitHub API. 공유 이그레스 IP가 종종 403 속도 제한에 걸립니다(Kali 실측에서 PD 도구 5개 모두 여기서 실패).
 	tag, apiErr := latestTagViaAPI(ctx, client, apiURL)
 	if apiErr == nil && tag != "" {
 		return tag, nil
 	}
-	// 通道 2：releases/latest 的 302 Location——浏览器同款路径，不消耗 API 配额。
-	// apiURL 形如 https://api.github.com/repos/<owner>/<repo>/releases/latest。
+	// 채널 2: releases/latest의 302 Location——브라우저와 같은 경로, API 할당량을 소모하지 않습니다.
+	// apiURL은 https://api.github.com/repos/<owner>/<repo>/releases/latest 형식입니다.
 	if repo, ok := strings.CutPrefix(apiURL, "https://api.github.com/repos/"); ok {
 		repo, _ = strings.CutSuffix(repo, "/releases/latest")
 		if repo != "" {
@@ -734,11 +734,11 @@ func latestTagViaAPI(ctx context.Context, client *http.Client, apiURL string) (s
 	return payload.TagName, nil
 }
 
-// latestTagViaRedirect 不跟随重定向，从 Location 路径末尾取 tag。
+// latestTagViaRedirect는 리디렉션을 따라가지 않고 Location 경로 끝에서 tag를 가져옵니다.
 func latestTagViaRedirect(ctx context.Context, client *http.Client, url string) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	req.Header.Set("User-Agent", "pojun-hostd")
-	// 不跟随：拿到 302 的 Location 即可（跟随后会落到 release 页 HTML）。
+	// 따라가지 않음: 302의 Location만 얻으면 됩니다(따라가면 release 페이지 HTML로 이동합니다).
 	noFollow := *client
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := noFollow.Do(req)
@@ -761,7 +761,7 @@ func latestTagViaRedirect(ctx context.Context, client *http.Client, url string) 
 
 // ── HTTP ─────────────────────────────────────────
 
-// Handler 返回挂在 Unix socket 上的 mux。
+// Handler는 Unix socket에 연결된 mux를 반환한다.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -774,8 +774,8 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 
-	// /version 供主服务做版本对齐：主程序自我升级后会拿自己的版本号来敲门，
-	// 助手发现自己落后就自我换装（见 UpgradeSelf 的注释：只能由它自己来做）。
+	// /version은 메인 서비스가 버전을 맞추도록 제공됩니다: 메인 프로그램은 자체 업그레이드 후 자신의 버전 번호로 호출해 옵니다,
+	// 어시스턴트는 자신이 뒤처졌음을 발견하면 스스로 업그레이드합니다(UpgradeSelf 주석 참고: 오직 자신만 할 수 있음).
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"service": "pojun-hostd", "version": s.Version, "install_sources": true})
 	})
@@ -794,9 +794,9 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 400, map[string]any{"error": "버전 번호 형식이 잘못되었습니다: " + req.Tag})
 			return
 		}
-		// 审计 B9：拒绝降级。换装到更低版本只允许通过重跑 install.sh 显式完成——
-		// 版本对齐请求来自主程序，主程序自身可能被手动降级/回滚，自动把助手也
-		// 拽回旧版等于把已知修复静默撤销。
+		// 감사 B9: 다운그레이드 거부. 더 낮은 버전으로 교체는 install.sh를 다시 실행해 명시적으로만 허용됩니다—
+		// 버전 정렬 요청은 메인 프로그램에서 오며, 메인 프로그램 자체가 수동으로 다운그레이드/롤백될 수 있으므로 자동으로 어시스턴트도
+		// 구버전으로 되돌리는 것은 알려진 수정을 조용히 되돌리는 것과 같습니다.
 		if cmp, comparable := selfupdate.CompareVersions(s.Version, req.Tag); comparable && cmp > 0 {
 			writeJSON(w, 400, map[string]any{"error": fmt.Sprintf("다운그레이드 거부: 어시스턴트 현재 %s가 대상 %s보다 높습니다. 정말 다운그레이드해야 하면 install.sh를 다시 실행하세요", s.Version, req.Tag)})
 			return
@@ -806,16 +806,16 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 400, map[string]any{"error": err.Error()})
 			return
 		}
-		// 镜像前缀只影响 zip 从哪下，不影响内容判定（SHA256SUMS 恒走官方源，
-		// 校验不过拒绝落盘），主程序递来的清单可以放心用；但仍要收口形态：
-		// 仅 https 前缀、去空、数量上限（sanitizeMirrors 在 selfupgrade.go）。
+		// 미러 접두사는 zip을 어디서 받는지에만 영향을 주고 내용 판정에는 영향 없음(SHA256SUMS는 항상 공식 소스에서,
+		// 검증 실패 시 저장 거부), 메인 프로그램이 넘긴 목록은 안심하고 사용 가능; 다만 형태는 여전히 정리해야 함:
+		// https 접두사만, 공백 제거, 개수 상한(sanitizeMirrors는 selfupgrade.go에 있음).
 		cleanMirrors := sanitizeMirrors(req.Mirrors)
 		if !s.upgrading.CompareAndSwap(false, true) {
 			writeJSON(w, 409, map[string]any{"error": "이미 진행 중인 자체 재장착이 있습니다"})
 			return
 		}
 		writeJSON(w, 202, map[string]any{"ok": true, "target": req.Tag})
-		// 用进程级 ctx：请求一返回它就被取消，下载会当场中断（同一课踩过一次）。
+		// 프로세스 수준 ctx 사용: 요청이 반환되면 즉시 취소되어 다운로드가 그 자리에서 중단됨(같은 과에서 한 번 겪음).
 		go func() {
 			if err := s.UpgradeSelf(s.base, req.Tag, cleanProxy, cleanMirrors); err != nil {
 				log.Printf("[hostd] 자체 교체 실패: %v", err)
@@ -823,7 +823,7 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			log.Printf("[hostd] %s로 전환되었으며, systemd에 의해 재시작되도록 종료합니다", req.Tag)
-			// 留一点时间把日志刷出去再退；Restart=always 会把新版本拉起来。
+			// 로그를 내보낼 시간을 조금 남기고 종료하세요; Restart=always가 새 버전을 띄웁니다.
 			time.Sleep(300 * time.Millisecond)
 			os.Exit(0)
 		}()
@@ -869,8 +869,8 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 404, map[string]any{"error": "작업이 존재하지 않습니다"})
 			return
 		}
-		// 带上快照：200 只代表取消请求已受理，任务若已是终态则状态不变；
-		// 调用方按 state 判断真实结果，而不是把 ok 当「已停止」。
+		// 스냅샷 포함: 200은 취소 요청이 접수되었음만 의미하며, 작업이 이미 종료 상태면 상태는 그대로입니다;
+		// 호출자는 state로 실제 결과를 판단하며, ok를 「중지됨」으로 간주하지 않습니다.
 		resp := map[string]any{"ok": true}
 		if job, ok := s.Get(r.PathValue("id")); ok {
 			resp["job"] = job
@@ -878,9 +878,9 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, resp)
 	})
 
-	// ── 防火墙临时放行（ACME HTTP-01/TLS-ALPN-01 用）──
-	// 只放行 80/443，且仅在原本未放行时添加；返回 lease，用完由主程序撤销，
-	// hostd 自身重启/到期也会清理。
+	// ── 방화벽 임시 허용(ACME HTTP-01/TLS-ALPN-01용) ──
+	// 80/443만 허용하고, 원래 허용되지 않았을 때만 추가한다; lease를 반환하며, 사용 후 메인 프로그램이 철회한다,
+	// hostd 자체 재시작/만료 시에도 정리한다.
 	mux.HandleFunc("GET /firewall/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.fw.status())
 	})
@@ -924,7 +924,7 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-// Listen 建立 Unix socket 并设置权限(仅属主/属组可读写,杜绝本机其它用户触发安装)。
+// Listen은 Unix socket을 생성하고 권한을 설정합니다(소유자/소유 그룹만 읽기·쓰기 가능, 로컬 다른 사용자가 설치를 트리거하는 것 방지).
 func Listen(socketPath string, mode os.FileMode, group string) (net.Listener, error) {
 	_ = os.Remove(socketPath)
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o755); err != nil {
@@ -958,7 +958,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// lookupGID 把属组名解析成 gid。
+// lookupGID는 그룹 이름을 gid로 해석합니다.
 func lookupGID(name string) (int, error) {
 	g, err := user.LookupGroup(name)
 	if err != nil {

@@ -35,7 +35,7 @@ func TestSealOpenAndTamper(t *testing.T) {
 	if err != nil || string(pt) != `{"ts":1,"seq":1}` {
 		t.Fatalf("open: %v %q", err, pt)
 	}
-	// 篡改密文必须失败，且不能返回部分明文。
+	// 암호문을 변조하면 반드시 실패해야 하며, 부분 평문도 반환해서는 안 됩니다.
 	raw := []byte(enc)
 	raw[len(raw)/2] ^= 0xff
 	if _, err := Open(key, string(raw)); err == nil {
@@ -87,7 +87,7 @@ func TestClockAndReplay(t *testing.T) {
 	}
 }
 
-// 会话密钥被丢弃后，重放游标也要能回收；否则 seqs 随注册次数无限增长。
+// 세션 키가 폐기된 후에는 재생 커서도 회수할 수 있어야 합니다; 그렇지 않으면 seqs가 등록 횟수에 따라 무한히 증가합니다.
 func TestForgetSessionDropsSequenceCursor(t *testing.T) {
 	g := NewReplayGuard()
 	if err := g.NextSeq("sid-1", 5); err != nil {

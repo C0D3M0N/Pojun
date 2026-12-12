@@ -1,11 +1,11 @@
-// Package mihomo 管理本机 mihomo（Clash.Meta）内核。
+// Package mihomo는 로컬 mihomo(Clash.Meta) 코어를 관리합니다.
 //
-// 为什么需要它：机场订阅的绝大多数节点是 vmess/ss/trojan/vless，平台自己的
-// HTTP 代理池无法直接消费；正确做法是让 mihomo 读整份 Clash YAML，在本机开一个
-// mixed-port，平台把这个端口当作普通 HTTP 上游加入代理池。
+// 왜 필요한가: 공항 구독의 대부분 노드는 vmess/ss/trojan/vless이며, 플랫폼 자체의
+// HTTP 프록시 풀은 직접 소비할 수 없음; 올바른 방법은 mihomo가 전체 Clash YAML을 읽게 하고, 로컬에 하나를 여는 것
+// mixed-port: 플랫폼은 이 포트를 일반 HTTP 업스트림으로 프록시 풀에 추가합니다.
 //
-// 本包只负责「找到/安装二进制、改配置、起停进程、等端口」；不解析业务代理池，
-// 也不做流量捕获。配置里的节点凭据只落在本机 data 目录，不写日志。
+// 이 패키지는 「바이너리 찾기/설치, 설정 변경, 프로세스 시작/중지, 포트 대기」만 담당하며 비즈니스 프록시 풀은 해석하지 않습니다.
+// 트래픽 캡처도 하지 않는다. 설정의 노드 자격 증명은 로컬 data 디렉터리에만 저장되고 로그에 기록되지 않는다.
 package mihomo
 
 import (
@@ -39,7 +39,7 @@ import (
 
 const (
 	defaultStartTimeout = 20 * time.Second
-	downloadLimit       = 200 << 20 // 200MB，防止异常响应写满磁盘
+	downloadLimit       = 200 << 20 // 200MB, 비정상 응답으로 디스크가 가득 차는 것을 방지
 )
 
 type Status struct {
@@ -53,12 +53,12 @@ type Status struct {
 	StartedAt  string `json:"started_at,omitempty"`
 	Version    string `json:"version,omitempty"`
 	LastError  string `json:"last_error,omitempty"`
-	// Outbound/Mode/Nodes 是当前配置文件里的实际出口（从 rules MATCH 反推），
-	// 供节点管理页展示「现在到底用的什么策略」；配置文件被删/未启动时为空。
+	// Outbound/Mode/Nodes는 현재 설정 파일의 실제 아웃바운드입니다(rules MATCH에서 역추론),
+	// 노드 관리 페이지에서 '현재 실제로 어떤 정책을 쓰는지'를 표시하기 위한 값. 구성 파일이 삭제되었거나 시작되지 않았으면 비어 있습니다.
 	Outbound string   `json:"outbound,omitempty"`
 	Mode     string   `json:"mode,omitempty"`
 	Nodes    []string `json:"nodes,omitempty"`
-	// ControllerPort 是本次启动的 external-controller 端口（只绑回环；secret 不回显）。
+	// ControllerPort는 이번 시작의 external-controller 포트다(루프백에만 바인딩; secret은 표시하지 않음).
 	ControllerPort int `json:"controller_port,omitempty"`
 }
 
@@ -67,22 +67,22 @@ type InstallResult struct {
 	Version   string `json:"version"`
 	SHA256    string `json:"sha256"`
 	SourceURL string `json:"source_url"`
-	// ChecksumVerified 表示 release 提供了 .sha256 且校验通过；没有校验文件时为 false。
+	// ChecksumVerified는 release가 .sha256을 제공하고 검증을 통과했음을 의미하며, 검증 파일이 없으면 false입니다.
 	ChecksumVerified bool `json:"checksum_verified"`
 }
 
-// releaseAsset 是 GitHub Release 里的一项资产；命名类型便于测试 pickAsset。
+// releaseAsset은 GitHub Release의 자산 중 하나입니다. 타입 이름을 붙인 것은 pickAsset 테스트를 쉽게 하기 위함입니다.
 type releaseAsset struct {
 	Name   string `json:"name"`
 	URL    string `json:"browser_download_url"`
 	Size   int64  `json:"size"`
-	Digest string `json:"digest"` // 形如 sha256:<hex>；GitHub 新版 API 提供
+	Digest string `json:"digest"` // sha256:<hex> 형태; GitHub 신버전 API 제공
 }
 
 type Manager struct {
 	mu sync.Mutex
-	// startMu 串行化 Start：并发启动（测速自动启动 + 手动「启动并应用策略」）会互相
-	// Stop，把对方刚起来的内核杀掉。
+	// startMu는 Start를 직렬화함: 동시 시작(속도 측정 자동 시작 + 수동 「시작 및 정책 적용」)은 서로
+	// Stop, 상대가 방금 띄운 커널을 종료해라.
 	startMu    sync.Mutex
 	dir        string
 	binary     string
@@ -93,8 +93,8 @@ type Manager struct {
 	version    string
 	lastErr    string
 	cmd        *exec.Cmd
-	// external-controller（只绑 127.0.0.1 + 随机 secret）：节点延迟测速走它的
-	// /proxies/{name}/delay。只在本次进程生命周期内有效。
+	// external-controller(127.0.0.1에만 바인딩 + 무작위 secret): 노드 지연 측정은 이를 통해 이뤄집니다
+	// /proxies/{name}/delay. 이번 프로세스 수명 주기 동안만 유효합니다.
 	ctrlAddr   string
 	ctrlSecret string
 }
@@ -110,7 +110,7 @@ func New(dataDir string) *Manager {
 
 func (m *Manager) Dir() string { return m.dir }
 
-// FindBinary 按「显式配置 → 环境变量 → data/tools → PATH」顺序找 mihomo。
+// FindBinary는 「명시적 구성 → 환경 변수 → data/tools → PATH」 순서로 mihomo를 찾습니다.
 func (m *Manager) FindBinary(configured string) (string, error) {
 	var candidates []string
 	add := func(p string) {
@@ -174,8 +174,8 @@ func (m *Manager) Status() Status {
 	if m.configPath != "" {
 		st.Outbound, st.Mode, st.Nodes = readActivePlan(m.configPath)
 	}
-	// 进程重启后 m.binary 为空，但之前安装的 <dir>/mihomo(.exe) 还在；
-	// 状态页/订阅弹窗据此显示「已安装」，不必重新下载。
+	// 프로세스 재시작 후 m.binary는 비어 있지만, 이전에 설치된 <dir>/mihomo(.exe)는 남아 있다;
+	// 상태 페이지/구독 팝업에서 이를 기준으로 「설치됨」을 표시하며, 다시 다운로드할 필요가 없습니다.
 	if !st.Installed {
 		for _, name := range []string{"mihomo", "mihomo.exe"} {
 			p := filepath.Join(m.dir, name)
@@ -189,38 +189,38 @@ func (m *Manager) Status() Status {
 	return st
 }
 
-// StartOptions 描述「整份订阅怎么变成一个出口」：
+// StartOptions는 '전체 구독이 어떻게 하나의 출구가 되는지'를 설명한다:
 //
-//	Mode="" / "group"  —— MATCH 到 Preferred（组或节点；空=第一个组，旧行为）
-//	Mode="node"        —— MATCH 到 Preferred 指定的单个节点
-//	Mode="load-balance"—— 在所选 Nodes 上建轮询组 POJUN-AUTO，MATCH 到它
-//	Mode="url-test"    —— 所选 Nodes 自动测速选最快（url-test）
-//	Mode="fallback"    —— 所选 Nodes 按顺序故障转移
+//	Mode="" / "group"  —— Preferred에 MATCH(그룹 또는 노드; 빈 값=첫 번째 그룹, 기존 동작)
+//	Mode="node"        —— Preferred가 지정한 단일 노드에 MATCH
+//	Mode="load-balance"—— 선택한 Nodes에 라운드로빈 그룹 POJUN-AUTO를 만들고, MATCH가 그것에 걸리게 한다
+//	Mode="url-test"    —— 선택한 Nodes는 자동으로 속도를 측정해 가장 빠른 것을 선택합니다(url-test)
+//	Mode="fallback"    —— 선택한 Nodes는 순서대로 페일오버합니다
 //
-// Nodes 只对 load-balance/url-test/fallback 生效；组名固定 POJUN-AUTO，
-// 每次启动按最新选择重建，不与订阅自带组冲突（同名则覆盖）。
+// Nodes는 load-balance/url-test/fallback에만 적용됨; 그룹 이름은 POJUN-AUTO로 고정,
+// 매 시작 시 최신 선택에 따라 재구성하며, 구독에 내장된 그룹과 충돌하지 않습니다(같은 이름이면 덮어씀).
 type StartOptions struct {
 	Preferred string
 	Mode      string
 	Nodes     []string
-	// StrictPort 供「按原配置重启」使用：端口仍被旧进程占用时宁可失败，
-	// 也不能悄悄换端口——代理池条目还指向旧端口，换了等于整条出口继续失效。
+	// StrictPort는 '원래 구성으로 재시작'에 사용됩니다: 포트가 여전히 이전 프로세스에 점유되어 있으면 실패하는 쪽을 택합니다,
+	// 조용히 포트를 바꿔서도 안 됩니다—프록시 풀 항목이 여전히 이전 포트를 가리키므로, 바꾸면 전체 출구가 계속 실패하는 것과 같습니다.
 	StrictPort bool
-	// ControllerAddr/ControllerSecret 由 Start 生成，只用于写 external-controller；
-	// 外部调用方不需要/不应该设置。
+	// ControllerAddr/ControllerSecret은 Start에서 생성되며, external-controller를 쓰는 데만 사용됩니다;
+	// 외부 호출자는 설정할 필요가 없으며/설정해서는 안 됩니다.
 	ControllerAddr   string
 	ControllerSecret string
 }
 
 const autoGroupName = "POJUN-AUTO"
 
-// Start 用整份 Clash YAML 启动 mihomo，并等 mixed-port 真正可连。
-// requestedPort=0 时自动选一个空闲端口。
+// Start는 전체 Clash YAML로 mihomo를 시작하고 mixed-port가 실제로 연결 가능해질 때까지 기다린다.
+// requestedPort=0이면 사용 가능한 포트를 자동으로 선택합니다.
 func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, requestedPort int, opts StartOptions) (Status, error) {
 	if strings.TrimSpace(yamlText) == "" {
 		return m.Status(), fmt.Errorf("Clash 구성이 비어 있음")
 	}
-	// 串行化启动：测速自动启动与「启动并应用策略」可能同时进来。
+	// 직렬화 기동: 속도 측정 자동 시작과 「시작 및 정책 적용」이 동시에 들어올 수 있음.
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
 	binary, err := m.FindBinary(configuredBinary)
@@ -231,16 +231,16 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 
 	port := requestedPort
 	if port > 0 && !portFree(port) {
-		// Stop 只 Kill 不等退出，端口可能还要一小会儿才释放。重启场景
-		// （StrictPort）必须等回原端口，否则池条目继续指向旧端口。
+		// Stop은 Kill만 하고 종료를 기다리지 않으므로 포트가 해제되기까지 잠시 더 걸릴 수 있음. 재시작 시나리오
+		// (StrictPort) 원래 포트로 돌아올 때까지 기다려야 하며, 그렇지 않으면 풀 항목이 계속 이전 포트를 가리킵니다.
 		_ = waitPortFree(port, 3*time.Second)
 	}
 	if port <= 0 || !portFree(port) {
 		if opts.StrictPort && requestedPort > 0 {
 			return m.Status(), fmt.Errorf("mixed-port %d이(가) 여전히 점유 중이라 다른 포트 사용을 거부합니다(프록시 풀 항목이 이전 포트를 가리킴)", requestedPort)
 		}
-		// 优先复用上次成功监听的端口：每次重启都换随机端口会让代理池条目、
-		// 外部脚本和「检测本机代理」的端口配置立即失效。
+		// 지난번 성공적으로 리스닝한 포트를 우선 재사용: 재시작할 때마다 무작위 포트로 바꾸면 프록시 풀 항목,
+		// 외부 스크립트와 '로컬 프록시 감지' 포트 설정은 즉시 무효화된다.
 		if port <= 0 {
 			if last := m.readLastPort(); last > 0 && portFree(last) {
 				port = last
@@ -256,7 +256,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return m.Status(), err
 	}
-	// 节点测速需要 mihomo 的 RESTful API：只绑回环 + 每次随机 secret。
+	// 노드 속도 측정에는 mihomo의 RESTful API가 필요합니다: 루프백에만 바인딩 + 매번 랜덤 secret.
 	ctrlPort, err := freePort()
 	if err != nil {
 		return m.Status(), fmt.Errorf("external-controller 포트 할당 실패: %w", err)
@@ -299,8 +299,8 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 		if m.cmd == cmd {
 			m.cmd = nil
 			m.port = 0
-			// 进程已退出：控制器句柄必须一起清掉，否则 Status 会继续对外报
-			// controller_port，指向一个没人监听的端口。
+			// 프로세스가 이미 종료됨: 컨트롤러 핸들도 함께 정리해야 하며, 그렇지 않으면 Status가 계속 외부에 보고
+			// controller_port, 아무도 수신 대기하지 않는 포트를 가리킵니다.
 			m.ctrlAddr = ""
 			m.ctrlSecret = ""
 			if err != nil {
@@ -308,7 +308,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 			}
 		}
 		m.mu.Unlock()
-		// 先清状态再通知：否则启动失败路径拿到的是「还在运行」的假状态。
+		// 상태를 먼저 지운 뒤 알림: 그렇지 않으면 시작 실패 경로가 '아직 실행 중'이라는 가짜 상태를 얻음.
 		done <- err
 	}()
 
@@ -320,7 +320,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 		default:
 		}
 		if portOpen("127.0.0.1", port, 300*time.Millisecond) {
-			// 端口开了还不算可用：经它请求一次，确认规则/节点至少有一条能出网。
+			// 포트가 열렸다고 바로 사용 가능한 것은 아니다: 이를 통해 한 번 요청해 규칙/노드 중 최소 하나가 외부로 나갈 수 있는지 확인한다.
 			if probeErr := probeViaHTTPProxy(ctx, fmt.Sprintf("http://127.0.0.1:%d", port)); probeErr != nil {
 				m.mu.Lock()
 				m.lastErr = "mixed-port은(는) 수신 대기 중이지만 출구 프로브에 실패했습니다: " + probeErr.Error()
@@ -334,8 +334,8 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	// 只停自己启动的进程：并发 Start（一个来自「测速」自动启动、一个来自「启动并
-	// 应用策略」）时 m.cmd 可能已经是后来者刚起来的健康内核，无脑 Stop 会把它杀掉。
+	// 자신이 시작한 프로세스만 중지합니다: 동시 Start(하나는 「속도 측정」에서 자동 시작, 하나는 「시작 및
+	// 정책 적용」） 시 m.cmd는 이미 후발 주자가 방금 띄운 정상 커널일 수 있고, 무작정 Stop하면 이를 죽입니다.
 	m.mu.Lock()
 	stillMine := m.cmd == cmd
 	m.mu.Unlock()
@@ -362,8 +362,8 @@ func (m *Manager) Stop() error {
 	return nil
 }
 
-// writeConfig 在原始 YAML 上重写监听参数：mixed-port 用分配端口、只绑回环、
-// 去掉会冲突的 port/socks-port/redir-port/tproxy-port，关闭外部控制器。
+// writeConfig는 원본 YAML에서 리슨 매개변수를 다시 작성합니다: mixed-port는 할당된 포트를 사용하고 루프백에만 바인딩하며,
+// 충돌하는 port/socks-port/redir-port/tproxy-port를 제거하고 외부 컨트롤러를 끕니다.
 func (m *Manager) writeConfig(yamlText string, port int, opts StartOptions) (string, error) {
 	var cfg map[string]any
 	if err := yaml.Unmarshal([]byte(yamlText), &cfg); err != nil {
@@ -391,24 +391,24 @@ func (m *Manager) writeConfig(yamlText string, port int, opts StartOptions) (str
 	delete(cfg, "socks-port")
 	delete(cfg, "redir-port")
 	delete(cfg, "tproxy-port")
-	// 平台只需要 mihomo 把「整份订阅」变成一个本地 mixed-port 上游，不需要按域名
-	// 分流。订阅自带的 GEOIP/GEOSITE/RULE-SET 会让 mihomo 启动时下载 MMDB/GeoSite，
-	// 在受限网络里表现为「20s 内未监听；日志 Can't find MMDB, start download」。
-	// 因此删掉 rule-providers/sub-rules、rules 收敛为一条 MATCH、关闭 geo 自动更新；
-	// TUN 也关掉（容器/无特权环境本就用不了，只留 mixed-port）。
+	// 플랫폼은 mihomo가 「전체 구독」을 로컬 mixed-port 업스트림 하나로 바꾸기만 하면 되고, 도메인별로
+	// 분류. 구독에 포함된 GEOIP/GEOSITE/RULE-SET는 mihomo 시작 시 MMDB/GeoSite 다운로드를 유발하며,
+	// 제한된 네트워크에서는 '20s 내 리스닝 없음; 로그 Can't find MMDB, start download'로 나타납니다.
+	// 따라서 rule-providers/sub-rules를 삭제하고, rules를 하나의 MATCH로 수렴시키며, geo 자동 업데이트를 끈다;
+	// TUN도 끕니다(컨테이너/무권한 환경에서는 원래 쓸 수 없으므로 mixed-port만 남깁니다).
 	delete(cfg, "rule-providers")
 	delete(cfg, "sub-rules")
 	delete(cfg, "tun")
-	// listeners 是与 mixed-port 平行的独立监听数组（每项自带 listen/port）。
-	// 不删掉的话，恶意订阅可注入 listen: 0.0.0.0 的 socks listener——
-	// bind-address/allow-lan 只约束 mixed-port，管不到这里（审计 B4）。
+	// listeners는 mixed-port와 병렬인 독립 리스너 배열입니다(각 항목에 listen/port 포함).
+	// 삭제하지 않으면 악성 구독이 listen: 0.0.0.0인 socks listener를 주입할 수 있다—
+	// bind-address/allow-lan은 mixed-port만 제한하며, 여기에는 적용되지 않음(감사 B4).
 	delete(cfg, "listeners")
 	cfg["geodata-mode"] = false
 	cfg["geo-auto-update"] = false
 
-	// mihomo 专有语法:dns.nameserver-policy 里 "rule-set:<name>"/"geosite:<name>" 键
-	// 引用 rule-providers/GEOSITE;上面已删 rule-providers 并收敛 rules,残留引用
-	// 会让 mihomo 启动即 fatal(not found rule-set: X)。清理这些引用键。
+	// mihomo 전용 구문: dns.nameserver-policy의 "rule-set:<name>"/"geosite:<name>" 키
+	// rule-providers/GEOSITE 참조; 위에서 rule-providers를 삭제하고 rules를 정리했으나 잔여 참조
+	// mihomo가 시작하자마자 fatal(not found rule-set: X)을 발생시킵니다. 이 참조 키들을 정리하세요.
 	if d, ok := cfg["dns"].(map[string]any); ok {
 		if np, ok := d["nameserver-policy"].(map[string]any); ok {
 			for k := range np {
@@ -443,7 +443,7 @@ func (m *Manager) writeConfig(yamlText string, port int, opts StartOptions) (str
 	return m.configPath, nil
 }
 
-// applyOutboundPlan 按 StartOptions 决定 MATCH 出口，必要时注入 POJUN-AUTO 组。
+// applyOutboundPlan은 StartOptions에 따라 MATCH 출구를 정하고 필요하면 POJUN-AUTO 그룹을 주입합니다.
 func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
 	switch mode {
@@ -472,8 +472,8 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 		}
 		g := map[string]any{"name": autoGroupName, "type": mode}
 		if mode == "load-balance" {
-			// 显式 round-robin：默认 consistent-hashing 会把同一目标固定到同一节点，
-			// 用户要的「轮询」是每个请求换出口。
+			// 명시적 round-robin: 기본 consistent-hashing은 동일 대상을 같은 노드에 고정하므로,
+			// 사용자가 원하는 「폴링」은 요청마다 출구를 바꾸는 것입니다.
 			g["strategy"] = "round-robin"
 		} else {
 			g["url"] = "https://www.gstatic.com/generate_204"
@@ -489,7 +489,7 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 			for _, item := range old {
 				if m, ok := item.(map[string]any); ok {
 					if name, _ := m["name"].(string); name == autoGroupName {
-						continue // 覆盖旧的自建组
+						continue // 기존에 직접 만든 그룹을 덮어씁니다.
 					}
 				}
 				groups = append(groups, item)
@@ -504,8 +504,8 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 
 // RestartFromConfig restarts the kernel from the persisted config file using the
 // previously active outbound plan. Used by the proxy health check to recover a
-// dead mihomo process (task 21 实测：mihomo 01:04 退出后无人拉起，录制代理整条
-// 出口失效 6 小时）。
+// dead mihomo process (task 21 실측: mihomo가 01:04에 종료된 후 재기동되지 않아 녹화 프록시 전체가
+// 출구 장애 6시간).
 func (m *Manager) RestartFromConfig(ctx context.Context, port int) (Status, error) {
 	if m == nil {
 		return Status{}, fmt.Errorf("mihomo 관리자가 초기화되지 않았습니다")
@@ -527,7 +527,7 @@ func (m *Manager) RestartFromConfig(ctx context.Context, port int) (Status, erro
 	return m.Start(ctx, string(raw), "", port, StartOptions{Preferred: outbound, Mode: mode, Nodes: nodes, StrictPort: true})
 }
 
-// waitPortFree 轮询等待端口释放（Stop 只 Kill 不等进程退出）。
+// waitPortFree는 포트 해제를 폴링 대기합니다(Stop은 Kill만 하고 프로세스 종료를 기다리지 않음).
 func waitPortFree(port int, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -541,8 +541,8 @@ func waitPortFree(port int, timeout time.Duration) error {
 	}
 }
 
-// readActivePlan 从已写入的配置文件反推实际出口：rules 的第一条 MATCH,<名字>。
-// 若名字是自建组 POJUN-AUTO，再取该组的 type 与 proxies 作为模式/节点。
+// readActivePlan은 기록된 구성 파일에서 실제 출구를 역추론합니다: rules의 첫 번째 MATCH,<이름>.
+// 이름이 자체 생성 그룹 POJUN-AUTO이면, 해당 그룹의 type과 proxies를 모드/노드로 사용합니다.
 func readActivePlan(configPath string) (outbound, mode string, nodes []string) {
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
@@ -585,15 +585,15 @@ func readActivePlan(configPath string) (outbound, mode string, nodes []string) {
 		}
 	}
 	if !inGroup {
-		// 直接 MATCH 到一个节点。
+		// 바로 한 노드에 MATCH되었다.
 		mode = "node"
 		nodes = []string{outbound}
 	}
 	return outbound, mode, nodes
 }
 
-// isDisplayNoiseName 过滤订阅里夹带的「伪节点」（官网/剩余流量/到期）——它们
-// 不是可用出口，只在状态页展示时排除。
+// isDisplayNoiseName은 구독에 끼어 있는 '가짜 노드'(공식 사이트/남은 트래픽/만료)를 필터링합니다——이들은
+// 사용 가능한 출구가 아니며, 상태 페이지에 표시할 때만 제외됩니다.
 func isDisplayNoiseName(name string) bool {
 	for _, kw := range []string{"공식 웹사이트", "잔여 트래픽", "만료 시간", "다음 초기화", "구독 주소"} {
 		if strings.Contains(name, kw) {
@@ -603,7 +603,7 @@ func isDisplayNoiseName(name string) bool {
 	return false
 }
 
-// proxyNameSet 返回订阅 proxies 里的名字集合（只认 map 条目）。
+// proxyNameSet은 구독 proxies의 이름 집합을 반환합니다(map 항목만 인식).
 func proxyNameSet(cfg map[string]any) map[string]bool {
 	set := map[string]bool{}
 	if proxies, ok := cfg["proxies"].([]any); ok {
@@ -618,12 +618,12 @@ func proxyNameSet(cfg map[string]any) map[string]bool {
 	return set
 }
 
-// defaultOutboundName 选 MATCH 的出口：优先第一个 proxy-group，其次第一个 proxy，
-// 都没有就 DIRECT（mihomo 仍能启动，只是没有可代理节点）。
+// defaultOutboundName은 MATCH의 출구를 선택합니다: 첫 번째 proxy-group을 우선하고, 그다음 첫 번째 proxy를 선택합니다,
+// 모두 없으면 DIRECT(mihomo는 여전히 시작할 수 있지만 프록시 가능한 노드가 없을 뿐이다).
 func defaultOutboundName(cfg map[string]any, preferred string) string {
 	preferred = strings.TrimSpace(preferred)
 	if preferred != "" {
-		// 用户选择的出口组/节点：存在才用（订阅换版后名字可能变，静默回落默认）。
+		// 사용자가 선택한 아웃바운드 그룹/노드: 존재할 때만 사용(구독 버전 변경 후 이름이 바뀔 수 있으므로 조용히 기본값으로 폴백).
 		if groups, ok := cfg["proxy-groups"].([]any); ok {
 			for _, g := range groups {
 				if m, ok := g.(map[string]any); ok {
@@ -664,9 +664,9 @@ func defaultOutboundName(cfg map[string]any, preferred string) string {
 	return "DIRECT"
 }
 
-// Install 从 GitHub Releases 下载当前平台对应的 mihomo 二进制。
-// 先尝试校验 .sha256；校验文件不可用时仍然安装，但在返回的错误里不静默——
-// 调用方会把 SourceURL/SHA256 一起回显给用户。
+// Install은 GitHub Releases에서 현재 플랫폼에 맞는 mihomo 바이너리를 다운로드합니다.
+// 먼저 .sha256 검증을 시도합니다. 검증 파일을 사용할 수 없어도 설치는 진행하되, 반환되는 오류에서 조용히 넘어가지 않습니다—
+// 호출자는 SourceURL/SHA256을 함께 사용자에게 다시 표시합니다.
 func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string) (InstallResult, error) {
 	client, err := installClient(proxyURL)
 	if err != nil {
@@ -703,8 +703,8 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 	if asset.Size > downloadLimit {
 		return InstallResult{}, fmt.Errorf("mihomo 패킷이 비정상적으로 큼(%d 바이트)", asset.Size)
 	}
-	// GitHub API 的 asset.digest 是压缩包 SHA-256；有它就能安全地走第三方加速镜像
-	// （镜像只搬运字节，哈希对不上直接换下一个源）。API 没给时退回 .sha256 资产。
+	// GitHub API의 asset.digest는 압축 파일 SHA-256입니다. 이것이 있으면 타사 가속 미러를 안전하게 이용할 수 있습니다
+	// (미러는 바이트만 옮기며, 해시가 맞지 않으면 바로 다음 소스로 전환). API에서 제공하지 않으면 .sha256 에셋으로 폴백합니다.
 	wantSHA := ""
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(asset.Digest)), "sha256:") {
 		wantSHA = strings.ToLower(strings.TrimSpace(asset.Digest))[len("sha256:"):]
@@ -722,9 +722,9 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 
 	dlCtx, cancelDL := context.WithTimeout(ctx, installOverallBudget)
 	defer cancelDL()
-	// 加速：镜像优先、官方兜底。只有拿到官方哈希时才用镜像（镜像只搬字节，
-	// 哈希不对就换源）。官方 CDN 在国内常被限速/黑洞，先试镜像能把安装从
-	// 十几分钟降到几十秒；镜像全挂再回官方。
+	// 가속: 미러 우선, 공식은 폴백. 공식 해시를 확보했을 때만 미러를 사용한다(미러는 바이트만 옮기고,
+	// 해시가 맞지 않으면 소스를 바꿈). 공식 CDN은 국내에서 흔히 속도 제한/블랙홀되므로, 먼저 미러를 시도하면 설치를 …에서
+	// 십여 분에서 수십 초로 단축; 미러가 모두 죽으면 공식으로 복귀.
 	sources := []string{}
 	if wantSHA != "" {
 		for _, prefix := range mirrors {
@@ -734,7 +734,7 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 		}
 	}
 	sources = append(sources, asset.URL)
-	// 并发测速，最快的源排第一：镜像间速度差可达 100 倍，顺序尝试会卡在慢源上。
+	// 동시 속도 측정, 가장 빠른 소스가 1위: 미러 간 속도 차는 최대 100배라 순차 시도는 느린 소스에서 막힙니다.
 	if best := pickFastestSource(dlCtx, client, sources); best != "" {
 		reordered := []string{best}
 		for _, u := range sources {
@@ -749,7 +749,7 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 	var sourceURL string
 	var lastErr error
 	for _, src := range sources {
-		_ = os.Remove(dlFile) // 换源必须从头下，避免把两个源的字节拼接
+		_ = os.Remove(dlFile) // 소스 변경 시 반드시 처음부터 다운로드하여 두 소스의 바이트를 이어 붙이지 않도록 합니다.
 		d, err := downloadResumable(dlCtx, client, src, dlFile)
 		if err != nil {
 			lastErr = err
@@ -789,9 +789,9 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 	return res, nil
 }
 
-// applyMirrorPrefix 把 GitHub 资产 URL 套到镜像前缀上。支持两种写法：
-//   - 前缀直接拼接：https://ghproxy.net/https://github.com/...
-//   - 占位符：https://mirror.example/fetch?url={url}
+// applyMirrorPrefix는 GitHub 자산 URL에 미러 접두사를 적용합니다. 두 가지 표기법을 지원:
+//   - 접두사로 바로 이어붙임: https://ghproxy.net/https://github.com/...
+//   - 자리 표시자: https://mirror.example/fetch?url={url}
 func applyMirrorPrefix(prefix, raw string) string {
 	prefix = strings.TrimSpace(prefix)
 	if prefix == "" {
@@ -803,7 +803,7 @@ func applyMirrorPrefix(prefix, raw string) string {
 	return strings.TrimRight(prefix, "/") + "/" + raw
 }
 
-// ParseMirrors 解析设置项里的镜像前缀（逗号/换行/空格分隔）。
+// ParseMirrors는 설정 항목의 미러 접두사를 파싱한다(쉼표/줄바꿈/공백 구분).
 func ParseMirrors(raw string) []string {
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
@@ -820,9 +820,9 @@ func ParseMirrors(raw string) []string {
 func pickAsset(assets []releaseAsset) (out releaseAsset) {
 	osName := runtime.GOOS
 	arch := runtime.GOARCH
-	// mihomo 的命名：mihomo-windows-amd64-v1.19.0.zip / mihomo-linux-amd64-v1.19.0.gz
-	// 同一个版本还有 -v1/-v2/-v3、-go120、-compatible 等变体；优先选无后缀的
-	// 通用包，其次才是 compatible/特定 Go 版本。
+	// mihomo의 명명: mihomo-windows-amd64-v1.19.0.zip / mihomo-linux-amd64-v1.19.0.gz
+	// 같은 버전에는 -v1/-v2/-v3, -go120, -compatible 등의 변형이 있습니다; 접미사가 없는 것을 우선 선택하세요
+	// 일반 패키지가 우선이고, 그다음이 compatible/특정 Go 버전입니다.
 	want := fmt.Sprintf("mihomo-%s-%s-", osName, arch)
 	generic := regexp.MustCompile(`^mihomo-` + regexp.QuoteMeta(osName) + `-` + regexp.QuoteMeta(arch) + `-v\d+\.\d+\.\d+\.(zip|gz)$`)
 	bestScore := -1
@@ -880,7 +880,7 @@ func unzipBinary(data []byte) ([]byte, error) {
 	}
 	for _, f := range zr.File {
 		base := strings.ToLower(filepath.Base(f.Name))
-		// 官方 Windows 包内文件名是 mihomo-windows-amd64.exe；不要只认 mihomo.exe。
+		// 공식 Windows 패키지의 파일명은 mihomo-windows-amd64.exe이다; mihomo.exe만 인식하지 말 것.
 		if !strings.HasPrefix(base, "mihomo") || (!strings.HasSuffix(base, ".exe") && base != "mihomo") {
 			continue
 		}
@@ -912,7 +912,7 @@ func freePort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
-// lastPortPath 记录上次成功监听的 mixed-port，用于重启时尽量保持端口稳定。
+// lastPortPath는 마지막으로 성공적으로 리슨한 mixed-port를 기록하며, 재시작 시 포트를 최대한 안정적으로 유지하는 데 사용됩니다.
 func (m *Manager) lastPortPath() string { return filepath.Join(m.dir, "mixed-port") }
 
 func (m *Manager) readLastPort() int {
@@ -1009,11 +1009,11 @@ func tail(path string, max int) string {
 		return ""
 	}
 	b, _ := io.ReadAll(io.LimitReader(f, int64(max)))
-	// 日志可能含节点地址；只回最后一段，且由调用方决定是否展示。
+	// 로그에는 노드 주소가 포함될 수 있습니다. 마지막 구간만 반환하며, 표시 여부는 호출자가 결정합니다.
 	return strings.TrimSpace(string(b))
 }
 
-// Controller 返回本次运行的外部控制器地址与 secret（只在本进程生命周期有效）。
+// Controller는 이번 실행의 외부 컨트롤러 주소와 secret을 반환합니다(이 프로세스 수명 동안만 유효).
 func (m *Manager) Controller() (addr, secret string, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1032,20 +1032,20 @@ func randomSecret() string {
 	return hex.EncodeToString(buf)
 }
 
-// DelayResult 是单个节点的延迟测试结果（错误时 DelayMS=0）。
+// DelayResult는 단일 노드의 지연 테스트 결과입니다(오류 시 DelayMS=0).
 type DelayResult struct {
 	Name    string `json:"name"`
 	DelayMS int64  `json:"delay_ms"`
 	Error   string `json:"error,omitempty"`
 }
 
-// 节点测速上限：单次最多 MaxDelayNodes 个节点，最多 DelayConcurrency 个并发。
+// 노드 속도 측정 상한: 1회 최대 MaxDelayNodes개 노드, 최대 DelayConcurrency개 동시.
 const (
 	DelayConcurrency = 8
 	MaxDelayNodes    = 500
 )
 
-// NormalizeDelayTimeout 把单节点测速超时收敛到 (0,15s]，缺省 5s。
+// NormalizeDelayTimeout은 단일 노드 속도 측정 타임아웃을 (0,15s]로 수렴시키며, 기본값은 5s입니다.
 func NormalizeDelayTimeout(timeout time.Duration) time.Duration {
 	if timeout <= 0 || timeout > 15*time.Second {
 		return 5 * time.Second
@@ -1053,14 +1053,14 @@ func NormalizeDelayTimeout(timeout time.Duration) time.Duration {
 	return timeout
 }
 
-// newControllerClient 构造只走回环、绕过环境代理的控制器 HTTP 客户端。
-// 用完必须 CloseIdleConnections：零值 Transport 的 IdleConnTimeout 是 0（永不回收），
-// 每次调用新建的 client 会让空闲连接一直占着 fd。
+// newControllerClient는 루프백만 사용하고 환경 프록시를 우회하는 컨트롤러 HTTP 클라이언트를 생성합니다.
+// 사용 후 반드시 CloseIdleConnections를 호출해야 합니다: 제로값 Transport의 IdleConnTimeout은 0이며(절대 회수하지 않음),
+// 매 호출마다 새로 생성하는 client는 유휴 연결이 계속 fd를 차지하게 만든다.
 func newControllerClient(timeout time.Duration) *http.Client {
 	return &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: timeout}
 }
 
-// unknownNames 返回 requested 里不在 running 中的名字个数。
+// unknownNames는 requested에 있으면서 running에 없는 이름의 개수를 반환합니다.
 func unknownNames(requested, running []string) int {
 	known := make(map[string]bool, len(running))
 	for _, n := range running {
@@ -1075,8 +1075,8 @@ func unknownNames(requested, running []string) int {
 	return missing
 }
 
-// Delay 通过 mihomo 的 /proxies/{name}/delay 对节点做真实延迟测试。
-// names 为空时测全部「真实节点」；target 为空用 gstatic 204；并发 8。
+// Delay는 mihomo의 /proxies/{name}/delay를 통해 노드의 실제 지연 테스트를 수행합니다.
+// names가 비어 있으면 모든 "실제 노드"를 테스트; target이 비어 있으면 gstatic 204 사용; 동시성 8.
 func (m *Manager) Delay(ctx context.Context, names []string, target string, timeout time.Duration) ([]DelayResult, error) {
 	addr, secret, ok := m.Controller()
 	if !ok {
@@ -1086,8 +1086,8 @@ func (m *Manager) Delay(ctx context.Context, names []string, target string, time
 		target = "https://www.gstatic.com/generate_204"
 	}
 	timeout = NormalizeDelayTimeout(timeout)
-	// 先取一次运行中内核的节点表：既用于 names 为空时枚举，也用于发现「订阅换了、
-	// 内核还是旧配置」——否则每个节点都会 404 成「超时」，用户看到满屏假超时。
+	// 먼저 실행 중인 커널의 노드 테이블을 한 번 가져옵니다: names가 비어 있을 때 열거하는 데에도 사용하고, '구독이 바뀌었
+	// 커널이 여전히 이전 설정」——그렇지 않으면 모든 노드에서 404가 「타임아웃」으로 바뀌어 사용자는 화면 가득 가짜 타임아웃을 보게 됩니다.
 	running, err := m.proxyNames(addr, secret)
 	if err != nil {
 		return nil, err
@@ -1111,11 +1111,11 @@ func (m *Manager) Delay(ctx context.Context, names []string, target string, time
 	sem := make(chan struct{}, DelayConcurrency)
 	for i, name := range names {
 		if !known[name] {
-			// 订阅新增/改名的节点：直接给出原因，别发一次注定 404 的请求（会被当成超时）。
+			// 새로 추가/이름 변경된 구독 노드: 이유를 바로 알려 주고, 404가 확정된 요청을 보내지 마세요(타임아웃으로 처리됨).
 			results[i] = DelayResult{Name: name, Error: "노드가 현재 커널 구성에 없습니다(구독이 업데이트되었나요?)"}
 			continue
 		}
-		// 先占坑再起 goroutine：并发上限同时约束 goroutine 数量。
+		// 먼저 슬롯을 선점한 뒤 goroutine 시작: 동시성 상한이 goroutine 수를 함께 제한.
 		sem <- struct{}{}
 		wg.Add(1)
 		go func(idx int, node string) {
@@ -1128,7 +1128,7 @@ func (m *Manager) Delay(ctx context.Context, names []string, target string, time
 	return results, nil
 }
 
-// proxyNames 读取 mihomo /proxies，过滤掉组/内置策略/伪节点，返回真实节点名。
+// proxyNames는 mihomo /proxies를 읽고 그룹/내장 정책/가짜 노드를 걸러내 실제 노드 이름을 반환합니다.
 func (m *Manager) proxyNames(addr, secret string) ([]string, error) {
 	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/proxies", nil)
 	if err != nil {
@@ -1143,7 +1143,7 @@ func (m *Manager) proxyNames(addr, secret string) ([]string, error) {
 		if err == nil {
 			break
 		}
-		// 刚启动时控制器可能比 mixed-port 晚几十毫秒就绪。
+		// 막 시작할 때 컨트롤러는 mixed-port보다 수십 밀리초 늦게 준비될 수 있다.
 		if attempt < 2 {
 			time.Sleep(200 * time.Millisecond)
 		}
@@ -1196,7 +1196,7 @@ func delayOne(ctx context.Context, client *http.Client, addr, secret, name, targ
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusOK {
-		// mihomo 用 {"message":"..."} 描述失败原因。
+		// mihomo는 {"message":"..."}로 실패 원인을 설명합니다.
 		var m struct {
 			Message string `json:"message"`
 		}

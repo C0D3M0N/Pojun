@@ -25,7 +25,7 @@ func TestStripHostPort(t *testing.T) {
 	}
 }
 
-// v0.4.40 自动归属公司：分布统计 + 写入 company scope + 资产快照。
+// v0.4.40 자동 회사 귀속: 분포 통계 + company scope 기록 + 자산 스냅샷.
 func TestScopeCompanyAttribution(t *testing.T) {
 	d, as, cs := testSetup(t)
 	defer d.Close()
@@ -35,7 +35,7 @@ func TestScopeCompanyAttribution(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = d.DeleteTaskCascade(tk.ID, true, true) })
 
-	// 建一家公司并把资产挂上去
+	// 회사를 만들고 자산을 연결하세요
 	comp, _, err := cs.UpsertCompany("归属测试公司", "")
 	if err != nil {
 		t.Fatalf("create company: %v", err)
@@ -50,7 +50,7 @@ func TestScopeCompanyAttribution(t *testing.T) {
 			t.Fatalf("attach company: %v", err)
 		}
 	}
-	// 加 subdomain scope，让范围内资产可归到公司
+	// subdomain scope를 추가해 범위 내 자산을 회사에 귀속시킬 수 있게 합니다
 	if _, err := d.Exec(`INSERT INTO task_scope(task_id, kind, domain, source, reason)
 VALUES ($1, 'root_domain', 'example.com', 'auto', '测试用') ON CONFLICT DO NOTHING`, tk.ID); err != nil {
 		t.Fatalf("add scope: %v", err)
@@ -60,7 +60,7 @@ VALUES ($1, 'root_domain', 'example.com', 'auto', '测试用') ON CONFLICT DO NO
 	if err != nil || total < 3 {
 		t.Fatalf("dist=%v total=%d err=%v", dist, total, err)
 	}
-	// 宽松断言：公司资产至少 3 个（泛解析/IP 类无归属资产的噪音可容忍）。
+	// 느슨한 검증: 회사 자산이 최소 3개(와일드카드 DNS/IP 유형 무소속 자산의 노이즈는 허용 가능).
 	if dist[comp] < 3 {
 		t.Fatalf("归属公司资产不足: dist=%v total=%d", dist, total)
 	}
@@ -76,7 +76,7 @@ VALUES ($1, 'root_domain', 'example.com', 'auto', '测试用') ON CONFLICT DO NO
 	if has, _ := d.HasCompanyScope(tk.ID); !has {
 		t.Fatal("auto scope 未写入")
 	}
-	// 快照：公司资产应进任务
+	// 스냅샷: 회사 자산은 작업에 들어가야 함
 	var linked int
 	if err := d.QueryRow(`SELECT count(*) FROM task_asset_links WHERE task_id=$1 AND source='auto'`, tk.ID).Scan(&linked); err != nil || linked < 3 {
 		t.Fatalf("task_asset_links=%d err=%v", linked, err)

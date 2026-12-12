@@ -1,8 +1,8 @@
 package egress
 
-// iptables REDIRECT 规则的生成（跨平台纯函数，可在 Windows 上测试）。
-// 规则的实际应用/清理（exec iptables）只在 Linux 上存在（tproxy_linux.go），
-// 由 Transparent.Open/Close 在 tproxySupported 守卫下调用。
+// iptables REDIRECT 규칙 생성(크로스 플랫폼 순수 함수, Windows에서 테스트 가능).
+// 규칙의 실제 적용/정리(exec iptables)는 Linux에서만 존재합니다(tproxy_linux.go),
+// Transparent.Open/Close가 tproxySupported 가드 아래에서 호출함.
 
 import (
 	"net"
@@ -10,21 +10,21 @@ import (
 	"strings"
 )
 
-// IPTablesRule 是一条 iptables 规则（生成、应用、清理三用）。
+// IPTablesRule은 하나의 iptables 규칙입니다 (생성, 적용, 정리 세 가지 용도).
 type IPTablesRule struct {
 	Table string   // nat
 	Chain string   // OUTPUT / POJUN_TPROXY
-	Args  []string // 如 {"-p","tcp","-j","REDIRECT","--to-ports","1081"}
+	Args  []string // 예: {"-p","tcp","-j","REDIRECT","--to-ports","1081"}
 }
 
-// buildRedirectRules 生成把裸 TCP 与 UDP/53 强截进透明代理的 nat 规则组。
-// 规则落在自建链 POJUN_TPROXY（不污染 OUTPUT 其余规则），由应用函数插到
-// OUTPUT 第 1 位（先于 Docker 等自建规则执行）。
+// buildRedirectRules는 날 TCP와 UDP/53을 투명 프록시로 강제 가로채는 nat 규칙 그룹을 생성합니다.
+// 규칙은 자체 구축 체인 POJUN_TPROXY에 들어가며(OUTPUT의 나머지 규칙을 오염시키지 않음), 애플리케이션 함수가 삽입합니다
+// OUTPUT 1번째 위치(Docker 등 자체 규칙보다 먼저 실행).
 //
-// 防环设计（三层）：
-//  1. 回环与豁免网段 RETURN——平台自身与用户指定的内网目标直连不受影响；
-//  2. 上游主机 RETURN——代理链拨号永远打不到自己（上游是字面 IP 时）；
-//  3. 兜底：即使规则漏配，透明监听器里的 Drop 环检测也会丢弃指回上游的连接。
+// 루프 방지 설계(3계층):
+//  1. 루프백 및 면제 대역 RETURN——플랫폼 자체와 사용자 지정 내부망 대상의 직접 연결은 영향 없음;
+//  2. 업스트림 호스트 RETURN — 프록시 체인 다이얼은 자기 자신에게 절대 도달하지 못한다(업스트림이 리터럴 IP일 때);
+//  3. 폴백: 규칙이 누락되어도 투명 리스너의 Drop 루프 감지가 업스트림을 가리키는 연결을 버린다.
 func buildRedirectRules(cfg TransparentConfig) []IPTablesRule {
 	rules := []IPTablesRule{
 		{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-d", "127.0.0.0/8", "-j", "RETURN"}},
@@ -39,14 +39,14 @@ func buildRedirectRules(cfg TransparentConfig) []IPTablesRule {
 	if ip := upstreamHostIP(cfg.Upstream); ip != nil {
 		rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-d", ip.String(), "-j", "RETURN"}})
 	}
-	// 裸 TCP（含 nmap 半连接 SYN）→ 透明 TCP 监听。
+	// 원시 TCP (nmap 반개방 SYN 포함) → 투명 TCP 리스닝.
 	rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-p", "tcp", "-j", "REDIRECT", "--to-ports", portOf(cfg.ListenTCP)}})
-	// DNS（UDP 53）→ 本地 DNS 转发器（转发器再经代理链走 TCP DNS，远端解析）。
+	// DNS(UDP 53) → 로컬 DNS 포워더(포워더가 다시 프록시 체인을 거쳐 TCP DNS로 원격 해석).
 	rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", portOf(cfg.ListenDNS)}})
 	return rules
 }
 
-// portOf 从 host:port 取端口（解析失败返回原串，让 iptables 报出可读错误）。
+// portOf는 host:port에서 포트를 추출합니다(파싱 실패 시 원본 문자열을 반환해 iptables가 읽을 수 있는 오류를 내도록 함).
 func portOf(addr string) string {
 	_, p, err := net.SplitHostPort(strings.TrimSpace(addr))
 	if err != nil {
@@ -55,9 +55,9 @@ func portOf(addr string) string {
 	return p
 }
 
-// upstreamHostIP 从上游配置里取出字面 IP 主机（socks5://10.0.0.1:7890 或
-// 裸 10.0.0.1:7890）；域名/关键字（如 "mihomo"）返回 nil——静态规则无法豁免
-// 时，防自环交给透明监听器的 Drop 环检测。
+// upstreamHostIP는 업스트림 구성에서 리터럴 IP 호스트를 가져옵니다(socks5://10.0.0.1:7890 또는
+// 맨 10.0.0.1:7890); 도메인/키워드(예: "mihomo")는 nil을 반환—정적 규칙으로는 예외 불가
+// 때, 루프 방지는 투명 리스너의 Drop 루프 감지에 맡깁니다.
 func upstreamHostIP(raw string) net.IP {
 	raw = strings.TrimSpace(raw)
 	hostPort := raw

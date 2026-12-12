@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// v0.4.41：数据文件预览解析——JSON 数组/对象/JSONL/CSV/文本 五类形态。
+// v0.4.41: 데이터 파일 미리보기 파싱——JSON 배열/객체/JSONL/CSV/텍스트 다섯 가지 형태.
 func TestParseJSONPreviewArray(t *testing.T) {
 	raw := `[{"order":"A1","amount":100},{"order":"A2","amount":200},{"order":"A3","amount":300}]`
 	r := parseJSONPreview(raw)
@@ -28,7 +28,7 @@ func TestParseJSONPreviewObjectAndFallback(t *testing.T) {
 	if r.Type != "json" || r.TotalRows != 1 || len(r.Columns) != 2 {
 		t.Fatalf("object meta=%+v", r)
 	}
-	// 非法 JSON → 退回文本
+	// 잘못된 JSON → 텍스트로 폴백
 	r2 := parseJSONPreview("不是 JSON 的内容")
 	if r2.Type != "text" || !strings.Contains(r2.Text, "不是 JSON") {
 		t.Fatalf("fallback=%+v", r2)
@@ -67,7 +67,7 @@ func TestParseTextPreviewTruncates(t *testing.T) {
 	}
 }
 
-// API 信封 {code,msg,data:[...]} 自动下钻到 data 数组（生产最常见的响应形态）。
+// API 봉투 {code,msg,data:[...]}는 자동으로 data 배열까지 내려갑니다(프로덕션에서 가장 흔한 응답 형태).
 func TestParseJSONPreviewEnvelope(t *testing.T) {
 	raw := `{"code":"200","msg":"ok","data":[{"order":"A1","amount":100},{"order":"A2","amount":200}]}`
 	r := parseJSONPreview(raw)

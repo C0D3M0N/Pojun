@@ -10,9 +10,9 @@ import (
 
 const findingIDGuidance = "\n\n**취약점 번호 규약**: finding_id는 독립적인 취약점 레코드 ID이고, finding_node_id는 탐색 노드 ID입니다. list_findings / list_task_findings / node_detail / get_task_node_detail의 id는 탐색 노드 ID로 유지하며, 동일한 응답의 finding_id에서 독립 번호를 읽어야 합니다. get_finding_traffic / bind_finding_traffic는 독립적인 finding_id를 사용합니다. 기존 update_finding_report의 finding_id 매개변수는 여전히 finding_node_id를 전달합니다. report_finding 첫 줄의 숫자를 증거 도구에 사용하지 말고, 번호 오류를 만나도 다른 숫자를 추측하지 마십시오."
 
-// evidenceDisciplineGuidance 证据分级与上报门槛（借鉴 Shannon 的 L1–L4 证据
-// 阶梯与"安全机制 vs 外部约束"判定问句，v0.4.5）。放在 tool guidance 里而不是
-// DB prompt：升级即生效，且不覆盖用户自己编辑过的 agent prompt。
+// evidenceDisciplineGuidance 증거 등급과 보고 임계값(Shannon의 L1–L4 증거
+// 단계별 및 "보안 메커니즘 vs 외부 제약" 판정 질문, v0.4.5). tool guidance에 두는 것이 아니라
+// DB prompt: 업그레이드 즉시 적용되며, 사용자가 직접 편집한 agent prompt는 덮어쓰지 않는다.
 const evidenceDisciplineGuidance = `
 
 **증거 등급과 보고 기준（report_finding 전에 먼저 자체 점검）**：
@@ -22,7 +22,7 @@ const evidenceDisciplineGuidance = `
 - 관찰 ≠ 추론: evidence에는 당신이 **직접 본** 요청/응답 원문과 명령 출력만 씁니다; 응답에서 “추론한” 결론은 summary 또는 분석에 쓰고 증거로 삼을 수 없습니다.
 - severity 자체 점검: critical / high를 주기 전에 스스로 물으세요: “최종적으로 누가 피해를 입고, 공격자가 본래 가져서는 안 될 무엇을 얻었는가?” 이유에 “관리자 협조 필요 / 영향 제한적 / 원래 볼 수 있음”이 나오면 고위험으로 평가해서는 안 됩니다——**당신의 이유가 당신의 등급 책정을 반박해서는 안 됩니다**. critical은 다음에만 부여하세요: 권한이 없거나 전제 조건이 전혀 없이 민감 데이터를 직접 획득하거나 명령을 실행하는 경우.`
 
-// reporterEvidenceAnnex 报告结构补充（只在 reporter 上注入，v0.4.5 起）。
+// reporterEvidenceAnnex 보고서 구조 보충(reporter에만 주입, v0.4.5부터).
 const reporterEvidenceAnnex = `
 
 **보고서 구조 보충**:
@@ -70,7 +70,7 @@ func findingWorkflowTools(agentKey string, tools []actool.CoreTool) ([]actool.Co
 			}
 			out = append(out, tool)
 		}
-		// 证据纪律与流量绑定开关无关：关闭自动绑定时上报者照样要过证据门槛。
+		// 증거 원칙은 트래픽 바인딩 스위치와 무관합니다: 자동 바인딩을 꺼도 보고자는 여전히 증거 기준을 통과해야 합니다.
 		return out, evidenceGuidanceFor(agentKey, out)
 	}
 	out := append([]actool.CoreTool(nil), tools...)
@@ -109,8 +109,8 @@ func findingWorkflowTools(agentKey string, tools []actool.CoreTool) ([]actool.Co
 	return out, guidance + evidenceGuidanceFor(agentKey, out)
 }
 
-// evidenceGuidanceFor 按 agent 实际可见的工具集拼证据纪律（上报者）与报告结构
-// 补充（reporter）。独立成函数是为了让"关闭自动流量绑定"的分支也带上纪律段。
+// evidenceGuidanceFor는 agent가 실제로 볼 수 있는 도구 집합에 따라 증거 규율(보고자)과 보고서 구조를 구성합니다
+// 보충(reporter). 별도 함수로 만든 이유는 "자동 트래픽 바인딩 끄기" 분기에도 규율 구간을 포함시키기 위해서입니다.
 func evidenceGuidanceFor(agentKey string, tools []actool.CoreTool) string {
 	has := map[string]bool{}
 	for _, t := range tools {
@@ -120,9 +120,9 @@ func evidenceGuidanceFor(agentKey string, tools []actool.CoreTool) string {
 	if has["report_finding"] || has["add_task_hint"] || has["add_hint"] {
 		g += evidenceDisciplineGuidance
 	}
-	// reporter 的报告结构补充只在它真的有写报告工具时注入：没有
-	// update_finding_report 的装配（如自动绑定关闭的测试场景）不注入，
-	// 保持"无报告工具 → 无报告指导"的契约。
+	// reporter의 보고서 구조 보충은 실제로 보고서 작성 도구가 있을 때만 주입됩니다: 없으면
+	// update_finding_report의 조립(예: 자동 바인딩이 꺼진 테스트 시나리오)은 주입하지 않는다,
+	// "보고 도구 없음 → 보고 지침 없음" 계약을 유지.
 	if agentKey == "reporter" && has["update_finding_report"] {
 		g += reporterEvidenceAnnex
 	}

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 同任务同指纹的重复上报:不插新行,证据合并,返回原 finding_id + Duplicate。
+// 같은 작업·같은 지문의 중복 보고: 새 행을 삽입하지 않고 증거를 병합하며, 원래 finding_id + Duplicate를 반환합니다.
 func TestRecordFindingDedup(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {
@@ -25,7 +25,7 @@ func TestRecordFindingDedup(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = d.DeleteTask(task.ID) })
 
-	// 真实资产行(anchors 有 asset 外键)
+	// 실제 자산 행(anchors에 asset 외래 키가 있음)
 	var assetA, assetB int64
 	if err := d.QueryRow(`INSERT INTO assets (type, domain, root_domain) VALUES ('service','a.dedup.test','dedup.test') RETURNING id`).Scan(&assetA); err != nil {
 		t.Fatal(err)
@@ -55,11 +55,11 @@ func TestRecordFindingDedup(t *testing.T) {
 		t.Fatal("first report must not be duplicate")
 	}
 
-	// 同指纹再来一次(不同 worker/证据/资产顺序)
+	// 동일 지문으로 한 번 더(다른 worker/증거/자산 순서)
 	in2 := in
 	in2.Worker = "work#2"
 	in2.Evidence = "second confirmation with time-based blind sqli"
-	in2.AssetIDs = []int64{assetA, assetB} // 顺序不同,指纹必须相同
+	in2.AssetIDs = []int64{assetA, assetB} // 순서가 달라도 지문은 반드시 같아야 함
 	r2, err := d.Exploration(in2.ExplorationID).RecordFinding(ctx, in2)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestRecordFindingDedup(t *testing.T) {
 		t.Fatalf("second report: duplicate=%v id=%d want dup of %d", r2.Duplicate, r2.FindingID, r1.FindingID)
 	}
 
-	// 库里只有一行,且证据含两次内容
+	// DB에는 한 행만 있고, 증거에는 두 번의 내용이 포함되어 있음
 	var rows int
 	if err := d.QueryRow(`SELECT count(*) FROM findings WHERE task_id=$1`, task.ID).Scan(&rows); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestRecordFindingDedup(t *testing.T) {
 		t.Fatal("evidence merge lost one of the reports")
 	}
 
-	// 不同指纹(换 name)→ 新行
+	// 다른 지문(name 변경) → 새 행
 	in3 := in
 	in3.Name = "Boolean-based SQLi on /search"
 	r3, err := d.Exploration(in3.ExplorationID).RecordFinding(ctx, in3)

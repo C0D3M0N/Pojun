@@ -66,15 +66,15 @@ func (s *Server) wireInterceptReviewer() {
 		}
 		v := intercept.ParseVerdict(text)
 		if v.Action == "" {
-			// 把模型原始回复截一段带进错误里：解析失败时只有「格式无效」这四个字
-			// 根本没法排查（是缺三段？分隔符不对？还是被 max_tokens 截断了？）。
+			// 모델 원본 응답을 일부 잘라 오류에 넣습니다: 파싱 실패 시에는 「형식 무효」 네 글자만
+			// 도저히 문제를 찾을 수 없습니다(세 구간이 빠졌나? 구분자가 잘못됐나? 아니면 max_tokens로 잘렸나?).
 			//
-			// 两种「解析失败」要分开看：
-			//   - 回复为空：思考把预算烧光，正文一个字没轮到（长命令常见）。
-			//   - 回复被截断成 `{"decision":"al`：JSON 没写完，也是预算不够。
-			// 两者都指向同一个解法：给足预算 + 升预算重试。上面
-			// streamCollectTextBudget 已经处理了「空回复」的情形；这里再补
-			// 「有内容但解析不出来」的升预算重试。
+			// 두 가지 '파싱 실패'는 구분해서 봐야 합니다:
+			//   - 응답이 비어 있음: 사고가 예산을 다 태워 본문은 한 글자도 나오지 못함(긴 명령에서 흔함).
+			//   - 응답이 `{"decision":"al`로 잘림: JSON이 완성되지 않았으며, 이 또한 예산 부족입니다.
+			// 둘 다 같은 해법을 가리킨다: 예산을 충분히 주기 + 예산을 올려 재시도. 위의
+			// streamCollectTextBudget는 이미 '빈 응답' 상황을 처리함; 여기서 추가로 보완
+			// 「내용은 있지만 파싱되지 않음」의 예산 상향 재시도.
 			if retryText, retryErr := reviewCompletionEscalate(ctx, prov, prompt, input, text); retryErr == nil {
 				text = retryText
 				v = intercept.ParseVerdict(text)
@@ -88,8 +88,8 @@ func (s *Server) wireInterceptReviewer() {
 	})
 }
 
-// reviewCompletionEscalate 在「有内容但解析不出裁决」时用更高的预算重试一次。
-// 典型场景是 JSON 写到一半被 max_tokens 截断（`{"decision":"al`）。
+// reviewCompletionEscalate는 「내용은 있지만 판정을 파싱할 수 없을 때」 더 높은 예산으로 한 번 재시도합니다.
+// 일반적인 경우는 JSON이 절반쯤 기록되다 max_tokens로 잘리는 상황입니다(`{"decision":"al`).
 func reviewCompletionEscalate(ctx context.Context, prov llm.Provider, prompt string, input intercept.ReviewInput, first string) (string, error) {
 	user, err := json.Marshal(input)
 	if err != nil {
@@ -121,46 +121,46 @@ func reviewCompletion(ctx context.Context, prov llm.Provider, prompt string, inp
 // streamCollectText runs a single non-streaming-style completion (low
 // temperature, bounded output) and returns the concatenated text.
 //
-// thinking 的处理：原先这里硬编码 Thinking:"disabled"，对 MiniMax-M3.1 这类
-// **强制要求 adaptive thinking** 的模型会被上游直接拒（400 "requires adaptive
-// thinking; thinking.type=disabled is not allowed"）——裁决于是 100% 失败，而失败
-// 策略默认 allow，等于这道关卡完全失效。
+// thinking 처리: 원래 여기서 Thinking:"disabled"로 하드코딩되어, MiniMax-M3.1 같은
+// **adaptive thinking을 강제로 요구**하는 모델은 업스트림에서 바로 거부됨(400 "requires adaptive
+// thinking; thinking.type=disabled is not allowed")——그래서 판정이 100% 실패했고, 실패
+// 정책이 기본 allow이면 이 관문이 완전히 무효가 된다.
 //
-// 现在默认【不发】thinking 字段（空串 = 让模型/网关按自己的默认走），
-// 由 profile 的 thinking_type 配置决定；只有显式配了才带上。
+// 이제 기본적으로 thinking 필드를 【보내지 않습니다】(빈 문자열 = 모델/게이트웨이가 자체 기본값을 따르게 함),
+// profile의 thinking_type 설정에 따라 결정되며, 명시적으로 설정된 경우에만 포함됩니다.
 //
-// max_tokens 必须给足：开启思考的模型会把思考内容算进输出额度，**思考与正文
-// 共用同一份预算**。实测长命令（几百到上千字符的 shell 脚本）在 2048 预算下
-// 思考烧光、正文为空（裁决记录里表现为「原始回复 ""」）；短命令则 2048 就够。
-// 所以这里一次给到 32768，并在正文为空时**逐级升预算重试**——
-// 宁可多花点额度，也不能让这道关卡因为预算不够而静默失效。
+// max_tokens는 충분히 줘야 합니다: 사고를 켠 모델은 사고 내용을 출력 할당량에 포함하므로, **사고와 본문
+// 동일한 예산**을 공유합니다. 실측상 긴 명령(수백~수천 자의 shell 스크립트)은 2048 예산에서
+// 사고가 소진되고 본문이 비어 있음(판정 기록에는 「원본 응답 ""」로 표시); 짧은 명령은 2048이면 충분.
+// 그래서 여기서는 한 번에 32768을 주고, 본문이 비어 있을 때는 **예산을 단계적으로 올려 재시도**합니다—
+// 약간의 할당량을 더 쓰더라도 예산 부족 때문에 이 관문이 조용히 무효화되게 해서는 안 됩니다.
 func streamCollectText(ctx context.Context, prov llm.Provider, system, user string) (string, error) {
 	return streamCollectTextBudget(ctx, prov, system, user, judgeMaxTokens)
 }
 
-// judgeMaxTokens 是裁决的输出预算（思考+正文共用）。
+// judgeMaxTokens는 판정의 출력 예산입니다(사고+본문 공용).
 //
-// 32768 的由来：实测同一模型在长命令上 2048 会「思考烧光、正文为空」，
-// 短命令 2048 够用。给足预算后长命令也能正常产出三段式 JSON。
+// 32768의 유래: 동일 모델을 긴 명령에 적용한 실측에서 2048은 '사고 소진, 본문 비어 있음'이 됩니다,
+// 짧은 명령은 2048이면 충분합니다. 예산을 충분히 주면 긴 명령도 3단 구성 JSON을 정상적으로 생성합니다.
 const judgeMaxTokens = 32768
 
-// judgeRetryBudgets 是正文为空时的重试预算阶梯。
+// judgeRetryBudgets는 본문이 비어 있을 때의 재시도 예산 단계입니다.
 //
-// 为什么要有阶梯：空正文的原因随命令长度而变（输入越长、思考越长），固定预算
-// 要么永远不够、要么对短命令过度浪费。逐级升预算既保证长命令能出结果，
-// 短命令又不会被无谓地放大额度。
+// 왜 계단식이 필요한가: 빈 본문의 원인은 명령 길이에 따라 달라집니다(입력이 길수록, 생각이 길수록), 고정 예산
+// 항상 부족하거나, 짧은 명령에 과도하게 낭비됩니다. 예산을 단계적으로 올리면 긴 명령도 결과를 낼 수 있고,
+// 짧은 명령의 할당량이 불필요하게 늘어나지도 않습니다.
 //
-// 注意阶梯必须**严格大于**首次预算：首次是 32768，阶梯就从 65536 起，
-// 否则第一次重试会用同样的预算再问一遍，纯属浪费一轮往返。
+// 주의: 계단은 **엄격히 커야** 합니다. 최초 예산은 32768이므로 계단은 65536부터 시작합니다,
+// 그렇지 않으면 첫 재시도에서 같은 예산으로 다시 질의해 왕복 한 번을 낭비합니다.
 var judgeRetryBudgets = []int{65536, 131072}
 
-// streamCollectTextBudget 在指定预算下取一次回复；正文为空时按阶梯升预算重试。
+// streamCollectTextBudget은 지정된 예산으로 한 번의 응답을 가져옵니다. 본문이 비어 있으면 단계적으로 예산을 올려 재시도합니다.
 func streamCollectTextBudget(ctx context.Context, prov llm.Provider, system, user string, budget int) (string, error) {
 	var last string
 	for i, b := range append([]int{budget}, judgeRetryBudgets...) {
 		if i > 0 {
-			// 重试前先看 ctx 是否还有预算：裁决有独立超时（默认 90s），
-			// 长命令本来就慢，别把时间花在注定超时的重试上。
+			// 재시도 전에 ctx에 아직 예산이 있는지 먼저 확인합니다: 판정에는 독립 타임아웃이 있습니다(기본 90s),
+			// 긴 명령은 원래 느리니, 어차피 시간 초과될 재시도에 시간을 쓰지 마세요.
 			if ctx.Err() != nil {
 				return last, ctx.Err()
 			}
@@ -177,7 +177,7 @@ func streamCollectTextBudget(ctx context.Context, prov llm.Provider, system, use
 	return last, nil
 }
 
-// oneCompletion 发起一次带预算的完成请求，返回拼接后的文本。
+// oneCompletion은 예산이 포함된 완료 요청을 한 번 보내고, 이어 붙인 텍스트를 반환합니다.
 func oneCompletion(ctx context.Context, prov llm.Provider, system, user string, maxTokens int) (string, error) {
 	temp := 0.0
 	req := llm.CompletionRequest{
@@ -493,7 +493,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// --- tool-config (全局工具拦截范围) ---
+// --- tool-config (전역 도구 인터셉트 범위) ---
 
 // interceptGetToolConfig returns the list of tool names that are currently
 // configured to enter the intercept rule system.
@@ -526,7 +526,7 @@ func (s *Server) interceptSetToolConfig(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// --- LLM fallback judge config (全局模型兜底) ---
+// --- LLM fallback judge config (전역 모델 폴백) ---
 
 // interceptGetJudgeConfig returns the resolved judge configuration. Prompt is the
 // effective prompt (built-in template when unset), so the UI can prefill it.
@@ -585,8 +585,8 @@ type interceptRuleReq struct {
 	Priority    int    `json:"priority"`
 	MatchTarget string `json:"match_target"`
 	MatchType   string `json:"match_type"`
-	// ToolScope 是本规则适用的工具名列表；缺省（nil）表示不修改，空数组表示不限工具。
-	// 用指针区分「没传」与「传了空数组」——否则旧客户端编辑规则时会静默清空范围。
+	// ToolScope는 이 규칙이 적용되는 도구 이름 목록이다; 기본값(nil)은 수정하지 않음을, 빈 배열은 도구 제한 없음을 의미한다.
+	// 포인터로 '전달 안 됨'과 '빈 배열 전달됨'을 구분하세요——그렇지 않으면 구 클라이언트가 규칙을 편집할 때 범위가 조용히 비워집니다.
 	ToolScope      *[]string `json:"tool_scope"`
 	Pattern        string    `json:"pattern"`
 	Action         string    `json:"action"`
@@ -602,7 +602,7 @@ const (
 )
 
 // normalizeInterceptToolScope trims, de-duplicates and bounds the tool list.
-// 保留原始顺序；空项直接报错而不是丢弃——静默丢弃会让作者以为规则限定了工具。
+// 원래 순서를 유지하고, 빈 항목은 버리지 않고 바로 오류를 냅니다—조용히 버리면 작성자가 규칙이 도구를 제한했다고 오해할 수 있습니다.
 func normalizeInterceptToolScope(in []string) ([]string, error) {
 	if len(in) > maxInterceptToolScopeItems {
 		return nil, fmt.Errorf("tool_scope 최대 %d개 항목", maxInterceptToolScopeItems)
@@ -626,8 +626,8 @@ func normalizeInterceptToolScope(in []string) ([]string, error) {
 	return out, nil
 }
 
-// buildInterceptRuleInput 把请求体转成 db 层入参，顺带归一化 tool_scope。
-// 两个 handler（create/update）共用，避免校验逻辑各写一份后漂移。
+// buildInterceptRuleInput는 요청 본문을 db 계층 입력 파라미터로 변환하고, tool_scope도 함께 정규화합니다.
+// 두 handler(create/update)가 공유하도록 하여, 검증 로직을 각각 작성한 뒤 달라지는 것을 방지합니다.
 func buildInterceptRuleInput(req interceptRuleReq) (db.InterceptRuleInput, error) {
 	in := db.InterceptRuleInput{
 		Name:           req.Name,
@@ -643,14 +643,14 @@ func buildInterceptRuleInput(req interceptRuleReq) (db.InterceptRuleInput, error
 		TimeoutAction:  req.TimeoutAction,
 	}
 	if req.ToolScope == nil {
-		return in, nil // 未传 → 不修改（Update 时保留库中值）
+		return in, nil // 전달되지 않음 → 수정하지 않음(Update 시 저장된 값 유지)
 	}
 	scope, err := normalizeInterceptToolScope(*req.ToolScope)
 	if err != nil {
 		return in, err
 	}
-	// match_target=tool_name 的规则本来就是按工具名匹配，再限定工具列表没有意义，
-	// 且会让「规则到底作用于谁」出现两个真相，直接拒绝。
+	// match_target=tool_name 규칙은 원래 도구 이름으로 매칭되므로, 도구 목록을 추가로 제한하는 것은 의미가 없습니다,
+	// 또한 '규칙이 결국 누구에게 적용되는가'에 두 가지 진실이 생기므로 바로 거부합니다.
 	if req.MatchTarget == "tool_name" && len(scope) > 0 {
 		return in, fmt.Errorf("match_target=tool_name 규칙은 도구 이름으로 매칭되며 tool_scope를 추가로 제한할 수 없음")
 	}
@@ -685,13 +685,13 @@ func validateInterceptRuleReq(req interceptRuleReq) error {
 			return fmt.Errorf("pattern이(가) 유효한 정규식이 아닙니다: %w", err)
 		}
 	}
-	// timeout_action 必须落在允许集合内。
+	// timeout_action은 반드시 허용 집합 안에 있어야 합니다.
 	//
-	// 这个字段现在**真的生效**（2026-10-22 起，规则自己的 timeout 声明优先
-	// 于全局 judge 配置），所以它不再只是一个存进库里的字符串：写进任意值
-	// 会让「超时后到底放行还是拒绝」变成未定义行为——判定时
-	// `dec.TimeoutAction == "allow"` 会把任何非 "allow" 的值当成拒绝，
-	// 而界面显示的却是那个乱写的字符串。
+	// 이 필드는 이제 **정말로 적용됩니다**(2026-10-22부터 규칙 자체의 timeout 선언이 우선
+	// 전역 judge 설정에), 그래서 더 이상 DB에 저장되는 문자열일 뿐이 아닙니다: 임의의 값을 써넣으면
+	// 「타임아웃 후 허용인지 거부인지」를 미정의 동작으로 만들게 된다——판정할 때
+	// `dec.TimeoutAction == "allow"`는 "allow"가 아닌 모든 값을 거부로 처리합니다,
+	// 반면 UI에는 그 잘못 작성된 문자열이 표시됩니다.
 	switch req.TimeoutAction {
 	case "allow", "deny":
 	default:

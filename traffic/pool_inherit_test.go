@@ -5,22 +5,22 @@ import (
 	"testing"
 )
 
-// 保存池不能把健康状态清零：同一个 URL 的条目要继承连败计数与熔断期，
-// 否则页面上每次保存都会让死代理复活（移植内部 57e1e814）。
+// 저장 풀은 헬스 상태를 0으로 초기화할 수 없습니다: 같은 URL의 항목은 연속 실패 횟수와 서킷 브레이커 기간을 상속해야 합니다,
+// 그렇지 않으면 페이지에서 저장할 때마다 죽은 프록시가 되살아납니다(내부 57e1e814 포팅).
 func TestSetPoolInheritsBreakState(t *testing.T) {
 	s := &selector{}
 	entries := []PoolEntry{{URL: "http://a:1", Name: "a", Enabled: true}}
 	if err := s.SetPool(entries, "round_robin"); err != nil {
 		t.Fatal(err)
 	}
-	// 连败 5 次 → 熔断 10 分钟。
+	// 5회 연속 실패 → 10분 서킷 브레이크.
 	for i := 0; i < breakAfterFails; i++ {
 		s.ReportResult("http://a:1", false)
 	}
 	if s.Available() != 0 {
 		t.Fatal("连败 5 次后应熔断")
 	}
-	// 重推同一池（页面保存一次）：熔断必须还在。
+	// 같은 풀을 다시 푸시(페이지 저장 1회): 서킷 브레이커는 여전히 있어야 함.
 	if err := s.SetPool(entries, "round_robin"); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestSetPoolInheritsBreakState(t *testing.T) {
 	if len(st) != 1 || st[0].BreakRemaining <= 0 {
 		t.Fatalf("Status 应带熔断剩余时间，得到 %+v", st)
 	}
-	// 换 URL 的新条目不继承旧状态。
+	// URL을 바꾼 새 항목은 이전 상태를 상속하지 않습니다.
 	if err := s.SetPool([]PoolEntry{{URL: "http://b:2", Name: "b", Enabled: true}}, "round_robin"); err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func TestSetPoolInheritsBreakState(t *testing.T) {
 	}
 }
 
-// SetProxyPool 必须原地更新同一个 selector：新建会让 sticky_host_random 的
-// 钉住关系全部丢失，同一目标保存一次就换出口。
+// SetProxyPool은 동일한 selector를 제자리에서 갱신해야 한다: 새로 만들면 sticky_host_random의
+// 고정된 관계가 모두 유실되어, 같은 대상을 한 번 저장할 때마다 출구가 바뀝니다.
 func TestSetProxyPoolInPlaceKeepsSticky(t *testing.T) {
 	tr := &Traffic{}
 	entries := []PoolEntry{
@@ -52,7 +52,7 @@ func TestSetProxyPoolInPlaceKeepsSticky(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := tr.ProxyPoolPick("example.com:443")
-	// 保存一次池（同一批条目）。
+	// 한 번의 풀(동일한 항목 배치)을 저장한다.
 	if err := tr.SetProxyPool(entries, "sticky_host_random"); err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +62,8 @@ func TestSetProxyPoolInPlaceKeepsSticky(t *testing.T) {
 	}
 }
 
-// ValidateProxyURL 统一规范化：根路径尾斜杠去掉、scheme 小写，
-// "http://a:1/" 与 "http://a:1" 在池里必须是同一条。
+// ValidateProxyURL은 일괄 정규화합니다: 루트 경로 끝 슬래시 제거, scheme 소문자화,
+// "http://a:1/"와 "http://a:1"는 풀에서 반드시 같은 항목이어야 합니다.
 func TestValidateProxyURLNormalizes(t *testing.T) {
 	u, err := ValidateProxyURL("HTTP://a:1/")
 	if err != nil {
@@ -81,13 +81,13 @@ func TestValidateProxyURLNormalizes(t *testing.T) {
 	}
 }
 
-// sticky_host_random 绑定表软上限：超过 maxHostPick 后整体清空重钉，不再无限增长。
+// sticky_host_random 바인딩 테이블 소프트 상한: maxHostPick을 초과하면 전체를 비우고 다시 고정하여 더 이상 무한히 증가하지 않습니다.
 func TestCapHostPick(t *testing.T) {
 	s := &selector{}
 	for i := 0; i <= maxHostPick; i++ {
 		s.hostPick.Store(fmt.Sprintf("host-%d.example.test", i), "http://a:1")
 	}
-	// 让下一次写入跨过 4096 采样阈值。
+	// 다음 쓰기가 4096 샘플링 임계값을 넘도록 합니다.
 	for s.hostPickCount.Load()%4096 != 4095 {
 		s.hostPickCount.Add(1)
 	}

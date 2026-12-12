@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Detect 探测本机/容器容量。所有失败都转成 warning，不返回 error：启动流程
-// 不能因为探测不到某个维度就停下。
+// Detect는 호스트/컨테이너 용량을 감지한다. 모든 실패는 warning으로 전환하고 error를 반환하지 않는다: 시작 흐름
+// 특정 차원을 감지할 수 없다고 해서 멈춰서는 안 됩니다.
 func Detect(dataDir string) Capacity {
 	procRoot := envPath("POJUN_RESOURCE_PROC", "/proc")
 	sysRoot := envPath("POJUN_RESOURCE_SYSFS", "/sys/fs/cgroup")
@@ -29,8 +29,8 @@ func Detect(dataDir string) Capacity {
 	return c
 }
 
-// statfsNearest 从目标目录向上找到第一个可 statfs 的祖先。启动早期 data/ 可能
-// 还没创建，直接 statfs 会失败并让磁盘维度永久缺失。
+// statfsNearest는 대상 디렉터리에서 위로 이동하며 statfs할 수 있는 첫 번째 상위 항목을 찾는다. 시작 초기에는 data/가 아마
+// 아직 생성되지 않아 바로 statfs하면 실패하고 디스크 차원이 영구적으로 누락됩니다.
 func statfsNearest(path string) (struct{ Total, Free uint64 }, bool) {
 	for i := 0; i < 8; i++ {
 		if st, err := statfs(path); err == nil {

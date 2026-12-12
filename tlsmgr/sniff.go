@@ -17,8 +17,8 @@ import (
 // of a connection is inspected: 0x16 (TLS handshake record) is handed to
 // tls.Server; everything else is treated as HTTP so the caller can redirect it.
 //
-// 分类在独立 goroutine 里做：慢/半开连接只会占住自己那条，不会卡住 Accept
-// （否则攻击者开一堆不发数据的连接就能把新连接饿死）。
+// 분류는 독립 goroutine에서 수행한다: 느린/반개방 연결은 자신의 연결만 점유할 뿐 Accept를 막지 않는다
+// (그렇지 않으면 공격자가 데이터를 보내지 않는 연결을 많이 열어 새 연결을 굶길 수 있음).
 type SniffListener struct {
 	net.Listener
 	TLSConfig   *tls.Config
@@ -50,7 +50,7 @@ func (l *SniffListener) Accept() (net.Conn, error) {
 	}
 }
 
-// Close 关闭底层监听并唤醒所有等待中的 goroutine。
+// Close는 하위 리스너를 닫고 대기 중인 모든 goroutine을 깨웁니다.
 func (l *SniffListener) Close() error {
 	err := l.Listener.Close()
 	l.closeOnce.Do(func() { close(l.doneCh()) })
@@ -80,8 +80,8 @@ func (l *SniffListener) start() {
 			for {
 				c, err := l.Listener.Accept()
 				if err != nil {
-					// 关闭是终态；临时错误（EMFILE/ENFILE 等）继续重试，
-					// 不能把泵退出后让 http.Server 永远等一个没人写的 channel。
+					// 닫힘은 최종 상태이며, 일시적 오류(EMFILE/ENFILE 등)는 계속 재시도합니다,
+					// 펌프를 종료한 뒤 http.Server가 아무도 쓰지 않는 channel을 영원히 기다리게 할 수는 없습니다.
 					if errors.Is(err, net.ErrClosed) {
 						l.deliver(sniffResult{fatal: err})
 						return
@@ -109,7 +109,7 @@ func (l *SniffListener) start() {
 	})
 }
 
-// classify 读取首字节决定协议；失败只丢弃该连接（绝不能返回给 http.Server）。
+// classify는 첫 바이트를 읽어 프로토콜을 결정합니다. 실패하면 해당 연결만 버립니다(http.Server에 반환해서는 절대 안 됩니다).
 func (l *SniffListener) classify(c net.Conn) net.Conn {
 	timeout := l.PeekTimeout
 	if timeout <= 0 {
@@ -161,9 +161,9 @@ func RedirectHandler(app http.Handler, httpsAddr string, allowedHosts ...string)
 			app.ServeHTTP(w, r)
 			return
 		}
-		// 本机回环明文直通：nginx 用 proxy_pass http://127.0.0.1:8787 时是明文回源，
-		// 若统一 301 会把反代部署打断（且 nginx 默认 Host 是 127.0.0.1:8787）。
-		// 回环属于本机信任边界，直通不会把远程明文流量放进来；远程明文仍 301。
+		// 로컬 루프백 평문 직통: nginx가 proxy_pass http://127.0.0.1:8787을 사용할 때 평문으로 원본에 요청하며,
+		// 일괄 301을 적용하면 리버스 프록시 배포가 중단됩니다(또한 nginx 기본 Host는 127.0.0.1:8787입니다).
+		// 루프백은 로컬 신뢰 경계에 속하므로 직접 통과시켜도 원격 평문 트래픽을 들이지 않습니다. 원격 평문은 여전히 301입니다.
 		if isLoopbackRequest(r) {
 			app.ServeHTTP(w, r)
 			return
@@ -173,14 +173,14 @@ func RedirectHandler(app http.Handler, httpsAddr string, allowedHosts ...string)
 			http.Error(w, "HTTPS가 필요합니다", http.StatusBadRequest)
 			return
 		}
-		// 只跳转到本机/已配置的主机名：否则 Host: evil.example 会把 301
-		// 变成开放重定向（并可能被缓存）。白名单为空时同样只允许本机——
-		// “没配置”不等于“任何 Host 都可信”。
+		// 로컬/설정된 호스트 이름으로만 리디렉션: 그렇지 않으면 Host: evil.example이 301을 반환
+		// 오픈 리디렉션이 되고(캐시될 수 있음). 허용 목록이 비어 있을 때도 마찬가지로 로컬만 허용—
+		// "설정되지 않음"은 "모든 Host가 신뢰할 수 있음"과 같지 않습니다.
 		if !hostAllowed(host, allowed) && !isLocalRedirectHost(host) {
 			http.Error(w, "HTTPS가 필요합니다", http.StatusBadRequest)
 			return
 		}
-		if strings.Contains(host, ":") { // IPv6 字面量必须加回方括号
+		if strings.Contains(host, ":") { // IPv6 리터럴에는 반드시 대괄호를 다시 붙여야 한다
 			host = "[" + host + "]"
 		}
 		target := "https://" + host
@@ -251,7 +251,7 @@ func httpsPort(addr string) string {
 	return ""
 }
 
-// isLoopbackRequest 判断请求是否来自本机回环（反代/健康检查）。
+// isLoopbackRequest는 요청이 로컬 루프백(리버스 프록시/헬스 체크)에서 왔는지 판단합니다.
 func isLoopbackRequest(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

@@ -69,7 +69,7 @@ func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
 // TestResolveChatAgentHonoursConversationProfile is the regression guard for the
 // reported bug: a conversation that picked a valid profile must resolve a chat
 // agent even when NO global profile is active, so the send precheck stops
-// rejecting it with "LLM 未配置".
+// "LLM 미설정"으로 거부합니다.
 func TestResolveChatAgentHonoursConversationProfile(t *testing.T) {
 	m, err := NewManager(testDir(t), "")
 	if err != nil {

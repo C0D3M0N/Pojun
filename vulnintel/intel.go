@@ -1,6 +1,6 @@
-// Package vulnintel 维护定期同步的公开漏洞情报（NVD / CISA KEV），供 agent 在
-// 识别目标组件后直接检索已知漏洞与现成利用，而不是每次靠模型现想。
-// 数据全部来自公开源；同步出网走全局出口代理。表结构见 db/schema.sql 的
+// Package vulnintel은 정기적으로 동기화되는 공개 취약점 정보(NVD / CISA KEV)를 유지해 agent가
+// 대상 컴포넌트를 식별한 뒤 알려진 취약점과 기성 익스플로잇을 직접 검색합니다. 매번 모델이 즉석에서 떠올리는 방식이 아니라.
+// 데이터는 전부 공개 소스에서 가져옵니다; 동기화 아웃바운드는 전역 이그레스 프록시를 통해 나갑니다. 테이블 구조는 db/schema.sql의
 // vuln_cves / vuln_cpe_products / vuln_pocs / vuln_sync_state。
 package vulnintel
 
@@ -15,7 +15,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// Store 提供漏洞情报的写入（同步器）与检索（agent 工具）。
+// Store는 취약점 정보의 쓰기(동기화기)와 검색(agent 도구)을 제공합니다.
 type Store struct {
 	db *db.DB
 }
@@ -24,7 +24,7 @@ type Store struct {
 // by the idempotent startup migration, so there is no separate Ensure here.
 func New(d *db.DB) *Store { return &Store{db: d} }
 
-// CVE 是一次同步写入的最小记录。
+// CVE는 한 번의 동기 쓰기의 최소 레코드입니다.
 type CVE struct {
 	ID          string
 	Title       string
@@ -34,13 +34,13 @@ type CVE struct {
 	Vector      string
 	Published   time.Time
 	Modified    time.Time
-	Criteria    []string // cpe:2.3:... 原文（含版本区间语法）
+	Criteria    []string // cpe:2.3:... 원문(버전 범위 문법 포함)
 	Refs        []string
-	Ranges      []CPERange // 结构化版本区间(versionStart/End 字段),供精确版本判断
-	Cwes        []string   // 弱点编号（NVD weaknesses / GHSA cwes），skill 联动用
+	Ranges      []CPERange // 구조화된 버전 범위(versionStart/End 필드)로, 정확한 버전 판단에 사용
+	Cwes        []string   // 약점 번호(NVD weaknesses / GHSA cwes), skill 연동용
 }
 
-// CPERange 是一条 cpeMatch 的版本区间(空串=该边界不存在)。
+// CPERange는 cpeMatch 하나의 버전 범위(빈 문자열=해당 경계 없음).
 type CPERange struct {
 	Criteria       string
 	StartIncluding string
@@ -89,11 +89,11 @@ func (s *Store) UpsertCVE(ctx context.Context, c CVE) error {
 		if !ok {
 			continue
 		}
-		// 同 (cve,vendor,product) 的多条 cpeMatch 区间取并:每个边界字段
-		// 收集所有非空值,查询时任一边界命中即算匹配。
+		// 동일한 (cve,vendor,product)의 여러 cpeMatch 구간을 합집합으로 취함: 각 경계 필드
+		// 모든 비어 있지 않은 값을 수집하고, 조회 시 경계 중 하나라도 맞으면 일치로 처리.
 		key := vendor + "\x00" + product
 		if seen[key] {
-			// 已有行:合并区间字段(不同 cpeMatch 可能给不同区间)。
+			// 기존 행: 구간 필드 병합(서로 다른 cpeMatch가 서로 다른 구간을 줄 수 있음).
 			s.mergeRange(ctx, c.ID, vendor, product, rangesByCriteria[cr])
 			continue
 		}
@@ -151,40 +151,40 @@ func normalizeKEVProduct(s string) string {
 	return strings.Trim(s, "_-.")
 }
 
-// VulnHit 是 search_vulns 的单条结果（详情字段刻意精简，让 LLM 先看摘要）。
+// VulnHit는 search_vulns의 단일 결과다(상세 필드는 의도적으로 간소화해 LLM이 먼저 요약을 보게 한다).
 type VulnHit struct {
 	CVEID    string   `json:"cve_id"`
 	Severity string   `json:"severity"`
 	Score    *float64 `json:"cvss_score,omitempty"`
-	// EPSS / EPSSPercentile 是 FIRST 的 30 天利用概率（0–1）与百分位；nil=无评分。
-	// 排序语义：KEV > EPSS > 版本区间命中 > CVSS（见 SearchVulns 的 ORDER BY）。
+	// EPSS / EPSSPercentile은 FIRST의 30일 악용 확률(0–1)과 백분위수이며, nil=점수 없음.
+	// 정렬 의미: KEV > EPSS > 버전 범위 일치 > CVSS (SearchVulns의 ORDER BY 참조).
 	EPSS           *float64 `json:"epss,omitempty"`
 	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
-	// EPSSDate 是该评分对应的打分日（YYYY-MM-DD）；空=无评分。
+	// EPSSDate는 해당 점수에 대응하는 채점일(YYYY-MM-DD)입니다. 비어 있음=점수 없음.
 	EPSSDate  string `json:"epss_date,omitempty"`
 	KEV       bool   `json:"kev"`
 	Published string `json:"published,omitempty"`
 	Title     string `json:"title"`
-	// 命中的 (vendor, product) 对，LLM 用它确认检索词与目标组件对得上。
+	// 매칭된 (vendor, product) 쌍, LLM이 이를 사용해 검색어와 대상 컴포넌트가 일치하는지 확인한다.
 	Matched []string `json:"matched,omitempty"`
-	// version 非空且出现在某条 criteria 的版本字段里时置位——粗筛信号，
-	// 版本是否真正落在影响区间由 LLM 结合 criteria 判断。
+	// version이 비어 있지 않고 특정 criteria의 버전 필드에 나타나면 설정됩니다—대략적 필터 신호,
+	// 버전이 실제로 영향 범위에 들어가는지는 LLM이 criteria를 결합해 판단합니다.
 	VersionSeen bool `json:"version_seen_in_criteria"`
-	// VersionInRange 三态:nil=无法判断(无结构化区间);true/false=结构化区间
-	// 判定结果(任一 cpeMatch 区间命中即 true)。
+	// VersionInRange 3상태:nil=판단 불가(구조화된 구간 없음);true/false=구조화된 구간
+	// 판정 결과(어느 cpeMatch 구간이든 일치하면 true).
 	VersionInRange *bool `json:"version_in_range,omitempty"`
-	// Source 是这条记录的数据来源:nvd / ghsa。
+	// Source는 이 레코드의 데이터 출처입니다: nvd / ghsa.
 	//
-	// 为什么要标：GHSA 的版本区间是**必填**的（NVD 常留空），两边对同一条
-	// CVE 的判定可能不同——模型需要知道"这个区间是哪个源给的"才能权衡。
+	// 왜 표시해야 하나: GHSA의 버전 범위는 **필수**입니다(NVD는 종종 비워 둠). 양쪽이 같은 항목에 대해
+	// CVE 판정은 다를 수 있습니다—모델은 "이 구간이 어느 소스에서 왔는지"를 알아야 판단할 수 있습니다.
 	Source string `json:"source,omitempty"`
-	// Cwes 是弱点编号（CWE-79 这类）。get_vuln/search_vulns 把它交给模型，
-	// server 装配时注入的 CWE→skill 映射据此提示对应的方法论 skill。
+	// Cwes는 약점 번호(CWE-79 등)입니다. get_vuln/search_vulns가 이를 모델에 전달하고,
+	// server 조립 시 주입된 CWE→skill 매핑에 따라 해당 방법론 skill을 안내합니다.
 	Cwes []string `json:"cwes,omitempty"`
 }
 
-// SearchVulns 按组件名（可带厂商限定）检索已知漏洞。product 匹配 CPE product
-// 段（大小写不敏感，支持 % 通配交给 ILIKE）；KEV 优先、分数次之。
+// SearchVulns는 구성 요소 이름(제조사 한정 가능)으로 알려진 취약점을 검색. product는 CPE product와 일치
+// 세그먼트(대소문자 구분 없음, % 와일드카드는 ILIKE에 위임); KEV 우선, 점수는 그다음.
 func (s *Store) SearchVulns(ctx context.Context, vendor, product, version string, limit int) ([]VulnHit, error) {
 	product = strings.TrimSpace(product)
 	if product == "" {
@@ -277,14 +277,14 @@ func (s *Store) criteriaContains(ctx context.Context, cveID, version string) boo
 	return false
 }
 
-// VulnDetail 是 get_vuln 的返回：完整描述、评分与原始 criteria/refs。
+// VulnDetail은 get_vuln의 반환값: 전체 설명, 점수 및 원본 criteria/refs.
 type VulnDetail struct {
 	CVEID    string   `json:"cve_id"`
 	Severity string   `json:"severity"`
 	Score    *float64 `json:"cvss_score,omitempty"`
 	Vector   string   `json:"cvss_vector,omitempty"`
-	// EPSS / EPSSPercentile / EPSSDate 是 FIRST 每日利用概率评分（0–1）、百分位
-	// 与打分日；nil/空 = 尚未被 EPSS 覆盖（与「评分 0」不同）。
+	// EPSS / EPSSPercentile / EPSSDate는 FIRST의 일일 악용 확률 점수(0–1), 백분위
+	// 및 채점일; nil/비어 있음 = 아직 EPSS로 커버되지 않음(「점수 0」과 다름).
 	EPSS           *float64 `json:"epss,omitempty"`
 	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
 	EPSSDate       string   `json:"epss_date,omitempty"`
@@ -295,42 +295,42 @@ type VulnDetail struct {
 	Description    string   `json:"description"`
 	Criteria       []string `json:"cpe_criteria,omitempty"`
 	Refs           []string `json:"references,omitempty"`
-	// Source 是数据来源:nvd / ghsa。
+	// Source는 데이터 출처입니다: nvd / ghsa.
 	Source string `json:"source,omitempty"`
-	// Cwes 是弱点编号（CWE-79 这类）——agent 侧据此提示对应方法论 skill。
+	// Cwes는 약점 번호(CWE-79 같은 것)입니다——agent 측은 이를 근거로 해당 방법론 skill을 안내합니다.
 	Cwes []string `json:"cwes,omitempty"`
-	// VersionRanges 是结构化的受影响版本区间（每条对应一个组件）。
+	// VersionRanges는 구조화된 영향받는 버전 범위입니다(각 항목은 컴포넌트 하나에 대응).
 	//
-	// 为什么单列出来:cpe_criteria 里 NVD 给的是 CPE 字符串（要模型自己读
-	// versionEndExcluding 语法），GHSA 给的是 "ghsa:composer/xxx < 3.10.0"
-	// ——两种形态模型都得再解析一遍。这里给出**归一后的**区间:
-	// VersionInRange 为 true 表示该组件受影响。
+	// 왜 따로 분리했나: cpe_criteria에서 NVD가 주는 것은 CPE 문자열(모델이 직접 읽어야
+	// versionEndExcluding 문법), GHSA가 제시한 값은 "ghsa:composer/xxx < 3.10.0"
+	// ——두 형태 모델 모두 다시 파싱해야 한다. 여기서는 **정규화된** 구간을 제시한다:
+	// VersionInRange가 true이면 해당 컴포넌트가 영향을 받습니다.
 	VersionRanges []VulnVersionRange `json:"version_ranges,omitempty"`
 }
 
-// VulnVersionRange 是一条归一后的受影响版本区间。
+// VulnVersionRange는 정규화된 단일 영향 버전 범위입니다.
 type VulnVersionRange struct {
-	// Vendor / Product 是组件标识。
+	// Vendor / Product는 컴포넌트 식별자입니다.
 	Vendor  string `json:"vendor"`
 	Product string `json:"product"`
-	// StartIncluding / StartExcluding / EndIncluding / EndExcluding 是边界
-	// （空串 = 该边界不存在）。语义与 NVD 的 cpeMatch 区间字段一致。
+	// StartIncluding / StartExcluding / EndIncluding / EndExcluding은 경계
+	// (빈 문자열 = 해당 경계 없음). 의미는 NVD의 cpeMatch 범위 필드와 동일합니다.
 	StartIncluding string `json:"start_including,omitempty"`
 	StartExcluding string `json:"start_excluding,omitempty"`
 	EndIncluding   string `json:"end_including,omitempty"`
 	EndExcluding   string `json:"end_excluding,omitempty"`
-	// Source 是这条区间的来源（nvd / ghsa）——同一条 CVE 可能两边都给了区间。
+	// Source는 이 구간의 출처(nvd / ghsa)입니다. 같은 CVE가 양쪽에서 모두 구간을 제공했을 수 있습니다.
 	Source string `json:"source,omitempty"`
-	// Raw 是原始区间文本（展示用）。
+	// Raw는 원시 구간 텍스트입니다(표시용).
 	Raw string `json:"raw,omitempty"`
 }
 
-// HasVersionRange 判断库里是否已有这条 CVE 的**结构化版本区间**。
+// HasVersionRange는 라이브러리에 이 CVE의 **구조화된 버전 범위**가 이미 있는지 판단합니다.
 //
-// 与 VersionRangeUndetermined 的区别：那个只看 CVE 记录自带的 NVD 信息，
-// 这个查的是**落库后的实际状态**——GHSA 补进来的区间也算数。
+// VersionRangeUndetermined와의 차이: 그것은 CVE 기록에 포함된 NVD 정보만 봅니다,
+// 이것은 **DB에 저장된 후의 실제 상태**를 조회합니다—GHSA에서 보충된 구간도 포함됩니다.
 //
-// 用途：快通道统计「版本待定」时要用这个（合并判定），而不是只看 NVD。
+// 용도: 패스트 채널 통계에서 '버전 미정'은 NVD만 보지 말고 이 병합 판정을 써야 합니다.
 func (s *Store) HasVersionRange(ctx context.Context, cveID string) bool {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM vuln_cpe_products
@@ -375,7 +375,7 @@ func (s *Store) GetVuln(ctx context.Context, cveID string) (*VulnDetail, error) 
 	return nil, nil
 }
 
-// versionRanges 读某条 CVE 的结构化版本区间（归一后的）。
+// versionRanges는 특정 CVE의 구조화된 버전 구간(정규화 후)을 읽습니다.
 func (s *Store) versionRanges(ctx context.Context, cveID string) []VulnVersionRange {
 	rows, err := s.db.QueryContext(ctx, `SELECT vendor, product,
 		COALESCE(version_start_incl,''), COALESCE(version_start_excl,''),
@@ -395,7 +395,7 @@ func (s *Store) versionRanges(ctx context.Context, cveID string) []VulnVersionRa
 		}
 		if r.StartIncluding == "" && r.StartExcluding == "" &&
 			r.EndIncluding == "" && r.EndExcluding == "" {
-			continue // 没区间的索引行（只有 product 命中）
+			continue // 구간 없는 인덱스 행(product만 일치)
 		}
 		r.Raw = r.StartIncluding
 		if r.StartExcluding != "" {
@@ -420,8 +420,8 @@ type SyncState struct {
 	TotalSynced int64      `json:"total_synced"`
 	LastError   string     `json:"last_error"`
 	Enabled     bool       `json:"enabled"`
-	// PageCursor 存窗口内的分页进度（"<窗口起>|<startIndex>"），让中断的窗口
-	// 从断掉的那一页续跑，而不是整窗重跑。
+	// PageCursor는 윈도우 내 페이지네이션 진행 상황("<윈도우 시작>|<startIndex>")을 저장하여, 중단된 윈도우가
+	// 끊어진 바로 그 페이지부터 이어서 실행하며, 전체 창을 다시 실행하지 않는다.
 	PageCursor string `json:"page_cursor"`
 }
 
@@ -461,8 +461,8 @@ func (s *Store) SaveSyncState(ctx context.Context, st SyncState) error {
 
 // ---- helpers ----
 
-// marshalTextArray 把 []string 编成 Postgres text[] 字面量（{"a","b"}），
-// 配合 `$N::text[]` 占位符使用——与 db.marshalStringArray 同一形态。
+// marshalTextArray는 []string을 Postgres text[] 리터럴({"a","b"})로 인코딩합니다.
+// `$N::text[]` 플레이스홀더와 함께 사용합니다——db.marshalStringArray와 동일한 형태입니다.
 func marshalTextArray(items []string) string {
 	if len(items) == 0 {
 		return "{}"

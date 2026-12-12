@@ -1,12 +1,12 @@
 package traffic
 
-// 代理池:多上游出口的按请求轮换。接入点就是 go-mitmproxy 的 per-request
-// upstream 钩子( SetUpstreamProxy 的函数签名天然支持),selector 在钩子里
-// 按策略挑一个可用代理;请求失败(RequestError)按上游计失败数,连败熔断。
+// 프록시 풀: 다중 업스트림 출구를 요청별로 순환합니다. 접점은 바로 go-mitmproxy의 per-request
+// upstream 훅(SetUpstreamProxy의 함수 시그니처가 자연스럽게 지원), selector는 훅 내부에
+// 정책에 따라 사용 가능한 프록시 하나를 선택하고, 요청 실패(RequestError)는 업스트림 실패 수로 집계하며, 연속 실패 시 서킷 브레이커를 작동시킵니다.
 //
-// 与 global_proxy 的关系:池非空时池优先(全局代理被忽略),池空回退全局
-// 单代理/直连——老用户零迁移成本。
-// 熔断语义与 llmpool 一致思路:连败 N 次进入冷却,冷却期满自动恢复尝试。
+// global_proxy와의 관계: 풀이 비어 있지 않으면 풀이 우선(전역 프록시 무시), 풀이 비면 전역으로 폴백
+// 단일 프록시/직접 연결——기존 사용자 마이그레이션 비용 0.
+// 서킷 브레이커 의미는 llmpool과 같은 사고방식: N회 연속 실패 시 쿨다운에 진입하고, 쿨다운 기간이 끝나면 자동으로 복구를 시도한다.
 
 import (
 	"fmt"
@@ -19,29 +19,29 @@ import (
 	"time"
 )
 
-// PoolEntry 是池中的一个上游代理。
+// PoolEntry는 풀에 있는 업스트림 프록시 하나다.
 type PoolEntry struct {
-	URL      string `json:"url"`      // http/https/socks5,可含 user:pass(输出时掩码)
-	Name     string `json:"name"`     // 展示名
-	Enabled  bool   `json:"enabled"`  // 手动开关
-	Weight   int    `json:"weight"`   // 轮询权重(round_robin 有效,≥1)
-	Failures int    `json:"failures"` // 连败计数(熔断窗口)
+	URL      string `json:"url"`      // http/https/socks5, user:pass 포함 가능(출력 시 마스킹)
+	Name     string `json:"name"`     // 표시 이름
+	Enabled  bool   `json:"enabled"`  // 수동 스위치
+	Weight   int    `json:"weight"`   // 폴링 가중치(round_robin 유효, ≥1)
+	Failures int    `json:"failures"` // 연속 실패 카운트(서킷 브레이커 윈도우)
 	LastOK   string `json:"last_ok,omitempty"`
 	LastFail string `json:"last_fail,omitempty"`
-	// BreakRemaining 是该上游当前熔断的剩余秒数(0=未熔断)。主动健康检查与
-	// 手动验证都会读写 last_ok/last_fail/break,页面据此筛选失效代理。
+	// BreakRemaining은 해당 업스트림의 현재 서킷 브레이커 잔여 초입니다(0=미작동). 능동 헬스 체크와
+	// 수동 검증은 모두 last_ok/last_fail/break를 읽고 씁니다, 페이지는 이를 기준으로 실패한 프록시를 필터링합니다.
 	BreakRemaining int `json:"break_remaining,omitempty"`
 }
 
-// selector 持池的内存态与策略。持久化在 server 侧(settings+json),这里只管选。
+// selector는 풀의 메모리 상태와 정책을 보유합니다. 영속화는 server 측(settings+json)에 있으며, 여기서는 선택만 담당합니다.
 type selector struct {
 	mu       sync.Mutex
-	entries  []*poolUpstream // enabled 项
+	entries  []*poolUpstream // enabled 항목
 	strategy string          // round_robin / sticky_host / sticky_host_random / random
-	rr       atomic.Uint64   // 轮询游标(round_robin/random 共用)
-	// hostPick 记录 sticky_host_random 的「目标 → 已选定上游」绑定,让同一目标在
-	// 一段会话里稳定走同一出口(像真实用户),同时不用给每个 host 重新掷骰子。
-	// 存 URL 字符串而不是指针:池整体重载时条目指针会换,字符串仍能对上。
+	rr       atomic.Uint64   // 폴링 커서(round_robin/random 공용)
+	// hostPick은 sticky_host_random의 '대상 → 선택된 업스트림' 바인딩을 기록하여, 동일 대상이
+	// 한 세션에서는 실제 사용자처럼 동일한 출구를 안정적으로 사용하며, 동시에 각 host마다 다시 주사위를 굴릴 필요가 없습니다.
+	// 포인터 대신 URL 문자열을 저장합니다: 풀 전체 재로드 시 항목 포인터는 교체되지만 문자열은 여전히 대응됩니다.
 	hostPick      sync.Map
 	hostPickCount atomic.Int64
 }
@@ -53,18 +53,18 @@ type poolUpstream struct {
 	failures  atomic.Int64
 	lastFail  atomic.Int64 // unix
 	lastOK    atomic.Int64 // unix
-	breakOpen atomic.Int64 // 熔断到期时间(unix;0=未熔断)
+	breakOpen atomic.Int64 // 서킷 브레이커 만료 시각(unix;0=미차단)
 }
 
 const (
-	breakAfterFails = 5                // 连败 N 次 → 熔断
-	breakCooldown   = 10 * time.Minute // 冷却期
+	breakAfterFails = 5                // 연속 N회 실패 → 서킷 브레이커
+	breakCooldown   = 10 * time.Minute // 쿨다운 기간
 )
 
-// SetPool 原子替换整池(server 每次 CRUD 后全量推送)。
+// SetPool은 전체 풀을 원자적으로 교체합니다(server가 CRUD 후마다 전체를 푸시).
 //
-// 保存池不能把健康状态清零：同一个 URL 的条目要完整继承连败计数、熔断期、
-// 最近成功/失败时间。否则每次在页面上保存一次，所有死代理都会复活。
+// 저장 풀은 헬스 상태를 0으로 만들면 안 된다: 같은 URL 항목은 연속 실패 횟수, 회로 차단 기간을 완전히 상속해야 한다,
+// 최근 성공/실패 시간. 그렇지 않으면 페이지에서 저장할 때마다 모든 죽은 에이전트가 되살아납니다.
 func (s *selector) SetPool(items []PoolEntry, strategy string) error {
 	strategy = strings.ToLower(strings.TrimSpace(strategy))
 	switch strategy {
@@ -82,15 +82,15 @@ func (s *selector) SetPool(items []PoolEntry, strategy string) error {
 		}
 		u, err := ValidateProxyURL(it.URL)
 		if err != nil {
-			continue // server 侧已校验;双保险跳过坏条目
+			continue // server 측에서 이미 검증됨; 이중 보험으로 잘못된 항목을 건너뜁니다
 		}
 		w := it.Weight
 		if w < 1 {
 			w = 1
 		}
 		nu := &poolUpstream{raw: u, name: it.Name, weight: w}
-		// 重推整池时继承旧条目的健康状态(按 URL 匹配),避免每次保存都重置熔断。
-		// 旧实现不加锁读 s.entries 是数据竞争;现在先快照再匹配。
+		// 전체 풀을 다시 푸시할 때 기존 항목의 건강 상태를 상속합니다(URL로 매칭). 매번 저장할 때 서킷 브레이커가 리셋되는 것을 막습니다.
+		// 이전 구현은 잠금 없이 s.entries를 읽어 데이터 레이스가 발생했다; 이제 먼저 스냅샷 후 매칭한다.
 		for _, old := range prev {
 			if old.raw.String() == nu.raw.String() {
 				nu.failures.Store(old.failures.Load())
@@ -107,7 +107,7 @@ func (s *selector) SetPool(items []PoolEntry, strategy string) error {
 	s.strategy = strategy
 	s.mu.Unlock()
 
-	// 清掉已不在池里的 sticky_host_random 钉住关系，避免长期运行后 map 只增不减。
+	// 풀에 더 이상 없는 sticky_host_random 고정 관계를 정리해, 장기 실행 후 map이 증가만 하지 않도록 한다.
 	keep := make(map[string]struct{}, len(ups))
 	for _, u := range ups {
 		keep[u.raw.String()] = struct{}{}
@@ -123,8 +123,8 @@ func (s *selector) SetPool(items []PoolEntry, strategy string) error {
 	return nil
 }
 
-// Pick 为一个目标请求挑上游。池空/全熔断返回 nil(直连,回退全局逻辑)。
-// host 是目标 "host:port",sticky_host 策略按它稳定散列。
+// Pick은 대상 요청 하나에 업스트림을 선택합니다. 풀이 비었거나 모두 서킷 브레이커면 nil을 반환합니다(직접 연결, 전역 로직으로 폴백).
+// host는 대상 "host:port"이며, sticky_host 정책은 이를 기준으로 안정 해시합니다.
 func (s *selector) Pick(host string) *url.URL {
 	s.mu.Lock()
 	entries := s.entries
@@ -137,7 +137,7 @@ func (s *selector) Pick(host string) *url.URL {
 	available := make([]*poolUpstream, 0, len(entries))
 	for _, e := range entries {
 		if bo := e.breakOpen.Load(); bo != 0 && now < bo {
-			continue // 熔断中
+			continue // 서킷 브레이커 작동 중
 		}
 		available = append(available, e)
 	}
@@ -150,8 +150,8 @@ func (s *selector) Pick(host string) *url.URL {
 		_, _ = h.Write([]byte(host))
 		return available[h.Sum32()%uint32(len(available))].raw
 	case "sticky_host_random":
-		// 首次遇到该目标时随机钉住一个上游,之后固定 —— 兼得「同目标走同一出口」
-		// 与「不同目标的出口分布随机」。钉住的那个被熔断时自动重钉。
+		// 해당 목표를 처음 만났을 때 업스트림 하나를 무작위로 고정한 뒤 유지 — '같은 목표는 같은 출구'도 함께 확보
+		// '서로 다른 대상의 출구 분포 무작위'와 함께. 고정된 것이 서킷 브레이커되면 자동 재고정.
 		if raw, ok := s.hostPick.Load(host); ok {
 			if u := findUpstream(available, raw.(string)); u != nil {
 				return u.raw
@@ -159,11 +159,11 @@ func (s *selector) Pick(host string) *url.URL {
 		}
 		u := available[s.rr.Add(1)%uint64(len(available))]
 		s.hostPick.Store(host, u.raw.String())
-		s.capHostPick() // 长时间扫描几十万 host 时避免绑定表只增不减
+		s.capHostPick() // 수십만 host를 장시간 스캔할 때 바인딩 테이블이 늘기만 하고 줄지 않는 것을 방지합니다.
 		return u.raw
 	case "random":
 		return available[s.rr.Add(1)%uint64(len(available))].raw
-	default: // round_robin,按权重展开(权重大的出现更密)
+	default: // round_robin, 가중치에 따라 전개(가중치가 큰 항목이 더 자주 등장)
 		total := 0
 		for _, e := range available {
 			total += e.weight
@@ -194,7 +194,7 @@ func (s *selector) ReportResult(proxyRaw string, ok bool) {
 		now := time.Now().Unix()
 		if ok {
 			e.failures.Store(0)
-			e.breakOpen.Store(0) // 一次成功即解除熔断
+			e.breakOpen.Store(0) // 한 번 성공하면 서킷 브레이커 해제
 			e.lastOK.Store(now)
 			return
 		}
@@ -207,9 +207,9 @@ func (s *selector) ReportResult(proxyRaw string, ok bool) {
 	}
 }
 
-// MarkBad 把某个上游立即熔断 cooldown(主动健康检查 / Agent 上报用)。
-// 被动熔断要等连败 5 次,而「已知不通」的代理再试 5 次只是白白拖慢请求——
-// 主动判定成立就立刻冷却。返回被熔断上游的掩码 URL,空串表示没找到。
+// MarkBad는 특정 업스트림을 즉시 cooldown으로 회로 차단합니다(능동 상태 확인 / Agent 보고용).
+// 패시브 회로 차단기는 연속 5회 실패를 기다려야 하지만, '알려진 불통' 프록시를 5회 더 시도하는 것은 요청을 괜히 느리게 할 뿐입니다—
+// 능동 판정이 성립하면 즉시 쿨다운합니다. 서킷 브레이커가 열린 업스트림의 마스킹된 URL을 반환하며, 빈 문자열은 찾지 못했음을 의미합니다.
 func (s *selector) MarkBad(proxyRaw string, cooldown time.Duration) string {
 	if proxyRaw == "" {
 		return ""
@@ -227,7 +227,7 @@ func (s *selector) MarkBad(proxyRaw string, cooldown time.Duration) string {
 		e.breakOpen.Store(time.Now().Add(cooldown).Unix())
 		e.lastFail.Store(time.Now().Unix())
 		e.failures.Store(0)
-		// 钉住关系一并作废,sticky_host_random 下次 Pick 会换一个出口。
+		// 고정 관계도 함께 무효화되어, sticky_host_random은 다음 Pick에서 다른 출구를 선택합니다.
 		s.hostPick.Range(func(k, v any) bool {
 			if raw, _ := v.(string); raw == proxyRaw {
 				s.hostPick.Delete(k)
@@ -239,7 +239,7 @@ func (s *selector) MarkBad(proxyRaw string, cooldown time.Duration) string {
 	return ""
 }
 
-// BreakRemaining 返回该上游当前熔断的剩余秒数(0 = 未熔断 / 不在池里)。
+// BreakRemaining은 해당 업스트림의 현재 서킷 브레이커 남은 초를 반환합니다(0 = 미차단 / 풀에 없음).
 func (s *selector) BreakRemaining(proxyRaw string) int {
 	if proxyRaw == "" {
 		return 0
@@ -260,7 +260,7 @@ func (s *selector) BreakRemaining(proxyRaw string) int {
 	return 0
 }
 
-// Status 导出池状态(UI 展示;URL 掩码凭据)。
+// Status 풀 상태 내보내기(UI 표시; URL 마스킹 자격 증명).
 func (s *selector) Status() []PoolEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -289,7 +289,7 @@ func (s *selector) Status() []PoolEntry {
 	return out
 }
 
-// maskURL 隐藏 user:pass(user 保留,pass → ****)。
+// maskURL은 user:pass를 숨깁니다(user는 유지, pass → ****).
 func maskURL(u *url.URL) string {
 	c := *u
 	if c.User != nil {
@@ -300,15 +300,15 @@ func maskURL(u *url.URL) string {
 	return c.String()
 }
 
-// SetProxyPool 原子替换代理池(Traffic 门面)。
+// SetProxyPool은 프록시 풀을 원자적으로 교체합니다(Traffic 파사드).
 //
-// 已有 selector 时原地更新条目与策略，而不是新建一个：保存池必须保留熔断状态、
-// 最近成功/失败时间与 sticky 绑定，否则页面上每次保存都会让死代理全部复活。
+// 기존 selector가 있으면 새로 만들지 말고 항목과 정책을 제자리에서 업데이트: 저장 풀은 반드시 서킷 브레이커 상태를 보존해야 하며,
+// 최근 성공/실패 시간을 sticky에 바인딩해야 한다, 그렇지 않으면 페이지에서 저장할 때마다 죽은 프록시가 모두 되살아난다.
 func (t *Traffic) SetProxyPool(items []PoolEntry, strategy string) error {
 	t.poolSetMu.Lock()
 	defer t.poolSetMu.Unlock()
 	if len(items) == 0 {
-		t.pool.Store(nil) // 池清空 = 回退全局代理/直连
+		t.pool.Store(nil) // 풀 비우기 = 전역 프록시/직접 연결로 폴백
 		return nil
 	}
 	if sel := t.pool.Load(); sel != nil {
@@ -322,7 +322,7 @@ func (t *Traffic) SetProxyPool(items []PoolEntry, strategy string) error {
 	return nil
 }
 
-// ProxyPoolStatus 导出池内条目(掩码 URL + 熔断计数),供 UI 展示。
+// ProxyPoolStatus는 풀 내 항목(마스킹된 URL + 서킷 브레이커 횟수)을 내보내 UI에 표시합니다.
 func (t *Traffic) ProxyPoolStatus() []PoolEntry {
 	if pool := t.pool.Load(); pool != nil {
 		return pool.Status()
@@ -330,7 +330,7 @@ func (t *Traffic) ProxyPoolStatus() []PoolEntry {
 	return []PoolEntry{}
 }
 
-// ProxyPoolReportOK 上报一次成功(清零连败,记录时间)。
+// ProxyPoolReportOK는 성공 1회를 보고합니다(연속 실패 초기화, 시간 기록).
 func (t *Traffic) ProxyPoolReportOK(proxyRaw string) {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -339,7 +339,7 @@ func (t *Traffic) ProxyPoolReportOK(proxyRaw string) {
 	pool.ReportResult(proxyRaw, true)
 }
 
-// ProxyPoolReportFail 上报一次失败(只累计连败,不立刻熔断——被动路径的阈值是 5 次)。
+// ProxyPoolReportFail는 실패 1회를 보고함(연속 실패만 누적, 즉시 회로 차단하지 않음 — 패시브 경로의 임계값은 5회).
 func (t *Traffic) ProxyPoolReportFail(proxyRaw string) {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -348,8 +348,8 @@ func (t *Traffic) ProxyPoolReportFail(proxyRaw string) {
 	pool.ReportResult(proxyRaw, false)
 }
 
-// ProxyPoolMarkBad 把某个上游立即熔断 cooldown(主动健康检查 / 手动验证失败时用)。
-// 返回被熔断的掩码 URL,空串表示不在池里。
+// ProxyPoolMarkBad는 특정 업스트림을 즉시 cooldown으로 차단합니다(능동 상태 확인 / 수동 검증 실패 시 사용).
+// 서킷 브레이커로 차단된 마스킹 URL을 반환하고, 빈 문자열은 풀에 없음을 뜻합니다.
 func (t *Traffic) ProxyPoolMarkBad(proxyRaw string, cooldown time.Duration) string {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -358,10 +358,10 @@ func (t *Traffic) ProxyPoolMarkBad(proxyRaw string, cooldown time.Duration) stri
 	return pool.MarkBad(proxyRaw, cooldown)
 }
 
-// ProxyPoolReportBad 让调用方(Agent)把某个目标「当前正在用的出口」立即熔断。
-// target 可以是完整 host:port —— MITM 侧按 host 记录了最近一次选中的上游,
-// 所以不需要请求方知道它到底走了哪个代理。返回被熔断的掩码 URL,空串表示
-// 池为空 / 该目标没走过池上游(例如直连或全局单代理)。
+// ProxyPoolReportBad는 호출자(Agent)가 특정 대상의 '현재 사용 중인 이그레스'를 즉시 서킷 브레이크하도록 합니다.
+// target은 전체 host:port가 될 수 있다——MITM 측은 host별로 최근 선택된 업스트림을 기록했다,
+// 따라서 요청자는 실제로 어떤 프록시를 탔는지 알 필요가 없다. 서킷 브레이커로 차단된 마스크 URL을 반환하며, 빈 문자열은
+// 풀이 비어 있음 / 해당 대상이 풀 업스트림을 거치지 않음(예: 직접 연결 또는 전역 단일 프록시).
 func (t *Traffic) ProxyPoolReportBad(target string, cooldown time.Duration) string {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -375,7 +375,7 @@ func (t *Traffic) ProxyPoolReportBad(target string, cooldown time.Duration) stri
 	return pool.MarkBad(u, cooldown)
 }
 
-// Available 返回当前未被熔断的上游数量。
+// Available은 현재 서킷 브레이커에 걸리지 않은 업스트림 수를 반환합니다.
 func (s *selector) Available() int {
 	s.mu.Lock()
 	entries := s.entries
@@ -391,9 +391,9 @@ func (s *selector) Available() int {
 	return n
 }
 
-// SnapshotBreaks 导出「尚未到期」的熔断状态（掩码前的原始 URL → 解禁时间 unix）。
-// 进程重启会重建 selector，若不持久化，所有已判定不通的出口会重新变成「可用」，
-// 任务又要白等一轮超时——现网实测 240 条里 231 条死代理重启后全部复活。
+// SnapshotBreaks는 「아직 만료되지 않은」 서킷 브레이커 상태를 내보냅니다(마스킹 전 원본 URL → 해제 시각 unix).
+// 프로세스가 재시작되면 selector가 재생성되며, 영속화하지 않으면 사용 불가로 판정된 모든 출구가 다시 '사용 가능'으로 바뀝니다,
+// 작업이 또 한 라운드 타임아웃을 헛되이 기다려야 함——실제 환경 측정에서 240개 중 231개의 죽은 프록시가 재시작 후 모두 되살아났다.
 func (s *selector) SnapshotBreaks() map[string]int64 {
 	s.mu.Lock()
 	entries := s.entries
@@ -408,7 +408,7 @@ func (s *selector) SnapshotBreaks() map[string]int64 {
 	return out
 }
 
-// RestoreBreaks 应用持久化的熔断状态（只认仍在有效期内的条目）。
+// RestoreBreaks는 영속화된 서킷 브레이커 상태를 적용합니다(여전히 유효 기간 내에 있는 항목만 인정).
 func (s *selector) RestoreBreaks(state map[string]int64) int {
 	if len(state) == 0 {
 		return 0
@@ -432,8 +432,8 @@ func (s *selector) RestoreBreaks(state map[string]int64) int {
 	return n
 }
 
-// maxHostPick 是 sticky_host_random 绑定表的软上限；超过后整体清空重钉，
-// 避免长任务扫 /16 时 map 无限增长（只影响「同目标固定出口」的稳定性，不影响正确性）。
+// maxHostPick은 sticky_host_random 바인딩 테이블의 소프트 상한이며, 초과하면 전체를 비우고 다시 고정합니다,
+// 장기 작업이 /16을 스캔할 때 map이 무한히 커지는 것을 방지합니다(「동일 대상 고정 출구」의 안정성에만 영향을 주며 정확성에는 영향 없음).
 const maxHostPick = 100000
 
 func (s *selector) capHostPick() {
@@ -449,7 +449,7 @@ func (s *selector) capHostPick() {
 	s.hostPickCount.Store(0)
 }
 
-// findUpstream 从一段候选里按原始 URL 找回条目(钉住关系用 URL 串对账,池重载后仍有效)。
+// findUpstream은 후보 목록에서 원본 URL로 항목을 찾아낸다(관계 고정은 URL 문자열로 대조하고, 풀 재적재 후에도 유효하다).
 func findUpstream(list []*poolUpstream, raw string) *poolUpstream {
 	for _, e := range list {
 		if e.raw.String() == raw {
@@ -459,11 +459,11 @@ func findUpstream(list []*poolUpstream, raw string) *poolUpstream {
 	return nil
 }
 
-// ReportFailure 上报某上游代理的一次失败(带目标 host 用于诊断,当前只计数)。
-// 连败达阈值 → 熔断 10 分钟;成功一次即清零。
+// ReportFailure는 업스트림 프록시의 실패 한 건을 보고합니다(진단용 대상 host 포함, 현재는 카운트만).
+// 연속 실패가 임계값에 도달 → 10분간 서킷 브레이크; 한 번 성공하면 즉시 0으로 초기화.
 
-// ClearBreak 清除某上游的熔断/连败状态（导入验活或手动验活通过后调用）。
-// 不复位会导致「验活显示通了，页面仍显示 0 可用」——旧熔断状态在池重推时被继承。
+// ClearBreak는 특정 업스트림의 서킷 브레이커/연속 실패 상태를 지웁니다(가져오기 검증 또는 수동 검증 통과 후 호출).
+// 리셋하지 않으면 '활성 검사는 통과했지만 페이지에는 여전히 0개 사용 가능으로 표시'되는 문제가 발생합니다. 풀을 다시 푸시할 때 기존 서킷 브레이커 상태가 상속되기 때문입니다.
 func (s *selector) ClearBreak(proxyRaw string) bool {
 	if proxyRaw == "" {
 		return false
@@ -482,11 +482,11 @@ func (s *selector) ClearBreak(proxyRaw string) bool {
 	return false
 }
 
-// MarkBad 把某个上游立即熔断 cooldown(主动健康检查 / Agent 上报用)。// 被动熔断要等连败 5 次,而「已知不通」的代理再试 5 次只是白白拖慢请求——
-// 主动判定成立就立刻冷却。返回被熔断上游的掩码 URL,空串表示没找到。
+// MarkBad는 특정 업스트림을 즉시 서킷 브레이크 cooldown(능동 상태 검사 / Agent 보고용)합니다. // 패시브 서킷 브레이크는 5연속 실패를 기다려야 하는데, ‘이미 불통’인 프록시를 5번 더 시도하는 것은 요청만 늦출 뿐입니다—
+// 능동 판정이 성립하면 즉시 쿨다운합니다. 서킷 브레이커가 열린 업스트림의 마스킹된 URL을 반환하며, 빈 문자열은 찾지 못했음을 의미합니다.
 
-// ProxyPoolClearBreak 清除某上游的熔断状态（导入验活/手动验活成功后调用）。
-// 返回是否找到该条目；池为空时返回 false。
+// ProxyPoolClearBreak는 특정 업스트림의 서킷 브레이커 상태를 해제합니다(가져오기 검증/수동 검증 성공 후 호출).
+// 해당 항목을 찾았는지 반환; 풀이 비어 있으면 false 반환.
 func (t *Traffic) ProxyPoolClearBreak(proxyRaw string) bool {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -495,11 +495,11 @@ func (t *Traffic) ProxyPoolClearBreak(proxyRaw string) bool {
 	return pool.ClearBreak(proxyRaw)
 }
 
-// ProxyPoolMarkBad 把某个上游立即熔断 cooldown(主动健康检查 / 手动验证失败时用)。
-// 返回被熔断的掩码 URL,空串表示不在池里。
+// ProxyPoolMarkBad는 특정 업스트림을 즉시 cooldown으로 차단합니다(능동 상태 확인 / 수동 검증 실패 시 사용).
+// 서킷 브레이커로 차단된 마스킹 URL을 반환하고, 빈 문자열은 풀에 없음을 뜻합니다.
 
-// host 为空时按策略视作同一个「虚拟目标」;sticky_host_random 会因此把整台机器
-// 钉在同一个出口上,符合「一个任务一个出口」的直觉。
+// host가 비어 있으면 정책에 따라 동일한 '가상 대상'으로 간주합니다; sticky_host_random은 이 때문에 머신 전체를
+// 동일한 출구에 고정되어, 「하나의 작업에 하나의 출구」라는 직관과 부합합니다.
 func (t *Traffic) ProxyPoolPick(host string) string {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -511,7 +511,7 @@ func (t *Traffic) ProxyPoolPick(host string) string {
 	return ""
 }
 
-// ProxyPoolAvailable 返回当前未被熔断的上游数量(UI 用于提示「可用 N/M」)。
+// ProxyPoolAvailable은 현재 차단되지 않은 업스트림 수를 반환합니다(UI에서 '사용 가능 N/M' 안내에 사용).
 func (t *Traffic) ProxyPoolAvailable() int {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -520,7 +520,7 @@ func (t *Traffic) ProxyPoolAvailable() int {
 	return pool.Available()
 }
 
-// SnapshotProxyBreaks 导出未到期的熔断状态（供 server 持久化，跨重启保留）。
+// SnapshotProxyBreaks는 만료되지 않은 서킷 브레이커 상태를 내보냅니다(server가 영속화하여 재시작 간 유지).
 func (t *Traffic) SnapshotProxyBreaks() map[string]int64 {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -529,7 +529,7 @@ func (t *Traffic) SnapshotProxyBreaks() map[string]int64 {
 	return pool.SnapshotBreaks()
 }
 
-// RestoreProxyBreaks 应用持久化的熔断状态，返回恢复的条目数。
+// RestoreProxyBreaks는 영속화된 서킷 브레이커 상태를 적용하고, 복구된 항목 수를 반환합니다.
 func (t *Traffic) RestoreProxyBreaks(state map[string]int64) int {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -538,12 +538,12 @@ func (t *Traffic) RestoreProxyBreaks(state map[string]int64) int {
 	return pool.RestoreBreaks(state)
 }
 
-// strictBlockProxy 是「严格出口」模式下池全部熔断时返回的哨兵地址：
-// 127.0.0.1:1 必然连接失败，请求快速报错而不是直连泄露真实 IP。
+// strictBlockProxy는 '엄격 출구' 모드에서 풀이 전부 서킷 브레이크될 때 반환되는 센티널 주소입니다:
+// 127.0.0.1:1은 연결이 반드시 실패하므로 요청이 직접 연결로 실제 IP를 노출하는 대신 빠르게 오류를 반환합니다.
 const strictBlockProxy = "http://127.0.0.1:1"
 
-// SetStrictEgress 开关严格出口：池已配置但无可用上游时，MITM 与 Agent 均失败，
-// 不回退直连。由 server 按设置项 egress_strict_proxy 注入。
+// SetStrictEgress는 엄격한 이그레스를 켭니다: 풀이 구성되었지만 사용 가능한 업스트림이 없으면 MITM과 Agent 모두 실패합니다,
+// 직접 연결로 폴백하지 않는다. server가 설정 항목 egress_strict_proxy에 따라 주입한다.
 func (t *Traffic) SetStrictEgress(on bool) { t.strictEgress.Store(on) }
 
 // SetDirectRecordFallback enables "direct dial but still record" when strict
@@ -554,10 +554,10 @@ func (t *Traffic) SetDirectRecordFallback(on bool) { t.directRecordFallback.Stor
 // DirectRecordFallback reports the current fallback switch.
 func (t *Traffic) DirectRecordFallback() bool { return t.directRecordFallback.Load() }
 
-// StrictEgress 返回当前严格出口开关状态。
+// StrictEgress는 현재 엄격 이그레스 스위치 상태를 반환한다.
 func (t *Traffic) StrictEgress() bool { return t.strictEgress.Load() }
 
-// ProxyPoolConfigured 报告池里是否有启用的条目（全部熔断也算已配置）。
+// ProxyPoolConfigured는 풀에 활성화된 항목이 있는지 보고합니다(전부 서킷 브레이커가 열려도 구성된 것으로 간주).
 func (t *Traffic) ProxyPoolConfigured() bool {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -566,8 +566,8 @@ func (t *Traffic) ProxyPoolConfigured() bool {
 	return pool.Configured()
 }
 
-// ProxyPoolStrategy 返回选择器当前生效的轮换策略；池未装载时返回空串。
-// 只读访问器，供出口回执等观测面使用，不影响 Pick/熔断行为。
+// ProxyPoolStrategy는 선택기에 현재 적용된 로테이션 전략을 반환합니다. 풀이 로드되지 않았으면 빈 문자열을 반환합니다.
+// 읽기 전용 접근자로, 출구 영수증 등 관측 지점에서 사용되며 Pick/서킷 브레이커 동작에는 영향을 주지 않습니다.
 func (t *Traffic) ProxyPoolStrategy() string {
 	pool := t.pool.Load()
 	if pool == nil {
@@ -576,22 +576,22 @@ func (t *Traffic) ProxyPoolStrategy() string {
 	return pool.Strategy()
 }
 
-// Strategy 返回当前策略名（round_robin/sticky_host/sticky_host_random/random）。
+// Strategy는 현재 전략 이름(round_robin/sticky_host/sticky_host_random/random)을 반환합니다.
 func (s *selector) Strategy() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.strategy
 }
 
-// Configured 报告选择器是否装载了至少一个启用条目。
+// Configured는 선택기에 활성화된 항목이 하나 이상 로드되었는지 보고합니다.
 func (s *selector) Configured() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.entries) > 0
 }
 
-// HasExit 报告「当前是否还有可用的出口」：池里有未熔断的上游，或配置了全局
-// 单代理。录制代理不可用时，出口回退判定用它区分「还有代理可走」与「只能直连」。
+// HasExit는 '현재 사용 가능한 출구가 있는지'를 보고합니다: 풀에 미차단 업스트림이 있거나 전역 설정이 된 경우
+// 단일 프록시. 녹화 프록시를 사용할 수 없을 때 송신 폴백 판정에서 이를 사용해 '아직 사용할 프록시가 있음'과 '직접 연결만 가능함'을 구분한다.
 func (t *Traffic) HasExit() bool {
 	if t == nil {
 		return false

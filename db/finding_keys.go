@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-// v0.9 多键去重：一条 finding 可以携带多个身份键，强键自动合并、弱键只做候选。
+// v0.9 다중 키 중복 제거: 하나의 finding이 여러 식별 키를 가질 수 있고, 강한 키는 자동 병합되며 약한 키는 후보로만 처리됩니다.
 //
-// 设计取舍：
-//   - root/cve/endpoint/param/legacy 是强键，命中即认为同一底层漏洞；
-//   - asset_class/name 是弱键，只用于「可能重复」提示，绝不自动合并，
-//     避免把同资产下两条真实不同的发现误并；
-//   - 所有键都限定同任务。跨任务只在列表/详情提示，不自动改写。
+// 설계 트레이드오프:
+//   - root/cve/endpoint/param/legacy는 강한 키이며, 일치하면 동일한 하위 취약점으로 간주한다;
+//   - asset_class/name은 약한 키로, '중복 가능' 힌트에만 사용되며 절대 자동 병합하지 않습니다,
+//     같은 자산 아래 실제로 다른 두 발견을 잘못 병합하지 않도록;
+//   - 모든 키는 동일 작업으로 한정됩니다. 교차 작업은 목록/상세에서만 알리며 자동으로 다시 쓰지 않습니다.
 const (
 	FindingKeyRoot       = "root"
 	FindingKeyCVE        = "cve"
@@ -34,13 +34,13 @@ type FindingKey struct {
 	Kind string `json:"kind"`
 }
 
-// strongFindingKeyRank 返回身份键的强度排名：数值越小越强，99 表示弱键。
+// strongFindingKeyRank는 식별 키의 강도 순위를 반환합니다: 값이 작을수록 강하며, 99는 약한 키를 의미합니다.
 //
-// 身份必须来自语义，位置不能当身份。endpoint / param 描述的是「在哪儿」——
-// 同一 host+path 天然可以承载 IDOR、认证绕过、参数注入、SSRF 等多个互不相同的
-// 漏洞；把它们当强键等于断言「同一位置就是同一漏洞」，会让不同漏洞被物理合并
-// 进同一 findings 行，各自的报告随后互相覆盖。二者仍会生成（供重复提示与审计），
-// 但只算弱键，不参与自动合并。
+// 아이덴티티는 반드시 의미에서 와야 하며, 위치를 아이덴티티로 삼을 수 없다. endpoint / param은 '어디에' 있는지를 설명한다 —
+// 동일한 host+path는 원래 IDOR, 인증 우회, 매개변수 주입, SSRF 등 여러 서로 다른
+// 취약점; 이들을 강한 키로 취급하는 것은 「같은 위치가 곧 같은 취약점」이라고 단정하는 것이며, 서로 다른 취약점이 물리적으로 병합되게 함
+// 같은 findings 행으로 들어가고, 각자의 보고서는 이후 서로 덮어씁니다. 둘 다 여전히 생성됩니다(중복 알림 및 감사용),
+// 단, 약한 키로만 계산되며 자동 병합에는 참여하지 않습니다.
 func strongFindingKeyRank(kind string) int {
 	switch kind {
 	case FindingKeyRoot:
@@ -48,8 +48,8 @@ func strongFindingKeyRank(kind string) int {
 	case FindingKeyCVE:
 		return 2
 	case FindingKeyIdem:
-		// v0.4.101：vulnclass + endpoint + param 的幂等键。比 legacy 指纹更具体，
-		// 让同一类漏洞在同一参数位重复上报自动合并，而不是靠模型自觉。
+		// v0.4.101: vulnclass + endpoint + param의 멱등 키입니다. legacy 지문보다 더 구체적이며,
+		// 같은 유형의 취약점이 같은 파라미터 위치에서 중복 보고되면 자동 병합되게 하고, 모델의 자발성에 기대지 않는다.
 		return 3
 	case FindingKeyLegacy:
 		return 5
@@ -80,15 +80,15 @@ func normalizeRootCauseKey(raw string) string {
 	if len(out) > 96 {
 		out = out[:96]
 	}
-	// 过短或只是通用词的不构成根因标识：它们会把无关漏洞并到一起。
-	// 根因键是「显式声明同一根因」的手段，宁缺毋滥——传了无效值等于没传。
+	// 너무 짧거나 단지 일반 단어인 것은 근본 원인 식별자가 되지 못합니다. 무관한 취약점들을 함께 묶게 됩니다.
+	// 근본 원인 키는 '같은 근본 원인을 명시적으로 선언'하는 수단이라 신중해야 함—잘못된 값을 전달하면 전달하지 않은 것과 같음.
 	if len(out) < 4 || genericRootCauseKeys[out] {
 		return ""
 	}
 	return out
 }
 
-// genericRootCauseKeys 是会被大量互不相同漏洞共用的通用词，不能充当根因标识。
+// genericRootCauseKeys는 서로 다른 수많은 취약점이 공유하는 일반 용어라서 근본 원인 식별자로 쓸 수 없습니다.
 var genericRootCauseKeys = map[string]bool{
 	"vuln": true, "vulns": true, "vulnerability": true, "bug": true, "issue": true,
 	"xss": true, "sqli": true, "ssrf": true, "idor": true, "rce": true, "csrf": true,
@@ -98,8 +98,8 @@ var genericRootCauseKeys = map[string]bool{
 	"none": true, "null": true, "test": true, "tmp": true, "todo": true,
 }
 
-// normalizeFindingEndpoint 把 URL 或路径归一到 host+path（小写 host、去 query/hash、
-// 去尾斜杠）。路径保持大小写——HTTP 路径可能大小写敏感。
+// normalizeFindingEndpoint는 URL 또는 경로를 host+path로 정규화합니다(host 소문자화, query/hash 제거,
+// 끝 슬래시 제거). 경로는 대소문자를 유지하세요—HTTP 경로는 대소문자에 민감할 수 있습니다.
 func normalizeFindingEndpoint(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -108,9 +108,9 @@ func normalizeFindingEndpoint(raw string) string {
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err != nil || u.Host == "" {
-			// fail-closed：无法解析的「URL」不构成身份。此前这里会回退成原文
-			// 小写，于是被标点连带的片段（如「http://host（说明文字」）会成为
-			// 垃圾键，让分组结果随文案措辞漂移。
+			// fail-closed: 해석할 수 없는 «URL»은 신원을 구성하지 않습니다. 이전에는 여기서 원문으로 폴백했습니다.
+			// 소문자로 바뀌어, 문장 부호에 딸려온 조각(예: 'http://host(설명 텍스트')이 됩니다.
+			// 쓰레기 키이며, 그룹 결과가 문구 표현에 따라 달라지게 합니다.
 			return ""
 		}
 		host := strings.ToLower(u.Host)
@@ -130,13 +130,13 @@ func normalizeFindingEndpoint(raw string) string {
 	return strings.ToLower(s)
 }
 
-// findingEndpointIsRoot 判断归一化后的端点是否只是资产基址（没有具体路径）。
-// normalizeFindingEndpoint 会去掉非根路径的尾斜杠，因此只有根路径以 "/" 结尾。
+// findingEndpointIsRoot는 정규화된 엔드포인트가 구체적인 경로 없이 자산 기본 주소일 뿐인지 판단합니다.
+// normalizeFindingEndpoint는 루트가 아닌 경로의 끝 슬래시를 제거하므로, 루트 경로만 "/"로 끝납니다.
 func findingEndpointIsRoot(endpoint string) bool {
 	return strings.HasSuffix(endpoint, "/")
 }
 
-// firstFindingURL 从名称/摘要/证据里取第一个 http(s) URL，作为端点键来源。
+// firstFindingURL은 이름/요약/증거에서 첫 번째 http(s) URL을 추출하여 엔드포인트 키 소스로 사용합니다.
 func firstFindingURL(in RecordFindingInput) string {
 	for _, text := range []string{in.Endpoint, in.Name, in.Summary, in.Evidence} {
 		if m := findingURLRe.FindString(text); m != "" {
@@ -149,7 +149,7 @@ func firstFindingURL(in RecordFindingInput) string {
 	return ""
 }
 
-// FindingDedupKeys 生成本次上报的全部身份键（已去重）。
+// FindingDedupKeys는 이번 보고의 모든 ID 키를 생성합니다(이미 중복 제거됨).
 func FindingDedupKeys(in RecordFindingInput, fp string) []FindingKey {
 	seen := map[string]bool{}
 	out := make([]FindingKey, 0, 8)
@@ -169,8 +169,8 @@ func FindingDedupKeys(in RecordFindingInput, fp string) []FindingKey {
 	for _, cve := range findingCVERe.FindAllString(text, -1) {
 		add(FindingKeyCVE, "cve:"+strings.ToUpper(cve))
 	}
-	// 端点键只在路径非根时生成：裸资产基址（host + "/"）不构成端点身份，
-	// 否则同一资产上的所有漏洞都会落到同一个 endpoint:<host>/ 键上。
+	// 엔드포인트 키는 경로가 루트가 아닐 때만 생성됩니다: 순수 자산 베이스(host + "/")는 엔드포인트 정체성을 구성하지 않으며,
+	// 그렇지 않으면 동일 자산의 모든 취약점이 같은 endpoint:<host>/ 키에 떨어집니다.
 	endpoint := normalizeFindingEndpoint(firstFindingURL(in))
 	if endpoint != "" && !findingEndpointIsRoot(endpoint) {
 		add(FindingKeyEndpoint, "endpoint:"+endpoint)
@@ -178,7 +178,7 @@ func FindingDedupKeys(in RecordFindingInput, fp string) []FindingKey {
 		if param != "" {
 			add(FindingKeyParam, "param:"+endpoint+":"+param)
 		}
-		// v0.4.101 幂等键：同类别 + 同端点 + 同参数视为同一次发现的重报。
+		// v0.4.101 멱등 키: 같은 범주 + 같은 엔드포인트 + 같은 파라미터는 동일 발견의 재보고로 간주.
 		if vc := NormalizeVulnClass(in.VulnClass); vc != "" {
 			add(FindingKeyIdem, "idem:"+strings.ToLower(vc)+":"+endpoint+":"+param)
 		}
@@ -274,9 +274,9 @@ func resolveFindingMergeRootTx(tx *sql.Tx, id int64) (int64, error) {
 	return 0, ErrFindingNotFound
 }
 
-// findFindingMergeTargetTx 按强键寻找自动合并目标。优先级：
-// 显式 merge_into > root > cve > param > endpoint > legacy。
-// 只考虑同任务的 pending/in_progress/confirmed 记录。
+// findFindingMergeTargetTx는 강한 키로 자동 병합 대상을 찾음. 우선순위:
+// 명시적 merge_into > root > cve > param > endpoint > legacy.
+// 같은 작업의 pending/in_progress/confirmed 레코드만 고려합니다.
 func findFindingMergeTargetTx(tx *sql.Tx, in RecordFindingInput, fp string, keys []FindingKey) (int64, error) {
 	if in.MergeIntoFindingID > 0 {
 		root, err := resolveFindingMergeRootTx(tx, in.MergeIntoFindingID)
@@ -293,7 +293,7 @@ func findFindingMergeTargetTx(tx *sql.Tx, in RecordFindingInput, fp string, keys
 		return root, nil
 	}
 
-	// 旧数据兼容：历史记录可能还没有 finding_keys，先按旧指纹精确匹配。
+	// 이전 데이터 호환: 기록에 아직 finding_keys가 없을 수 있으므로 먼저 이전 지문으로 정확히 일치시킵니다.
 	if fp != "" {
 		var id int64
 		err := tx.QueryRow(`SELECT id FROM findings
@@ -366,8 +366,8 @@ LIMIT 10`
 	return 0, nil
 }
 
-// mergeReportIntoTargetTx 把一次新上报合并进已有主记录：追加证据、提升严重度、
-// 并集资产、迁移流量、写更新记录、补身份键。源数据不落新行。
+// mergeReportIntoTargetTx는 새 보고를 기존 마스터 레코드에 병합합니다: 증거 추가, 심각도 상향,
+// 자산 합집합, 트래픽 마이그레이션, 업데이트 기록 작성, ID 키 보완. 원본 데이터는 새 행에 쓰지 않음.
 func mergeReportIntoTargetTx(ctx context.Context, tx *sql.Tx, targetID int64, in RecordFindingInput, prepared []PreparedTrafficEvidence, keys []FindingKey) (*RecordedFinding, error) {
 	_, nodeID, status, rootKey, assetJSON, err := lockFindingRowTx(tx, targetID)
 	if err != nil {
@@ -490,8 +490,8 @@ WHERE id=$1`, nodeID, severity, appendix); err != nil {
 	return nil
 }
 
-// MergeFindings 人工合并：把 sourceIDs 合并进 targetID（必须同任务）。
-// 源记录不物理删除，标记 duplicate + merged_into_id，便于审计与后续拆分。
+// MergeFindings 수동 병합: sourceIDs를 targetID에 병합합니다(반드시 동일 작업).
+// 원본 레코드는 물리 삭제하지 않고 duplicate + merged_into_id로 표시해 감사와 향후 분리를 용이하게 한다.
 func (d *DB) MergeFindings(ctx context.Context, taskID, targetID int64, sourceIDs []int64, reason string) (*DBFinding, error) {
 	if targetID <= 0 || len(sourceIDs) == 0 {
 		return nil, fmt.Errorf("target_id와 source_ids는 비어 있을 수 없습니다")
@@ -579,7 +579,7 @@ WHERE id=$1`, targetID, appendix, srcSeverity, assetsJSONString(assets), report,
 			if err := appendEvidenceToFindingNodeTx(tx, targetNode, appendix, srcSeverity, assets); err != nil {
 				return err
 			}
-			// 流量绑定迁移：按 snapshot 去重，position 续在目标末尾。
+			// 트래픽 바인딩 마이그레이션: snapshot 기준으로 중복 제거하고, position은 대상 끝에 이어 붙인다.
 			if _, err := tx.Exec(`INSERT INTO finding_traffic_bindings(finding_id,snapshot_id,role,note,position,created_at)
 SELECT $1, snapshot_id, role, note,
        position + COALESCE((SELECT MAX(position) FROM finding_traffic_bindings WHERE finding_id=$1), 0) + 1,
@@ -624,7 +624,7 @@ ON CONFLICT (finding_id,dedup_key) DO NOTHING`, targetID, srcID); err != nil {
 	return d.GetFinding(targetID)
 }
 
-// weakFindingCandidatesTx 返回弱键命中的同任务候选 id（不含自身），只提示不合并。
+// weakFindingCandidatesTx는 약한 키에 매칭된 동일 작업 후보 id를 반환(자신 제외), 힌트만 제공하고 병합하지 않음.
 func weakFindingCandidatesTx(tx *sql.Tx, findingID int64, keys []FindingKey) []int64 {
 	var weak []string
 	for _, k := range keys {
@@ -665,7 +665,7 @@ LIMIT 10`, args...)
 	return out
 }
 
-// FindingCrossTaskCandidates 返回其他任务中同键的记录，仅提示，不自动合并。
+// FindingCrossTaskCandidates는 다른 작업에서 동일 키의 레코드를 반환하며, 알림만 하고 자동 병합하지 않습니다.
 func (d *DB) FindingCrossTaskCandidates(ctx context.Context, findingID int64) ([]*DBFinding, error) {
 	rows, err := d.QueryContext(ctx, `SELECT DISTINCT f2.id
 FROM finding_keys fk1
@@ -703,7 +703,7 @@ LIMIT 10`, findingID)
 	return out, nil
 }
 
-// FindingUpdates 返回漏洞更新记录（倒序）。
+// FindingUpdates는 취약점 업데이트 기록을 반환합니다(내림차순).
 func (d *DB) FindingUpdates(ctx context.Context, findingID int64) ([]map[string]any, error) {
 	rows, err := d.QueryContext(ctx, `SELECT id, kind, COALESCE(source_id,0), worker, COALESCE(intent_id,0),
 COALESCE(summary,''), COALESCE(evidence,''), COALESCE(report,''), COALESCE(asset_ids::text,'[]'),
@@ -734,7 +734,7 @@ FROM finding_updates WHERE finding_id=$1 ORDER BY id DESC LIMIT 200`, findingID)
 	return out, rows.Err()
 }
 
-// FindingMergeCandidates 返回弱键命中的同任务候选（不含已合并/终态）。
+// FindingMergeCandidates는 약한 키로 매칭된 동일 작업 후보를 반환합니다(병합됨/종료 상태 제외).
 func (d *DB) FindingMergeCandidates(ctx context.Context, findingID int64) ([]*DBFinding, error) {
 	rows, err := d.QueryContext(ctx, `SELECT DISTINCT fk2.finding_id
 FROM finding_keys fk1
@@ -772,8 +772,8 @@ LIMIT 20`, findingID)
 	return out, nil
 }
 
-// BackfillFindingKeys 为历史 findings 补身份键（幂等、分批）。升级后旧数据也能
-// 参与新的多键合并；失败只返回错误，不阻塞启动。
+// BackfillFindingKeys는 기존 findings에 식별 키를 보충한다(멱등, 배치 단위). 업그레이드 후 기존 데이터도
+// 새 다중 키 병합에 참여한다; 실패 시 오류만 반환하고 시작을 막지 않는다.
 func (d *DB) BackfillFindingKeys(ctx context.Context, limit int) error {
 	if limit <= 0 {
 		limit = 5000
@@ -816,7 +816,7 @@ ORDER BY f.id LIMIT $1`, limit)
 				AssetIDs: assets, RootCauseKey: r.rootKey,
 			}
 			keys := FindingDedupKeys(in, r.fp)
-			// 历史记录的指纹可能来自旧算法；始终保留 legacy 键。
+			// 기록의 지문은 이전 알고리즘에서 나왔을 수 있으므로 legacy 키를 항상 유지합니다.
 			if r.fp != "" {
 				found := false
 				for _, k := range keys {

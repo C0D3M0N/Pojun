@@ -18,8 +18,8 @@ import (
 	"github.com/chu0119/pojun/vault"
 )
 
-// 原生 C2 的服务端实现（Agent 工具与 HTTP API 共用）。所有方法都以 taskID
-// 作为硬边界：监听器/会话/任务必须属于该任务。
+// 네이티브 C2의 서버 구현(Agent 도구와 HTTP API 공용). 모든 메서드는 taskID로
+// 하드 경계로: 리스너/세션/작업은 반드시 해당 작업에 속해야 합니다.
 
 func (s *Server) createC2ListenerRow(ctx context.Context, taskID int64, name, bindHost, baseURL, kind string, port int) (*db.C2Listener, error) {
 	if s.c2native == nil {
@@ -213,8 +213,8 @@ func (s *Server) C2ListSessions(ctx context.Context, taskID, listenerID int64) (
 	return rows, nil
 }
 
-// C2ApproveSession / C2RejectSession 走 manager（内存里有会话密钥与审批标志），
-// 事务边界与假回执防护由 db 层的 pending 条件更新保证。
+// C2ApproveSession / C2RejectSession은 manager를 거칩니다(메모리에 세션 키와 승인 플래그가 있음),
+// 트랜잭션 경계와 가짜 영수증 방지는 db 계층의 pending 조건부 갱신으로 보장됩니다.
 func (s *Server) C2ApproveSession(ctx context.Context, taskID, sessionID int64) error {
 	if _, err := s.c2SessionOwned(taskID, sessionID); err != nil {
 		return err
@@ -259,8 +259,8 @@ func (s *Server) C2ApproveTask(ctx context.Context, taskID, taskRowID int64, app
 		return err
 	}
 	if !approve {
-		// 与 HTTP 面同一语义：拒绝必须把任务推出 pending 并留事件，
-		// 否则 agent 工具拒绝后任务仍留在待办里、还能被再次批准。
+		// HTTP 측과 동일한 의미론: 거부 시 반드시 작업을 pending에서 빼고 이벤트를 남겨야 합니다,
+		// 그렇지 않으면 agent 도구가 거부된 후에도 작업이 할 일에 남아 다시 승인될 수 있다.
 		sessID, listenerID, err := s.m.pg.RejectC2Task(taskRowID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.New("작업이 승인 대기 상태가 아닙니다")
@@ -279,7 +279,7 @@ func (s *Server) C2ApproveTask(ctx context.Context, taskID, taskRowID int64, app
 	if err != nil {
 		return err
 	}
-	// 审批通过与拒绝都要留事件（审计对称）。
+	// 승인과 거부 모두 이벤트를 남겨야 합니다(감사 대칭).
 	_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: listenerID, SessionID: sessID,
 		Level: "info", Category: "approval", Message: fmt.Sprintf("작업 #%d 승인됨", taskRowID)})
 	return nil
@@ -299,6 +299,6 @@ func (s *Server) C2ListEvents(ctx context.Context, taskID, listenerID int64) ([]
 		}
 		return s.m.pg.ListC2Events(listenerID, 200)
 	}
-	// 任务级：SQL 直接按监听器归属过滤（先取全局 500 条再过滤会漏本任务事件）。
+	// 작업 단위: SQL이 리스너 소속으로 직접 필터링합니다(전역 500건을 먼저 조회한 뒤 필터링하면 이 작업의 이벤트를 놓칩니다).
 	return s.m.pg.ListC2EventsForTask(taskID, 500)
 }

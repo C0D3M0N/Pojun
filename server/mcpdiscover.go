@@ -19,9 +19,9 @@ import (
 	"github.com/chu0119/pojun/mcphttp"
 )
 
-// mcpHealthCheckTimeout 是单个 MCP 启动/手动健康检查的上限。首次 npx 拉包
-// 可能较慢（线上实测 browser MCP 冷启动 26s），30s 会误报；45s 与手动 refresh
-// 的上限一致，同时多个坏服务器串行也不会无限拖住启动自检。
+// mcpHealthCheckTimeout은 단일 MCP 시작/수동 헬스 체크의 상한입니다. 최초 npx 패키지 가져오기
+// 느릴 수 있습니다(운영 실측 browser MCP 콜드 스타트 26s). 30s는 오탐이고, 45s와 수동 refresh
+// 상한과 일치하며, 여러 불량 서버가 직렬로 있어도 시작 자체 점검을 무한정 지연시키지 않습니다.
 const mcpHealthCheckTimeout = 90 * time.Second
 
 // mcpClient is the shared surface of a connected MCP server (stdio, Streamable HTTP,
@@ -39,7 +39,7 @@ func connectMCP(ctx context.Context, m *db.MCPServer) (mcpClient, error) {
 		if m.Command == "" {
 			return nil, fmt.Errorf("stdio 전송에 명령이 없습니다")
 		}
-		// 命令不存在是最常见的失败原因，给出可执行的提示而不是裸 exec error。
+		// 명령이 존재하지 않는 것이 가장 흔한 실패 원인이므로, 날것의 exec error 대신 실행 가능한 힌트를 제공합니다.
 		if _, err := exec.LookPath(m.Command); err != nil {
 			return nil, fmt.Errorf("명령 %q이(가) PATH에 없습니다(%v): 설치하거나 「MCP」 페이지에서 해당 서버를 비활성화하세요", m.Command, err)
 		}
@@ -80,8 +80,8 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 		tools = append(tools, db.MCPTool{Name: t.Name(), Description: t.Description()})
 	}
 	if err := s.m.pg.SaveMCPTools(m.ID, tools); err != nil {
-		// 工具缓存落库失败不是连接失败：MCP 已经连通、tools/list 也成功了。
-		// 把它记成健康失败会让一个纯存储抖动触发 10 分钟熔断（v0.9.90）。
+		// 도구 캐시 DB 저장 실패는 연결 실패가 아님: MCP는 이미 연결됐고 tools/list도 성공함.
+		// 이를 헬스 실패로 기록하면 순수 스토리지 지터만으로 10분 서킷 브레이커가 트리거됩니다(v0.9.90).
 		log.Printf("[mcp] %s 도구 캐시 쓰기 실패(연결 정상, 회로 차단 없음): %v", m.Name, err)
 	}
 	hash, suspicious := mcpToolsFingerprint(tools)
@@ -101,8 +101,8 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 	return nil
 }
 
-// mcpToolsFingerprint 计算工具描述的稳定指纹，并统计命中注入话术的工具数。
-// 排序后拼接，保证顺序变化不影响结果；只覆盖 tools 缓存里的 name/description。
+// mcpToolsFingerprint는 도구 설명의 안정적인 지문을 계산하고, 주입 문구와 일치하는 도구 수를 집계한다.
+// 정렬 후 이어 붙여 순서 변화가 결과에 영향을 주지 않도록 보장합니다. tools 캐시의 name/description만 덮어씁니다.
 func mcpToolsFingerprint(tools []db.MCPTool) (string, int) {
 	entries := make([]string, 0, len(tools))
 	suspicious := 0
@@ -149,7 +149,7 @@ func (s *Server) recordMCPHealth(m *db.MCPServer, ok bool, start time.Time, caus
 }
 
 var (
-	// URL userinfo 与 query 可能带 token；错误信息进 DB/UI 前统一脱敏。
+	// URL userinfo와 query에는 token이 포함될 수 있음; 오류 메시지는 DB/UI에 넣기 전에 일괄 마스킹합니다.
 	mcpURLUserInfoRe = regexp.MustCompile(`(?i)(https?://)[^/\s@]+@`)
 	mcpURLQueryRe    = regexp.MustCompile(`\?[^\s"']+`)
 )

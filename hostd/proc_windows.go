@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// hostd 只在 Linux 上发布（build.sh 仅对 linux 目标构建 pojun-hostd，install.sh
-// 通过 systemd 安装）。这里的 Windows 实现只为让开发机上的 `go build ./...`
-// 能过：没有 Unix 进程组，取消语义退回「只杀直接子进程」。
+// hostd는 Linux에서만 배포됩니다(build.sh는 linux 대상에만 pojun-hostd를 빌드하며, install.sh
+// systemd를 통해 설치). 여기의 Windows 구현은 개발 머신에서 `go build ./...`를 위해서만 존재합니다
+// 통과 가능: Unix 프로세스 그룹이 없으면 취소 의미는 「직접 자식 프로세스만 종료」로 후퇴한다.
 
 func processGroupAttr() *syscall.SysProcAttr { return nil }
 
@@ -21,6 +21,6 @@ func killProcessGroup(p *os.Process) error {
 	return p.Kill()
 }
 
-// waitProcessGone 在 Windows 上没有轻量的进程组判活手段，直接返回；
-// hostd 的取消链路只在 Linux 部署中存在。
+// waitProcessGone은 Windows에서 가벼운 프로세스 그룹 생존 확인 수단이 없어 바로 반환합니다;
+// hostd의 취소 경로는 Linux 배포에만 존재합니다.
 func waitProcessGone(_ *os.Process, _ time.Duration) {}

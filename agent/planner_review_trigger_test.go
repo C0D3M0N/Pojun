@@ -40,7 +40,7 @@ func TestRenderTriggersReviewCarriesPostmortem(t *testing.T) {
 		}
 	}
 
-	// 摘要缺失时也要给出主动复盘的替代路径（不让指令空手）。
+	// 요약이 없을 때도 능동적 회고를 위한 대체 경로를 제시해야 합니다(명령이 빈손이 되지 않도록).
 	got = renderTriggers(store, []TriggerEvent{{Kind: "review", IntentID: intentID}})
 	if !strings.Contains(got, "get_worker_trace") {
 		t.Errorf("empty-detail review should point at get_worker_trace, got:\n%s", got)

@@ -76,7 +76,7 @@ type Node struct {
 	Origin        string          `json:"origin,omitempty"`
 	Owner         string          `json:"owner,omitempty"`
 	BlockedReason string          `json:"blocked_reason,omitempty"`
-	DeleteReason  string          `json:"delete_reason,omitempty"` // 仅意图假删除(state='deleted')时非空
+	DeleteReason  string          `json:"delete_reason,omitempty"` // 의도가 가짜 삭제(state='deleted')인 경우에만 비어 있지 않음
 	Anchors       []int64         `json:"anchors,omitempty"`
 	CreatedAt     time.Time       `json:"created_at"`
 	SourceTaskID  int64           `json:"source_task_id,omitempty"`
@@ -257,7 +257,7 @@ func (s *ExplorationStore) existingAssetIDs(tx *sql.Tx, ids []int64) []int64 {
 	}
 	rows, err := tx.Query(`SELECT id FROM assets WHERE id IN (`+strings.Join(placeholders, ",")+`)`, args...)
 	if err != nil {
-		// 校验失败不能挡住节点写入——退化成「全部锚点都跳过」。
+		// 검증 실패가 노드 쓰기를 막을 수 없다——'모든 앵커를 건너뛴다'로 퇴화한다.
 		return nil
 	}
 	defer rows.Close()
@@ -326,13 +326,13 @@ func (s *ExplorationStore) SetNodeState(id int64, state string) error {
 	return err
 }
 
-// MarkGoalUnverified 给目标打上「未经逐条证据证明」的标记。
+// MarkGoalUnverified는 목표에 '항목별 증거로 증명되지 않음' 표시를 붙임.
 //
-// planner 的 goal_met 允许在没有逐个 prove_goal 的情况下整体收官（避免空转烧
-// token，有实测依据），但那本质是"声称达成"而不是"被证据证明"。把区别写进
-// payload 的合并字段里，报告与界面才能如实呈现，而不是让一次偷懒的收官看起来
-// 和验证过的达成一样。
-// MergeGoalPayload 合并字段进 goal 节点的 payload（jsonb ||，v0.4.96 proof 落库用）。
+// planner의 goal_met은 개별 prove_goal 없이 전체를 마무리할 수 있게 함(공회전 소모 방지
+// token, 실측 근거가 있음), 그러나 그것은 본질적으로 "달성했다고 주장"하는 것이지 "증거로 증명된" 것이 아닙니다. 그 차이를 기록에 써 넣으세요.
+// payload의 병합 필드 안에서 보고서와 화면이 있는 그대로 보여줄 수 있어야 하며, 게으른 마무리 한 번으로 그럴듯해 보이게 해서는 안 됩니다
+// 검증된 달성과 같다.
+// MergeGoalPayload는 goal 노드의 payload에 필드를 병합(jsonb ||, v0.4.96 proof 저장용).
 func (s *ExplorationStore) MergeGoalPayload(id int64, fields map[string]any) error {
 	raw, _ := json.Marshal(fields)
 	_, err := s.db.Exec(`UPDATE exploration_nodes
@@ -353,8 +353,8 @@ WHERE id=$2 AND exploration_id=$3 AND kind='goal'`, string(raw), id, s.expID)
 }
 
 // MergeIntentPayload merges fields into an intent node's payload (jsonb ||).
-// Used by the engine's run settlement to persist run telemetry (wall_ms 等) on
-// the intent itself, so「这条方向烧了多久」在图上是可审计的，而不只活在 activity。
+// Used by the engine's run settlement to persist run telemetry (wall_ms 등) on
+// the intent itself, so「이 방향에 얼마나 오래 썼는지」는 그래프에서 감사 가능하며 activity에만 존재하지 않음.
 func (s *ExplorationStore) MergeIntentPayload(id int64, fields map[string]any) error {
 	if len(fields) == 0 {
 		return nil
@@ -418,7 +418,7 @@ WHERE exploration_id=$1 AND kind='intent' AND state='running'`, s.expID)
 // ReopenIntent flips ONE not-successfully-finished intent (blocked/exhausted/stopped)
 // back to 'open' so a worker re-claims it (graph writes it already produced stay).
 // The worker resumes from its prior LLM transcript instead of restarting from scratch.
-// done/open/running are left untouched. Returns whether a row changed. Used by "重跑".
+// done/open/running은 그대로 둔다. 행이 변경되었는지 반환한다. "재실행"에서 사용된다.
 func (s *ExplorationStore) ReopenIntent(id int64) (bool, error) {
 	res, err := s.db.Exec(`UPDATE exploration_nodes
 SET state='open', completed_at=NULL, blocked_reason=NULL
@@ -444,10 +444,10 @@ WHERE exploration_id=$1 AND kind='intent' AND state='blocked'`, s.expID)
 	return n, nil
 }
 
-// ReopenCanceledIntents 重开「因服务停止被取消」的 blocked 意图（部署重启的
-// 遗留物，不是真实失败——v0.4.56 复盘：任务 6/8/9 共 11 条此类意图永久卡在
-// blocked，任务看着完成实则漏测）。任务从终态复活时调用：继续 = 把没跑完的
-// 跑完。用户手动 block 的意图不在此列（原因不含 context canceled）。
+// ReopenCanceledIntents는 「서비스 중지로 취소된」 blocked 의도를 다시 엽니다(배포 재시작의
+// 레거시 항목이며 실제 실패가 아님——v0.4.56 회고: 작업 6/8/9의 총 11건 해당 의도가 영구적으로 멈춰 있는
+// blocked, 작업은 완료된 것처럼 보이지만 실제로는 테스트 누락). 작업이 종료 상태에서 되살아날 때 호출: 계속 = 아직 끝나지 않은
+// 실행 완료. 사용자가 수동으로 block한 의도는 여기에 해당하지 않습니다(사유에 context canceled가 포함되지 않음).
 func (s *ExplorationStore) ReopenCanceledIntents() (int64, error) {
 	res, err := s.db.Exec(`UPDATE exploration_nodes
 SET state='open', completed_at=NULL, blocked_reason=NULL, content_version=content_version+1
@@ -516,11 +516,11 @@ type IntentCleanup struct {
 	Activities int64 `json:"activities"`
 }
 
-// SoftDeleteIntent 假删除一个待领/运行中/已暂停的意图:置 state='deleted' 并把用户填写的
-// 删除原因记入 delete_reason 字段,保留意图节点及其全部产出/血缘(不再像旧实现那样在图上
-// 另挂一条 fact)。返回删除前意图的 summary,供 planner 通知使用。副会话随删除态一并清理。
-// 调用方须先停掉运行中的 worker,避免其后续写入。
-// CountActiveIntents 返回未完成意图数（open+running），用于派发节流阈值。
+// SoftDeleteIntent는 대기/실행 중/일시 중지된 의도 하나를 가짜 삭제한다: state='deleted'로 설정하고 사용자가 입력한
+// 삭제 사유는 delete_reason 필드에 기록하고, 의도 노드와 그 모든 산출물/계보를 보존합니다(더 이상 예전 구현처럼 그래프에서
+// fact)를 하나 더 첨부). 삭제 전 의도의 summary를 반환해 planner 알림에 사용. 부 세션도 삭제 상태와 함께 정리.
+// 호출자는 먼저 실행 중인 worker를 중지해야 하며, 이후 쓰기를 피해야 합니다.
+// CountActiveIntents는 미완료 인텐트 수(open+running)를 반환하며, 디스패치 스로틀 임계값에 사용됩니다.
 func (s *ExplorationStore) CountActiveIntents() (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM exploration_nodes
@@ -528,8 +528,8 @@ WHERE exploration_id=$1 AND kind='intent' AND state IN ('open','running')`, s.ex
 	return n, err
 }
 
-// IntentHygiene 是规划轮「积压治理」的单条视图：这条 open 意图排了多久，
-// 以及它的锚点事实是否已被后续事实显式否定（例如 #5263 推翻 #5224 的目标）。
+// IntentHygiene는 계획 라운드의 「백로그 정리」 단일 항목 뷰다: 이 open 의도가 얼마나 오래 대기했는지,
+// 그리고 그 앵커 사실이 이후 사실에 의해 명시적으로 부정되었는지(예: #5263이 #5224의 목표를 뒤집음).
 type IntentHygiene struct {
 	ID       int64    `json:"id"`
 	Summary  string   `json:"summary"`
@@ -538,11 +538,11 @@ type IntentHygiene struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// premiseNegationRe 识别「后续事实明确否定前一条」的措辞。#NNN 引用 + 否定词
-// 同时出现才算命中——只认这一种强信号，避免把「部分成立」「不排除」误判成作废。
+// premiseNegationRe는 '후속 사실이 이전 항목을 명확히 부정'하는 표현을 인식합니다. #NNN 참조 + 부정어
+// 동시에 나타나야만 적중——이 한 가지 강한 신호만 인정해 '부분 성립', '배제 불가'를 무효로 잘못 판정하지 않도록.
 const premiseNegationRe = `(불성립|뒤집힘|반박|부정|반증됨|만료됨|죽은 목표|사용 불가|무효|사실과 다름)`
 
-// OpenIntentHygiene 列出「排太久」或「前提疑似失效」的 open 意图。
+// OpenIntentHygiene은 '너무 오래 대기 중'이거나 '전제가 무효화된 것으로 의심되는' open 인텐트를 나열한다.
 func (s *ExplorationStore) OpenIntentHygiene(staleAfter time.Duration, limit int) ([]IntentHygiene, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 40
@@ -575,7 +575,7 @@ ORDER BY created_at ASC LIMIT $2`, s.expID, limit)
 	out := make([]IntentHygiene, 0, len(all))
 	for _, it := range all {
 		it.AgeHours = now.Sub(it.created).Hours()
-		// 锚点事实（derived_from 的 fact 父节点）是否被更新的事实否定。
+		// 앵커 사실(derived_from의 fact 부모 노드)이 업데이트된 사실에 의해 부정되는지 여부.
 		parents, err := s.db.Query(`SELECT n.id
 FROM exploration_edges e JOIN exploration_nodes n ON n.id=e.src_id AND n.kind='fact'
 WHERE e.exploration_id=$1 AND e.dst_id=$2 AND e.rel='derived_from'`, s.expID, it.ID)
@@ -612,7 +612,7 @@ ORDER BY id DESC LIMIT 1`, s.expID, pid, premiseNegationRe).Scan(&newer)
 	return out, nil
 }
 
-// clampRunes 截断到 n 个字符（用于把事实摘要塞进提示词/日志）。
+// clampRunes는 n개 문자로 자릅니다(사실 요약을 프롬프트/로그에 넣기 위해 사용).
 func clampRunes(s string, n int) string {
 	r := []rune(strings.TrimSpace(s))
 	if len(r) <= n {
@@ -621,8 +621,8 @@ func clampRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// NodeStates 批量返回本任务内指定节点的 state（缺失 id 不出现在结果里）。
-// 用于领取意图时一次性判定 requires_intents 是否都已了结，避免每个候选逐条查库。
+// NodeStates는 이 작업 내 지정 노드의 state를 일괄 반환한다(누락된 id는 결과에 나타나지 않음).
+// 의도 수령 시 requires_intents가 모두 종결되었는지 한 번에 판정하는 데 사용되어, 각 후보별로 건건이 DB를 조회하는 것을 피한다.
 func (s *ExplorationStore) NodeStates(ids []int64) (map[int64]string, error) {
 	out := make(map[int64]string, len(ids))
 	if len(ids) == 0 {
@@ -670,7 +670,7 @@ func (s *ExplorationStore) SoftDeleteIntent(id int64, reason string) (string, er
 		WHERE id=$1 AND exploration_id=$2`, id, s.expID, reason); err != nil {
 		return "", err
 	}
-	// 主意图审计轨迹保留,但副问答会话随删除态原子清理(延迟快照会拒绝它)。
+	// 주 의도 감사 추적은 유지하지만, 부 Q&A 세션은 삭제 상태와 함께 원자적으로 정리합니다(지연 스냅샷은 이를 거부합니다).
 	if _, err := tx.Exec(`DELETE FROM side_question_sessions WHERE intent_id=$1`, id); err != nil {
 		return "", err
 	}
@@ -684,12 +684,12 @@ func (s *ExplorationStore) SoftDeleteIntent(id int64, reason string) (string, er
 	return summary, tx.Commit()
 }
 
-// CancelIntent 物理删除一个意图,以及"仅由该意图支撑"的全部独占子孙节点——从该意图沿
-// yields/derived_from 向下可达、且所有父节点(所有指向它的边的源)都落在删除集内的节点。
-// goal 与 origin fact 永不删除;还被删除集之外的意图/digest 引用的共享节点也保留,以免破坏
-// 其它分支、产生断链。被删的每个 intent 先做 token rollup(保留不可逆计量)并清理其 activity
-// 与副会话;被删的 finding 先删 findings 表行(node_id FK 为 ON DELETE SET NULL,否则留孤儿)。
-// 边随节点 CASCADE 清理,整个清理保持在一个事务内。调用方须先停掉运行中的 worker 防止其后续写入。
+// CancelIntent는 하나의 의도를 물리적으로 삭제하고, "해당 의도에 의해서만 지지되는" 모든 독점 하위 노드도 삭제합니다 — 해당 의도를 따라
+// yields/derived_from 기준 하향 도달 가능하며, 모든 부모 노드(자신을 가리키는 모든 엣지의 소스)가 삭제 집합에 포함된 노드.
+// goal과 origin fact는 절대 삭제하지 않습니다; 삭제 집합 밖의 인텐트/digest가 참조하는 공유 노드도 보존해, 깨지지 않도록 합니다
+// 기타 분기, 단절된 링크가 생깁니다. 삭제된 각 intent는 먼저 token rollup(비가역 계량 보존)을 수행하고 해당 activity를 정리합니다
+// 보조 세션과 관련해, 삭제된 finding은 먼저 findings 테이블 행을 삭제합니다(node_id FK가 ON DELETE SET NULL이면, 그렇지 않으면 고아로 남습니다).
+// 노드와 함께 CASCADE 정리하며, 전체 정리는 하나의 트랜잭션 내에서 유지. 호출자는 실행 중인 worker를 먼저 중지해 이후 쓰기를 방지해야 함.
 func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 	var out IntentCleanup
 	tx, err := s.db.Begin()
@@ -698,8 +698,8 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 	}
 	defer tx.Rollback()
 
-	// 锁定意图行确认存在(幂等:已删则 not found)。状态不校验——真删除对任何状态成立,
-	// running 的 worker 由调用方先停。
+	// 잠금 의도 행의 존재 확인(멱등: 이미 삭제됨이면 not found). 상태는 검증하지 않음 — 실제 삭제는 모든 상태에서 성립,
+	// running 상태의 worker는 호출자가 먼저 중지합니다.
 	if err := tx.QueryRow(`SELECT 1 FROM exploration_nodes
 		WHERE id=$1 AND exploration_id=$2 AND kind='intent' FOR UPDATE`, id, s.expID).Scan(new(int)); err != nil {
 		if err == sql.ErrNoRows {
@@ -708,7 +708,7 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		return out, err
 	}
 
-	// 载入全图节点(判 protected)与边(算向下可达 + 父集)。图规模对真实任务很小。
+	// 전체 그래프의 노드(protected 판정)와 엣지(하향 도달 가능 + 부모 집합 계산)를 로드합니다. 그래프 규모는 실제 작업에 비해 매우 작습니다.
 	kind := map[int64]string{}
 	protected := map[int64]bool{}
 	nrows, err := tx.Query(`SELECT id, kind, state FROM exploration_nodes WHERE exploration_id=$1`, s.expID)
@@ -724,7 +724,7 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		}
 		kind[nid] = k
 		if k == KindGoal || (k == KindFact && st == StateOrigin) {
-			protected[nid] = true // 目标与任务根事实永不随意图删除
+			protected[nid] = true // 목표와 작업 루트 사실은 의도에 따라 절대 삭제되지 않는다
 		}
 	}
 	nrows.Close()
@@ -732,8 +732,8 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		return out, err
 	}
 
-	parentsOf := map[int64][]int64{} // dst -> 所有指向它的边的 src(任意 rel,含 covers:被 digest 覆盖的成员因此有 digest 父而被保留)
-	downOf := map[int64][]int64{}    // src -> 沿 yields/derived_from 的向下邻居
+	parentsOf := map[int64][]int64{} // dst -> 그것을 가리키는 모든 간선의 src(임의 rel, covers 포함: digest에 의해 커버되는 구성원은 digest 부모가 있어 보존됨)
+	downOf := map[int64][]int64{}    // src -> yields/derived_from을 따라 내려가는 하위 이웃
 	erows, err := tx.Query(`SELECT src_id, rel, dst_id FROM exploration_edges WHERE exploration_id=$1`, s.expID)
 	if err != nil {
 		return out, err
@@ -755,8 +755,8 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		return out, err
 	}
 
-	// 独占级联:从意图向下扩展,一个节点入删除集当且仅当它未被保护、且它的每个父都已在集内
-	// (即除了经过被删节点外再无来路)。迭代到不动点。
+	// 독점 캐스케이드: 의도에서 아래로 확장하며, 한 노드는 보호되지 않고 모든 부모가 이미 집합에 있을 때에만 삭제 집합에 들어갑니다
+	// (즉, 삭제된 노드를 거치는 경로 외에는 다른 유입 경로가 없다). 고정점에 도달할 때까지 반복한다.
 	del := map[int64]bool{id: true}
 	for changed := true; changed; {
 		changed = false
@@ -780,7 +780,7 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		}
 	}
 
-	// 按类型分桶。
+	// 유형별로 버킷팅.
 	var ids, intentIDs, findingIDs []int64
 	for nid := range del {
 		ids = append(ids, nid)
@@ -796,8 +796,8 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		}
 	}
 
-	// 每个被删意图:token rollup(保留不可逆计量)后清 activity。rollup 行 node_id 为 NULL,
-	// 不会被下面按 node_id 的删除命中。
+	// 삭제된 각 의도:token rollup(비가역 계량 보존) 후 activity를 정리한다. rollup 행의 node_id는 NULL이고,
+	// 아래의 node_id 기준 삭제에 걸리지 않습니다.
 	for _, iid := range intentIDs {
 		tokenBuckets, err := intentTokenRollup(tx, s.expID, iid)
 		if err != nil {
@@ -831,14 +831,14 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 		}
 	}
 
-	// finding 节点删除前先删 findings 表行(否则留 node_id=NULL 的孤儿)。
+	// finding 노드 삭제 전에 findings 테이블 행을 먼저 삭제(그렇지 않으면 node_id=NULL인 고아가 남음).
 	for _, fid := range findingIDs {
 		if _, err := tx.Exec(`DELETE FROM findings WHERE node_id=$1`, fid); err != nil {
 			return out, err
 		}
 	}
 
-	// 删节点(边随 CASCADE 清理)。逐个删并核对行数,防并发改动。
+	// 노드 삭제(엣지는 CASCADE로 정리). 하나씩 삭제하고 행 수를 확인해 동시 변경을 방지합니다.
 	var removed int64
 	for _, nid := range ids {
 		res, err := tx.Exec(`DELETE FROM exploration_nodes WHERE id=$1 AND exploration_id=$2`, nid, s.expID)
@@ -1077,15 +1077,15 @@ WHERE exploration_id=$1 AND kind='intent' AND state='open'`, s.expID).Scan(&n)
 	return n, err
 }
 
-// FindSimilarOpenIntent 在同任务的 open/running 意图里找与 summary 高度相似的一条，
-// 用于派发去重：planner 偶尔会把同一方向重复下发，两条并行跑纯属浪费。
+// FindSimilarOpenIntent는 같은 작업의 open/running 인텐트 중 summary와 매우 유사한 항목을 찾음,
+// 디스패치 중복 제거용: planner가 가끔 같은 방향을 중복 하달해 두 작업이 병렬 실행되면 순전히 낭비입니다.
 //
-// 判重刻意保守——只有【归一化后完全相同】或【互相包含且都足够长】才算相似，
-// 避免误杀"同一资产上的不同路线"这类合法细分意图。
+// 중복 판정은 의도적으로 보수적입니다. 【정규화 후 완전히 동일】하거나 【서로 포함하고 둘 다 충분히 길 때】만 유사로 간주합니다,
+// "동일 자산의 서로 다른 경로" 같은 정당한 세분 의도를 잘못 차단하지 않도록 합니다.
 func (s *ExplorationStore) FindSimilarOpenIntent(summary string) (id int64, existing string, ok bool, err error) {
 	norm := normalizeIntentText(summary)
 	if len([]rune(norm)) < 6 {
-		return 0, "", false, nil // 太短的描述没有判重意义
+		return 0, "", false, nil // 너무 짧은 설명은 중복 판별 의미가 없습니다
 	}
 	rows, err := s.db.Query(`SELECT id, COALESCE(payload->>'summary','') FROM exploration_nodes
 WHERE exploration_id=$1 AND kind='intent' AND state IN ('open','running')
@@ -1107,7 +1107,7 @@ ORDER BY id DESC LIMIT 200`, s.expID)
 		if n == norm {
 			return nid, sum, true, nil
 		}
-		// 包含关系：都够长才认，短串包含太容易误判。
+		// 포함 관계: 둘 다 충분히 길어야 인정하며, 짧은 문자열 포함은 오판하기 쉽다.
 		if len([]rune(n)) >= 12 && len([]rune(norm)) >= 12 &&
 			(strings.Contains(n, norm) || strings.Contains(norm, n)) {
 			return nid, sum, true, nil
@@ -1116,7 +1116,7 @@ ORDER BY id DESC LIMIT 200`, s.expID)
 	return 0, "", false, rows.Err()
 }
 
-// normalizeIntentText 归一化意图描述用于判重：小写、去掉空白与常见中英文标点。
+// normalizeIntentText는 중복 판정을 위해 의도 설명을 정규화합니다: 소문자로, 공백과 일반적인 중영문 문장 부호 제거.
 func normalizeIntentText(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
@@ -1161,7 +1161,7 @@ type NodeFilter struct {
 }
 
 // NodesPage returns one 1-based page of this exploration's nodes plus the total
-// matching count. The 播报板 reads the graph as a time series, so it pages in SQL
+// matching count. 알림 보드는 그래프를 시계열로 읽으므로 SQL에서 페이지 처리합니다
 // rather than pulling the whole graph like Nodes does. Ordering is by id, which
 // is BIGSERIAL and therefore creation order — stable when several nodes share a
 // created_at second.
@@ -1196,7 +1196,7 @@ func (s *ExplorationStore) NodesPage(f NodeFilter, page, size int) ([]*Node, int
 		args = append(args, "%"+q+"%")
 		mark := "$" + fmt.Sprint(len(args))
 		ors := []string{"payload::text ILIKE " + mark, "COALESCE(origin,'') ILIKE " + mark}
-		// 纯数字(或 UI 里带 # 前缀的形式,如「#41」)当作节点 id 精确匹配,方便直接定位某个节点。
+		// 순수 숫자(또는 UI에서 # 접두사가 붙은 형식, 예: 「#41」)를 노드 id로 정확히 일치시켜 특정 노드를 바로 찾을 수 있습니다.
 		if idStr := strings.TrimPrefix(q, "#"); idStr != "" {
 			if id, err := strconv.ParseInt(idStr, 10, 64); err == nil {
 				args = append(args, id)
@@ -1231,7 +1231,7 @@ func (s *ExplorationStore) NodesPage(f NodeFilter, page, size int) ([]*Node, int
 }
 
 // NodesByIDs loads the given nodes of this exploration in id order. Used to
-// resolve the neighbours of a 播报板 page without fetching the whole graph.
+// 전체 그래프를 가져오지 않고 게시판 페이지의 이웃을 resolve합니다.
 func (s *ExplorationStore) NodesByIDs(ids []int64) ([]*Node, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -1252,7 +1252,7 @@ WHERE exploration_id=$1 AND id IN (`+strings.Join(marks, ",")+`) ORDER BY id`, a
 	return scanNodes(rows)
 }
 
-// EdgesTouching returns every edge with one end among ids — the 播报板 uses it to
+// EdgesTouching는 ids 중 하나를 한쪽 끝으로 하는 모든 edge를 반환합니다 — 브로드캐스트 보드가 이를 사용해
 // spell out where a node came from and what it produced.
 func (s *ExplorationStore) EdgesTouching(ids []int64) ([]Edge, error) {
 	if len(ids) == 0 {
@@ -1472,8 +1472,8 @@ WHERE exploration_id=$1 AND kind='intent' AND state IN ('open','running'))`, s.e
 }
 
 // HasOpenGoal reports whether this exploration still has any goal in state 'open'.
-// false ⇒ 所有目标已 met/abandoned（或本任务无目标）⇒ 进入 goalless（人工直投）分支：
-// planner 停跑，任务是否结束改由 frontier 是否抽干决定。met 与 abandoned 都算"已了结"。
+// false ⇒ 모든 목표가 met/abandoned(또는 이 작업에 목표 없음) ⇒ goalless(수동 직접 투입) 분기로 진입:
+// planner가 멈추고, 작업 종료 여부는 frontier가 소진되었는지로 결정됩니다. met과 abandoned는 모두 "종결됨"으로 간주합니다.
 func (s *ExplorationStore) HasOpenGoal() (bool, error) {
 	var exists bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM exploration_nodes
@@ -1584,7 +1584,7 @@ func (d *DB) TokenTotalsAll() (map[int64]TokenUsage, error) {
 // LastActivityAll returns the unix time of the most recent activity per
 // exploration (exploration_id → max created_at epoch), one query for all tasks.
 // Persisted (unlike Engine.LastActivity's in-memory map), so it survives restarts
-// and gives终态任务 a stable "ran until" time for computing run duration.
+// 최종 상태 작업에 실행 기간 계산을 위한 안정적인 "ran until" 시간을 제공합니다.
 func (d *DB) LastActivityAll() (map[int64]int64, error) {
 	rows, err := d.Query(`SELECT exploration_id, EXTRACT(EPOCH FROM MAX(created_at))::bigint FROM activity GROUP BY exploration_id`)
 	if err != nil {
@@ -1606,7 +1606,7 @@ func (d *DB) LastActivityAll() (map[int64]int64, error) {
 type GoalCounts struct{ Total, Met int }
 
 // FindingSeverityCounts breaks a task's findings down by severity for the task
-// list (severity 白名单外/为空的记录不计入任一档)。
+// list (severity 화이트리스트 밖/비어 있는 레코드는 어느 등급에도 포함되지 않음).
 type FindingSeverityCounts struct{ Critical, High, Medium, Low int }
 
 // TaskListMetrics contains the aggregates rendered in task lists.
@@ -1614,14 +1614,14 @@ type TaskListMetrics struct {
 	Tokens         TokenUsage
 	LastActivity   int64
 	Goals          GoalCounts
-	RunningIntents int                   // kind='intent' 且 state='running' 的条数，即运行中 Worker 数
-	OpenIntents    int                   // kind='intent' 且 state='open' 的条数（排队量，v0.6 列表展示）
-	Findings       FindingSeverityCounts // findings 表里该任务的漏洞数（按严重度分档）
+	RunningIntents int                   // kind='intent'이고 state='running'인 항목 수, 즉 실행 중인 Worker 수
+	OpenIntents    int                   // kind='intent' 및 state='open'인 항목 수(대기량, v0.6 목록 표시)
+	Findings       FindingSeverityCounts // findings 테이블에서 해당 작업의 취약점 수(심각도별 분류)
 }
 
 // TaskListMetrics returns the same aggregates for one task. The detail endpoint
 // used to leave Findings/Tokens/intent counters at zero because taskDTO never
-// filled them — 本地靶场实测：列表显示 2 个漏洞，详情接口全是 0。
+// filled them — 로컬 테스트 환경 실측: 목록에는 취약점 2개가 표시되지만 상세 API는 모두 0입니다.
 func (d *DB) TaskListMetrics(expID int64) (TaskListMetrics, bool, error) {
 	m, err := d.taskListMetrics(`WHERE task.deleted_at IS NULL AND task.exploration_id=$1`, expID)
 	if err != nil {
@@ -1884,7 +1884,7 @@ func (s *ExplorationStore) ActivityListForTerminalIntent(nodeID, sinceID int64, 
 //   - Main == true  → the main-agent session (worker="mainagent") for one segment
 //     (MainSeg; nil/0 = the original segment, which also matches legacy NULL rows).
 //   - Worker != ""  → filter by worker name (Plan = "planner").
-//     Goal Agent 的第 0 轮拆解也以 worker="planner" 落库，故 Plan 会话完整覆盖 Goal+Planner。
+//     Goal Agent의 0라운드 분해도 worker="planner"로 저장되므로 Plan 세션은 Goal+Planner를 완전히 포괄합니다.
 //   - NodeID != nil → a Worker session, filtered by node_id (= intent id).
 //
 // A zero value (all empty) matches the whole task (no session filter).
@@ -2048,7 +2048,7 @@ func (s *ExplorationStore) ActivityMaxID() (int64, error) {
 
 // MainSession is one resettable main-agent conversation segment of a task. Segment 0
 // is the original session (implicit, never stored); further segments are created by
-// "新建会话" to start the main agent on a clean transcript while the task's graph,
+// "새 세션" to start the main agent on a clean transcript while the task's graph,
 // assets and goal stay shared.
 type MainSession struct {
 	Seq       int       `json:"seq"`
@@ -2112,7 +2112,7 @@ func (s *ExplorationStore) ActivityDetail(id int64) (string, error) {
 // pulled separately, on demand, via ActivityByIDs.
 // ActivityTraceTailTerminalIntent returns the LAST `limit` steps of a terminal
 // intent's trace (newest first, reversed to chronological order before return).
-// B2 exhausted-postmortems read 这里: the review trigger carries the tail so the
+// B2 exhausted-postmortems read 여기: the review trigger carries the tail so the
 // planner can compose the "what was tried" fact without a second trace read.
 // Requires the intent to already be terminal (joined on state like its sibling).
 func (s *ExplorationStore) ActivityTraceTailTerminalIntent(nodeID int64, limit int) ([]Activity, error) {
@@ -2408,9 +2408,9 @@ func (s *ExplorationStore) AddStandaloneFinding(taskID, nodeID int64, vulnclass,
 	return s.db.AddFinding(taskID, nodeID, vulnclass, name, severity, summary, evidence, worker, assetIDs)
 }
 
-// StallOverview 收官态势的字段(group activity round 边界 + 最近产出窗口)。
-// 由 agent 包的 stallOverview 调用,per-round 一次;数据都在本探索范围内,
-// 查询形状固定且便宜。
+// StallOverview 마무리 상태의 필드(group activity round 경계 + 최근 산출 창).
+// agent 패키지의 stallOverview가 호출하며, per-round 한 번; 데이터는 모두 이 탐색 범위 안에 있습니다,
+// 쿼리 형태가 고정되어 저렴합니다.
 func (s *ExplorationStore) StallOverview() (rounds, recentNew, openCnt int, err error) {
 	if err = s.db.QueryRow(`SELECT count(*) FROM activity
 		WHERE kind='round' AND exploration_id=$1`, s.expID).Scan(&rounds); err != nil {
@@ -2426,9 +2426,9 @@ func (s *ExplorationStore) StallOverview() (rounds, recentNew, openCnt int, err 
 	return
 }
 
-// RetroBindIntentEvidence 把意图运行目录下全部未归属证据一次性绑定到漏洞。
-// 触发时机：report_finding 落库后——worker 先 save_evidence、后 report_finding，
-// 同一意图目录（/i<intentID>/）下 finding_id 为空的证据天然属于这个漏洞。
+// RetroBindIntentEvidence는 의도 실행 디렉터리 아래의 모든 미귀속 증거를 한 번에 취약점에 바인딩한다.
+// 트리거 시점: report_finding 저장 후—worker는 save_evidence를 먼저, report_finding을 나중에 수행합니다,
+// 동일 인텐트 디렉터리(/i<intentID>/)에서 finding_id가 비어 있는 증거는 자연히 이 취약점에 속한다.
 func (s *ExplorationStore) RetroBindIntentEvidence(taskID, intentID, findingID int64) (int, error) {
 	pattern := "%/i" + strconv.FormatInt(intentID, 10) + "/%"
 	res, err := s.db.Exec(`

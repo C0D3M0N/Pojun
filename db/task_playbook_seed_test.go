@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// v0.4.60：内置任务 Playbook 种子——两批模板入库、幂等、可检索。
+// v0.4.60: 내장 작업 Playbook 시드 — 두 배치의 템플릿을 적재하고, 멱등하며, 검색 가능합니다.
 func TestSeedBuiltinTaskPlaybooks(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer d.Close()
-	// 干净批次：清掉本测试的历史种子标记与同名模板（共享测试库）。
+	// 깨끗한 배치: 이 테스트의 이전 시드 마커와 같은 이름의 템플릿을 지웁니다 (공유 테스트 DB).
 	_, _ = d.Exec(`DELETE FROM task_templates WHERE name LIKE 'Playbook：%'`)
 	_, _ = d.Exec(`DELETE FROM settings WHERE key IN ('task_playbooks_v1','task_playbooks_v2')`)
 
@@ -39,7 +39,7 @@ func TestSeedBuiltinTaskPlaybooks(t *testing.T) {
 	if count != want {
 		t.Fatalf("playbook 数=%d want %d", count, want)
 	}
-	// 幂等：再跑一次不新增、不报错（flag 已 done）。
+	// 멱등: 다시 실행해도 새로 추가되지 않고 오류도 나지 않음(flag가 이미 done).
 	before := len(list)
 	if err := d.seedBuiltinTaskPlaybooks(); err != nil {
 		t.Fatalf("second seed v1: %v", err)
@@ -53,7 +53,7 @@ func TestSeedBuiltinTaskPlaybooks(t *testing.T) {
 	}
 }
 
-// 老库迁移：v1 已 done 时，v2 仍必须插入（这是第一批 flag 设计的已知坑）。
+// 구 DB 마이그레이션: v1이 이미 done일 때 v2는 여전히 삽입해야 한다(이는 첫 배치 flag 설계의 알려진 함정이다).
 func TestSeedBuiltinTaskPlaybooksV2OnOldDB(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -62,7 +62,7 @@ func TestSeedBuiltinTaskPlaybooksV2OnOldDB(t *testing.T) {
 	defer d.Close()
 	_, _ = d.Exec(`DELETE FROM task_templates WHERE name LIKE 'Playbook：%'`)
 	_, _ = d.Exec(`DELETE FROM settings WHERE key IN ('task_playbooks_v1','task_playbooks_v2')`)
-	// 模拟老库：v1 已执行完毕，v2 从未执行。
+	// 구 라이브러리 시뮬레이션: v1은 실행 완료, v2는 실행된 적 없음.
 	if _, err := d.Exec(`INSERT INTO settings(key,value) VALUES ('task_playbooks_v1','done') ON CONFLICT (key) DO UPDATE SET value='done'`); err != nil {
 		t.Fatalf("set v1 done: %v", err)
 	}

@@ -12,52 +12,52 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// toolLogHooks 把「谁在什么任务下调用了什么工具、结果如何、怎么收场」写进 journal。
+// toolLogHooks는 「누가 어떤 작업에서 어떤 도구를 호출했고, 결과는 어땠으며, 어떻게 끝났는지」를 journal에 기록한다.
 //
-// 为什么需要它：worker/planner/main 的工具调用此前**完全不可观测**——journal 里只有
-// planner 的心跳和 vulnintel 的刷屏，worker 到底在不在干活、卡在哪一步、有没有报错，
-// 都只能去翻 transcripts/*.jsonl 的 mtime 才能确认。调优循环（抓日志→看工具使用→
-// 调参数）没有这层信号就等于闭眼调。
+// 왜 필요한가: worker/planner/main의 도구 호출은 이전에 **전혀 관측할 수 없었습니다**——journal에는
+// planner의 하트비트와 vulnintel의 로그 도배, worker가 실제로 일하고 있는지, 어느 단계에서 막혔는지, 오류가 났는지,
+// 모두 transcripts/*.jsonl의 mtime을 뒤져야만 확인 가능. 튜닝 루프(로그 수집→도구 사용 확인→
+// 파라미터 조정) 이 신호가 없으면 눈 감고 조정하는 것과 다름없습니다.
 //
-// 设计取舍：
-//   - **不打全量命令/输出**。Bash 命令动辄几百字节、工具输出可达几十 KB，全打会把
-//     journal 撑爆并拖慢磁盘。只打【首行摘要 + 字节数】+【结果分类】。
-//   - **结果分类而非原文**。ok/error/blocked 三态是调优最需要的信号（判断模型是不是
-//     在撞 WAF、是不是工具报参数错），原文去 transcript 看。
-//   - **每次调用两行**（pre + post）。pre 行给出"要做什么"，post 行给出"做成了吗"。
-//     两行都有才能把"卡在调用前"（模型没输出工具）和"卡在调用后"（工具失败）分开。
+// 설계 트레이드오프:
+//   - **전체 명령/출력을 기록하지 않음**. Bash 명령은 흔히 수백 바이트이고 도구 출력은 수십 KB에 달하므로, 전부 기록하면
+//     journal이 넘쳐 디스크를 느리게 합니다. 【첫 줄 요약 + 바이트 수】+【결과 분류】만 출력합니다.
+//   - **원문이 아닌 결과 분류**. ok/error/blocked 세 상태는 튜닝에 가장 필요한 신호입니다(모델이 ...인지 판단
+//     WAF에 부딪혔는지, 도구가 파라미터 오류를 냈는지), 원문은 transcript에서 확인하세요.
+//   - **호출마다 두 줄**(pre + post). pre 줄은 "무엇을 할지"를, post 줄은 "해냈는지"를 제공합니다.
+//     두 줄이 모두 있어야 "호출 전에 멈춤"(모델이 도구를 출력하지 않음)과 "호출 후에 멈춤"(도구 실패)을 구분할 수 있다.
 //
-// 它是纯旁路：不拦截、不改输入、不影响决策。判空返回即可。
+// 순수 바이패스입니다: 차단하지 않고, 입력을 바꾸지 않으며, 결정에 영향을 주지 않습니다. 비어 있는지 확인 후 반환하면 됩니다.
 type toolLogHooks struct {
-	// kind 是 agent 角色标签（planner/worker/main/chat），用于日志前缀。
+	// kind는 agent 역할 태그(planner/worker/main/chat)로, 로그 접두사에 사용.
 	kind string
-	// label 是更具体的运行标签（如 "worker-1 · #42"），可选。
+	// label은 더 구체적인 실행 레이블(예: "worker-1 · #42")이며 선택 사항입니다.
 	label string
-	// inner 是已有的 hook 链（拦截管控），本层只做旁路观察后转发。
+	// inner는 기존 hook 체인(차단/관리)이며, 이 계층은 옆에서 관찰한 뒤 전달만 합니다.
 	inner harness.HookRunner
 }
 
-// toolLogSink 构造一个只观察不干预的 hook 链（无 inner）。
+// toolLogSink는 관찰만 하고 개입하지 않는 hook 체인을 구성합니다(inner 없음).
 func toolLogSink(kind string) *toolLogHooks {
 	return &toolLogHooks{kind: kind}
 }
 
-// wrapToolLog 把日志层套在已有 hook 链外层：先记日志，再转发给 inner。
-// inner 为 nil 时本层就是全部。
+// wrapToolLog는 로그 레이어를 기존 hook 체인 바깥에 씌웁니다: 먼저 로그를 기록한 뒤 inner로 전달합니다.
+// inner가 nil이면 이 계층이 전부입니다.
 func wrapToolLog(inner harness.HookRunner, kind string, label string) *toolLogHooks {
 	return &toolLogHooks{kind: kind, label: label, inner: inner}
 }
 
-// PreToolUse 记录一次工具调用的开始。
+// PreToolUse는 도구 호출의 시작을 한 번 기록한다.
 //
-// 顺序很重要：**先转发给 inner，再记日志**。因为 inner（拦截/steer）会返回
-// 「这次调用被拦了」，日志层需要知道这个结果才能准确标注——
+// 순서가 중요합니다: **먼저 inner로 전달하고, 그다음 로그를 기록합니다**. inner(차단/steer)가 반환하기 때문입니다
+// 「이번 호출이 차단됨」, 로그 계층은 이 결과를 알아야 정확히 표시할 수 있습니다——
 //
-//	先记后转发 → 日志只说「要调这个工具」，实际有没有被拦是猜的；
-//	先转发后记 → 日志直接标 BLOCKED。
+//	먼저 기록한 뒤 전달 → 로그에는 「이 도구를 호출하려 함」만 적히고, 실제 차단 여부는 추측임;
+//	먼저 전달하고 나중에 기록 → 로그에 바로 BLOCKED로 표시됩니다.
 //
-// 而「被拦」的判据必须是【平台自己的拦截决定】，不是输出里出现 403/denied
-// 这类字样——实测生成漏洞报告的命令（输出里含漏洞描述）被误判成 blocked。
+// 그리고 「차단됨」의 판단 기준은 반드시 【플랫폼 자체의 차단 결정】이어야 하며, 출력에 403/denied가 나타나는 것이 아닙니다
+// 이런 문구—실측으로 취약점 보고서를 생성하는 명령(출력에 취약점 설명 포함)이 blocked로 오판되었습니다.
 func (h *toolLogHooks) PreToolUse(ctx context.Context, name string, input []byte) (bool, string, []byte) {
 	var (
 		block   bool
@@ -75,7 +75,7 @@ func (h *toolLogHooks) PreToolUse(ctx context.Context, name string, input []byte
 	return block, message, updated
 }
 
-// PostToolUse 记录一次工具调用的结果。
+// PostToolUse는 도구 호출 한 번의 결과를 기록합니다.
 func (h *toolLogHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
 	h.logPost(ctx, name, input, result, isErr)
 	if h.inner != nil {
@@ -83,7 +83,7 @@ func (h *toolLogHooks) PostToolUse(ctx context.Context, name string, input, resu
 	}
 }
 
-// Stop 记录一次 run 的收场。
+// Stop은 한 번의 run 마무리를 기록합니다.
 func (h *toolLogHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []string, string) {
 	h.logStop(ctx, messages)
 	if h.inner != nil {
@@ -92,8 +92,7 @@ func (h *toolLogHooks) Stop(ctx context.Context, messages []llm.Message) (bool, 
 	return false, nil, ""
 }
 
-// --- 日志行 ---
-
+// --- 로그 줄 ---
 func (h *toolLogHooks) prefix(ctx context.Context) string {
 	ri := RunInfoFrom(ctx)
 	kind := ri.Kind
@@ -123,8 +122,8 @@ func (h *toolLogHooks) logPost(ctx context.Context, name string, input, result [
 	log.Printf("%s ← %s %s out=%dB", h.prefix(ctx), name, classifyToolResult(name, result, isErr), len(result))
 }
 
-// logStop 打收场行：最后一个助手回合有没有正文/工具调用。这是区分
-// 「正常做完」「空转收场」「模型报错」的第一手信号。
+// logStop은 마무리 줄을 기록합니다: 마지막 어시스턴트 턴에 본문/도구 호출이 있었는지 여부. 이는 구분하기 위한
+// '정상 완료', '공회전 종료', '모델 오류'의 일차 신호.
 func (h *toolLogHooks) logStop(ctx context.Context, messages []llm.Message) {
 	var textLen int
 	var tools int
@@ -140,10 +139,10 @@ func (h *toolLogHooks) logStop(ctx context.Context, messages []llm.Message) {
 	log.Printf("%s ⏹ stop text=%dB tools=%d msgs=%d", h.prefix(ctx), textLen, tools, len(messages))
 }
 
-// --- 工具输入/结果的摘要 ---
+// --- 도구 입력/결과 요약 ---
 
-// summarizeToolInput 给出工具入参的一行摘要。命令只取第一行（去掉前导空白）并限长，
-// 避免把整条多行脚本塞进 journal。
+// summarizeToolInput은 도구 입력 인자의 한 줄 요약을 제공합니다. 명령은 첫 줄만 취하고(앞쪽 공백 제거) 길이를 제한합니다,
+// 전체 여러 줄 스크립트를 journal에 통째로 넣지 않기.
 func summarizeToolInput(name string, input []byte) string {
 	if len(input) == 0 {
 		return ""
@@ -175,7 +174,7 @@ func summarizeToolInput(name string, input []byte) string {
 			}
 		}
 	}
-	// 兜底：整体 JSON 压成一行并限长。空对象/空数组没有信息量，返回空串而不是 "{}"。
+	// 폴백: 전체 JSON을 한 줄로 압축하고 길이를 제한합니다. 빈 객체/빈 배열은 정보가 없으므로 "{}" 대신 빈 문자열을 반환합니다.
 	s := strings.Join(strings.Fields(string(input)), " ")
 	if s == "{}" || s == "[]" {
 		return ""
@@ -183,7 +182,7 @@ func summarizeToolInput(name string, input []byte) string {
 	return trunc(s, 96)
 }
 
-// cmdHead 取命令的第一行，限长 96 字符。
+// cmdHead는 명령의 첫 줄을 취하며 최대 96자로 제한됩니다.
 func cmdHead(cmd string) string {
 	line := cmd
 	if i := strings.IndexAny(line, "\r\n"); i >= 0 {
@@ -192,7 +191,7 @@ func cmdHead(cmd string) string {
 	return trunc(strings.TrimSpace(line), 96)
 }
 
-// 活动日志/工具摘要保留命令行原文（v0.4.37：第一方证据需可溯源，不再脱敏）。
+// 활동 로그/도구 요약은 명령줄 원문을 유지합니다(v0.4.37: 퍼스트파티 증거는 추적 가능해야 하며, 더 이상 마스킹하지 않음).
 
 func trunc(s string, n int) string {
 	r := []rune(s)
@@ -209,29 +208,29 @@ func shortID(s string) string {
 	return s[:8]
 }
 
-// reToolBlocked 识别「目标侧拦截」的典型措辞（WAF/403/验证码/限流）。与 guard 的
-// 归因正则同源，但这里只用于打标签，不参与决策。
+// reToolBlocked는 '대상 측 차단'의 전형적 표현(WAF/403/캡차/속도 제한)을 식별합니다. guard의
+// 귀인 정규식은 동일 출처이나, 여기서는 태깅에만 쓰이고 의사결정에는 관여하지 않음.
 var reToolBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit|429|captcha|denied|too many requests)\b`)
 
-// platformBlockMarker 是平台拦截消息的固定前缀（见 guard.systemBlockMessage）。
-// 出现它 = 这次调用被 POJUN 自己拦了，与目标侧的 WAF 是两回事。
+// platformBlockMarker는 플랫폼 차단 메시지의 고정 접두사입니다(guard.systemBlockMessage 참고).
+// 이것이 나타나면 = 이번 호출이 POJUN 자체에서 차단된 것이며, 대상 측 WAF와는 별개입니다.
 const platformBlockMarker = "[POJUN 플랫폼 관리·비목표 방어]"
 
-// classifyToolResult 把工具结果压成一个分类标签。
+// classifyToolResult는 도구 결과를 하나의 분류 레이블로 압축합니다.
 //
-// 语义分层，别混：
-//   - blocked：平台**自己**拦了这次调用。判据是 POJUN 的固定前缀，精确可靠。
-//     （PreToolUse 行会标 BLOCKED，这里是兜底——理论上被拦的调用不会有 post 行。）
-//   - waf：输出里出现 WAF/403/denied 措辞，**只对 Bash 生效**。Bash 是打目标的，
-//     命令输出里的 403 说明被目标挡了——这是给 planner 做归因的有用信号。
-//     但数据类工具（list_findings/list_assets）的输出里出现 403/denied 往往只是
-//     **漏洞描述本身**，实测 30KB 的漏洞列表和一份漏洞报告都被误判过。
-//   - error：工具执行报错。
-//   - ok：其余。
+// 의미 계층을 구분하고 섞지 말 것:
+//   - blocked: 플랫폼이 **직접** 이번 호출을 차단했습니다. 판단 기준은 POJUN의 고정 접두사로, 정확하고 신뢰할 수 있습니다.
+//     (PreToolUse 줄은 BLOCKED로 표시되며, 여기는 안전장치입니다—이론상 차단된 호출에는 post 줄이 없습니다.)
+//   - waf: 출력에 WAF/403/denied 표현이 나타나며, **Bash에만 적용됩니다**. Bash는 타깃을 공격하며,
+//     명령 출력의 403은 대상에 의해 막혔다는 뜻입니다——planner가 원인 분석에 쓰는 유용한 신호입니다.
+//     하지만 데이터 도구(list_findings/list_assets)의 출력에 403/denied가 나타나는 것은 흔히 단지
+//     **취약점 설명 자체**—실측에서 30KB 취약점 목록과 취약점 보고서 한 부가 모두 오판된 적이 있습니다.
+//   - error: 도구 실행 오류.
+//   - ok: 나머지.
 //
-// 为什么不把 waf 折进 blocked：实测「生成漏洞报告」的命令（输出含漏洞描述）
-// 被判成 blocked，而「被平台拦截」是完全不同的语义——前者是正常干活，后者是
-// 被平台管控。混在一起会让 blocked 的计数完全失去意义。
+// waf를 blocked에 포함하지 않는 이유: 실제 측정된 「취약점 보고서 생성」 명령(출력에 취약점 설명 포함)
+// blocked로 판정되는 것과 '플랫폼에서 차단됨'은 완전히 다른 의미입니다——전자는 정상 작업이고, 후자는
+// 플랫폼에서 관리됩니다. 섞으면 blocked 카운트가 완전히 의미를 잃습니다.
 func classifyToolResult(name string, result []byte, isErr bool) string {
 	s := string(result)
 	if isErr {

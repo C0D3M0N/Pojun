@@ -13,7 +13,7 @@ import (
 )
 
 // =====================================================================
-// 统一资产表
+// 통합 자산 테이블
 // =====================================================================
 
 // Asset is a row in the assets table.
@@ -91,8 +91,8 @@ type AssetStore struct {
 	tx      *sql.Tx
 }
 
-// DB returns the backing DB. 只读判定类工具（triage 等）需要查归属/重复，
-// 又不想把整个 DB 暴露给 agent 层，就经这个窄口取到句柄。
+// DB returns the backing DB. 읽기 전용 판정 도구(triage 등)는 소속/중복을 조회해야 합니다,
+// 또 전체 DB를 agent 계층에 노출하고 싶지 않아서 이 좁은 통로를 통해 핸들을 얻습니다.
 func (s *AssetStore) DB() *DB { return s.db }
 
 // Assets returns the asset store.
@@ -1218,7 +1218,7 @@ func (s *AssetStore) CountsByTypeForTask(taskID int64) (map[string]int, error) {
 // text) back to task-owned asset ids, best match first: exact URL, then host
 // (domain) or root_domain. Used by record_fact's auto-anchor so a fact written
 // after Bash-curl probing still lands on the asset graph even when the model
-// never called list_assets — 任务 5 实测覆盖卡在 30% 的主因就是「测了但没归账」。
+// never called list_assets — 작업 5의 실측 커버리지가 30%에 막힌 주된 이유는 '측정했지만 집계되지 않음'입니다.
 // max caps the anchors per call (a fact name-dropping 20 hosts should not mark
 // 20 assets tested).
 func (s *AssetStore) ResolveHostAssets(taskID int64, hosts, urls []string, max int) ([]int64, error) {

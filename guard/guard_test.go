@@ -92,8 +92,8 @@ func TestAttributionSampleRing(t *testing.T) {
 
 var _ = hook.PreToolUse
 
-// OPSEC 执行器兜底（内部版 v0.10.13/15 移植）：Bash 扫描器命令缺 UA 时经
-// UpdatedInput 改写补齐；shell_send 交互会话不改写；已有 UA 的命令原样放行。
+// OPSEC 실행기 폴백(내부 버전 v0.10.13/15 이식): Bash 스캐너 명령에 UA가 없을 때 경유
+// UpdatedInput은 다시 작성해 보완합니다; shell_send 상호작용 세션은 다시 작성하지 않습니다; 이미 UA가 있는 명령은 그대로 통과시킵니다.
 func TestPreToolUseIdentityRewrite(t *testing.T) {
 	g := New()
 	run := func(tool, field, cmd string) (bool, string, []byte) {
@@ -116,17 +116,17 @@ func TestPreToolUseIdentityRewrite(t *testing.T) {
 	if !strings.Contains(out.Command, "User-Agent") {
 		t.Fatalf("改写后应带平台 UA: %s", out.Command)
 	}
-	// 已带 UA：原样放行。
+	// UA가 이미 포함됨: 그대로 통과시킴.
 	_, _, updated = run("Bash", "command", `nuclei -u http://x -H "User-Agent: foo"`)
 	if updated != nil {
 		t.Fatalf("已有 UA 不应改写: %s", updated)
 	}
-	// shell_send 交互会话不改写。
+	// shell_send 상호작용 세션은 재작성하지 않음.
 	_, _, updated = run("shell_send", "text", "nuclei -u http://x")
 	if updated != nil {
 		t.Fatalf("shell_send 不应改写: %s", updated)
 	}
-	// 审计记录改写后的最终命令。
+	// 감사 로그에 재작성된 최종 명령을 기록합니다.
 	found := false
 	for _, a := range g.Audit() {
 		if strings.Contains(a.Command, "User-Agent") {

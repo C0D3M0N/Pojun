@@ -12,7 +12,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 诊断包 v2 必须能真正导出 findings（v1 的 COALESCE(bigint,”) 会让它恒为 []）。
+// 진단 패키지 v2는 실제로 findings를 내보낼 수 있어야 합니다(v1의 COALESCE(bigint,”) 때문에 항상 []가 됨).
 func TestDiagnosticsV2IncludesFindingsAndEntities(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -78,7 +78,7 @@ func TestDiagnosticsV2IncludesFindingsAndEntities(t *testing.T) {
 	}
 }
 
-// v0.8：诊断包不再脱敏，代理设置按全量导出（用户明确要求全量诊断）。
+// v0.8: 진단 패키지는 더 이상 마스킹하지 않고, 프록시 설정은 전체를 내보냅니다(사용자가 전체 진단을 명시적으로 요청).
 func TestDiagSettingsMasksProxyCredentials(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -101,7 +101,7 @@ func TestDiagSettingsMasksProxyCredentials(t *testing.T) {
 	}
 }
 
-// 导出的 zip 必须真的包含 findings/manifest，且 manifest 标注每节状态。
+// 내보낸 zip은 실제로 findings/manifest를 포함해야 하며, manifest에는 각 섹션의 상태가 표시되어야 합니다.
 func TestDiagnosticsExportZip(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {

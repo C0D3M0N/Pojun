@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// 批量建任务：合法条目逐条创建，非法条目（空描述/无目标）单条报错不影响其他条目；
-// 上限 50。
+// 일괄 작업 생성: 유효한 항목은 하나씩 생성하고, 잘못된 항목(빈 설명/대상 없음)은 단건 오류로 다른 항목에 영향을 주지 않습니다;
+// 상한 50.
 func TestCreateTasksBatchPartialFailure(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -53,13 +53,13 @@ func TestCreateTasksBatchPartialFailure(t *testing.T) {
 	if out.Items[3].ID == "" {
 		t.Fatalf("shared_goal 兜底条目应成功: %+v", out.Items[3])
 	}
-	// 任务真的落库了（与单任务创建同一链路）。
+	// 작업이 실제로 DB에 저장되었습니다(단일 작업 생성과 같은 경로).
 	if got := len(m.List()); got < 3 {
 		t.Fatalf("落库任务数=%d，期望 >=3", got)
 	}
 }
 
-// 上限 50：超出整单拒绝。
+// 상한 50: 초과하면 요청 전체를 거부합니다.
 func TestCreateTasksBatchLimit(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {

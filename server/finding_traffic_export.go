@@ -38,8 +38,8 @@ func writeFindingsZipEntries(zw *zip.Writer, findings []*db.DBFinding, stage str
 		if err != nil {
 			return err
 		}
-		// 带 BOM：Windows 记事本/部分编辑器默认按 ANSI(GBK) 打开无 BOM 的 UTF-8，
-		// 中文正文会整段乱码。Markdown 本身允许 BOM。
+		// BOM 포함: Windows 메모장/일부 편집기는 기본적으로 BOM 없는 UTF-8을 ANSI(GBK)로 엽니다,
+		// 중국어 본문은 전체 단락이 깨집니다. Markdown 자체는 BOM을 허용합니다.
 		if _, err = io.WriteString(w, "\xef\xbb\xbf"+report.SingleFindingMarkdown(f, now)); err != nil {
 			return err
 		}

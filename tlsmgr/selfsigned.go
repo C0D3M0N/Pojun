@@ -31,8 +31,8 @@ func (m *Manager) EnsureSelfSigned(extra []string) error {
 	}
 	info := m.CertInfo()
 	if info != nil && info.NotAfter.After(time.Now().Add(rotateBeforeDays*24*time.Hour)) && coversSANs(info.SANs, sans) {
-		// 叶子还必须由当前 CA 签发；只恢复/替换了 ca.pem 或 ca.key 时，
-		// 旧叶子看起来仍在有效期，但客户端用新 CA 验证会失败。
+		// 리프 인증서는 반드시 현재 CA가 발급해야 하며, ca.pem 또는 ca.key만 복구/교체한 경우,
+		// 구 리프는 여전히 유효해 보이지만, 클라이언트가 새 CA로 검증하면 실패합니다.
 		if ca, _, err := m.loadOrCreateCA(); err == nil && info.Issuer == ca.Subject.String() {
 			return nil
 		}

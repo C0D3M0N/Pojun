@@ -129,7 +129,7 @@ func TestPickAsset(t *testing.T) {
 	if got.URL != "plain" {
 		t.Fatalf("pickAsset=%q，期望 plain", got.URL)
 	}
-	// 只有 compatible 时回退到 compatible。
+	// compatible일 때만 compatible로 폴백합니다.
 	got = pickAsset(assets[:1])
 	if got.URL != "compatible" {
 		t.Fatalf("compatible 回退失败: %q", got.URL)
@@ -139,9 +139,9 @@ func TestPickAsset(t *testing.T) {
 	}
 }
 
-// 订阅里的 GEOIP/GEOSITE/rule-providers 会让 mihomo 启动时下载 MMDB/GeoSite；
-// 受限网络里表现为「20s 内未监听 / Can't find MMDB, start download」。
-// 平台只需要一个 mixed-port 上游，规则应收敛为 MATCH 首选出口并关掉 geo 更新。
+// 구독의 GEOIP/GEOSITE/rule-providers 때문에 mihomo가 시작할 때 MMDB/GeoSite를 다운로드합니다;
+// 제한된 네트워크에서는 「20s 내 리스닝 없음 / Can't find MMDB, start download」로 나타납니다.
+// 플랫폼에는 mixed-port 업스트림 하나만 필요하므로, 규칙은 MATCH를 우선 출구로 수렴시키고 geo 업데이트를 꺼야 합니다.
 func TestWriteConfigStripsGeoRules(t *testing.T) {
 	m := New(t.TempDir())
 	src := `
@@ -191,7 +191,7 @@ rules:
 	}
 }
 
-// 用户选择的出口组/节点：存在就 MATCH 到它；订阅换版后名字变了则静默回落默认（第一个 proxy-group）。
+// 사용자가 선택한 출구 그룹/노드: 존재하면 해당 항목으로 MATCH; 구독 버전이 바뀐 뒤 이름이 달라지면 조용히 기본값(첫 번째 proxy-group)으로 폴백합니다.
 func TestWriteConfigPreferredOutbound(t *testing.T) {
 	m := New(t.TempDir())
 	src := `
@@ -215,8 +215,8 @@ proxy-groups:
 `
 	cases := []struct{ preferred, want string }{
 		{"香港", "MATCH,香港"},
-		{"n2", "MATCH,n2"},      // 直接点名节点也可以
-		{"不存在的组", "MATCH,auto"}, // 名字失配回落默认组
+		{"n2", "MATCH,n2"},      // 노드를 직접 지정해도 된다.
+		{"不存在的组", "MATCH,auto"}, // 이름 불일치 시 기본 그룹으로 폴백
 		{"", "MATCH,auto"},
 	}
 	for _, c := range cases {
@@ -236,8 +236,8 @@ proxy-groups:
 	}
 }
 
-// Clash 节点管理模式：轮询/测速/故障转移在所选节点上建 POJUN-AUTO 组，
-// MATCH 到该组；指定节点模式必须命中订阅里的名字。
+// Clash 노드 관리 모드: 라운드 로빈/속도 측정/장애 조치가 선택한 노드에 POJUN-AUTO 그룹을 만들며,
+// MATCH로 해당 그룹에 이르며; 지정 노드 모드는 구독의 이름과 일치해야 한다.
 func TestWriteConfigOutboundModes(t *testing.T) {
 	m := New(t.TempDir())
 	src := `
@@ -324,7 +324,7 @@ proxy-groups:
 	}
 }
 
-// Status 里的「当前出口」从配置文件反推：MATCH 到自建组时带出模式与节点。
+// Status의「현재 출구」는 구성 파일에서 역산한다: 자체 구축 그룹에 MATCH되면 모드와 노드를 끌어온다.
 func TestReadActivePlan(t *testing.T) {
 	m := New(t.TempDir())
 	src := `
@@ -358,7 +358,7 @@ proxies:
 	}
 }
 
-// external-controller：配置里必须只绑回环并带 secret（节点测速依赖它）。
+// external-controller: 설정에서 반드시 루프백에만 바인딩하고 secret을 포함해야 합니다(노드 속도 측정이 이에 의존).
 func TestWriteConfigController(t *testing.T) {
 	m := New(t.TempDir())
 	src := `
@@ -424,7 +424,7 @@ func TestDelayOneAndProxyNames(t *testing.T) {
 	}
 }
 
-// unknownNames 判定「订阅换了但内核还是旧配置」：全部不认识才算不一致。
+// unknownNames는 '구독은 바뀌었지만 커널은 여전히 이전 구성'을 판정: 모두 인식 불가일 때만 불일치로 간주.
 func TestUnknownNames(t *testing.T) {
 	running := []string{"a", "b"}
 	if got := unknownNames([]string{"a", "b"}, running); got != 0 {
@@ -438,8 +438,8 @@ func TestUnknownNames(t *testing.T) {
 	}
 }
 
-// 审计 B4：订阅可注入 listeners 数组（每项自带 listen/port），
-// writeConfig 必须整键删除——bind-address/allow-lan 只约束 mixed-port。
+// 감사 B4: 구독 시 listeners 배열을 주입할 수 있습니다(각 항목에 listen/port 포함).
+// writeConfig는 반드시 키 전체를 삭제해야 한다—bind-address/allow-lan은 mixed-port만 제약한다.
 func TestWriteConfigStripsListenersArray(t *testing.T) {
 	dir := t.TempDir()
 	m := New(dir)
@@ -475,8 +475,8 @@ rules:
 	}
 }
 
-// 重启（StrictPort）要等旧进程释放端口，否则会悄悄换端口，代理池条目继续指向
-// 旧端口——健康检查「已自动拉起」但出口仍然整条失效。
+// 재시작(StrictPort)은 이전 프로세스가 포트를 해제할 때까지 기다려야 합니다. 그렇지 않으면 조용히 포트를 바꾸고, 프록시 풀 항목은 계속 ...을 가리킵니다
+// 이전 포트 — 헬스 체크는 '자동 복구됨'이지만 아웃바운드 경로는 여전히 전부 먹통.
 func TestWaitPortFree(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

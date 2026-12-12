@@ -9,8 +9,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// TestListArtifactsResolvesTaskFromFinding v0.4.20：reporter 没有任务上下文，
-// list_artifacts 必须能用 finding_id 反查任务，否则永远返回空列表。
+// TestListArtifactsResolvesTaskFromFinding v0.4.20: reporter에는 작업 컨텍스트가 없음,
+// list_artifacts는 finding_id로 작업을 역조회할 수 있어야 하며, 그렇지 않으면 항상 빈 목록을 반환함.
 func TestListArtifactsResolvesTaskFromFinding(t *testing.T) {
 	oldList, oldFind := ListTaskArtifacts, FindingTaskID
 	defer func() { ListTaskArtifacts, FindingTaskID = oldList, oldFind }()
@@ -27,7 +27,7 @@ func TestListArtifactsResolvesTaskFromFinding(t *testing.T) {
 		return "7", nil
 	}
 
-	ts := NewToolSet(nil, "reporter") // 刻意不 SetTaskID：模拟 reporter 的 chat 工具集
+	ts := NewToolSet(nil, "reporter") // 의도적으로 SetTaskID를 설정하지 않음: reporter의 chat 도구 세트 시뮬레이션
 	tool := ts.listArtifacts()
 	in, _ := json.Marshal(map[string]any{"finding_id": 42})
 	res, err := tool.Call(context.Background(), in, nil)
@@ -42,8 +42,8 @@ func TestListArtifactsResolvesTaskFromFinding(t *testing.T) {
 	}
 }
 
-// TestListArtifactsWithoutContextStaysEmpty：没有 taskID 也没有 finding_id 时
-// 不应误查其他任务（返回空列表而不是报错）。
+// TestListArtifactsWithoutContextStaysEmpty: taskID도 finding_id도 없을 때
+// 다른 작업을 잘못 조회해서는 안 됩니다(오류 대신 빈 목록을 반환).
 func TestListArtifactsWithoutContextStaysEmpty(t *testing.T) {
 	oldList := ListTaskArtifacts
 	defer func() { ListTaskArtifacts = oldList }()

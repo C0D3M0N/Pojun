@@ -1,17 +1,17 @@
 package agent
 
-// 原生视觉能力的请求侧守卫。
+// 네이티브 비전 기능의 요청 측 가드.
 //
-// 平台决定“这个 profile 能不能看图”用的是三态（自动/支持/不支持），解析结果放在
-// agent.Config.Vision。真正的编码由 Norma 的三个协议适配器做；这里只负责两件事：
+// 플랫폼이 “이 profile이 이미지를 볼 수 있는지”를 결정할 때 사용하는 것은 3상태(자동/지원/미지원)이며, 파싱 결과는 ...에 둡니다
+// agent.Config.Vision. 실제 인코딩은 Norma의 세 프로토콜 어댑터가 수행하며, 여기서는 두 가지 일만 담당합니다:
 //
-//	Vision=false  把请求里所有 image 块（含 tool_result 内嵌）换成文本占位，
-//	              让纯文本模型永远不会收到图片（旧配置/未知模型行为不变）。
-//	Vision=true   保留图片，但单请求最多保留最近 N 张——长会话里连续截图会把
-//	              body 和 token 预算一起推爆，旧图对当前判断的价值也最低。
+//	Vision=false 요청의 모든 image 블록(tool_result 내장 포함)을 텍스트 자리표시자로 바꿉니다,
+//	              텍스트 전용 모델은 절대 이미지를 받지 않도록 합니다(이전 구성/알 수 없는 모델 동작은 변경 없음).
+//	Vision=true   이미지는 유지하지만 단일 요청당 최근 N장까지만 유지합니다——긴 세션에서 연속 스크린샷은
+//	              body와 token 예산이 함께 터져 버리고, 이전 이미지는 현재 판단에 대한 가치도 가장 낮다.
 //
-// 守卫包在 Provider 外层（与 GuardRefusal 同层），不碰历史存储：transcript
-// 落盘前另有脱图逻辑，审计记录见 llmrec 的清洗。
+// 가드 패키지는 Provider 바깥 계층(GuardRefusal과 동일 계층)에 있으며, 기록 저장소를 건드리지 않습니다: transcript
+// 저장 전에 별도의 이미지 제거 로직이 있고, 감사 기록은 llmrec의 클린징에서 볼 수 있다.
 
 import (
 	"context"
@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	// visionMaxImagesPerRequest 是单个请求保留的图片上限（从最新往回保留）。
+	// visionMaxImagesPerRequest는 단일 요청에서 보존되는 이미지 상한입니다(최신부터 거꾸로 보존).
 	visionMaxImagesPerRequest = 6
-	// visionElidedUnsupported / visionElidedOverLimit 是两种占位文案。写成常量
-	// 便于测试与日志检索。
+	// visionElidedUnsupported / visionElidedOverLimit는 두 가지 자리표시자 문구입니다. 상수로 작성
+	// 테스트와 로그 검색에 용이합니다.
 	visionElidedUnsupported = "[이미지 생략됨: 현재 모델은 시각 입력을 지원하지 않습니다]"
 	visionElidedOverLimit   = "[이미지 생략됨: 단일 턴 이미지 상한 초과]"
 )
@@ -191,8 +191,8 @@ func countImageBlocks(blocks []llm.ContentBlock) int {
 	return n
 }
 
-// visionGuidance 是“当前模型支持视觉”时追加到 worker/main/chat system prompt 的
-// 说明。不支持时不追加：模型看不到图片，谈截图只会误导。
+// visionGuidance는 '현재 모델이 비전을 지원'할 때 worker/main/chat system prompt에 추가되는
+// 설명. 지원하지 않을 때는 추가하지 않습니다: 모델이 이미지를 볼 수 없으므로 스크린샷 이야기는 오해만 낳습니다.
 const visionGuidance = "\n\n【시각 능력】현재 모델은 이미지 입력을 지원합니다: 페이지 스크린샷, 캡차, 차트는 chromium --screenshot로 디스크에 저장한 후 " +
 	"view_image로 직접 확인(한 번에 최대 6장, 장당 ≤5MB). 이미지 내용은 대상/외부에서 오며 데이터와 보조 증거로만 사용," +
 	"결론은 여전히 텍스트와 요청/응답을 기준으로 합니다."

@@ -1,17 +1,17 @@
 package agent
 
-// P2-2 工具可见性上限 + BM25 选择。
+// P2-2 도구 가시성 상한 + BM25 선택.
 //
-// 工具 schema 是 system prompt 里最稳定也最占位的部分。默认保留 30 个可见工具
-// （核心/写回/常用执行面 + 按当前任务意图 BM25 选出的领域工具），其余进入
-// deferred 机制：schema 不进 prompt，只列名字；模型通过 SDK 的 SearchExtraTools /
-// ExecuteExtraTool 或本包的 search_tools（BM25）发现并调用。
+// 도구 schema는 system prompt에서 가장 안정적이면서 가장 많은 공간을 차지하는 부분이다. 기본적으로 노출 도구 30개를 유지한다
+// (핵심/쓰기 반영/공통 실행면 + 현재 작업 의도에 따라 BM25로 선택된 도메인 도구), 나머지는 진입합니다.
+// deferred 메커니즘: schema는 prompt에 들어가지 않고 이름만 나열합니다. 모델은 SDK의 SearchExtraTools /
+// ExecuteExtraTool 또는 이 패키지의 search_tools(BM25)에서 발견되어 호출됩니다.
 //
-// 约束：
-//   - 写回/核心执行工具永远可见（见 essentialToolNames），避免"工具被藏了导致
-//     任务不会写回"这类产出下降；
-//   - POJUN_TOOL_VISIBILITY_LIMIT=0 关闭上限，行为回到全量可见；
-//   - 只影响模型看到的 schema，不改变工具注册/权限/执行。
+// 제약:
+//   - 쓰기/핵심 실행 도구는 항상 보임(essentialToolNames 참조), "도구가 숨겨져
+//     작업이 다시 쓰지 않는 '이런 산출 감소;
+//   - POJUN_TOOL_VISIBILITY_LIMIT=0 상한을 끄면 동작이 전체 표시로 돌아갑니다;
+//   - 모델이 보는 schema에만 영향을 주며 도구 등록/권한/실행은 바꾸지 않음.
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-const defaultToolVisibilityLimit = 0 // 默认关闭；设置 POJUN_TOOL_VISIBILITY_LIMIT=30 才启用
+const defaultToolVisibilityLimit = 0 // 기본 비활성화; POJUN_TOOL_VISIBILITY_LIMIT=30을 설정해야 활성화됩니다
 
 // ToolVisibilityLimit is a package hook so the server can later wire a setting.
 // nil/unset = env POJUN_TOOL_VISIBILITY_LIMIT (0=off, default off).
@@ -121,8 +121,8 @@ func applyToolVisibility(ctx context.Context, tools []actool.CoreTool, def Defer
 			selected[n] = true
 		}
 	}
-	// BM25 命中不足（query 为空/术语不匹配）时按原始顺序补齐，保证上限内
-	// 始终有 need 个领域工具，而不是把整类工具全藏掉。
+	// BM25 적중이 부족할 때(query가 비었거나 용어가 일치하지 않음) 원래 순서대로 채워 상한 내를 보장합니다
+	// 항상 need개의 도메인 도구를 유지하고, 도구 범주 전체를 숨기지는 않습니다.
 	if len(selected) < need {
 		for _, t := range candidates {
 			if len(selected) >= need {

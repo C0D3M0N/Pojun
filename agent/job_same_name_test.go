@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// 审计 F3：job_start 的「读旧→杀旧→启动→登记」在写锁下必须串行化——
-// 否则同名并发启动会让先启动的进程脱离台账，暂停/删除杀不到。
+// 감사 F3: job_start의 기존 읽기→기존 종료→시작→등록은 쓰기 잠금 아래에서 반드시 직렬화되어야 합니다—
+// 그렇지 않으면 같은 이름의 동시 실행으로 먼저 시작된 프로세스가 관리 목록을 벗어나 일시 중지/삭제로 종료할 수 없습니다.
 func TestJobStartSameNameConcurrentNoOrphan(t *testing.T) {
 	taskDir := filepath.Join(t.TempDir(), "tasks", "1")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
@@ -51,7 +51,7 @@ func TestJobStartSameNameConcurrentNoOrphan(t *testing.T) {
 	if !ok {
 		t.Fatal("最终 meta 缺失")
 	}
-	// 序列化 + 同名杀旧：除最后一个外，其余进程都应已被后续启动杀掉。
+	// 직렬화 + 동일 이름 이전 프로세스 종료: 마지막을 제외한 나머지 프로세스는 이후 기동으로 종료되어야 합니다.
 	orphans := 0
 	for _, pid := range pids[:len(pids)-1] {
 		if alive, known := jobProcessAlive(pid); known && alive {
@@ -65,10 +65,10 @@ func TestJobStartSameNameConcurrentNoOrphan(t *testing.T) {
 	if alive, known := jobProcessAlive(m.PID); known && !alive {
 		t.Fatalf("最终作业 pid=%d 应存活（供 job_status/输出使用）", m.PID)
 	}
-	// 清理：最终作业也要杀掉，不能留在测试机
+	// 정리: 최종 작업도 종료해야 하며 테스트 머신에 남겨 두면 안 됩니다
 	_ = jobKillGroup(m.PID)
 	jobWaitGone(m.PID, 3*time.Second)
 	if b, err := os.ReadFile(filepath.Join(jobsDir, "conc.log")); err == nil {
-		_ = strings.TrimSpace(string(b)) // 日志留档由测试框架临时目录兜底
+		_ = strings.TrimSpace(string(b)) // 로그 보관은 테스트 프레임워크 임시 디렉터리가 대신 처리한다
 	}
 }

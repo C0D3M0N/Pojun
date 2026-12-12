@@ -31,7 +31,7 @@ func (s *Server) listCleanupJobs(w http.ResponseWriter, r *http.Request) {
 	activeOnly := r.URL.Query().Get("active") == "1"
 	jobs, err := s.m.pg.ListCleanupJobs(r.Context(), activeOnly)
 	if err != nil {
-		// 清理队列是运维辅助信息；原始数据库错误可能含 SQL/连接串片段，不回显。
+		// 정리 큐는 운영 보조 정보입니다; 원시 데이터베이스 오류에는 SQL/연결 문자열 조각이 포함될 수 있으므로 표시하지 않습니다.
 		log.Printf("[cleanup] 작업 목록 읽기 실패: %v", err)
 		writeErr(w, http.StatusInternalServerError, "정리 작업 읽기 실패")
 		return

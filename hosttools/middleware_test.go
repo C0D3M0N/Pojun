@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-// 中间件专项工具的注册完整性。
+// 미들웨어 전용 도구의 등록 완전성.
 //
-// 这批工具是 2026-10-22 依据「近 30 天 NVD 高危漏洞集中在中间件」这个
-// 调研结论加进来的。它们的**包名**直接决定一键安装能不能成功——写错一个
-// 字母就是「点了安装但什么都没发生」。
+// 이 도구 묶음은 2026-10-22에 「최근 30일 NVD 고위험 취약점이 미들웨어에 집중됨」이라는
+// 조사 결론에서 추가된 것입니다. 이들의 **패키지명**이 원클릭 설치 성공 여부를 직접 결정합니다—하나만 잘못 써도
+// 말 그대로 '설치를 눌렀지만 아무 일도 일어나지 않음'입니다.
 func TestMiddlewareToolsRegistered(t *testing.T) {
 	byName := map[string]Tool{}
 	for _, tl := range Catalog() {
 		byName[tl.Name] = tl
 	}
-	// 期望存在的中间件工具 → 对应的 pip 包名。
+	// 존재해야 하는 미들웨어 도구 → 해당 pip 패키지 이름.
 	want := map[string]string{
 		"gmqtt":           "gmqtt",
 		"paho-mqtt":       "paho-mqtt",
@@ -52,7 +52,7 @@ func TestMiddlewareToolsRegistered(t *testing.T) {
 	}
 }
 
-// 中间件分类必须在页面的分组顺序里（否则前端拿不到标签/顺序）。
+// 미들웨어 분류는 페이지의 그룹 순서에 있어야 합니다(그렇지 않으면 프런트엔드가 라벨/순서를 가져올 수 없음).
 func TestMiddlewareCategoryIsOrdered(t *testing.T) {
 	found := false
 	for _, c := range categoryOrder {
@@ -69,13 +69,13 @@ func TestMiddlewareCategoryIsOrdered(t *testing.T) {
 	}
 }
 
-// 已知的高危中间件必须都有对应的协议工具。
+// 알려진 고위험 미들웨어에는 반드시 대응하는 프로토콜 도구가 있어야 함.
 //
-// 依据是 2026-10-22 对近 30 天 NVD 高危漏洞的统计：中间件占了大头。
-// 这条测试锁住「哪类中间件我们覆盖了」——将来加新漏洞类型时能看出缺口。
+// 근거는 2026-10-22 기준 최근 30일 NVD 고위험 취약점 통계입니다: 미들웨어가 대부분을 차지했습니다.
+// 이 테스트는 '어떤 종류의 미들웨어를 커버했는가'를 고정합니다—나중에 새 취약점 유형을 추가할 때 공백을 확인할 수 있습니다.
 func TestMiddlewareCoversHighRiskProducts(t *testing.T) {
-	// 关键中间件 → 至少要有一个工具能跟它说话。
-	// 判据：工具的 Pip 包名里含关键词，或 Purpose 里提到该中间件。
+	// 핵심 미들웨어 → 최소한 하나의 도구가 그것과 대화할 수 있어야 한다.
+	// 판정 기준: 도구의 Pip 패키지 이름에 키워드가 포함되거나 Purpose에 해당 미들웨어가 언급됨.
 	coverage := map[string][]string{
 		"mqtt":     {"gmqtt", "paho-mqtt"},
 		"rabbitmq": {"pika", "amqpstorm"},
@@ -100,19 +100,19 @@ func TestMiddlewareCoversHighRiskProducts(t *testing.T) {
 	}
 }
 
-// pip 配方不能写成「名字相近但不是同一个」的包。
+// pip 레시피는 '이름이 비슷하지만 같은 패키지는 아닌' 것으로 작성하면 안 됩니다.
 //
-// 这条是供应链防线：PyPI 上有大量与知名包一字之差的仿冒包（paho vs
+// 이것은 공급망 방어선이다: PyPI에는 유명 패키지와 한 글자만 다른 모방 패키지가 많다(paho vs
 // paho-mqtt、request vs requests、python-dateutil vs python-dateutil-dc…）。
-// 写错不会报「包不存在」，而是装上一个来源不明的包。
+// 잘못 쓰면 '패키지가 존재하지 않음' 오류가 아니라 출처 불명의 패키지가 설치된다.
 func TestMiddlewarePipNamesAreExact(t *testing.T) {
-	// 已知的错误写法 → 正确写法。
+	// 알려진 잘못된 표기 → 올바른 표기.
 	traps := map[string]string{
-		"paho":      "paho-mqtt", // PyPI 上没有 paho，只有 paho-mqtt
+		"paho":      "paho-mqtt", // PyPI에는 paho가 없고 paho-mqtt만 있습니다
 		"pika-mqtt": "pika",
 		"mongo":     "pymongo",
 		"mysql":     "pymysql",
-		"psycopg2":  "psycopg2-binary", // psycopg2 是纯 sdist，一键装会退化成编译
+		"psycopg2":  "psycopg2-binary", // psycopg2는 순수 sdist라서 원클릭 설치 시 컴파일로 전락합니다
 		"gitlab":    "python-gitlab",
 		"redis":     "redis",
 		"kafka":     "confluent-kafka",
@@ -123,14 +123,14 @@ func TestMiddlewarePipNamesAreExact(t *testing.T) {
 	}
 	for wrong, right := range traps {
 		if _, ok := byName[wrong]; ok {
-			// 存在这个工具，但它的 Pip 必须是正确的那一个。
+			// 이 도구는 존재하지만, 그 Pip은 올바른 것이어야 한다.
 			if got := byName[wrong].Pip; got != right {
 				t.Errorf("工具 %q 的 pip 包名=%q，应为 %q", wrong, got, right)
 			}
 		}
 	}
-	// 所有中间件工具的 pip 包名都必须是「纯包名」（不含空格分隔的多包），
-	// 且看起来像真实的 PyPI 名（字母数字与 -_.）。
+	// 모든 미들웨어 도구의 pip 패키지명은 '순수 패키지명'이어야 합니다(공백으로 구분된 다중 패키지 불포함),
+	// 또한 실제 PyPI 이름처럼 보인다(영숫자와 -_.).
 	valid := regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	for _, tl := range Catalog() {
 		if tl.Category != CatMiddleware {

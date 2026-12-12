@@ -7,7 +7,7 @@ import (
 	"github.com/chu0119/pojun/hosttools"
 )
 
-// ValidateProxy 是唯一接受「外部字符串」的入口,注入面必须挡死。
+// ValidateProxy는 「외부 문자열」을 받는 유일한 진입점이므로 주입 공격면을 완전히 막아야 합니다.
 func TestValidateProxy(t *testing.T) {
 	good := []string{
 		"",
@@ -23,12 +23,12 @@ func TestValidateProxy(t *testing.T) {
 	}
 
 	bad := []string{
-		"ftp://1.2.3.4:21",              // 不支持的 scheme
-		"http://",                       // 缺 host
-		"not-a-url",                     // 无 scheme
-		"http://a:1\nAcquire::x=y",      // 换行注入
-		"http://a:1 -o Foo::Bar=/tmp/x", // 空格注入(会把参数塞给 apt)
-		"http://a:1\ttab",               // 制表符
+		"ftp://1.2.3.4:21",              // 지원하지 않는 scheme
+		"http://",                       // host 누락
+		"not-a-url",                     // scheme 없음
+		"http://a:1\nAcquire::x=y",      // 줄바꿈 주입
+		"http://a:1 -o Foo::Bar=/tmp/x", // 공백 주입(인자를 apt에 밀어 넣음)
+		"http://a:1\ttab",               // 탭 문자
 	}
 	for _, s := range bad {
 		if _, err := ValidateProxy(s); err == nil {
@@ -37,7 +37,7 @@ func TestValidateProxy(t *testing.T) {
 	}
 }
 
-// 白名单是特权边界的核心:任何不在 catalog 里的 id 都必须查不到。
+// 화이트리스트는 권한 경계의 핵심입니다: catalog에 없는 id는 반드시 조회할 수 없어야 합니다.
 func TestLookupAllowlist(t *testing.T) {
 	if _, ok := hosttools.Lookup("nmap"); !ok {
 		t.Error("nmap 应在白名单内")
@@ -52,7 +52,7 @@ func TestLookupAllowlist(t *testing.T) {
 	}
 }
 
-// 命令必须是固定 argv,且包名只能来自 catalog —— 不经过 shell,不存在拼接注入。
+// 명령은 고정 argv여야 하며, 패키지 이름은 catalog에서만 가져올 수 있습니다——shell을 거치지 않으므로 문자열 결합 주입이 없습니다.
 func TestAptArgvUsesCatalogPackage(t *testing.T) {
 	nmap, _ := hosttools.Lookup("nmap")
 
@@ -64,7 +64,7 @@ func TestAptArgvUsesCatalogPackage(t *testing.T) {
 		t.Errorf("apt argv 不对: %s", got)
 	}
 
-	// 代理只应作为 -o Acquire::* 选项出现,不能变成独立命令
+	// 프록시는 -o Acquire::* 옵션으로만 나타나야 하며, 독립 명령이 되면 안 된다.
 	argv, _ = aptArgv(nmap, PkgApt, "http://10.0.0.14:7897")
 	joined := strings.Join(argv, " ")
 	if !strings.Contains(joined, "Acquire::http::Proxy=http://10.0.0.14:7897") {
@@ -74,7 +74,7 @@ func TestAptArgvUsesCatalogPackage(t *testing.T) {
 		t.Errorf("argv 结构异常: %s", joined)
 	}
 
-	// dnf 用另一个包名表
+	// dnf는 다른 패키지 이름 목록을 사용합니다.
 	argv, _ = aptArgv(nmap, PkgDnf, "")
 	if got := strings.Join(argv, " "); got != "dnf install -y nmap" {
 		t.Errorf("dnf argv 不对: %s", got)
@@ -121,13 +121,13 @@ func TestPipArgvIncludesProxy(t *testing.T) {
 	}
 }
 
-// manual 类工具必须不可一键安装,否则 hostd 会去执行不存在的配方。
+// manual 유형 도구는 원클릭 설치가 불가능해야 합니다. 그렇지 않으면 hostd가 존재하지 않는 recipe를 실행합니다.
 func TestManualToolNotInstallable(t *testing.T) {
 	msf, ok := hosttools.Lookup("msfconsole")
 	if !ok {
 		t.Fatal("catalog 里应有 msfconsole")
 	}
-	// v0.4.68：msfconsole 走 script 安装（外层仓库脚本），catalog 已无 manual 项。
+	// v0.4.68: msfconsole 은 script 설치(외부 저장소 스크립트)를 사용하며, catalog 에 manual 항목이 더 이상 없습니다.
 	if !msf.Installable {
 		t.Error("msfconsole 应标记为可一键安装（script）")
 	}
@@ -136,9 +136,9 @@ func TestManualToolNotInstallable(t *testing.T) {
 	}
 }
 
-// 新增的 ProjectDiscovery 系工具（naabu/dnsx/katana/tlsx）必须与既有三个
-// 同构：资产名 {tool}_{ver}_linux_{arch}.zip（不带 v 前缀）。
-// 模板写错的症状是「下载 404」，而用户只看到安装失败，看不出是资产名拼错。
+// 새로 추가된 ProjectDiscovery 계열 도구(naabu/dnsx/katana/tlsx)는 기존 세 개와
+// 동일 형식: 자산명 {tool}_{ver}_linux_{arch}.zip(v 접두사 없음).
+// 템플릿 작성 오류의 증상은 '다운로드 404'이며, 사용자는 설치 실패만 보게 되어 자산 이름 철자가 틀렸는지 알 수 없습니다.
 func TestAssetURLForProjectDiscoveryFamily(t *testing.T) {
 	for _, id := range []string{"nuclei", "httpx", "subfinder", "naabu", "dnsx", "katana", "tlsx"} {
 		tool, ok := hosttools.Lookup(id)
@@ -160,16 +160,16 @@ func TestAssetURLForProjectDiscoveryFamily(t *testing.T) {
 	}
 }
 
-// 纯库（无 CLI 入口）必须走 pip，不能走 pipx。
+// 순수 라이브러리(CLI 진입점 없음)는 pip로 설치해야 하며 pipx로는 안 됩니다.
 //
-// 回归背景（2026-10-22，Kali 上实测）：中间件协议工具全是纯库
-// （gmqtt/pika/pymongo/zeep…），而 pipx **只能装带 CLI 入口的应用**——
-// 用 pipx 装纯库会直接失败：
+// 회귀 배경(2026-10-22, Kali 실측): 미들웨어 프로토콜 도구는 전부 순수 라이브러리
+// (gmqtt/pika/pymongo/zeep…), 반면 pipx는 **CLI 진입점이 있는 앱만 설치할 수 있습니다**——
+// pipx로 순수 라이브러리를 설치하면 바로 실패합니다:
 //
 //	No apps associated with package gmqtt or its dependencies. If you are
 //	attempting to install a library, pipx should not be used.
 //
-// 那次 6 个包全在这条路径上失败，一个都没装上。
+// 그때 6개 패키지가 모두 이 경로에서 실패해 하나도 설치되지 않았습니다.
 func TestPipLibraryUsesPipNotPipx(t *testing.T) {
 	w, ok := hosttools.Lookup("gmqtt")
 	if !ok {
@@ -186,13 +186,13 @@ func TestPipLibraryUsesPipNotPipx(t *testing.T) {
 	if !strings.Contains(joined, "pip") {
 		t.Errorf("纯库应走 pip: %v", argv)
 	}
-	// PEP668 的 externally-managed 限制必须绕开，否则 Debian 系装不上。
+	// PEP668의 externally-managed 제한을 반드시 우회해야 하며, 그렇지 않으면 Debian 계열에서는 설치할 수 없습니다.
 	if !strings.Contains(joined, "--break-system-packages") {
 		t.Errorf("pip 安装需带 --break-system-packages（PEP668）: %v", argv)
 	}
 }
 
-// 有 CLI 入口的工具继续走 pipx（隔离环境不污染系统 Python）。
+// CLI 진입점이 있는 도구는 계속 pipx를 사용합니다(격리 환경이 시스템 Python을 오염시키지 않음).
 func TestCLIToolStillUsesPipx(t *testing.T) {
 	w, ok := hosttools.Lookup("wafw00f")
 	if !ok {
@@ -202,13 +202,13 @@ func TestCLIToolStillUsesPipx(t *testing.T) {
 		t.Fatal("wafw00f 有 CLI 入口，不应标记为纯库")
 	}
 	argv := pipArgv(w, "")
-	// 有 pipx 就用 pipx；没有就回落 pip——两种都必须把包名带上。
+	// pipx가 있으면 pipx를 사용하고, 없으면 pip로 대체합니다—둘 다 반드시 패키지 이름을 포함해야 합니다.
 	if !strings.Contains(strings.Join(argv, " "), "wafw00f") {
 		t.Errorf("包名未带上: %v", argv)
 	}
 }
 
-// 多包配方要拆成多个 argv 元素——"pika amqpstorm" 当成一个包名会装不上。
+// 여러 패키지 레시피는 여러 argv 요소로 나눠야 합니다—"pika amqpstorm"을 하나의 패키지 이름으로 취급하면 설치되지 않습니다.
 func TestPipArgvSplitsMultiplePackages(t *testing.T) {
 	tool := hosttools.Tool{Name: "mq", Pip: "pika amqpstorm", PipLibrary: true}
 	argv := pipArgv(tool, "")
@@ -216,7 +216,7 @@ func TestPipArgvSplitsMultiplePackages(t *testing.T) {
 	if !strings.Contains(joined, "pika") || !strings.Contains(joined, "amqpstorm") {
 		t.Errorf("多包未拆开: %v", argv)
 	}
-	// 必须是两个独立元素，而不是一个含空格的元素。
+	// 반드시 두 개의 독립 요소여야 하며, 공백이 포함된 하나의 요소가 아니어야 합니다.
 	found := 0
 	for _, a := range argv {
 		if a == "pika" || a == "amqpstorm" {

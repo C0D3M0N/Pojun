@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// v0.4.27：http_probe 批量探活工具——只落脚本+组命令，不自己发请求。
+// v0.4.27: http_probe 대량 활성 확인 도구 — 스크립트+그룹 명령만 기록하고 직접 요청을 보내지 않습니다.
 func TestHTTPProbeComposesCommand(t *testing.T) {
 	dir := t.TempDir()
 	ts := NewToolSet(nil, "worker")
@@ -36,7 +36,7 @@ func TestHTTPProbeComposesCommand(t *testing.T) {
 	if !strings.Contains(out.RunWithBash, "probe.sh") || !strings.Contains(out.RunWithBash, "https://b.example.com/y?q=1") {
 		t.Fatalf("command=%q", out.RunWithBash)
 	}
-	// 脚本已落盘（调用方式是 `bash <script>`，不依赖可执行位——Windows 无 exec 位）。
+	// 스크립트가 디스크에 기록됨(호출 방식은 `bash <script>`이며 실행 권한 비트에 의존하지 않음—Windows에는 exec 비트가 없음).
 	script := filepath.Join(dir, "probe.sh")
 	info, err := os.Stat(script)
 	if err != nil {
@@ -45,7 +45,7 @@ func TestHTTPProbeComposesCommand(t *testing.T) {
 	if info.Size() == 0 {
 		t.Fatalf("script empty")
 	}
-	// 第二次调用复用同一脚本（幂等落盘）。
+	// 두 번째 호출은 동일한 스크립트를 재사용합니다(멱등 저장).
 	res2, _ := tool.Call(context.Background(), in, nil)
 	var out2 struct {
 		RunWithBash string `json:"run_with_bash"`
@@ -56,7 +56,7 @@ func TestHTTPProbeComposesCommand(t *testing.T) {
 	}
 }
 
-// 没有 runDir（如 reporter chat 工具集）时明确报错，而不是静默成功。
+// runDir가 없을 때(예: reporter chat 도구 세트) 명확히 오류를 내고, 조용히 성공하지 않습니다.
 func TestHTTPProbeRequiresRunDir(t *testing.T) {
 	ts := NewToolSet(nil, "reporter")
 	tool := ts.httpProbe()
@@ -70,7 +70,7 @@ func TestHTTPProbeRequiresRunDir(t *testing.T) {
 	}
 }
 
-// user_agent 三态：省略/空串/纯空白必须与现状逐字节一致；非空才注入 --ua。
+// user_agent 세 가지 상태: 생략/빈 문자열/공백만 있는 경우는 현재와 바이트 단위로 일치해야 합니다; 비어 있지 않을 때만 --ua를 주입합니다.
 func TestHTTPProbeUserAgentCommand(t *testing.T) {
 	dir := t.TempDir()
 	ts := NewToolSet(nil, "worker")
@@ -116,9 +116,9 @@ func TestHTTPProbeUserAgentCommand(t *testing.T) {
 		}
 	}
 
-	// 合法 UA 的命令形态；选项样值必须被当作一个完整 argv，而不是拆成 curl 选项。
-	//（放在「非法值不落脚本」之前：ensureProbeScript 在首个合法调用就会落盘，
-	//  非法用例必须在脚本尚未存在的目录里断言「没写脚本」。）
+	// 합법 UA의 명령 형태; 옵션 샘플 값은 하나의 완전한 argv로 취급되어야 하며 curl 옵션으로 나뉘면 안 된다.
+	//（「잘못된 값은 스크립트에 기록되지 않음」 앞에 둠: ensureProbeScript는 첫 번째 유효한 호출에서 바로 디스크에 기록되며,
+	//  잘못된 케이스는 스크립트가 아직 없는 디렉터리에서 '스크립트가 작성되지 않음'을 단언해야 합니다.)
 	for _, v := range []string{"MyUA/1.0", "x -o /tmp/pwn", "-A", "--ua", "--out", "-Mozilla/5.0"} {
 		got, isErr := call(map[string]any{"user_agent": v})
 		if isErr {
@@ -132,8 +132,8 @@ func TestHTTPProbeUserAgentCommand(t *testing.T) {
 		t.Fatalf("--ua 只应出现一次（flag），URL 里的 --ua 不应参与解析")
 	}
 
-	// 非法值：报错、不落脚本。换全新目录——本测试前面的合法调用已把 probe.sh
-	// 写进 dir，「脚本不存在」只有在一个还没被合法调用污染过的目录里才能断言。
+	// 잘못된 값: 오류를 보고하고 스크립트를 저장하지 않습니다. 완전히 새 디렉터리로 바꾸세요 — 이 테스트의 앞선 정상 호출이 이미 probe.sh를
+	// dir에 기록한다. 「스크립트가 존재하지 않음」은 아직 유효한 호출로 오염되지 않은 디렉터리에서만 단언할 수 있다.
 	badDir := t.TempDir()
 	badTS := NewToolSet(nil, "worker")
 	badTS.SetRunDir(badDir)
@@ -157,7 +157,7 @@ func TestHTTPProbeUserAgentCommand(t *testing.T) {
 		t.Fatalf("非法 UA 不应写出脚本")
 	}
 
-	// 脚本正文包含惰性分支与带引号的数组展开；且必须是合法 bash（bash -n）。
+	// 스크립트 본문에는 지연 분기와 따옴표가 있는 배열 확장이 포함되며, 반드시 유효한 bash여야 합니다(bash -n).
 	_, _ = call(map[string]any{"user_agent": "MyUA/1.0"})
 	body, err := os.ReadFile(filepath.Join(dir, probeScriptName))
 	if err != nil {
@@ -175,7 +175,7 @@ func TestHTTPProbeUserAgentCommand(t *testing.T) {
 	}
 }
 
-// callOnce 一次性的工具调用（测试内部辅助）。
+// callOnce 일회성 도구 호출(테스트 내부 보조).
 func callOnce(t *testing.T, ts *ToolSet, url, ua string) string {
 	t.Helper()
 	in, _ := json.Marshal(map[string]any{"urls": []string{url}, "user_agent": ua})
@@ -189,7 +189,7 @@ func callOnce(t *testing.T, ts *ToolSet, url, ua string) string {
 	return toolResultText(t, res)
 }
 
-// 真跑：用假 curl 记录 argv，确认 -A 后恰好是完整 UA，URL 仍是位置参数。
+// 실제 실행: 가짜 curl로 argv를 기록해 -A 뒤가 정확히 전체 UA인지, URL이 여전히 위치 인자인지 확인합니다.
 func TestHTTPProbeUserAgentPassesSingleArgv(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {

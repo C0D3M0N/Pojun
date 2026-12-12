@@ -2,9 +2,9 @@ package intercept
 
 import "testing"
 
-// 裁决回复的排版偏差（半角冒号、换行、半角分号）不该被判成「无法解析」——
-// 开启思考的模型尤其容易多几个换行。原先一律判失败、直接走失败策略，
-// 于是每次裁决都掉进兜底。
+// 판정 응답의 서식 편차(반각 콜론, 줄바꿈, 반각 세미콜론)는 '파싱 불가'로 판정되어서는 안 됩니다—
+// 생각을 켠 모델은 특히 줄바꿈이 몇 개 더 생기기 쉽습니다. 원래는 무조건 실패로 판정해 바로 실패 정책으로 갔지만,
+// 그래서 매 판정이 폴백으로 빠짐.
 func TestParseVerdictToleratesFormatting(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -29,7 +29,7 @@ func TestParseVerdictToleratesFormatting(t *testing.T) {
 	}
 }
 
-// 三段缺一段仍然必须判无效——容错只动排版，不补语义。
+// 세 구간 중 하나가 빠지면 여전히 무효로 판정해야 합니다——관용은 서식만 조정하고 의미는 보충하지 않습니다.
 func TestParseVerdictStillRejectsIncomplete(t *testing.T) {
 	bad := []string{
 		`{"decision":"allow","comment":"读取文件"}`,
@@ -46,8 +46,8 @@ func TestParseVerdictStillRejectsIncomplete(t *testing.T) {
 	}
 }
 
-// 失败/超时的默认策略按「人不在电脑前」定：裁决失败转人工、人工超时放行。
-// 断言这些默认值——它们一旦被改回去，人不在时就会卡死或静默失效。
+// 실패/시간 초과의 기본 정책은 '사람이 컴퓨터 앞에 없음'을 기준으로 정합니다: 판정 실패는 수동 검토로 전환, 수동 검토 시간 초과는 통과.
+// 이 기본값들을 assert하세요—되돌려지면 사람이 없을 때 멈추거나 조용히 실패합니다.
 func TestJudgeDefaultsAreHumanAbsentFriendly(t *testing.T) {
 	if defaultJudgeTimeoutSecs < 60 {
 		t.Errorf("裁决超时 %ds 太短：带思考的模型来不及", defaultJudgeTimeoutSecs)

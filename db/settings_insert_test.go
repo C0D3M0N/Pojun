@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// InsertSettingIfAbsent 是 auth.password_hash 的兜底：调用方的 GetSetting 检查可能
-// 因为数据库报错而失效，也可能被并发请求插队（bcrypt 要跑几十毫秒），所以"仅首次
-// 可设"的保证必须落在主键约束上，而不是上层的 if 判断。
+// InsertSettingIfAbsent는 auth.password_hash의 폴백입니다: 호출자의 GetSetting 검사가
+// DB 오류로 무효화될 수 있고, 동시 요청에 의해 선점될 수도 있습니다(bcrypt는 수십 밀리초 소요). 그래서 "최초 1회만
+// "설정 가능"의 보장은 상위 if 판단이 아니라 기본 키 제약에 있어야 합니다.
 func TestInsertSettingIfAbsentDoesNotOverwrite(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -16,7 +16,7 @@ func TestInsertSettingIfAbsentDoesNotOverwrite(t *testing.T) {
 	}
 	defer d.Close()
 
-	// 用测试专属 key，绝不碰开发库里真实的 auth.password_hash。
+	// 테스트 전용 key를 사용하고 개발 DB의 실제 auth.password_hash는 절대 건드리지 않습니다.
 	key := fmt.Sprintf("test.insert_if_absent.%d", time.Now().UnixNano())
 	defer func() { _, _ = d.Exec(`DELETE FROM settings WHERE key=$1`, key) }()
 

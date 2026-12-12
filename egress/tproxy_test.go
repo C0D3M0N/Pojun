@@ -93,8 +93,8 @@ func TestIsSelfRedirect(t *testing.T) {
 	}
 }
 
-// TestTCPRedirectRelay 端到端：注入假 origDst（模拟 SO_ORIGINAL_DST 还原），
-// 验证「客户端裸 TCP → 还原目标 → Dial → 回显」全链路。
+// TestTCPRedirectRelay 엔드투엔드: 가짜 origDst를 주입하여(SO_ORIGINAL_DST 복원 시뮬레이션),
+// 「클라이언트 원시 TCP → 대상 복원 → Dial → 에코」 전체 체인을 검증합니다.
 func TestTCPRedirectRelay(t *testing.T) {
 	t.Parallel()
 
@@ -171,8 +171,8 @@ func TestTCPRedirectRelay(t *testing.T) {
 	}
 }
 
-// TestTCPRedirectLoopGuardDrops 还原目标命中 Drop（上游自环）时直接丢弃，
-// 不发起任何拨号。
+// TestTCPRedirectLoopGuardDrops는 대상이 Drop(업스트림 자기 루프)에 걸리면 바로 버리는 동작을 재현합니다,
+// 어떤 다이얼도 시작하지 않습니다.
 func TestTCPRedirectLoopGuardDrops(t *testing.T) {
 	t.Parallel()
 	dials := 0
@@ -207,8 +207,8 @@ func TestTCPRedirectLoopGuardDrops(t *testing.T) {
 	}
 }
 
-// TestTCPRedirectSelfRedirectDrops origDst 指向监听器自身（无 REDIRECT 直连）
-// 时丢弃，防环。
+// TestTCPRedirectSelfRedirectDrops origDst가 리스너 자신을 가리킴(REDIRECT 없는 직접 연결)
+// 때 폐기하여 순환을 방지합니다.
 func TestTCPRedirectSelfRedirectDrops(t *testing.T) {
 	t.Parallel()
 	srv, err := startTCPRedirect(TCPRedirectConfig{

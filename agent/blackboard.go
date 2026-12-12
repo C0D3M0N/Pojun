@@ -6,31 +6,31 @@ import (
 	"strings"
 )
 
-// 上下文分层（v0.4.105 / P1-1）：
+// 컨텍스트 계층화(v0.4.105 / P1-1):
 //
-// 态势不再整块 JSON 无差别注入，而是固定三层：
+// 상황 정보는 더 이상 통째 JSON으로 무차별 주입하지 않고, 고정된 세 계층으로:
 //
-//	Index   ≤3KB，永远注入：任务/目标缺口/前沿计数/hints/终态经验/失败方向/覆盖缺口
-//	Summary 按需（graph_overview 默认）：最新 N 条事实与漏洞、意图窗口、覆盖矩阵摘要
-//	Raw    按需（node_detail / list_facts / list_findings / expand_digest）：完整证据
+//	Index   ≤3KB, 항상 주입: 작업/목표 갭/프런티어 카운트/hints/종료 상태 경험/실패 방향/커버리지 갭
+//	Summary는 온디맨드(graph_overview 기본): 최신 N개 사실 및 취약점, 의도 윈도, 커버리지 매트릭스 요약
+//	Raw    필요 시(node_detail / list_facts / list_findings / expand_digest): 전체 증거
 //
-// 分层只发生在【渲染层】，存储层完全不动——被截掉的内容都还能按 id 取回。
-// 两条不可折叠的约束（写在这里是因为它们最容易被"压缩"掉）：
-//   - hints 是人类/主 agent 挂在图上的战略提示，永远进 Index；
-//   - recent_lessons 与失败/零产方向是"别再这么打"的经验，永远进 Index。
+// 계층화는 【렌더링 계층】에서만 발생하고, 저장 계층은 전혀 변하지 않습니다——잘린 내용은 모두 id로 다시 가져올 수 있습니다.
+// 접을 수 없는 두 가지 제약(가장 쉽게 "압축"되기 때문에 여기에 적습니다):
+//   - hints는 사람/메인 agent가 그래프에 붙인 전략적 힌트이며 항상 Index에 들어갑니다;
+//   - recent_lessons와 실패/무성과 방향은 "이렇게 다시는 치지 마"라는 경험이며, 항상 Index에 들어간다.
 //
-// 预算吃紧时先删可选段（最新事实/漏洞/缺口），再逐级缩短 hints/lessons 的正文，
-// 最后只留 id——但绝不把整类信息折叠成一句摘要或删掉条目。
+// 예산이 빠듯할 때는 선택 섹션(최신 사실/취약점/공백)을 먼저 삭제하고, 그다음 hints/lessons 본문을 단계적으로 줄입니다,
+// 마지막에는 id만 남깁니다—하지만 전체 범주의 정보를 한 문장 요약으로 접거나 항목을 삭제하지는 않습니다.
 const (
-	// blackboardIndexBudgetBytes 是 Index 层的硬预算（UTF-8 字节，中文约 3 字节/字）。
+	// blackboardIndexBudgetBytes는 Index 계층의 하드 예산입니다(UTF-8 바이트, 중국어 약 3바이트/글자).
 	blackboardIndexBudgetBytes = 3000
-	// blackboardSummaryBudgetBytes 是 Summary 层的目标预算。超过就按固定顺序降级，
-	// 保证 planner 每轮注入的态势有上界，而不是随任务规模线性膨胀。
+	// blackboardSummaryBudgetBytes는 Summary 계층의 목표 예산입니다. 초과하면 고정된 순서로 다운그레이드하며,
+	// planner가 매 라운드 주입하는 상황 정보에 상한을 두어, 작업 규모에 따라 선형으로 팽창하지 않게 한다.
 	blackboardSummaryBudgetBytes = 12000
 )
 
-// blackboardPlannerGuidance 是代码拥有的提示尾巴（不随 DB 里的可编辑 prompt 丢失）：
-// 说明三层读取契约，避免模型把"摘要窗口"误当成"全量事实"。
+// blackboardPlannerGuidance는 코드가 소유한 프롬프트 꼬리로(DB의 편집 가능한 prompt와 함께 사라지지 않음):
+// 세 계층 읽기 계약을 설명하여 모델이 “요약 윈도”를 “전체 사실”로 오인하지 않게 합니다.
 const blackboardPlannerGuidance = `
 
 **컨텍스트 계층별 읽기 계약(v0.4.105)**: 매 라운드 주입되는 상황 정보는 세 계층으로 나뉘며, 필요에 따라 취득——
@@ -38,7 +38,7 @@ const blackboardPlannerGuidance = `
 - **Summary(기본적으로 Index와 함께 주입)**: 최신 8개 사실/취약점, open/running 창, 커버리지 갭. **이것은 창일 뿐 전체가 아니다**.
 - **Raw(필요 시)**: node_detail(id)로 전체 증거 확인; list_facts / list_findings로 더 이전 기록 열람; expand_digest(id)로 콜드 영역 펼치기. 요약에서 보지 못한 오래된 사실이 존재하지 않는다는 뜻은 아니다——'이미 커버되었는지/이미 시도했는지' 판단 전에 먼저 페이지를 넘겨 확인하라.`
 
-// BlackboardView 是态势渲染层级。
+// BlackboardView는 상황 렌더링 계층입니다.
 type BlackboardView int
 
 const (
@@ -58,7 +58,7 @@ func (v BlackboardView) String() string {
 	}
 }
 
-// parseBlackboardView 接受 index/summary/full（也接受 detail/raw 作为 full 的别名）。
+// parseBlackboardView는 index/summary/full을 받습니다(detail/raw도 full의 별칭으로 허용).
 func parseBlackboardView(s string) BlackboardView {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "index", "idx", "brief":
@@ -70,7 +70,7 @@ func parseBlackboardView(s string) BlackboardView {
 	}
 }
 
-// renderBlackboard 生成指定层级的态势文本。
+// renderBlackboard는 지정된 계층의 상황 텍스트를 생성한다.
 func renderBlackboard(data map[string]any, view BlackboardView) string {
 	switch view {
 	case BlackboardIndex:
@@ -86,15 +86,15 @@ func renderBlackboard(data map[string]any, view BlackboardView) string {
 	}
 }
 
-// renderBlackboardIndex 渲染 ≤3KB 的索引。它可单独调用（worker/planner 注入、
-// graph_overview view=index），也可作为 summary/full 的前导。
+// renderBlackboardIndex는 ≤3KB의 인덱스를 렌더링합니다. 이는 단독으로 호출될 수 있습니다(worker/planner 주입,
+// graph_overview view=index), summary/full의 선행으로도 사용할 수 있습니다.
 func renderBlackboardIndex(data map[string]any) string {
 	if len(data) == 0 {
 		return ""
 	}
-	// 逐级压缩正文，直到落在预算内。id/计数/结构永远保留；预算吃紧时先丢
-	// 可选段（缺口/最新事实/漏洞），再缩短 hints/经验/失败方向的正文——这三类
-	// 条目不删除（最多只留 id）。
+	// 본문을 단계적으로 압축해 예산 안에 들게 합니다. id/카운트/구조는 항상 유지하며, 예산이 빠듯하면 먼저 버립니다.
+	// 선택 섹션(갭/최신 사실/취약점) 후 hints/경험/실패 방향의 본문을 더 줄입니다—이 세 가지
+	// 항목은 삭제하지 않습니다(최대 id만 남김).
 	type attempt struct {
 		cap      int
 		optional bool
@@ -123,7 +123,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	}
 	b.WriteString("\n")
 
-	// 目标：未达成优先，全部列出 id/状态/文本。目标数量通常很小。
+	// 목표: 미달성 우선, 모든 id/상태/텍스트 나열. 목표 수는 보통 매우 적음.
 	goals := sliceMaps(data["goals"])
 	unmet, met := 0, 0
 	var goalLines []string
@@ -151,8 +151,8 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	}
 	b.WriteString("\n")
 
-	// 计数：一行看完规模，避免模型自己数列表。planner 有前沿/终态计数；
-	// worker 的瘦身态势没有这些字段，就只报事实/漏洞数，不伪造 0。
+	// 카운트: 한 줄로 규모를 파악해 모델이 직접 목록을 세지 않도록 합니다. planner에는 프런티어/종료 상태 카운트가 있습니다;
+	// worker의 슬림화 상태에 이 필드들이 없으면 사실/취약점 수만 보고하고 0을 위조하지 않습니다.
 	if _, ok := data["frontier_open"]; ok {
 		b.WriteString(fmt.Sprintf("규모: open=%v running=%v done=%v facts=%v findings=%v",
 			valueOrZero(data["frontier_open"]), len(sliceMaps(data["running_intents"])),
@@ -169,7 +169,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	}
 	b.WriteString("\n")
 
-	// hints：战略提示，不折叠。最多展示 10 条正文，其余只列 id（仍然可见）。
+	// hints: 전략 힌트, 접지 않음. 본문은 최대 10개까지 표시하고 나머지는 id만 나열(여전히 표시됨).
 	hints := sliceMaps(data["hints"])
 	if len(hints) > 0 {
 		b.WriteString("HINTS(필독, 접지 않음):\n")
@@ -188,7 +188,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 		b.WriteString("HINTS: 없음\n")
 	}
 
-	// 终态经验：引擎确定性写入的 lesson，不折叠。
+	// 종료 상태 경험: 엔진이 결정적으로 기록한 lesson은 접지 않습니다.
 	lessons := sliceMaps(data["recent_lessons"])
 	if len(lessons) > 0 {
 		b.WriteString("경험(접지 않음):\n")
@@ -205,7 +205,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 		}
 	}
 
-	// 失败/零产方向：这些是 planner 最容易重复踩的坑，永远进索引。
+	// 실패/제로 산출 방향: 이는 planner가 가장 쉽게 반복해서 빠지는 함정이며, 항상 인덱스에 들어갑니다.
 	failed := failedIntents(data, 8)
 	if len(failed) > 0 {
 		b.WriteString("실패/산출 없음(접지 않음):\n")
@@ -217,7 +217,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 		}
 	}
 
-	// 覆盖缺口：给 planner 的补测线索（可选段，预算不足时最先被挤掉）。
+	// 커버리지 갭: planner에게 주는 추가 테스트 단서(선택 섹션, 예산 부족 시 가장 먼저 밀려남).
 	var gaps []string
 	if cov := mapValue(data["coverage"]); cov != nil {
 		if m := mapValue(cov["matrix"]); m != nil {
@@ -234,7 +234,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 			b.WriteString("누락: " + strings.Join(gaps, "; ") + "\n")
 		}
 
-		// 最新事实/漏洞：只给 id + 一行摘要，正文/证据走 Raw 层。
+		// 최신 사실/취약점: id + 한 줄 요약만 제공하고, 본문/증거는 Raw 계층으로 전달합니다.
 		facts := sliceMaps(data["recent_facts"])
 		if len(facts) > 0 {
 			b.WriteString("최신 사실: ")
@@ -267,8 +267,8 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	return b.String()
 }
 
-// failedIntents 抽取"失败或零产"的终态意图。判定宽于 state：done 但零 yields 也算
-// （正常跑完却什么都没写回 = 空转收场），stop_reason 带"无增量/产出率归零"同样算。
+// failedIntents는 "실패 또는 산출 0"의 종료 상태 인텐트를 추출합니다. 판정은 state보다 넓습니다: done이지만 yields가 0인 경우도 포함합니다
+// (정상적으로 완료했지만 아무것도 다시 쓰지 않음 = 공회전으로 끝남), stop_reason에 "증가분 없음/산출률 0"도 동일하게 해당됩니다.
 func failedIntents(data map[string]any, limit int) []map[string]any {
 	done := sliceMaps(data["recent_done_intents"])
 	out := make([]map[string]any, 0, limit)
@@ -289,8 +289,8 @@ func failedIntents(data map[string]any, limit int) []map[string]any {
 	return out
 }
 
-// blackboardSummaryData 生成 Summary 层：保留决策需要的窗口，删掉每轮重复的大块
-// 静态信息（完整工具清单、冷区全文、关联任务长文）。所有被删内容仍可按 id 取回。
+// blackboardSummaryData가 Summary 계층을 생성합니다: 의사결정에 필요한 윈도우는 유지하고, 매 라운드 반복되는 큰 블록은 삭제합니다.
+// 정적 정보(전체 도구 목록, 콜드 영역 전문, 연관 작업 장문). 삭제된 내용은 모두 id로 다시 조회할 수 있습니다.
 func blackboardSummaryData(data map[string]any) map[string]any {
 	out := make(map[string]any, len(data))
 	for k, v := range data {
@@ -305,8 +305,8 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 			"goal":        clipText(textValue(task["goal"]), 800),
 		}
 	}
-	// 窗口大小：事实/漏洞各 8 条；open/running 各 8 条；recent_done 保留失败方向
-	// 优先、其余最新补齐 10 条——失败方向即使很旧也不会被窗口挤掉。
+	// 창 크기: 사실/취약점 각 8개; open/running 각 8개; recent_done은 실패 방향을 보존
+	// 우선, 나머지는 최신으로 10개를 채운다 — 실패 방향은 아무리 오래되어도 윈도우에서 밀려나지 않는다.
 	if v, ok := data["recent_facts"]; ok {
 		out["recent_facts"] = capSliceMaps(v, 8)
 	}
@@ -321,7 +321,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 	}
 	out["recent_done_intents"] = selectRecentDone(data, 10)
 
-	// 冷区摘要：保留 id/成员数 + 正文首段；全文用 expand_digest。
+	// 콜드 영역 요약: id/멤버 수 + 본문 첫 단락을 유지하며, 전체 텍스트에는 expand_digest를 사용합니다.
 	if cds := sliceMaps(data["cold_digests"]); len(cds) > 0 {
 		kept := make([]map[string]any, 0, len(cds))
 		for i, d := range cds {
@@ -341,7 +341,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 		}
 	}
 
-	// 工具清单：摘要层只给名字，不重复每轮几十条用途说明；完整清单 view=full。
+	// 도구 목록: 요약 계층은 이름만 주고, 매 라운드 수십 개의 용도 설명을 반복하지 않는다; 전체 목록은 view=full.
 	if tools := mapValue(data["tools"]); tools != nil {
 		m := map[string]any{}
 		if av := anySlice(tools["available"]); len(av) > 0 {
@@ -362,7 +362,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 		out["tools"] = m
 	}
 
-	// coverage：只要分母/已测/百分比 + 矩阵计数 + 前 5 缺口；by_dimension 全量太大。
+	// coverage: 분모/측정됨/백분율 + 행렬 카운트 + 상위 5개 부족분만; by_dimension 전체는 너무 크다.
 	if cov := mapValue(data["coverage"]); cov != nil {
 		m := map[string]any{}
 		for _, k := range []string{"denominator", "tested", "pct", "status", "host_count"} {
@@ -385,7 +385,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 		out["coverage"] = m
 	}
 
-	// 关联任务：摘要层只留前 2 个来源的概要，完整内容走 view=full / 对应只读工具。
+	// 관련 작업: 요약 계층에는 처음 2개 출처의 개요만 두고, 전체 내용은 view=full / 해당 읽기 전용 도구로.
 	if rt := mapValue(data["related_tasks"]); rt != nil {
 		if list := sliceMaps(rt["tasks"]); len(list) > 0 {
 			out["related_tasks"] = map[string]any{
@@ -397,7 +397,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 	return out
 }
 
-// selectRecentDone 保留失败/零产方向优先，再用最新意图补齐到 limit。
+// selectRecentDone은 실패/제로 산출 방향을 우선 보존하고, 최신 의도로 limit까지 보충.
 func selectRecentDone(data map[string]any, limit int) []map[string]any {
 	done := sliceMaps(data["recent_done_intents"])
 	if len(done) <= limit {
@@ -425,7 +425,7 @@ func selectRecentDone(data map[string]any, limit int) []map[string]any {
 	return out
 }
 
-// sanitizeIntent 去掉 payload 里可能很长、但摘要层不需要的字段。
+// sanitizeIntent는 payload에서 매우 길 수 있지만 요약 계층에 필요 없는 필드를 제거합니다.
 func sanitizeIntent(it map[string]any) map[string]any {
 	m := map[string]any{}
 	keep := []string{"id", "summary", "state", "stop_reason", "yields", "parents", "asset_ids", "tokens", "wall_ms", "dimension", "source_task_id", "inherited"}
@@ -440,8 +440,8 @@ func sanitizeIntent(it map[string]any) map[string]any {
 	return m
 }
 
-// sanitizeIntents 对窗口内每条意图做字段裁剪（summary 限 240 字），避免单条
-// 超长意图摘要把 Summary 预算吃光。
+// sanitizeIntents는 윈도 내 각 인텐트의 필드를 잘라냅니다(summary는 240자로 제한), 단일 항목이
+// 너무 긴 의도 요약이 Summary 예산을 다 써버린다.
 func sanitizeIntents(v any, limit int) []map[string]any {
 	xs := capSliceMaps(v, limit)
 	out := make([]map[string]any, 0, len(xs))
@@ -451,13 +451,13 @@ func sanitizeIntents(v any, limit int) []map[string]any {
 	return out
 }
 
-// trimSummaryToBudget 按固定降级顺序把 Summary 压到预算内。降级顺序刻意把
-// hints/recent_lessons/recent_done_intents 放在最后且不删除——这三类是不折叠项。
+// trimSummaryToBudget은 고정된 저하 순서에 따라 Summary를 예산 내로 압축합니다. 저하 순서는 의도적으로
+// hints/recent_lessons/recent_done_intents는 마지막에 두고 삭제하지 않습니다 — 이 세 범주는 접히지 않는 항목입니다.
 func trimSummaryToBudget(data map[string]any) map[string]any {
 	if jsonBytes(data) <= blackboardSummaryBudgetBytes {
 		return data
 	}
-	// 1) 丢掉关联任务、守卫归因、冷区正文（都可由只读工具取回）。
+	// 1) 연관 작업, 가드 귀속, 콜드 영역 본문을 버립니다(모두 읽기 전용 도구로 다시 가져올 수 있음).
 	delete(data, "related_tasks")
 	delete(data, "guard_attributions")
 	if cds := sliceMaps(data["cold_digests"]); len(cds) > 0 {
@@ -470,7 +470,7 @@ func trimSummaryToBudget(data map[string]any) map[string]any {
 	if jsonBytes(data) <= blackboardSummaryBudgetBytes {
 		return data
 	}
-	// 2) 意图窗口先收窄（事实/漏洞窗口是决策输入，尽量留到最后再缩）。
+	// 2) 의도 창을 먼저 좁힙니다(사실/취약점 창은 의사결정 입력이므로 가능한 한 마지막까지 남겨 두었다가 줄입니다).
 	for _, step := range []struct {
 		key string
 		n   int
@@ -482,7 +482,7 @@ func trimSummaryToBudget(data map[string]any) map[string]any {
 	if jsonBytes(data) <= blackboardSummaryBudgetBytes {
 		return data
 	}
-	// 3) 覆盖矩阵只留计数，去掉缺口。
+	// 3) 커버리지 매트릭스는 카운트만 남기고 갭은 제거합니다.
 	if cov := mapValue(data["coverage"]); cov != nil {
 		if mx := mapValue(cov["matrix"]); mx != nil {
 			delete(mx, "top_gaps")
@@ -491,8 +491,8 @@ func trimSummaryToBudget(data map[string]any) map[string]any {
 	if jsonBytes(data) <= blackboardSummaryBudgetBytes {
 		return data
 	}
-	// 4) 最后才动不折叠项：正文逐级截短，但条目一个不删。先压失败方向与经验，
-	//    再压 hints——hints 是人的指令，优先级最高。
+	// 4) 접지 않는 항목은 마지막에만 건드립니다: 본문은 단계적으로 줄이지만 항목은 하나도 삭제하지 않습니다. 먼저 실패 방향과 경험을 압축하고,
+	//    hints를 다시 압축——hints는 사람의 지시이며 우선순위가 가장 높습니다.
 	for _, capRunes := range []int{120, 80, 40, 24, 0} {
 		for _, m := range sliceMaps(data["goals"]) {
 			shortenField(m, "text", capRunes)
@@ -523,7 +523,7 @@ func trimSummaryToBudget(data map[string]any) map[string]any {
 			return data
 		}
 	}
-	// 5) 仍超预算才缩事实/漏洞窗口（8→5→3）。
+	// 5) 여전히 예산 초과일 때만 사실/취약점 창을 축소합니다(8→5→3).
 	for _, step := range []struct {
 		key string
 		n   int

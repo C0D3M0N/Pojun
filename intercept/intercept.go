@@ -51,18 +51,18 @@ type taskCtxKey int
 const (
 	taskInfoCtxKey taskCtxKey = 1
 	taskEmitCtxKey taskCtxKey = 2
-	// autopilotCtxKey 是自主推进开关的读取器（每次调用现查，中途关掉开关时
-	// 下一次规划/执行就恢复普通任务语义）。
+	// autopilotCtxKey는 자율 진행 스위치의 판독기입니다(호출할 때마다 즉시 확인하며, 중간에 스위치를 끄면
+	// 다음 계획/실행에서는 일반 작업 의미로 복원됩니다).
 	autopilotCtxKey taskCtxKey = 3
 )
 
-// WithAutopilot 注入自主推进开关读取器（nil/返回 false = 普通任务）。
-// 仅用于决定是否在系统提示末尾追加自主推进尾巴；不改变审批与拦截语义。
+// WithAutopilot은 자율 진행 스위치 리더를 주입한다(nil/false 반환 = 일반 작업).
+// 시스템 프롬프트 끝에 자율 진행 꼬리를 추가할지 결정하는 데만 사용되며 승인 및 차단 의미 체계는 변경하지 않습니다.
 func WithAutopilot(ctx context.Context, enabled func() bool) context.Context {
 	return context.WithValue(ctx, autopilotCtxKey, enabled)
 }
 
-// AutopilotFromContext 取回自主推进开关读取器；未注入时返回 nil。
+// AutopilotFromContext는 자율 진행 스위치 리더를 가져옵니다. 주입되지 않으면 nil을 반환합니다.
 func AutopilotFromContext(ctx context.Context) func() bool {
 	f, _ := ctx.Value(autopilotCtxKey).(func() bool)
 	return f
@@ -157,17 +157,17 @@ func (i *Interceptor) SetReviewer(r Reviewer) {
 
 // defaultEnabledTools is the hard-coded set of tools that enter the intercept
 // rule system when no intercept_enabled_tools setting has been saved.
-// goal_met 一句话终结整个任务且不走 prove_goal 证据链（v0.3.88 体检 S3）——
-// 入集后可被规则命中（内置 judge 规则「goal_met 收官研判」随 V5 seed 落库）。
+// goal_met은 한 문장으로 전체 작업을 끝내고 prove_goal 증거 체인을 타지 않습니다(v0.3.88 점검 S3) —
+// 수집된 후 규칙에 매칭될 수 있습니다(내장 judge 규칙 'goal_met 종료 판단'은 V5 seed와 함께 DB에 저장됩니다).
 var defaultEnabledTools = []string{
 	"Bash", "WebFetch", "web_search",
 	"shell_open", "shell_send",
 	"listener_start", "listener_stop",
 	"goal_met",
 	"Write", "Edit", "MultiEdit",
-	// 原生 C2 / Payload Lab（脚本植入体）：开端口 / 生成载荷 / 审批 / 下发命令。
-	// 入集后可被内置 ask 规则「[内置] 原生 C2 监听/载荷/任务」命中转人工确认；
-	// 只读查询工具（c2_sessions 等）不进集，不走审批。
+	// 네이티브 C2 / Payload Lab(스크립트 임플란트): 포트 열기 / 페이로드 생성 / 승인 / 명령 하달.
+	// 세트에 들어간 후 내장 ask 규칙 "[내장] 네이티브 C2 리스너/페이로드/태스크"에 매칭되어 수동 확인으로 전환될 수 있습니다;
+	// 읽기 전용 조회 도구(c2_sessions 등)는 세트에 포함되지 않으며 승인도 거치지 않습니다.
 	"c2_listener_create", "c2_listener_start", "c2_listener_stop",
 	"c2_payload", "c2_session_approve",
 	"c2_task", "c2_task_approve", "c2_task_cancel",
@@ -192,12 +192,12 @@ func (i *Interceptor) Invalidate() {
 
 // SetRulesInMemory replaces the in-memory rule cache with the given rules.
 //
-// 用途：让「规则 → 裁决 → allow/deny/ask」这条链路可以在没有数据库的
-// 情况下端到端验证（Match 的规则来源是 db.ListInterceptRules，而单测里
-// 拿不到 PG）。生产路径不用它——规则仍然从库里加载。
+// 용도: 「규칙 → 판정 → allow/deny/ask」 이 체인이 데이터베이스 없이
+// 경우 엔드투엔드 검증(Match의 규칙 출처는 db.ListInterceptRules이고, 단위 테스트에서는
+// PG를 가져올 수 없음). 프로덕션 경로에서는 사용하지 않습니다—규칙은 여전히 DB에서 로드됩니다.
 //
-// 传入的规则会按 priority DESC、id ASC 排序（与库里的加载顺序一致），
-// 正则会预编译；编译失败的规则被跳过（与 loadLocked 的行为一致）。
+// 전달된 규칙은 priority DESC, id ASC로 정렬됩니다(저장소 로드 순서와 동일),
+// 정규식은 미리 컴파일되고, 컴파일 실패한 규칙은 건너뜁니다(loadLocked 동작과 일치).
 func (i *Interceptor) SetRulesInMemory(rules []db.InterceptRule) {
 	out := make([]compiledRule, 0, len(rules))
 	for _, r := range rules {
@@ -226,12 +226,12 @@ func (i *Interceptor) SetRulesInMemory(rules []db.InterceptRule) {
 }
 
 func (i *Interceptor) loadLocked() error {
-	// nil db（server 尚未接上数据库时）：没有规则可加载，但**不能 panic**——
-	// 拦截在工具调用的同步路径上，一崩就是整个 agent 进程死掉。
-	// judgeConfig 对 nil db 已有同样的保护，这里补上规则侧。
+	// nil db(server가 아직 데이터베이스에 연결되지 않았을 때): 로드할 규칙이 없지만 **panic하면 안 됩니다**——
+	// 도구 호출의 동기 경로에서 가로채므로, 한 번 죽으면 agent 프로세스 전체가 종료된다.
+	// judgeConfig는 nil db에 이미 같은 보호가 있으므로 여기서 규칙 측을 보완합니다.
 	if i == nil || i.db == nil {
-		// 已用 SetRulesInMemory 注入过规则的话，**不要覆盖**它——那是为了
-		// 在没有数据库的情况下验证「规则 → 裁决」链路而注入的。
+		// SetRulesInMemory로 이미 규칙을 주입했다면 **덮어쓰지 마세요**—그것은 다음을 위한 것입니다
+		// 데이터베이스 없이 ‘규칙 → 판정’ 체인을 검증하기 위해 주입된 것입니다.
 		if i.cached == nil {
 			i.cached = []compiledRule{}
 		}
@@ -388,45 +388,45 @@ const (
 	settingJudgeAskTimeoutSecs   = "llm_judge_ask_timeout_seconds"
 	settingJudgeAskTimeoutAction = "llm_judge_ask_timeout_action"
 
-	// ask 审批（规则未声明 timeout 时）的全局兜底上限。规则级 TimeoutEnabled
-	// 之外的最后一道墙：审批人离场不能让 worker 无限挂死（v0.3.88 体检 S2）。
+	// ask 승인(규칙에서 timeout을 선언하지 않은 경우)의 전역 폴백 상한. 규칙 수준 TimeoutEnabled
+	// 그 외의 마지막 방벽: 승인자가 떠나도 worker가 무한히 멈춰 있게 해서는 안 됩니다(v0.3.88 점검 S2).
 	settingAskDefaultTimeoutSecs = "intercept_ask_default_timeout_seconds"
 )
 
-// defaultAskTimeoutSecs：6 小时。语义与 judge 侧 180s 不同——这里是「规则
-// 声明了要人拍板、但没人声明等多久」，等的是**操作员回来上班**，所以给足
-// 一个工作日内的量级；到点按 deny 收口（拒绝永远是 ask 类规则的安全侧），
-// 结果进审批历史（status=timeout）可追溯。
+// defaultAskTimeoutSecs: 6시간. 의미는 judge 측 180s와 다름—여기서는 「규칙
+// 사람이 판단해야 한다고 선언했지만 얼마나 기다려야 하는지는 아무도 선언하지 않았다」, 기다리는 것은 **운영자가 출근해 돌아오는 것**이므로 충분히
+// 영업일 하루 이내의 규모입니다; 시점이 되면 deny로 마무리합니다(거부는 항상 ask 유형 규칙의 안전한 쪽입니다),
+// 결과는 승인 이력(status=timeout)에 기록되어 추적할 수 있습니다.
 
 // Judge default values.
 //
-// 这套默认值是按「人不在电脑前」的场景定的：
+// 이 기본값들은 '사람이 컴퓨터 앞에 없음' 시나리오에 맞춘 것입니다:
 //
-//   - 裁决超时 90s（不是 15s）：开启思考的模型（MiniMax-M3.1 / Claude extended
-//     thinking）思考本身就要十几秒，15s 会把「模型正在想」误判成失败，
-//     于是每次裁决都掉进兜底策略——开启思考的场景下裁决等于没开。
-//   - 裁决失败 → 转人工（不是 allow）：allow 意味着「模型挂了 → 关卡自动敞开」，
-//     而模型挂掉的原因往往正是配置问题（thinking 不兼容、额度耗尽、上游 5xx），
-//     这时自动放行等于让整套管控静默失效。
-//   - 人工审批超时 → 放行（不是 deny）：ask 会**同步阻塞** worker 等人。
-//     操作员不在电脑前时 deny 等于把任务卡死在这里，整条渗透链停摆；
-//     放行只是让这一次调用继续，事后仍可在「拦截审批」页看到记录并追认。
-//     真要防破坏，防线应该放在「规则命中 → 模型裁决」这一层，而不是
-//     「人没及时点确认」这一层。
-//   - 人工审批超时 180s：3 分钟，够操作员回来看一眼。
+//   - 판정 타임아웃 90s(15s 아님): 사고가 켜진 모델(MiniMax-M3.1 / Claude extended
+//     thinking）사고 자체에 십수 초가 걸리므로, 15s는 「모델이 생각 중」을 실패로 오판합니다,
+//     그래서 매번 판정이 폴백 전략으로 빠진다—thinking이 켜진 시나리오에서는 판정이 켜지지 않은 것과 같다.
+//   - 판정 실패 → 수동 전환(allow 아님): allow는 '모델이 죽으면 → 관문이 자동으로 열린다'는 의미이므로,
+//     모델이 죽는 원인은 대개 설정 문제입니다(thinking 비호환, 할당량 소진, 업스트림 5xx),
+//     이때 자동 허용은 전체 통제가 조용히 무효화되는 것과 같습니다.
+//   - 수동 승인 시간 초과 → 통과(deny 아님): ask는 worker를 **동기적으로 차단**하고 사람을 기다립니다.
+//     운영자가 컴퓨터 앞에 없을 때 deny는 작업을 여기서 꽉 막아 전체 침투 체인을 멈추게 합니다;
+//     승인은 이번 호출을 계속 진행시킬 뿐이며, 이후에도 「인터셉트 승인」 페이지에서 기록을 확인하고 추인할 수 있습니다.
+//     정말 파괴를 막으려면 방어선은 '규칙 적중 → 모델 판정' 계층에 두어야 하며, 그게 아니라
+//     「사람이 제때 확인을 누르지 않음」이라는 계층입니다.
+//   - 수동 승인 타임아웃 180s: 3분이면 운영자가 돌아와 한 번 확인하기에 충분합니다.
 const (
-	// defaultJudgeTimeoutSecs 是模型裁决的墙钟上限。
+	// defaultJudgeTimeoutSecs는 모델 판정의 월클록 상한이다.
 	//
-	// 180 而非更短：思考型模型的裁决耗时随命令长度而变（实测短命令 4~26 秒，
-	// 长命令——几百到上千字符的 shell 脚本——明显更久），而且正文为空时会
-	// 升预算重试（32768 → 65536），重试要挤在同一个超时窗口内。时间给短了
-	// 就会把「模型其实能裁决」误判成超时失败。
+	// 180(더 짧은 값 아님): 추론형 모델의 판정 시간은 명령 길이에 따라 달라집니다(실측 짧은 명령 4~26초,
+	// 긴 명령—수백에서 수천 문자에 이르는 shell 스크립트—은 확실히 더 오래 걸리고), 본문이 비어 있으면
+	// 예산 상향 재시도(32768 → 65536), 재시도는 동일한 타임아웃 창 안에 몰아넣어야 한다. 시간이 너무 짧게 주어졌다
+	// 그러면 '모델이 사실은 판정할 수 있음'을 타임아웃 실패로 잘못 판단하게 됩니다.
 	defaultJudgeTimeoutSecs      = 180
 	defaultJudgeFailAction       = "ask"
 	defaultJudgeAskTimeoutSecs   = 180
 	defaultJudgeAskTimeoutAction = "allow"
 
-	// ask 全局兜底上限：6h（见 settingAskDefaultTimeoutSecs 注释）。
+	// ask 전역 폴백 상한: 6h(settingAskDefaultTimeoutSecs 주석 참조).
 	defaultAskTimeoutSecs = 6 * 60 * 60
 )
 
@@ -446,8 +446,8 @@ type JudgeConfig struct {
 // missing/invalid keys. Read fresh on each fallback judgement — the LLM call that
 // follows dwarfs a few KV reads, and freshness avoids a cache-invalidation path.
 func (i *Interceptor) judgeConfig() JudgeConfig {
-	// nil db（server 尚未接上数据库时）：全部走默认值。别在这里 panic——
-	// 裁决在工具调用的同步路径上，一崩就是整个 agent 进程死掉。
+	// nil db(server가 아직 데이터베이스에 연결되지 않았을 때): 전부 기본값을 사용합니다. 여기서 panic하지 마세요——
+	// 판정은 도구 호출의 동기 경로에 있으므로, 한 번 크래시하면 agent 프로세스 전체가 죽는다.
 	if i == nil || i.db == nil {
 		return JudgeConfig{
 			Enabled:           false,
@@ -482,11 +482,11 @@ func (i *Interceptor) judgeConfig() JudgeConfig {
 	return c
 }
 
-// DefaultJudgeTimeoutSeconds 返回裁决的默认墙钟上限（秒）。
+// DefaultJudgeTimeoutSeconds는 판정의 기본 실제 시간 상한(초)을 반환합니다.
 //
-// 导出给 server 层的测试断言用：思考型模型的裁决耗时随命令长度而变，
-// 长命令明显更久，且正文为空时要升预算重试——超时给短了会把「模型其实
-// 能裁决」误判成超时失败。
+// server 계층의 테스트 단언용으로 내보냅니다: 사고형 모델의 판정 소요 시간은 명령 길이에 따라 달라집니다,
+// 긴 명령은 확실히 더 오래 걸리고, 본문이 비어 있으면 예산을 올려 재시도해야——타임아웃을 짧게 주면 '모델이 실제로
+// 판정 가능」을 타임아웃 실패로 오판합니다.
 func DefaultJudgeTimeoutSeconds() int { return defaultJudgeTimeoutSecs }
 
 func (i *Interceptor) getSettingInt(key string, def int) int {
@@ -564,20 +564,20 @@ func (i *Interceptor) Judge(ctx context.Context, tool string, arguments json.Raw
 
 // RuleTimeout is a rule's explicit timeout declaration.
 //
-// 一条规则可以自己声明「我超时/失败后怎么办」——这是规则作者的显式声明，
-// 优先于全局 judge 配置。零值（Enabled=false）表示「规则没说，听全局的」。
+// 규칙 하나가 '내가 타임아웃/실패하면 어떻게 할지'를 스스로 선언할 수 있다 — 이는 규칙 작성자의 명시적 선언이며,
+// 전역 judge 설정보다 우선한다. 영값(Enabled=false)은 「규칙이 말하지 않았으니 전역 설정을 따른다」를 의미한다.
 //
-// 为什么要有这个：规则与裁决是两层。全局配置回答的是「模型兜底裁决这类调用
-// 该怎么超时」，而一条「禁止破坏磁盘」的规则想要的是「模型没来得及答就
-// 直接 deny」——前者是兜底策略，后者是安全策略。合成一个配置就没法同时
-// 表达这两件事，于是 P0 之前规则上的这三个字段是死字段，界面显示的与实际
-// 生效的不一致。
+// 왜 필요한가: 규칙과 판정은 두 계층이다. 전역 설정이 답하는 것은 「모델 폴백 판정 같은 호출
+// 어떻게 타임아웃할지」, 한편 '디스크 파괴 금지' 규칙이 원하는 것은 '모델이 답할 시간이 없으면
+// 직접 deny」 — 전자는 폴백 전략이고 후자는 보안 전략입니다. 하나의 구성으로 합치면 동시에 충족할 수 없습니다.
+// 이 두 가지를 표현하기 때문에 P0 이전 규칙의 이 세 필드는 죽은 필드이고, 화면에 표시되는 것과 실제
+// 적용된 불일치.
 type RuleTimeout struct {
-	// Enabled 为 true 时本声明生效，替代全局的 timeout + fail_action。
+	// Enabled가 true이면 이 선언이 적용되어 전역 timeout + fail_action을 대체합니다.
 	Enabled bool
-	// Seconds 是裁决的墙钟上限（秒）。
+	// Seconds는 판정의 벽시계 상한(초)입니다.
 	Seconds int
-	// Action 是裁决失败/超时后的动作："deny" | "allow"。
+	// Action은 판정 실패/시간 초과 후의 동작: "deny" | "allow".
 	Action string
 }
 
@@ -593,20 +593,20 @@ func (i *Interceptor) JudgeRule(ctx context.Context, tool string, arguments json
 // declaration applied. The rule's timeout_enabled/seconds/action override the
 // global judge configuration when enabled; otherwise the global values apply.
 //
-// 语义（回归基线见 intercept/rule_timeout_test.go）：
-//   - Enabled=false → 全局 llm_judge_timeout_seconds + 全局 llm_judge_fail_action
-//   - Enabled=true  → 规则自己的 Seconds + Action
+// 의미(회귀 기준선은 intercept/rule_timeout_test.go 참조):
+//   - Enabled=false → 전역 llm_judge_timeout_seconds + 전역 llm_judge_fail_action
+//   - Enabled=true → 규칙 자체의 Seconds + Action
 //
-// Action 只在「模型裁决失败或超时」时起作用（那时没有裁决结果可用）；裁决
-// 成功时以模型的动作（allow/ask/deny）为准。
+// Action은 '모델 판정 실패 또는 시간 초과' 시에만 동작합니다(당시 판정 결과가 없음); 판정
+// 성공 시에는 모델의 동작(allow/ask/deny)을 기준으로 합니다.
 func (i *Interceptor) JudgeRuleWithTimeout(ctx context.Context, tool string, arguments json.RawMessage, rt RuleTimeout) (Decision, bool) {
 	return i.judge(ctx, tool, arguments, true, rt)
 }
 
 func (i *Interceptor) judge(ctx context.Context, tool string, arguments json.RawMessage, forced bool, rt RuleTimeout) (Decision, bool) {
 	cfg := i.judgeConfig()
-	// 规则级 timeout 覆盖全局：规则作者显式声明了「我超时时怎么办」，
-	// 那就是这条规则的策略，不受全局兜底配置影响。
+	// 규칙 수준 timeout은 전역을 덮어쓴다: 규칙 작성자가 「내가 타임아웃되면 어떻게 할지」를 명시적으로 선언했다,
+	// 그것이 이 규칙의 정책이며, 전역 폴백 구성의 영향을 받지 않습니다.
 	if rt.Enabled {
 		if rt.Seconds > 0 {
 			cfg.TimeoutSeconds = rt.Seconds
@@ -623,8 +623,8 @@ func (i *Interceptor) judge(ctx context.Context, tool string, arguments json.Raw
 		return Decision{}, false
 	}
 	if rv == nil {
-		// 规则显式要求研判，但 server 没接上 reviewer（例如测试环境/初始化早期）：
-		// 按配置的失败策略处理，而不是让规则变成无动作。
+		// 규칙이 명시적으로 판단을 요구하지만 server에 reviewer가 연결되지 않은 경우(예: 테스트 환경/초기화 초기):
+		// 설정된 실패 정책에 따라 처리하고, 규칙이 무동작이 되게 하지 않습니다.
 		return Decision{Action: cfg.FailAction, ModelFallback: true, Message: "[모델] 판정 미연결, 실패 정책으로 처리"}, true
 	}
 
@@ -725,8 +725,8 @@ func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 }
 
 // toolScopeAllows reports whether a rule carrying the given scope should be
-// evaluated for toolName. 空 scope 表示不限工具——加列前的全部规则都是这个
-// 状态，因此行为不变。
+// evaluated for toolName. 빈 scope는 도구 제한 없음을 뜻합니다. 컬럼 추가 전의 모든 규칙이 이에 해당합니다.
+// 상태이므로 동작은 바뀌지 않습니다.
 func toolScopeAllows(scope []string, toolName string) bool {
 	if len(scope) == 0 {
 		return true
@@ -740,8 +740,8 @@ func toolScopeAllows(scope []string, toolName string) bool {
 }
 
 func ruleMatches(r compiledRule, toolName string, input []byte) bool {
-	// 规则级适用工具：先按工具过滤，再选匹配对象。被排除的规则既不参与匹配，
-	// 也不参与 allow 短路——否则一条只针对 shell 的 allow 会顺带豁免掉别的工具。
+	// 규칙 수준 적용 도구: 먼저 도구로 필터링한 뒤 일치 대상을 고른다. 제외된 규칙은 일치에 참여하지 않고,
+	// allow 단락 평가에도 관여하지 않는다——그렇지 않으면 shell 전용 allow가 다른 도구까지 함께 면제해 버린다.
 	if !toolScopeAllows(r.ToolScope, toolName) {
 		return false
 	}
@@ -778,8 +778,8 @@ func defaultMessage(action, name string) string {
 // error is swallowed so logging never changes the tool call's outcome. The pending list
 // (status='pending') is unaffected, so it still shows only asks awaiting a decision.
 func (i *Interceptor) Log(ctx context.Context, convID int64, dec Decision, toolName string, input []byte, status string) {
-	// nil db（server 尚未接上数据库时）：没有地方可记，但**不能 panic**——
-	// Log 在工具调用的同步路径上，崩了就是整个 agent 进程死掉。
+	// nil db(server가 아직 데이터베이스에 연결되지 않았을 때): 기록할 곳은 없지만 **panic하면 안 된다**——
+	// Log는 도구 호출의 동기 경로에 있어, 터지면 전체 agent 프로세스가 죽습니다.
 	if i == nil || i.db == nil {
 		return
 	}
@@ -800,8 +800,8 @@ func (i *Interceptor) Log(ctx context.Context, convID int64, dec Decision, toolN
 // page shows it and the sidebar badge lights up. The worker thread blocks just
 // like in a chat session — the user must visit the approvals page to unblock it.
 func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision, toolName string, input []byte) bool {
-	// nil db（server 尚未接上数据库时）：没法建审批记录，也就没法等人批。
-	// 此时按「拒绝」处理——不能因为没人能批就默认放行。
+	// nil db(server가 아직 데이터베이스에 연결되지 않았을 때): 승인 기록을 만들 수 없고, 따라서 사람의 승인을 기다릴 수도 없다.
+	// 이때는 「거부」로 처리합니다——승인할 수 있는 사람이 없다고 해서 기본 허용하면 안 됩니다.
 	if i == nil || i.db == nil {
 		return false
 	}
@@ -846,11 +846,11 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	}
 
 	if !dec.TimeoutEnabled {
-		// 规则未声明超时 ≠ 无限等待：审批人离场时 worker 会挂死到任务超时，
-		// 整个任务的预算跟着烧完（v0.3.88 体检 S2）。给一个全局兜底上限——
-		// 到点按 deny 收口（ask 守的是能力边界变更，拒绝永远是安全侧），
-		// 记日志让运维能在审批历史里看到「timeout」结果。上限可在系统设置
-		// intercept_ask_default_timeout_seconds 覆盖（秒）。
+		// 규칙에 타임아웃이 선언되지 않음 ≠ 무한 대기: 승인자가 자리를 비우면 worker는 작업 타임아웃까지 멈춰 있게 됩니다,
+		// 전체 작업의 예산이 함께 소진됩니다(v0.3.88 점검 S2). 전역 안전 상한을 두세요—
+		// 정해진 시점에 deny로 마무리(ask는 능력 경계 변경을 지키고, 거부는 항상 안전 측),
+		// 로그를 기록해 운영자가 승인 기록에서 「timeout」 결과를 볼 수 있게 함. 상한은 시스템 설정에서
+		// intercept_ask_default_timeout_seconds 오버라이드(초).
 		ceiling := i.getSettingInt(settingAskDefaultTimeoutSecs, defaultAskTimeoutSecs)
 		if ceiling <= 0 {
 			ceiling = defaultAskTimeoutSecs

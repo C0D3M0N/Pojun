@@ -8,7 +8,7 @@ import (
 	"github.com/Autumn-27/norma/skill"
 )
 
-// 标签解析：标准 frontmatter 形态。
+// 태그 파싱: 표준 frontmatter 형식.
 func TestParseSkillTags(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "SKILL.md")
@@ -29,7 +29,7 @@ tags:
 	if len(tags.CWE) != 3 {
 		t.Fatalf("应解析出 3 个 CWE，实际 %v", tags.CWE)
 	}
-	// 大小写规范化：CWE 用大写习惯。
+	// 대소문자 정규화: CWE는 대문자 관례를 따릅니다.
 	for _, want := range []string{"CWE-269", "CWE-862", "CWE-639"} {
 		found := false
 		for _, c := range tags.CWE {
@@ -41,18 +41,18 @@ tags:
 			t.Errorf("应含规范化后的 %s，实际 %v", want, tags.CWE)
 		}
 	}
-	// ATT&CK 也大写。
+	// ATT&CK도 대문자입니다.
 	if tags.Attack[0] != "T1190" || tags.Attack[1] != "T1210" {
 		t.Errorf("ATT&CK 应大写规范化，实际 %v", tags.Attack)
 	}
-	// class 小写习惯。
+	// class 소문자 관례.
 	if tags.Class[0] != "authz" || tags.Class[1] != "idor" {
 		t.Errorf("class 应小写规范化，实际 %v", tags.Class)
 	}
 	if tags.Empty() {
 		t.Error("有标签不该判空")
 	}
-	// 按号匹配（大小写不敏感）。
+	// 번호로 매칭(대소문자 구분 없음).
 	if !tags.MatchesCWE("cwe-269") {
 		t.Error("MatchesCWE 应大小写不敏感")
 	}
@@ -61,9 +61,9 @@ tags:
 	}
 }
 
-// 没有标签 / frontmatter 损坏 → 空标签（不是错误）。
+// 태그 없음 / frontmatter 손상 → 빈 태그(오류 아님).
 //
-// 第三方上传的 skill 常没有标签——标签是可选元数据。
+// 서드파티가 업로드한 skill에는 종종 태그가 없다 — 태그는 선택적 메타데이터다.
 func TestParseSkillTagsOptional(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
@@ -90,11 +90,11 @@ func TestParseSkillTagsOptional(t *testing.T) {
 	}
 }
 
-// LoadSkillTags 解析整个目录，键是**目录名**（与 agent_skill_visibility
-// 的绑定键一致——不是 frontmatter 的 name）。
+// LoadSkillTags는 전체 디렉터리를 파싱하며, 키는 **디렉터리 이름**입니다(agent_skill_visibility와
+// 의 바인딩 키와 일치——frontmatter의 name이 아님).
 func TestLoadSkillTagsKeysByDirName(t *testing.T) {
 	dir := t.TempDir()
-	// 故意让 frontmatter name 与目录名不同——绑定键必须是目录名。
+	// frontmatter name을 디렉터리 이름과 일부러 다르게 함 — 바인딩 키는 반드시 디렉터리 이름이어야 함.
 	if err := os.MkdirAll(filepath.Join(dir, "my-skill"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestLoadSkillTagsKeysByDirName(t *testing.T) {
 		"---\nname: totally-different-name\ntags:\n  class: [demo]\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 没 SKILL.md 的目录不产生条目。
+	// SKILL.md가 없는 디렉터리는 항목을 생성하지 않습니다.
 	if err := os.MkdirAll(filepath.Join(dir, "no-skill-md"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -118,13 +118,13 @@ func TestLoadSkillTagsKeysByDirName(t *testing.T) {
 	}
 }
 
-// **守门测试**：打了标签的 skill 必须仍被 norma 正常加载。
+// **게이트 테스트**: 태그가 지정된 skill은 여전히 norma에 의해 정상적으로 로드되어야 합니다.
 //
-// 这是标签机制的安全前提：norma 的 frontmatter 解析忽略未知字段，所以
-// tags 不会破坏 skill 加载。但「不会破坏」是靠这条测试守着的——
-// 升级 norma 或改 SKILL.md 格式时，这里先红。
+// 이는 태그 메커니즘의 보안 전제입니다: norma의 frontmatter 파싱은 알 수 없는 필드를 무시하므로
+// tags는 skill 로딩을 깨뜨리지 않습니다. 하지만 '깨뜨리지 않음'은 이 테스트가 지켜 주고 있습니다—
+// norma를 업그레이드하거나 SKILL.md 형식을 바꾸면 여기서 먼저 빨간불이 켜집니다.
 func TestTaggedSkillsStillLoadWithNorma(t *testing.T) {
-	// 找仓库里的 skills 目录（与本测试文件同级的 ../skills）。
+	// 저장소에서 skills 디렉터리를 찾습니다(이 테스트 파일과 같은 계층의 ../skills).
 	skillDir := filepath.Join("..", "skills")
 	if _, err := os.Stat(skillDir); err != nil {
 		t.Skip("找不到 skills 目录（可能不是从仓库根跑的测试）")
@@ -140,7 +140,7 @@ func TestTaggedSkillsStillLoadWithNorma(t *testing.T) {
 			t.Errorf("skill %s 加载后 description 为空——frontmatter 可能被 tags 破坏", s.Name)
 		}
 	}
-	// 四个内置 skill 都要加载成功。
+	// 네 개의 내장 skill 모두 로드에 성공해야 함.
 	for _, name := range []string{"vuln-hunting", "api-recon", "scopesentry-mcp"} {
 		if !loaded[name] {
 			t.Errorf("打了标签的 skill %s 未被 norma 加载", name)
@@ -148,10 +148,10 @@ func TestTaggedSkillsStillLoadWithNorma(t *testing.T) {
 	}
 }
 
-// 内置 skill 的标签内容要有实质覆盖（能力矩阵的起点）。
+// 내장 skill의 태그 내용은 실질적 범위를 가져야 함(역량 매트릭스의 출발점).
 //
-// 这条测试同时守住「标签真的写进去了」——SKILL.md 手工编辑时漏掉
-// tags 块，这里会红。
+// 이 테스트는 '태그가 실제로 기록됐는지'도 함께 지킵니다——SKILL.md를 수동으로 편집할 때 누락되면
+// tags 블록, 여기서 빨간색이 된다.
 func TestShippedSkillsHaveSubstantiveTags(t *testing.T) {
 	skillDir := filepath.Join("..", "skills")
 	if _, err := os.Stat(skillDir); err != nil {
@@ -162,7 +162,7 @@ func TestShippedSkillsHaveSubstantiveTags(t *testing.T) {
 	if !ok {
 		t.Fatal("vuln-hunting 应有标签")
 	}
-	// 越权/IDOR/竞态是七维度方法论的核心，CWE 标签必须覆盖。
+	// 권한 우회/IDOR/경쟁 조건은 7차원 방법론의 핵심이며, CWE 태그가 반드시 포함되어야 합니다.
 	for _, want := range []string{"CWE-269", "CWE-862", "CWE-639", "CWE-362"} {
 		if !vh.MatchesCWE(want) {
 			t.Errorf("vuln-hunting 应覆盖 %s（越权/鉴权/IDOR/竞态的核心 CWE），实际 %v", want, vh.CWE)
@@ -176,9 +176,9 @@ func TestShippedSkillsHaveSubstantiveTags(t *testing.T) {
 	}
 }
 
-// BuildCweSkillIndex 的倒排形态：同一个 skill 的多个 CWE 各自成键；
-// 无标签目录不进索引；空目录返回空 map 而不是 nil 的行为差异不重要，
-// 重要的是「读失败不该 panic」（联动缺失只是没有提示）。
+// BuildCweSkillIndex의 역색인 형태: 같은 skill의 여러 CWE가 각각 키가 됩니다;
+// 태그 없는 디렉터리는 인덱스에 들어가지 않습니다; 빈 디렉터리가 nil 대신 빈 map을 반환하는 동작 차이는 중요하지 않습니다,
+// 중요한 점은 '읽기 실패로 panic이 나면 안 된다'는 것(연동 누락은 단지 알림이 없을 뿐).
 func TestBuildCweSkillIndex(t *testing.T) {
 	dir := t.TempDir()
 	mk := func(name string, cwes string) {

@@ -7,8 +7,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 任务级资产拦截/允许规则的 CRUD。规则按 task_id 归属，仅对该任务生效：
-// action=block 拦截(禁止测试)，action=allow 允许(白名单)。执行判定见 db.EvaluateAssetGate。
+// 작업 수준 자산 차단/허용 규칙의 CRUD. 규칙은 task_id에 귀속되며 해당 작업에만 적용된다:
+// action=block 차단(테스트 금지), action=allow 허용(허용 목록). 실행 판정은 db.EvaluateAssetGate 참조.
 
 type taskInterceptRuleReq struct {
 	Enabled bool   `json:"enabled"`
@@ -18,7 +18,7 @@ type taskInterceptRuleReq struct {
 	Note    string `json:"note"`
 }
 
-// validateTaskInterceptRuleReq 归一并校验；复用全局规则的 kind/pattern 校验器。
+// validateTaskInterceptRuleReq는 정규화하고 검증합니다; 전역 규칙의 kind/pattern 검증기를 재사용합니다.
 func validateTaskInterceptRuleReq(req *taskInterceptRuleReq) error {
 	if req.Action == "" {
 		req.Action = "block"
@@ -30,11 +30,11 @@ func validateTaskInterceptRuleReq(req *taskInterceptRuleReq) error {
 	if err := validateAssetInterceptRuleReq(&v); err != nil {
 		return err
 	}
-	req.Pattern = v.Pattern // 已 trim
+	req.Pattern = v.Pattern // trim됨
 	return nil
 }
 
-// buildTaskInterceptRules 校验创建任务时录入的任务级规则并转换为 db 输入形态。
+// buildTaskInterceptRules는 작업 생성 시 입력된 작업 수준 규칙을 검증하고 db 입력 형태로 변환합니다.
 func buildTaskInterceptRules(reqs []taskInterceptRuleReq) ([]db.TaskInterceptRuleInput, error) {
 	if len(reqs) == 0 {
 		return nil, nil

@@ -13,43 +13,43 @@ import (
 	"github.com/chu0119/pojun/notify"
 )
 
-// 本文件是 IM 推送的渠道配置与事件层。投递任务的领取与状态流转见
+// 이 파일은 IM 푸시의 채널 구성 및 이벤트 계층입니다. 전달 작업의 수령과 상태 전환은 다음을 참조
 // db/notification_delivery.go。
 //
-// 两条不变量，改这个文件时务必保持：
+// 두 가지 불변 조건은 이 파일을 수정할 때 반드시 유지해야 합니다:
 //
-//  1. 写漏洞的事务(RecordFindingTx)只调用 InsertNotificationEventTx 做一次盲插，
-//     不读任何通知相关的表、不做过滤匹配。任何在这里引入的读操作都可能因为
-//     用户配错的过滤条件而污染甚至中止漏洞写入事务。
-//  2. 过滤匹配永不报错：配置畸形一律按「命中」处理(见 notify.Match)。宁可多推，
-//     不可漏推。
+//  1. 취약점을 쓰는 트랜잭션(RecordFindingTx)은 InsertNotificationEventTx를 한 번만 호출해 블라인드 삽입을 수행합니다,
+//     알림 관련 테이블을 전혀 읽지 않고, 필터 매칭도 하지 않습니다. 여기에 도입되는 모든 읽기 작업은 ... 때문에 문제를 일으킬 수 있습니다.
+//     사용자가 잘못 설정한 필터 조건 때문에 취약점 쓰기 트랜잭션이 오염되거나 중단될 수 있습니다.
+//  2. 필터 매칭은 절대 오류를 내지 않음: 설정이 잘못된 경우 일괄 '일치'로 처리(notify.Match 참고). 많이 보내는 쪽을 택함,
+//     푸시를 빠뜨리면 안 됩니다.
 
-// ErrNotificationChannelNotFound 渠道不存在。
+// ErrNotificationChannelNotFound 채널이 존재하지 않습니다.
 var ErrNotificationChannelNotFound = errors.New("알림 채널이 존재하지 않습니다")
 
-// 投递状态。
+// 전달 상태.
 const (
-	NotifyStatePending = "pending" // 待发
-	NotifyStateSending = "sending" // 已被某个 dispatcher 领取，租约未到期
-	NotifyStateSent    = "sent"    // 已送达
-	NotifyStateFailed  = "failed"  // 重试耗尽或永久失败，可手动重发
-	NotifyStateSkipped = "skipped" // 渠道已停用，不再发送
+	NotifyStatePending = "pending" // 전송 대기
+	NotifyStateSending = "sending" // 이미 어떤 dispatcher가 가져갔고 리스가 만료되지 않음
+	NotifyStateSent    = "sent"    // 전달됨
+	NotifyStateFailed  = "failed"  // 재시도 소진 또는 영구 실패 시 수동으로 다시 보낼 수 있습니다.
+	NotifyStateSkipped = "skipped" // 채널이 비활성화되어 더 이상 전송하지 않습니다
 )
 
-// 推送模式。
+// 푸시 모드.
 const (
 	NotifyModeRealtime = "realtime"
 	NotifyModeDigest   = "digest"
 )
 
-// ValidNotifyMode 白名单校验推送模式（与 findings.status 同理：不用 DB CHECK，
-// 便于后续扩展）。
+// ValidNotifyMode 화이트리스트로 푸시 모드를 검증(findings.status와 동일한 원리: DB CHECK를 사용하지 않고,
+// 추후 확장을 용이하게 하기 위함).
 func ValidNotifyMode(m string) bool {
 	return m == NotifyModeRealtime || m == NotifyModeDigest
 }
 
-// NotificationChannel 是一个渠道实例配置。Config 与 Filter 保持原始 JSON，
-// 解析交给 notify 包——db 层不理解它们的字段含义。
+// NotificationChannel은 채널 인스턴스 설정입니다. Config와 Filter는 원본 JSON을 그대로 유지하고,
+// 파싱은 notify 패키지에 맡깁니다——db 계층은 해당 필드의 의미를 이해하지 못합니다.
 type NotificationChannel struct {
 	ID     int64           `json:"id"`
 	Name   string          `json:"name"`
@@ -57,18 +57,18 @@ type NotificationChannel struct {
 	Mode   string          `json:"mode"`
 	Config json.RawMessage `json:"config"`
 	Filter json.RawMessage `json:"filter"`
-	// Enabled 用指针是为了区分「没传这个字段」与「显式传 false」——
-	// 前端开关控件只提交被改动的字段。
+	// Enabled를 포인터로 쓰는 것은 「이 필드를 전달하지 않음」과 「명시적으로 false 전달」을 구분하기 위해서입니다——
+	// 프런트엔드 토글 컨트롤은 변경된 필드만 제출한다.
 	Enabled    *bool     `json:"enabled,omitempty"`
 	RatePerMin int       `json:"rate_per_min"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-// IsEnabled 返回渠道是否启用；Enabled 为 nil（未加载）时按启用处理。
+// IsEnabled는 채널 활성화 여부를 반환합니다. Enabled가 nil(미로드)이면 활성화된 것으로 처리합니다.
 func (c *NotificationChannel) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 
-// NotificationEvent 是一条事件事实。
+// NotificationEvent는 하나의 이벤트 사실이다.
 type NotificationEvent struct {
 	ID        int64           `json:"id"`
 	Kind      string          `json:"kind"`
@@ -89,8 +89,8 @@ func scanNotificationChannel(sc interface{ Scan(...any) error }) (*NotificationC
 	return &c, nil
 }
 
-// ListNotificationChannels 返回全部渠道实例，启用的排在前面、同级按 id。
-// 排序放在 SQL 里是为了让 UI 与 dispatcher 看到同一个稳定顺序。
+// ListNotificationChannels는 모든 채널 인스턴스를 반환하며, 활성화된 것이 앞에 오고 같은 등급은 id 순으로 정렬합니다.
+// 정렬을 SQL에 넣은 것은 UI와 dispatcher가 동일한 안정 순서를 보도록 하기 위해서입니다.
 func (d *DB) ListNotificationChannels(ctx context.Context) ([]*NotificationChannel, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+notificationChannelCols+` FROM notification_channels
 ORDER BY enabled DESC, id`)
@@ -109,7 +109,7 @@ ORDER BY enabled DESC, id`)
 	return out, rows.Err()
 }
 
-// NotificationChannelByID 取单个渠道。
+// NotificationChannelByID는 단일 채널을 가져옵니다.
 func (d *DB) NotificationChannelByID(ctx context.Context, id int64) (*NotificationChannel, error) {
 	row := d.QueryRowContext(ctx, `SELECT `+notificationChannelCols+` FROM notification_channels WHERE id=$1`, id)
 	c, err := scanNotificationChannel(row)
@@ -119,24 +119,24 @@ func (d *DB) NotificationChannelByID(ctx context.Context, id int64) (*Notificati
 	return c, err
 }
 
-// SaveNotificationChannel 新建或更新一个渠道。
+// SaveNotificationChannel은 채널을 새로 만들거나 업데이트합니다.
 //
-// 更新时只覆盖调用方显式给出的字段（非 nil / 非空），这样前端可以提交局部
-// 修改的抽屉表单，而不必回传 config 里那些它没展示的字段——回传反而会造成
-// 「掩码值把真实密钥覆盖掉」的事故。
+// 업데이트 시 호출자가 명시적으로 제공한 필드(nil 아님 / 비어 있지 않음)만 덮어쓰므로 프런트엔드는 부분 제출이 가능합니다.
+// 수정용 드로어 폼이며, config에서 표시하지 않은 필드를 다시 전송할 필요가 없음 — 다시 전송하면 오히려
+// '마스킹 값이 실제 키를 덮어쓰는' 사고.
 func (d *DB) SaveNotificationChannel(ctx context.Context, c *NotificationChannel) (int64, error) {
 	if c.Mode == "" {
 		c.Mode = NotifyModeRealtime
 	}
-	// 这里刻意**不**对 0 做任何加工：0 是合法配置，含义是「不限流」。
+	// 여기서는 의도적으로 0에 아무런 가공을 **하지 않습니다**: 0은 유효한 설정이며 의미는 "속도 제한 없음"입니다.
 	//
-	// 曾经写成 `if c.RatePerMin <= 0 { c.RatePerMin = 默认值 }`，本意是「未指定时
-	// 给个安全默认」，但那把「显式设成 0」也一起吞掉了——文档、UI 提示与
-	// takeTokens 都把 0 解释为不限流，唯独这里悄悄改成 20（钉钉/企微/Telegram）
-	// 或 100（飞书），操作者以为放开了限流、实际被 20/分钟卡着且没有任何提示。
+	// 한때 `if c.RatePerMin <= 0 { c.RatePerMin = 기본값 }`으로 작성했는데, 본래 의도는 '지정되지 않았을 때
+	// 안전한 기본값을 준다」는 것이지만 「명시적으로 0으로 설정」도 함께 삼켜 버립니다—문서, UI 힌트와
+	// takeTokens는 모두 0을 무제한으로 해석하는데, 여기서만 몰래 20으로 바꿨다(딩톡/위챗워크/Telegram).
+	// 또는 100(Feishu)인데, 운영자는 속도 제한을 풀었다고 생각하지만 실제로는 분당 20에 막혀 있고 아무런 안내도 없습니다.
 	//
-	// 「未指定」与「显式 0」的区别只有调用方知道（请求体里字段缺省 vs 明确传 0），
-	// 所以默认值由 server 层在字段缺省时填，见 notifyCreateChannel。
+	// "미지정"과 "명시적 0"의 차이는 호출자만 안다(요청 본문에서 필드 생략 vs 명시적으로 0 전달),
+	// 따라서 기본값은 필드가 없을 때 server 계층에서 채웁니다. notifyCreateChannel을 참고하세요.
 	if c.RatePerMin < 0 {
 		return 0, errors.New("속도 제한 값은 음수일 수 없습니다")
 	}
@@ -168,10 +168,10 @@ WHERE id=$1`,
 	return c.ID, nil
 }
 
-// SetNotificationChannelEnabled 切换启停。
+// SetNotificationChannelEnabled는 활성화/비활성화를 전환합니다.
 //
-// 停用一个渠道时，把它尚未发出的投递一并标记为 skipped：否则重新启用后
-// 会突然收到一批「停用期间积压」的旧漏洞，时效已失且容易误判为新增。
+// 채널을 비활성화할 때 아직 발송되지 않은 전송도 함께 skipped로 표시합니다: 그렇지 않으면 다시 활성화한 후
+// 갑자기 「중지 기간 적체」된 오래된 취약점을 받게 되어, 시효가 지났고 신규로 오판하기 쉽습니다.
 func (d *DB) SetNotificationChannelEnabled(ctx context.Context, id int64, enabled bool) error {
 	return d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE notification_channels SET enabled=$2 WHERE id=$1`, id, enabled)
@@ -192,8 +192,8 @@ WHERE channel_id=$1 AND state IN ($4,$5)`,
 	})
 }
 
-// DeleteNotificationChannel 删除渠道。其投递历史随外键级联删除
-// （渠道配置都没了，历史无从解读）。
+// DeleteNotificationChannel은 채널을 삭제합니다. 해당 전달 이력은 외래 키에 따라 연쇄 삭제됩니다
+// (채널 구성이 모두 사라져 이력을 해석할 수 없음).
 func (d *DB) DeleteNotificationChannel(ctx context.Context, id int64) error {
 	res, err := d.ExecContext(ctx, `DELETE FROM notification_channels WHERE id=$1`, id)
 	if err != nil {
@@ -205,23 +205,23 @@ func (d *DB) DeleteNotificationChannel(ctx context.Context, id int64) error {
 	return nil
 }
 
-// RecordNotificationEventTx 在调用方的事务里**尽力**写入一条推送事件。
+// RecordNotificationEventTx는 호출자의 트랜잭션에서 **best-effort**로 푸시 이벤트 하나를 기록합니다.
 //
-// 这是漏洞写入路径上唯一的通知相关改动：一次 INSERT，不读任何表、不认识渠道、
-// 不跑过滤。事务提交即保证「漏洞落库」与「推送任务存在」原子一致，
-// 不存在提交成功却没入队、消息永久丢失的窗口。
+// 이는 취약점 쓰기 경로에서 유일한 알림 관련 변경입니다: 한 번의 INSERT, 어떤 테이블도 읽지 않고, 채널도 인식하지 않으며,
+// 필터링하지 않는다. 트랜잭션 커밋은 '취약점 적재'와 '푸시 작업 존재'의 원자적 일관성을 보장하며,
+// 제출은 성공했지만 대기열에 들어가지 않아 메시지가 영구적으로 유실되는 창은 없습니다.
 //
-// 两个关键设计，都不是随手写的：
+// 두 가지 핵심 설계는 모두 즉흥적으로 작성한 것이 아닙니다:
 //
-//  1. **为什么用 SAVEPOINT**：PostgreSQL 里事务内任一语句报错会让整个事务进入
-//     aborted 状态，此后所有语句（含 COMMIT）一律失败。所以「忽略这条 INSERT
-//     的错误、让调用方继续提交」在 PG 里是做不到的——除非用保存点把错误隔离在
-//     这一条语句上。没有保存点，就只剩「整笔回滚」这一个选项。
+//  1. **왜 SAVEPOINT를 쓰는가**: PostgreSQL에서 트랜잭션 내 어느 문장이든 오류가 나면 전체 트랜잭션이
+//     aborted 상태에서는 이후 모든 문장(COMMIT 포함)이 일괄 실패합니다. 그래서 「이 INSERT를 무시
+//     의 오류, 호출자가 계속 제출하도록」은 PG에서 불가능—오류를 세이브포인트로 격리하지 않는 한
+//     이 문장에서는. 저장점이 없으면 '전체 롤백'이라는 선택지밖에 없습니다.
 //
-//  2. **为什么整笔回滚是错的**：推送是便利功能，漏洞记录才是产品本身。一个通知
-//     表的问题（旧库未迁移、磁盘瞬时故障）不该让高危漏洞存不进库。所以这里隔离
-//     错误、记日志、返回 false，让漏洞写入照常提交——代价是丢掉这一条推送。
-//     返回 bool 而非 error 是刻意的：调用方不该把它当作会影响写入成败的错误。
+//  2. **왜 전체 롤백이 잘못인가**: 푸시는 편의 기능이고, 취약점 기록이야말로 제품 자체다. 하나의 알림
+//     테이블 문제(구 DB 미마이그레이션, 디스크 일시 장애)로 고위험 취약점이 DB에 저장되지 않으면 안 됨. 그래서 여기서 격리
+//     오류를 내고 로그를 남긴 뒤 false를 반환해 취약점 쓰기가 평소대로 커밋되게 합니다——대가는 이 푸시 한 건을 잃는 것입니다.
+//     bool을 반환하고 error를 반환하지 않는 것은 의도된 설계입니다: 호출자는 이를 쓰기 성패에 영향을 주는 오류로 보아서는 안 됩니다.
 func RecordNotificationEventTx(ctx context.Context, tx *sql.Tx, kind string, findingID int64, snap notify.Snapshot) bool {
 	raw, err := json.Marshal(snap)
 	if err != nil {
@@ -235,19 +235,19 @@ func RecordNotificationEventTx(ctx context.Context, tx *sql.Tx, kind string, fin
 	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_events(kind,finding_id,snapshot) VALUES($1,$2,$3)`,
 		kind, findingID, string(raw)); err != nil {
 		log.Printf("[notify] 푸시 이벤트 기록 실패 finding=%d (취약점 기록은 영향 없음): %v", findingID, err)
-		// 回滚到保存点，把事务从 aborted 状态里救回来。
+		// 저장점으로 롤백하여 트랜잭션을 aborted 상태에서 복구한다.
 		if _, rbErr := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT notify_event`); rbErr != nil {
 			log.Printf("[notify] 저장점으로 롤백 실패 finding=%d: %v", findingID, rbErr)
 		}
 		return false
 	}
-	// 释放保存点，避免长事务里积攒无用的保存点。
+	// 저장점을 해제하여 긴 트랜잭션에서 불필요한 저장점이 쌓이지 않게 합니다.
 	_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT notify_event`)
 	return true
 }
 
-// AddNotificationEvent 是 InsertNotificationEventTx 的独立事务版本，供不在
-// 既有事务里的调用点使用（如渠道的「发送测试消息」，它没有真实 finding）。
+// AddNotificationEvent는 InsertNotificationEventTx의 독립 트랜잭션 버전으로, ...에 속하지 않는
+// 기존 트랜잭션 내 호출 지점에서 사용됩니다(예: 채널의 「테스트 메시지 전송」, 실제 finding 없음).
 func (d *DB) AddNotificationEvent(ctx context.Context, kind string, findingID int64, snap notify.Snapshot) (int64, error) {
 	raw, err := json.Marshal(snap)
 	if err != nil {
@@ -259,19 +259,19 @@ func (d *DB) AddNotificationEvent(ctx context.Context, kind string, findingID in
 	return id, err
 }
 
-// FanOutPendingEvents 把尚未分派的漏洞事件按当前启用的渠道展开成投递任务，
-// 返回本轮处理的事件数与新建的投递数。
+// FanOutPendingEvents는 아직 배정되지 않은 취약점 이벤트를 현재 활성화된 채널에 따라 전달 작업으로 전개하고,
+// 이번 라운드에서 처리한 이벤트 수와 새로 생성된 전달 수를 반환.
 //
-// 整轮操作在一个事务里：事件用 FOR UPDATE SKIP LOCKED 领取，多个进程同时跑
-// 也各自领到不同的行（项目里归档队列的领取用的是同一套手法，见
-// db/task_archives.go 的 completeNextArchiveJob）。
+// 전체 라운드 작업은 하나의 트랜잭션에서: 이벤트는 FOR UPDATE SKIP LOCKED로 클레임하고, 여러 프로세스가 동시에 실행
+// 도 각각 다른 행을 받습니다(프로젝트에서 아카이브 큐 수령에 같은 기법을 사용합니다, 참조
+// db/task_archives.go의 completeNextArchiveJob).
 //
-// 过滤匹配刻意放在 Go 侧而非 SQL：渠道的过滤条件是一组可选字段的 JSONB，
-// 用 SQL 表达六种组合的匹配会让查询难以维护，而渠道数量是「人手配的几条」，
-// 全量加载后在内存里逐条比对更快也更好测。
+// 필터 매칭은 의도적으로 SQL이 아닌 Go 쪽에 둡니다: 채널의 필터 조건은 선택적 필드들의 JSONB 집합입니다,
+// SQL로 여섯 가지 조합의 매칭을 표현하면 쿼리 유지보수가 어려워지고, 채널 수는 '사람이 직접 설정한 몇 개'이므로,
+// 전체를 로드한 뒤 메모리에서 항목별로 비교하는 것이 더 빠르고 테스트하기도 쉽습니다.
 //
-// 未命中任何渠道的事件同样会被标记 fanned_out ——否则它会永远留在待分派集合里，
-// 每个 tick 被重扫一遍。
+// 어떤 채널에도 적중하지 않은 이벤트도 fanned_out으로 표시됩니다. 그렇지 않으면 영원히 배정 대기 집합에 남습니다,
+// 매 tick마다 다시 스캔된다.
 func (d *DB) FanOutPendingEvents(ctx context.Context, limit int) (eventCount, deliveryCount int, err error) {
 	if limit <= 0 {
 		limit = 200
@@ -302,11 +302,11 @@ WHERE NOT fanned_out ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
 			return 0, 0, err
 		}
 		var snap notify.Snapshot
-		// 快照是我们自己写的，理论上必定可解析；解析失败不阻断投递流程，
-		// 但这条事件会因字段全空而被所有带过滤条件的渠道跳过——宁可少推一条
-		// 也不让一个坏行卡死整个队列。
+		// 스냅샷은 우리가 직접 작성하므로 이론상 반드시 파싱할 수 있습니다. 파싱 실패는 전달 흐름을 막지 않으며,
+		// 하지만 이 이벤트는 모든 필드가 비어 있어 필터 조건이 있는 모든 채널에서 건너뛰어집니다 — 한 건 덜 보내는 편이 낫습니다
+		// 잘못된 행 하나가 전체 큐를 막지도 않습니다.
 		_ = json.Unmarshal(ev.Snapshot, &snap)
-		// kind 以行内值为准：快照里那份是渲染用的副本，可能被旧版本写过。
+		// kind는 인라인 값을 기준으로 합니다: 스냅샷에 있는 것은 렌더링용 사본이라 구버전이 썼을 수 있습니다.
 		snap.Kind = ev.Kind
 		events = append(events, ev)
 		parsedSnaps = append(parsedSnaps, snap)
@@ -346,7 +346,7 @@ WHERE NOT fanned_out ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
 		}
 	}
 
-	// 标记本轮事件已分派。未命中任何渠道的事件也一起标记（见函数注释）。
+	// 이번 라운드 이벤트가 디스패치되었음을 표시합니다. 어떤 채널에도 매칭되지 않은 이벤트도 함께 표시합니다(함수 주석 참고).
 	ids := make([]string, 0, len(events))
 	markArgs := make([]any, 0, len(events))
 	for _, ev := range events {
@@ -359,8 +359,8 @@ WHERE NOT fanned_out ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
 	return len(events), len(toInsert), tx.Commit()
 }
 
-// listEnabledNotificationChannelsTx 在事务里取启用中的渠道。数量很少，
-// 不做分页也不加缓存——缓存会引入「改了配置何时生效」这个额外的时序问题。
+// listEnabledNotificationChannelsTx는 트랜잭션 내에서 활성화된 채널을 조회함. 수가 매우 적어,
+// 페이지네이션도 캐시도 하지 않음 — 캐시는 '설정 변경이 언제 적용되는가'라는 추가 타이밍 문제를 도입한다.
 func listEnabledNotificationChannelsTx(ctx context.Context, tx *sql.Tx) ([]*NotificationChannel, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, name, kind, config, mode, filter, rate_per_min
 FROM notification_channels WHERE enabled ORDER BY id`)
@@ -379,11 +379,11 @@ FROM notification_channels WHERE enabled ORDER BY id`)
 	return out, rows.Err()
 }
 
-// NotificationAssetNames 把资产 id 解析成简短展示名，供推送消息使用。
+// NotificationAssetNames는 자산 id를 짧은 표시 이름으로 해석하여 푸시 메시지에 사용합니다.
 //
-// 返回顺序与入参一致、长度可能小于入参（不存在的 id 被跳过）。保持入参顺序是
-// 为了让同一条漏洞的消息在多次投递里资产顺序稳定——否则重试后收到的消息里
-// 资产次序变了，会被误读成「资产变了」。
+// 반환 순서는 입력 인자와 일치하며, 길이는 입력 인자보다 작을 수 있습니다(존재하지 않는 id는 건너뜀). 입력 인자 순서를 유지하는 것은
+// 동일한 취약점 메시지의 자산 순서가 여러 번의 전달에서 안정적이도록 하기 위해 — 그렇지 않으면 재시도 후 수신한 메시지에서
+// 자산 순서가 바뀌면 '자산이 바뀌었다'로 잘못 읽힙니다.
 func (d *DB) NotificationAssetNames(ctx context.Context, ids []int64) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -424,9 +424,9 @@ func (d *DB) NotificationAssetNames(ctx context.Context, ids []int64) ([]string,
 	return out, nil
 }
 
-// assetDisplayName 按资产类型挑选最具辨识度的标识。
-// 兜底返回空串，由调用方决定怎么呈现「名字取不到的资产」——本函数不臆造占位符，
-// 否则「资产#42」这种噪音会混进推送消息里，读者还以为是真实域名。
+// assetDisplayName은 자산 유형에 따라 가장 식별하기 쉬운 표시자를 선택합니다.
+// 폴백은 빈 문자열을 반환하고, 호출자가 「이름을 가져올 수 없는 자산」 표시 방식을 결정—이 함수는 자리표시자를 임의 생성하지 않음,
+// 그렇지 않으면 「자산#42」 같은 노이즈가 푸시 메시지에 섞여, 독자가 실제 도메인으로 오해합니다.
 func assetDisplayName(typ, domain, ip, url, appName, bundleID string) string {
 	pick := func(vals ...string) string {
 		for _, v := range vals {
@@ -450,17 +450,17 @@ func assetDisplayName(typ, domain, ip, url, appName, bundleID string) string {
 	}
 }
 
-// SetFindingStatusWithNotify 更新漏洞处置状态，并在同一事务里登记一条状态变更
-// 推送事件。
+// SetFindingStatusWithNotify는 취약점 처리 상태를 업데이트하고 같은 트랜잭션에서 상태 변경을 한 건 등록합니다.
+// 푸시 이벤트.
 //
-// 返回 from=变更前的状态；found=漏洞是否存在；notified=事件是否登记成功。
+// from=변경 전 상태, found=취약점 존재 여부, notified=이벤트 등록 성공 여부를 반환합니다.
 //
-// 三条刻意的行为：
-//   - 状态未实际变化时不登记事件。前端抽屉重复提交同一个值、或自动化脚本
-//     幂等重放，都不该产出推送噪音。
-//   - 漏洞不存在时返回 found=false 且不做任何写入，由调用方翻译成 404。
-//   - 事件登记失败不影响状态更新（见 RecordNotificationEventTx 的保存点说明），
-//     所以 notified=false 时状态已经改成功了，调用方不应因此报错。
+// 세 가지 의도된 동작:
+//   - 상태가 실제로 변경되지 않으면 이벤트를 등록하지 않습니다. 프런트엔드 드로어가 같은 값을 반복 제출하거나 자동화 스크립트가
+//     멱등 재생은 푸시 노이즈를 생성해서는 안 됩니다.
+//   - 취약점이 없으면 found=false를 반환하고 아무것도 쓰지 않으며, 호출자가 404로 변환합니다.
+//   - 이벤트 등록 실패는 상태 업데이트에 영향을 주지 않음(RecordNotificationEventTx의 세이브포인트 설명 참조),
+//     따라서 notified=false 이면 상태는 이미 성공적으로 변경된 것이므로 호출자가 이 때문에 오류를 내면 안 됩니다.
 func (d *DB) SetFindingStatusWithNotify(ctx context.Context, id int64, status string) (from string, found bool, notified bool, err error) {
 	err = d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
@@ -470,16 +470,16 @@ func (d *DB) SetFindingStatusWithNotify(ctx context.Context, id int64, status st
 	return from, found, notified, err
 }
 
-// SetFindingStatusTx 在**调用方的事务**内更新漏洞状态并登记状态变更推送事件。
+// SetFindingStatusTx는 **호출자의 트랜잭션** 안에서 취약점 상태를 갱신하고 상태 변경 푸시 이벤트를 등록합니다.
 //
-// 抽成事务级函数是为了让所有改状态的路径共用同一套语义——此前只有
-// patchFinding 走带通知的版本，而**复测结论为「已修复」时**（finding_retests
-// 里那条 `UPDATE findings SET status=...`）是直接写库的，于是配了
-// `on_status_change` 的渠道对这类状态流转完全收不到推送：界面上状态悄悄变了，
-// 运维要到打开平台才发现。
+// 트랜잭션 레벨 함수로 분리한 것은 모든 상태 변경 경로가 같은 의미 체계를 공유하게 하기 위해서입니다——이전에는 오직
+// patchFinding은 알림이 포함된 버전을 사용하며, **재테스트 결론이 「수정됨」일 때**(finding_retests
+// 안의 저 `UPDATE findings SET status=...`)는 DB에 직접 쓰므로, 그래서 설정했다
+// `on_status_change` 채널은 이런 상태 전환에 대한 푸시를 전혀 받지 못합니다: UI에서 상태가 조용히 바뀌었지만,
+// 운영자가 플랫폼을 열어야만 발견함.
 //
-// 返回 from=变更前状态、found=漏洞是否存在、changed=状态是否真的变了、
-// notified=事件是否登记成功（登记失败不影响状态更新，见 RecordNotificationEventTx）。
+// from=변경 전 상태, found=취약점 존재 여부, changed=상태가 실제로 변경되었는지 반환,
+// notified=이벤트 등록 성공 여부(등록 실패는 상태 갱신에 영향 없음, RecordNotificationEventTx 참고).
 func SetFindingStatusTx(ctx context.Context, tx *sql.Tx, id int64, status string) (from string, found bool, changed bool, notified bool, err error) {
 	var (
 		vulnclass, name, severity, summary string
@@ -497,8 +497,8 @@ FROM findings WHERE id=$1 FOR UPDATE`, id).
 	}
 	found = true
 	if from == status {
-		// 状态没有真的变化就不登记事件：重复提交同一个值、幂等重放都不该
-		// 产生推送噪音。
+		// 상태가 실제로 변하지 않으면 이벤트를 등록하지 않는다: 같은 값의 중복 제출, 멱등 재생 모두
+		// 푸시 노이즈를 발생시킨다.
 		return from, true, false, false, nil
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE findings SET status=$2 WHERE id=$1`, id, status); err != nil {
@@ -521,19 +521,19 @@ FROM findings WHERE id=$1 FOR UPDATE`, id).
 	return from, true, true, notified, nil
 }
 
-// NotificationStats 是通知页顶部的概览计数。
+// NotificationStats는 알림 페이지 상단의 개요 카운트입니다.
 type NotificationStats struct {
 	Channels     int   `json:"channels"`
 	ChannelsOn   int   `json:"channels_on"`
 	Pending      int   `json:"pending"`
 	Failed       int   `json:"failed"`
 	SentToday    int   `json:"sent_today"`
-	BacklogAgeMS int64 `json:"backlog_age_ms"` // 最老的待发投递距今毫秒数
+	BacklogAgeMS int64 `json:"backlog_age_ms"` // 가장 오래된 발송 대기 전달의 경과 밀리초
 }
 
-// NotificationStatsSnapshot 汇总通知系统的健康度。
-// BacklogAgeMS 是「推送是不是卡住了」最直接的指标——比 pending 计数有用得多，
-// 因为积压 3 条和积压 3 条的差别可以是从 3 秒到 3 小时。
+// NotificationStatsSnapshot은 알림 시스템의 건강도를 요약합니다.
+// BacklogAgeMS는 '푸시가 막혔는지'를 판단하는 가장 직접적인 지표입니다. pending 카운트보다 훨씬 유용합니다.
+// 적체 3건과 적체 3건의 차이는 3초에서 3시간까지 벌어질 수 있기 때문입니다.
 func (d *DB) NotificationStatsSnapshot(ctx context.Context) (*NotificationStats, error) {
 	var s NotificationStats
 	if err := d.QueryRowContext(ctx, `SELECT

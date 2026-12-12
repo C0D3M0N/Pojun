@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// TestNormalizeTaskAuth 钉住校验与默认值：只校验启用中的配置；URL 必须
-// http/https；方法/请求体格式/字段名有安全默认；用户密码必填。
+// TestNormalizeTaskAuth는 검증과 기본값을 고정합니다: 활성화된 설정만 검증하며, URL은 반드시
+// http/https; 메서드/요청 본문 형식/필드 이름에는 안전한 기본값이 있고, 사용자 비밀번호는 필수입니다.
 func TestNormalizeTaskAuth(t *testing.T) {
 	ok := &TaskAuthConfig{Enabled: true, LoginURL: "https://t.example.com/login", Username: "u", Password: "p"}
 	if err := ok.Normalize(); err != nil {
@@ -32,14 +32,14 @@ func TestNormalizeTaskAuth(t *testing.T) {
 			t.Fatalf("expected error for %+v", b)
 		}
 	}
-	// 关闭的配置不校验（可存草稿）。
+	// 비활성화된 설정은 검증하지 않음(초안 저장 가능).
 	if err := (&TaskAuthConfig{Enabled: false, LoginURL: "not-a-url"}).Normalize(); err != nil {
 		t.Fatal("disabled config must not be validated")
 	}
 }
 
-// TestTaskAuthSecretsNotSerialized 是安全边界：任何 JSON 序列化（API 响应）
-// 都不能出现 password / totp_secret；DB 存取走 DBValue 才带秘密。
+// TestTaskAuthSecretsNotSerialized는 보안 경계: 모든 JSON 직렬화(API 응답)
+// password / totp_secret은 모두 나타나면 안 됩니다; DB 접근은 DBValue를 거칠 때만 비밀을 가집니다.
 func TestTaskAuthSecretsNotSerialized(t *testing.T) {
 	a := &TaskAuthConfig{
 		Enabled: true, LoginURL: "https://t/login", Username: "alice", Password: "s3cret",
@@ -69,8 +69,8 @@ func TestTaskAuthSecretsNotSerialized(t *testing.T) {
 	}
 }
 
-// TestTaskAuthPromptBlock worker 需要明文密码才能登录，但块要有明确纪律：
-// 报告不得写出密码/TOTP。
+// TestTaskAuthPromptBlock worker는 로그인하려면 평문 비밀번호가 필요하지만, 블록에는 명확한 규율이 있어야 합니다:
+// 보고서에는 비밀번호/TOTP를 기재하면 안 됩니다.
 func TestTaskAuthPromptBlock(t *testing.T) {
 	a := &TaskAuthConfig{Enabled: true, LoginURL: "https://t/login", Method: "POST", ContentType: "json",
 		UsernameField: "user", PasswordField: "pass", Username: "alice", Password: "s3cret",

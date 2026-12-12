@@ -17,7 +17,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// ── 状态机单测（无 DB） ─────────────────────────────────────────────
+// ── 상태 머신 단위 테스트(DB 없음) ─────────────────────────────────────────────
 
 func TestLoginBreakerStateMachine(t *testing.T) {
 	resetLoginBreakers()
@@ -30,12 +30,12 @@ func TestLoginBreakerStateMachine(t *testing.T) {
 	if msg := loginBreakerRecordFailure(key, hash, 401); !strings.Contains(msg, "再失败 1 次") {
 		t.Fatalf("第一次失败应提示剩余次数，得到 %q", msg)
 	}
-	// 成功一次清零
+	// 성공 1회 시 0으로 초기화
 	loginBreakerRecordSuccess(key, hash)
 	if msg := loginBreakerRecordFailure(key, hash, 401); !strings.Contains(msg, "再失败 1 次") {
 		t.Fatalf("成功后计数应清零，得到 %q", msg)
 	}
-	// 连续两次失败 → 熔断
+	// 연속 2회 실패 → 회로 차단
 	if msg := loginBreakerRecordFailure(key, hash, 401); !strings.Contains(msg, "已熔断") {
 		t.Fatalf("连续两次 401 应熔断，得到 %q", msg)
 	}
@@ -43,13 +43,13 @@ func TestLoginBreakerStateMachine(t *testing.T) {
 		t.Fatalf("熔断期内应本地拒绝，locked=%v msg=%q", locked, msg)
 	}
 
-	// 凭据内容变化（改密）→ 自动复位
+	// 자격 증명 내용 변경(비밀번호 변경) → 자동 재설정
 	_, hash2 := loginBreakerKey(1, 2, 0, "ops", "new-pass")
 	if locked, _ := loginBreakerCheck(key, hash2); locked {
 		t.Fatal("凭据更新后不应继续熔断")
 	}
 
-	// TTL 到期 half-open 放行一次；仍失败则立即重新熔断
+	// TTL 만료 시 half-open으로 한 번 통과시키며, 여전히 실패하면 즉시 다시 회로 차단합니다
 	key3, hash3 := "t/3/0", "h3"
 	loginBreakerRecordFailure(key3, hash3, 401)
 	loginBreakerRecordFailure(key3, hash3, 403)
@@ -83,7 +83,7 @@ func TestClassifyLoginOutcome(t *testing.T) {
 	}
 }
 
-// ── session_login 端到端（真实 PG + httptest） ─────────────────────
+// ── session_login 엔드투엔드（실제 PG + httptest） ─────────────────────
 
 func TestSessionLoginBreakerIntegration(t *testing.T) {
 	dsn, _, err := db.DSN()
@@ -118,7 +118,7 @@ RETURNING id`, task.ID).Scan(&assetID); err != nil {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := atomic.AddInt32(&hits, 1)
 		_ = r.ParseForm()
-		// 第 4 次之后的请求本不该发生（熔断本地拒绝 + 改密后 2 次成功）；防御性断言。
+		// 4번째 이후 요청은 원래 발생하면 안 된다(서킷 브레이커 로컬 거부 + 비밀번호 변경 후 2회 성공); 방어적 단언.
 		if n > 4 {
 			t.Errorf("目标端收到第 %d 次登录请求——熔断未生效", n)
 		}
@@ -152,7 +152,7 @@ RETURNING id`, task.ID).Scan(&assetID); err != nil {
 		return "OK: " + res.Flatten()
 	}
 
-	// 第一次 401：计数 1，提示还剩一次
+	// 첫 401: 카운트 1, 한 번 남음 안내
 	out := login()
 	if !strings.Contains(out, "再失败 1 次") || !strings.Contains(out, "401") {
 		t.Fatalf("第一次 401 应提示剩余次数：%s", out)
@@ -160,12 +160,12 @@ RETURNING id`, task.ID).Scan(&assetID); err != nil {
 	if n := atomic.LoadInt32(&hits); n != 1 {
 		t.Fatalf("第一次应发出 1 次请求，实际 %d", n)
 	}
-	// 第二次 401：达到阈值，结果里带熔断说明
+	// 두 번째 401: 임계값 도달, 결과에 회로 차단 설명 포함
 	out = login()
 	if !strings.Contains(out, "已熔断") {
 		t.Fatalf("第二次 401 应熔断：%s", out)
 	}
-	// 第三次：本地拒绝，不发出任何请求
+	// 세 번째: 로컬에서 거부하고 어떤 요청도 보내지 않습니다
 	out = login()
 	if !strings.Contains(out, "ERR") || !strings.Contains(out, "熔断") {
 		t.Fatalf("熔断期内应本地拒绝：%s", out)
@@ -174,7 +174,7 @@ RETURNING id`, task.ID).Scan(&assetID); err != nil {
 		t.Fatalf("熔断后不应再发请求，目标端收到 %d 次", n)
 	}
 
-	// 操作员改密（凭据哈希变化）→ 自动复位，请求放行且成功清零
+	// 운영자가 비밀번호를 변경(자격 증명 해시 변화) → 자동 리셋, 요청은 통과되고 성공하면 카운트가 0으로 초기화
 	if _, err := d.Exec(`UPDATE assets SET auth=ARRAY['{"type":"form","username":"ops","password":"new-pass"}'::jsonb] WHERE id=$1`, assetID); err != nil {
 		t.Fatal(err)
 	}
@@ -185,15 +185,15 @@ RETURNING id`, task.ID).Scan(&assetID); err != nil {
 	if n := atomic.LoadInt32(&hits); n != 3 {
 		t.Fatalf("改密后应恰好发出 1 次新请求，目标端共 %d 次", n)
 	}
-	// 成功后熔断状态清零：再成功一次也不会被拒绝
+	// 성공 후 서킷 브레이커 상태가 초기화됩니다: 한 번 더 성공해도 거부되지 않습니다
 	out = login()
 	if !strings.Contains(out, "OK") {
 		t.Fatalf("成功清零后再次登录应正常：%s", out)
 	}
 }
 
-// 审计 F1：auth_index 必须与 list_assets 的 auth 数组原始顺序同源；
-// 无效条目（无可用字段）要显式报错并列出有效索引，而不是静默错位取用。
+// 감사 F1: auth_index는 list_assets의 auth 배열 원본 순서와 동일한 소스여야 합니다;
+// 유효하지 않은 항목(사용 가능한 필드 없음)은 명시적으로 오류를 내고 유효 인덱스를 나열해야 하며, 조용히 어긋난 인덱스로 가져오면 안 된다.
 func TestSessionLoginInvalidAuthIndexErrors(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {
@@ -214,7 +214,7 @@ func TestSessionLoginInvalidAuthIndexErrors(t *testing.T) {
 	if _, err := assets.AddAgentScope(task.ID, "cidr", "10.78.1.0/24", "test", "agent"); err != nil {
 		t.Fatal(err)
 	}
-	// 顺序敏感：auth[1] 只有 note（无效占位），auth[0] 有效
+	// 순서에 민감: auth[1]에는 note만 있음(무효 자리 표시자), auth[0]이 유효
 	var assetID int64
 	if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,ip,task_ids,auth,last_seen)
 VALUES ('service','idx.test','idx.test','10.78.1.10',ARRAY[$1]::bigint[],

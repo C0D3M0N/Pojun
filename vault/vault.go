@@ -1,13 +1,13 @@
 package vault
 
-// 凭据保险库（v0.7.1）：加密存储站点/主机上拿到的账号、token、密钥。
+// 자격 증명 보관소(v0.7.1): 사이트/호스트에서 얻은 계정, token, 키를 암호화하여 저장합니다.
 //
-// 设计目标：
-//   - 落库即加密（XChaCha20-Poly1305），主密钥在 data/vault.key（0600），
-//     也可用环境变量 POJUN_VAULT_KEY（32 字节 hex/base64）覆盖；
-//   - API/工具默认只返回掩码，取明文必须显式 reveal 并写审计；
-//   - 按任务隔离：worker 只能看本任务或全局（task_id=0）的凭据；
-//   - 记录 admin/root 等级别，便于攻击链判断“这条凭据能做什么”。
+// 설계 목표:
+//   - 저장 시 바로 암호화(XChaCha20-Poly1305), 마스터 키는 data/vault.key(0600)에 있으며,
+//     환경 변수 POJUN_VAULT_KEY(32바이트 hex/base64)로 재정의할 수도 있습니다;
+//   - API/도구는 기본적으로 마스크만 반환하며, 평문을 얻으려면 반드시 명시적으로 reveal하고 감사 로그를 남겨야 함;
+//   - 작업별 격리: worker는 해당 작업 또는 전역(task_id=0) 자격 증명만 볼 수 있습니다;
+//   - admin/root 등급을 기록해 공격 체인에서 '이 자격 증명으로 무엇을 할 수 있는지' 판단할 수 있게 한다.
 
 import (
 	"context"
@@ -36,7 +36,7 @@ type Store struct {
 	pg  *db.DB
 }
 
-// Item 是凭据的元数据；Secret 只在 Get/Reveal 时填充。
+// Item은 자격 증명의 메타데이터입니다. Secret은 Get/Reveal 시에만 채워집니다.
 type Item struct {
 	ID         int64           `json:"id"`
 	TaskID     int64           `json:"task_id,omitempty"`
@@ -105,8 +105,8 @@ func loadKey(keyDir, dataDir string) ([]byte, error) {
 		return nil, errors.New("vault: keyDir이 비어 있음")
 	}
 	path := filepath.Join(keyDir, "vault.key")
-	// 旧版本把主密钥放在可浏览的 data 目录，工作区接口能下载/删除它。
-	// 启动时迁移到 keyDir（与 jwt.key 同级），并删除旧文件（v0.7.6）。
+	// 구버전은 마스터 키를 열람 가능한 data 디렉터리에 두어, 워크스페이스 인터페이스로 다운로드/삭제할 수 있었습니다.
+	// 시작 시 keyDir로 마이그레이션하고(jwt.key와 같은 레벨), 이전 파일을 삭제합니다(v0.7.6).
 	if legacy := filepath.Join(dataDir, "vault.key"); dataDir != "" && legacy != path {
 		if _, err := os.Stat(path); os.IsNotExist(err) {
 			if b, rerr := os.ReadFile(legacy); rerr == nil && len(b) >= chacha20poly1305.KeySize {
@@ -270,8 +270,8 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
 	return id, nil
 }
 
-// List 返回掩码元数据；taskID>0 时看本任务与全局，taskID=0 只看全局，
-// taskID<0 表示管理端全量（不按任务过滤）。
+// List는 마스킹된 메타데이터를 반환합니다; taskID>0이면 해당 작업과 전역을 보고, taskID=0이면 전역만 봅니다,
+// taskID<0은 관리 측 전체(작업별 필터링 없음)를 의미.
 func (s *Store) List(ctx context.Context, taskID, assetID int64, kind string) ([]Item, error) {
 	q := `SELECT id,task_id,asset_id,kind,username,secret_hint,privilege,meta,expires_at,created_at,last_used_at
 FROM credentials WHERE 1=1`
@@ -320,11 +320,11 @@ FROM credentials WHERE 1=1`
 	return out, rows.Err()
 }
 
-// ListByHost 按站点（域名/IP）查询凭据：匹配资产的 domain / root_domain / ip /
-// bound_domains，以及凭据 meta 里显式记录的 host。返回掩码元数据，不含明文。
+// ListByHost는 사이트(도메인/IP)별 자격 증명을 조회한다: 자산의 domain / root_domain / ip / 와 일치
+// bound_domains 및 자격 증명 meta에 명시적으로 기록된 host. 마스킹된 메타데이터만 반환하고 평문은 포함하지 않음.
 //
-// 任务语义与 List 一致：taskID>0 看本任务与全局，taskID=0 只看全局，
-// taskID<0 为管理端全量。
+// 작업 의미는 List와 일치합니다: taskID>0이면 이 작업과 전역을 보고, taskID=0이면 전역만 봅니다,
+// taskID<0은 관리자 측 전체.
 func (s *Store) ListByHost(ctx context.Context, taskID int64, host, kind string) ([]Item, error) {
 	h := normalizeHost(host)
 	if h == "" {
@@ -382,7 +382,7 @@ WHERE (
 	return out, rows.Err()
 }
 
-// normalizeHost 从 URL / 带端口的主机里取出小写主机名。
+// normalizeHost는 URL/포트가 포함된 호스트에서 소문자 호스트명을 추출합니다.
 func normalizeHost(raw string) string {
 	h := strings.ToLower(strings.TrimSpace(raw))
 	if i := strings.Index(h, "://"); i >= 0 {
@@ -401,9 +401,9 @@ func (s *Store) Get(ctx context.Context, id int64, taskID int64) (*Item, error) 
 	q := `SELECT id,task_id,asset_id,kind,username,secret_enc,secret_hint,privilege,meta,expires_at,created_at,last_used_at
 FROM credentials WHERE id=$1`
 	args := []any{id}
-	// taskID >= 0：只允许本任务或全局（task_id=0）条目；taskID < 0 才是管理员
-	// 全量读取。旧实现用 0 表示"不过滤"，导致 taskID=0 的 auto/custom agent
-	// 能按 id 枚举任意任务明文（v0.7.6）。
+	// taskID >= 0: 이 작업 또는 전역(task_id=0) 항목만 허용; taskID < 0일 때만 관리자
+	// 전체 읽기. 구 구현은 0을 "필터 없음"으로 표현해 taskID=0인 auto/custom agent가
+	// id로 임의 작업의 평문을 열거할 수 있습니다(v0.7.6).
 	if taskID >= 0 {
 		q += " AND (task_id=$2 OR task_id=0)"
 		args = append(args, taskID)

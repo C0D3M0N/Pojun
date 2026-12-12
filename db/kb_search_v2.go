@@ -1,13 +1,13 @@
 package db
 
-// 知识检索 v2：词法（FTS）+ 结构化 facets + 使用先验三路 RRF。
+// 지식 검색 v2: 어휘(FTS) + 구조화된 facets + 사용 사전확률의 3경로 RRF.
 //
-// 为什么不用 pg_trgm/向量：库规模是百到千级，命令/标签/正文里最值钱的是
-// “原词命中”；先把 commands/tags 纳入 search_text，再用 built-in simple 词典
-// 的 tsvector 命中，已经能覆盖大部分场景。向量留到评测证明有收益后再加。
+// 왜 pg_trgm/벡터를 쓰지 않는가: 라이브러리 규모는 수백~수천 수준이고, 명령/태그/본문에서 가장 가치 있는 것은
+// “원어 적중”; 먼저 commands/tags를 search_text에 포함한 뒤 built-in simple 사전을 사용합니다.
+// tsvector 매칭으로 이미 대부분의 시나리오를 커버할 수 있다. 벡터는 평가에서 이점이 입증된 뒤 추가한다.
 //
-// 中文按二元组写入 search_text（kbTokenize），所以「中文长句」也是可检索的：
-// 查询被切成重叠 bigram 后用 OR 组合，避免依赖 pg 的中文分词扩展。
+// 중국어는 바이그램 단위로 search_text(kbTokenize)에 기록되므로 「중국어 긴 문장」도 검색 가능합니다:
+// 쿼리를 겹치는 bigram으로 나눈 뒤 OR로 조합해 pg의 중국어 분절 확장에 의존하지 않습니다.
 
 import (
 	"context"
@@ -21,9 +21,9 @@ import (
 	"unicode/utf8"
 )
 
-// Search 是 agent 检索入口：默认 auto（v2 失败/0 命中回退 legacy）。
-// 日志只在拿到最终结果后写一次，避免 v2 0 命中 + legacy 命中时把
-// 零结果率记成 100%。
+// Search는 agent 검색 진입점입니다: 기본값 auto(v2 실패/0건 적중 시 legacy로 폴백).
+// 로그는 최종 결과를 받은 뒤 한 번만 기록해, v2 0 적중 + legacy 적중 시
+// 제로 결과율은 100%로 기록됩니다.
 func (s *KBStore) Search(q KBSearchQuery) ([]*KBSearchHit, error) {
 	started := time.Now()
 	mode := strings.ToLower(strings.TrimSpace(q.Mode))
@@ -42,8 +42,8 @@ func (s *KBStore) Search(q KBSearchQuery) ([]*KBSearchHit, error) {
 	hits, candidates, err := s.searchV2(q)
 	chosen := "v2"
 	if err != nil || (len(hits) == 0 && query != "") {
-		// 存量/同步行 search_text 为空时 v2 会 0 命中；先回退 legacy，
-		// 启动回填完成后再走 v2。不能只靠「有一行非空」判断。
+		// 기존/동기화 행의 search_text가 비어 있으면 v2는 0건 적중합니다; 먼저 legacy로 폴백하고,
+		// 시작 백필이 완료된 후에 v2로 진행합니다. "비어 있지 않은 행이 하나 있다"는 것만으로 판단하면 안 됩니다.
 		var legacy []*KBSearchHit
 		legacy, err = s.searchLegacy(q)
 		if err != nil {
@@ -111,7 +111,7 @@ func (s *KBStore) searchV2(q KBSearchQuery) ([]*KBSearchHit, int, error) {
 
 	out := make([]*KBSearchHit, 0, len(byID))
 	for _, a := range byID {
-		// quality 只做小幅 boost，避免把“写得长但没用”的条目顶上去。
+		// quality는 소폭 boost만 수행하여 '길게 쓰였지만 쓸모없는' 항목이 위로 올라가지 않게 합니다.
 		score := a.score * (0.85 + 0.15*clamp01(a.entry.QualityScore))
 		out = append(out, &KBSearchHit{
 			KBEntry:  a.entry,
@@ -257,7 +257,7 @@ func (s *KBStore) logRetrieval(q KBSearchQuery, query string, candidates int, hi
 		"products": q.Products, "vuln_classes": q.VulnClasses, "cve_ids": q.CVEIDs})
 	actor := strings.TrimSpace(q.Actor)
 	if actor == "" {
-		// 归因必填：宁可记 unknown，也不要落一行空 actor 让统计看起来正常、实际全空。
+		// 귀인 필수: 통계가 정상처럼 보이지만 실제로는 전부 비어 있게 만드는 빈 actor 행을 남기느니 unknown을 기록하세요.
 		actor = "unknown"
 	}
 	if strings.TrimSpace(mode) == "" {
@@ -272,14 +272,14 @@ func (s *KBStore) logRetrieval(q KBSearchQuery, query string, candidates int, hi
 		        (SELECT ARRAY(SELECT jsonb_array_elements_text($9::jsonb)::real)), $10)`,
 		actor, q.TaskID, query, marshalStringArray(kbTokenize(query)), string(filters),
 		candidates, len(hits), string(rawIDs), string(rawScores), latencyMS, mode); err != nil {
-		// 检索本身已经返回；日志写失败只影响归因，不能反过来让搜索失败。
-		// 但静默吞掉会让统计“看起来正常、实际全空”，所以至少留一条服务端日志。
+		// 검색 자체는 이미 반환되었습니다; 로그 쓰기 실패는 귀인에만 영향을 주며, 역으로 검색을 실패하게 해서는 안 됩니다.
+		// 하지만 조용히 삼키면 통계가 “정상처럼 보이지만 실제로는 모두 비어” 보이므로 최소한 서버 측 로그 한 줄은 남깁니다.
 		log.Printf("[kb] 검색 로그 쓰기 실패 actor=%q task=%d: %v", actor, q.TaskID, err)
 	}
 }
 
-// BuildKBSearchText 把可检索字段压成空格分隔 token。标题/描述/标签重复加权，
-// commands 与 detail 取前 8000 字符，避免单条正文把索引撑爆。
+// BuildKBSearchText는 검색 가능한 필드를 공백으로 구분된 token으로 압축합니다. 제목/설명/태그는 반복 가중치를 주며,
+// commands와 detail은 앞 8000자만 가져와 한 항목의 본문이 인덱스를 너무 크게 만들지 않도록 합니다.
 func BuildKBSearchText(in KBEntryInput) string {
 	var b strings.Builder
 	appendTokens := func(text string, repeat int) {
@@ -304,7 +304,7 @@ func BuildKBSearchText(in KBEntryInput) string {
 	return strings.TrimSpace(b.String())
 }
 
-// ComputeKBQuality 是启发式质量分（0..1），只用于小幅排序，不做硬门槛。
+// ComputeKBQuality는 휴리스틱 품질 점수(0..1)로, 소폭 정렬에만 사용하며 하드 임계값으로 쓰지 않음.
 func ComputeKBQuality(in KBEntryInput, uses int, verifiedAt *time.Time) float64 {
 	q := 0.15
 	q += clamp01(float64(utf8.RuneCountInString(in.Detail)) / 4000 * 0.20)
@@ -375,8 +375,8 @@ func kbSnippet(e *KBEntry, query string) string {
 	pos := -1
 	for _, t := range tokens {
 		if i := strings.Index(lower, strings.ToLower(t)); i >= 0 {
-			// 转成 rune 下标再切片：中文/emoji 按字节切会把 UTF-8 截断，
-			// JSON 编码后变成 U+FFFD。
+			// rune 인덱스로 변환한 뒤 슬라이싱한다: 중국어/emoji를 바이트 단위로 자르면 UTF-8이 잘린다,
+			// JSON 인코딩 후 U+FFFD가 됩니다.
 			pos = utf8.RuneCountInString(lower[:i])
 			break
 		}
@@ -427,7 +427,7 @@ func firstRunes(s string, n int) string {
 	return string(r[:n])
 }
 
-// refreshKBDerived 在 Patch 后重算 search_text/quality/facets（字段可能被改）。
+// refreshKBDerived는 Patch 후 search_text/quality/facets를 재계산한다(필드가 변경될 수 있음).
 func (s *KBStore) refreshKBDerived(ctx context.Context, id int64) (*KBEntry, error) {
 	e, err := s.Get(id)
 	if err != nil {
@@ -460,7 +460,7 @@ func kbInputFromEntry(e *KBEntry) KBEntryInput {
 	}
 }
 
-// KBWriteFields 计算写入 kb_entries 时需要的派生字段（供同步/导入路径复用）。
+// KBWriteFields는 kb_entries에 쓸 때 필요한 파생 필드를 계산함(동기화/가져오기 경로에서 재사용).
 func KBWriteFields(in KBEntryInput) (search string, quality float64, products, vulnClasses, platforms, cveIDs []string) {
 	products, vulnClasses, platforms, cveIDs = inferKBFacets(in)
 	search = BuildKBSearchText(in)
@@ -468,8 +468,8 @@ func KBWriteFields(in KBEntryInput) (search string, quality float64, products, v
 	return
 }
 
-// BackfillDerived 只回填 search_text 为空的存量/同步条目；启动时异步调用，
-// 避免 v2 之前的历史行在检索里永久不可见。
+// BackfillDerived는 search_text가 빈 기존/동기화 항목만 백필하며, 시작 시 비동기로 호출됩니다.
+// v2 이전 기록 행이 검색에서 영구히 보이지 않는 것을 방지합니다.
 func (s *KBStore) BackfillDerived(ctx context.Context) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id FROM kb_entries WHERE search_text='' ORDER BY id`)
 	if err != nil {
@@ -490,7 +490,7 @@ func (s *KBStore) BackfillDerived(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, id := range ids {
-		// 关库/停机时尽快退出：每条一次 ctx 检查，避免对已关闭的连接继续 UPDATE。
+		// DB 종료/셧다운 시 가능한 한 빨리 빠져나갑니다: 각 건마다 ctx를 한 번씩 확인해 이미 닫힌 연결에 계속 UPDATE하는 것을 피합니다.
 		if err := ctx.Err(); err != nil {
 			return n, err
 		}
@@ -502,7 +502,7 @@ func (s *KBStore) BackfillDerived(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// RebuildDerived 回填存量条目的 search_text/quality/facets（可重复执行）。
+// RebuildDerived는 기존 항목의 search_text/quality/facets를 백필(반복 실행 가능).
 func (s *KBStore) RebuildDerived(ctx context.Context, dryRun bool, progress func(done, total int)) (int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id FROM kb_entries ORDER BY id`)
 	if err != nil {
@@ -539,8 +539,8 @@ func (s *KBStore) RebuildDerived(ctx context.Context, dryRun bool, progress func
 	return n, nil
 }
 
-// searchLegacy 是 v2 之前的关键词粗筛 + token 重叠打分，仅用于 mode=legacy
-// 与 v2 0 命中回退（存量行 search_text 为空时）。
+// searchLegacy는 v2 이전의 키워드 일차 필터링 + token 중첩 점수 산정이며, mode=legacy에서만 사용됩니다.
+// v2 0 히트 폴백(기존 행 search_text가 비어 있을 때)과 함께.
 func (s *KBStore) searchLegacy(q KBSearchQuery) ([]*KBSearchHit, error) {
 	if q.Limit <= 0 {
 		q.Limit = 8
@@ -600,7 +600,7 @@ func (s *KBStore) searchLegacy(q KBSearchQuery) ([]*KBSearchHit, error) {
 		}
 	}
 
-	// 粗筛上限：打分要读正文，先把候选压到可控规模。
+	// 대략 필터 상한: 점수를 매기려면 본문을 읽어야 하므로 먼저 후보를 통제 가능한 규모로 줄입니다.
 	const prefilter = 300
 	args = append(args, prefilter)
 	sqlText := fmt.Sprintf(`SELECT %s FROM kb_entries k WHERE %s
@@ -618,7 +618,7 @@ LIMIT $%d`, kbEntryCols, strings.Join(conds, " AND "), len(args))
 		qTokens[t] = struct{}{}
 	}
 	if len(qTokens) == 0 {
-		// 纯 tag 检索：不打分，按使用次数/新近度返回。
+		// 순수 tag 검색: 점수 없이 사용 횟수/최신성 기준으로 반환.
 		out := []*KBSearchHit{}
 		for rows.Next() {
 			e, err := scanKBEntry(rows)
@@ -663,7 +663,7 @@ LIMIT $%d`, kbEntryCols, strings.Join(conds, " AND "), len(args))
 	return hits, nil
 }
 
-// kbScore 计算 token 重叠分：标题权重 2，其余权重 1，归一到 [0,1]。
+// kbScore는 token 중복 점수 계산: 제목 가중치 2, 나머지 가중치 1, [0,1]로 정규화.
 func kbScore(q map[string]struct{}, e *KBEntry) float64 {
 	seen := map[string]bool{}
 	hits := 0.0

@@ -16,8 +16,8 @@ type InterceptRule struct {
 	Priority    int    `json:"priority"`
 	MatchTarget string `json:"match_target"`
 	MatchType   string `json:"match_type"`
-	// ToolScope 限定本条规则对哪些工具生效；空切片 = 不限工具（默认，与旧行为等价）。
-	// 仅对 match_target=tool_input 有实际意义。
+	// ToolScope는 이 규칙이 어떤 도구에 적용되는지 제한합니다. 빈 슬라이스 = 도구 제한 없음(기본값, 기존 동작과 동일).
+	// match_target=tool_input에만 실제 의미가 있다.
 	ToolScope      []string  `json:"tool_scope"`
 	Pattern        string    `json:"pattern"`
 	Action         string    `json:"action"`
@@ -31,16 +31,16 @@ type InterceptRule struct {
 
 // InterceptRuleInput carries every editable field of an intercept rule.
 //
-// 用结构体而不是位置参数：可写字段有十来个且类型高度重合，位置参数一旦
-// 顺序写错编译器不报错，而每新增一个字段都要改遍所有调用点。结构体让
-// 「加字段」只影响构造它的那一处。
+// 위치 인자 대신 구조체를 사용합니다: 기록 가능한 필드가 열 개 남짓이고 타입이 크게 겹치므로, 위치 인자는 일단
+// 순서를 잘못 작성해도 컴파일러는 오류를 내지 않지만, 새 필드를 하나 추가할 때마다 모든 호출 지점을 수정해야 합니다. 구조체가
+// 「필드 추가」는 해당 필드를 생성하는 한 곳에만 영향을 미칩니다.
 type InterceptRuleInput struct {
 	Name        string
 	MatchTarget string
 	MatchType   string
 	ToolScope   []string
-	// ToolScopeSet 为 true 表示本次要写 tool_scope（可以是空切片＝清空）；
-	// false 表示保留库中既有值。仅在 Update 有意义——Create 总是使用 ToolScope。
+	// ToolScopeSet이 true이면 이번에 tool_scope를 기록한다는 뜻입니다(빈 슬라이스일 수 있음＝비우기);
+	// false는 DB의 기존 값을 유지함을 의미합니다. Update에서만 의미가 있습니다—Create는 항상 ToolScope를 사용합니다.
 	ToolScopeSet   bool
 	Pattern        string
 	Action         string
@@ -63,7 +63,7 @@ type InterceptPending struct {
 	ToolInput      json.RawMessage `json:"tool_input"`
 	Status         string          `json:"status"`
 	DecisionSource string          `json:"decision_source"`
-	Reason         string          `json:"reason"` // 规则 message 或模型判定理由(前缀 [模型])
+	Reason         string          `json:"reason"` // 규칙 message 또는 모델 판정 사유(접두사 [모델])
 	DecidedAt      *time.Time      `json:"decided_at"`
 	CreatedAt      time.Time       `json:"created_at"`
 }
@@ -80,8 +80,8 @@ func scanInterceptRule(row interface{ Scan(...any) error }) (InterceptRule, erro
 	if err != nil {
 		return r, err
 	}
-	// tool_scope 存 JSON 数组。值异常（手工改库、非数组、非法 JSON）时按「不限工具」
-	// 处理并归零：让这条规则继续可用，好过整个规则集加载失败。
+	// tool_scope는 JSON 배열을 저장합니다. 값이 비정상일 때(수동 DB 수정, 배열 아님, 잘못된 JSON) '도구 제한 없음'으로
+	// 처리하고 0으로: 이 규칙을 계속 사용 가능하게 하는 편이 전체 규칙 세트 로드 실패보다 낫다.
 	if len(scopeRaw) > 0 {
 		var scope []string
 		if json.Unmarshal(scopeRaw, &scope) == nil && scope != nil {
@@ -113,7 +113,7 @@ func (d *DB) ListInterceptRules() ([]InterceptRule, error) {
 }
 
 // toolScopeJSON serializes a rule's tool scope for the JSONB column.
-// nil/empty → "[]"（不限工具），与加列前行为一致。
+// nil/empty → "[]"(도구 제한 없음), 컬럼 추가 전 동작과 일치합니다.
 func toolScopeJSON(scope []string) string {
 	if len(scope) == 0 {
 		return "[]"
@@ -137,8 +137,8 @@ RETURNING `+interceptRuleCols,
 }
 
 // UpdateInterceptRule replaces all editable fields of an existing rule.
-// tool_scope 走 presence 语义：ToolScopeSet=false 时保留库中值，避免旧客户端
-// 编辑一次就把范围清空。
+// tool_scope는 presence 의미론을 따릅니다: ToolScopeSet=false이면 저장소의 값을 유지해 구형 클라이언트로 인한 문제를 피합니다
+// 한 번 편집하면 범위가 비워진다.
 func (d *DB) UpdateInterceptRule(id int64, in InterceptRuleInput) (InterceptRule, error) {
 	row := d.QueryRow(`
 UPDATE intercept_rules

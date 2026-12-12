@@ -79,7 +79,7 @@ func TestSecurityHeadersHSTSGate(t *testing.T) {
 		t.Fatalf("关闭时不应下发 HSTS，得到 %q", got)
 	}
 
-	// 明文请求永不下发。
+	// 평문 요청은 절대 내려보내지 않습니다.
 	w = httptest.NewRecorder()
 	tlsHSTS.Store(true)
 	plain := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -98,8 +98,8 @@ func TestTLSSaveSkipsTrialBindOnRuntimeAddr(t *testing.T) {
 	td := tempDir(t)
 	s := newTestServer(t, context.Background(), m, td, td, td)
 
-	// 占住一个真实端口并把它声明为“当前运行地址”，模拟 -addr 与已保存设置不一致
-	// 时的状态页：输入框显示运行地址，用户只改 HSTS 也会全量提交该地址。
+	// 실제 포트 하나를 점유하고 이를 “현재 실행 주소”로 선언하여 -addr과 저장된 설정이 불일치하는 상황을 시뮬레이션
+	// 상태 페이지: 입력란에 실행 주소가 표시되며, 사용자가 HSTS만 수정해도 해당 주소가 전체 제출됩니다.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -116,7 +116,7 @@ func TestTLSSaveSkipsTrialBindOnRuntimeAddr(t *testing.T) {
 		t.Fatalf("保存设置应跳过对运行地址的试绑，得到 %d: %s", w.Code, w.Body.String())
 	}
 
-	// 反向保护：提交一个确实被占用、又不是运行地址的端口，仍必须 400 并回滚。
+	// 역방향 보호: 실제로 점유되어 있으면서 실행 주소는 아닌 포트를 제출해도 여전히 400이어야 하며 롤백해야 합니다.
 	ln2, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen2: %v", err)
@@ -135,16 +135,16 @@ func TestTLSSaveSkipsTrialBindOnRuntimeAddr(t *testing.T) {
 	}
 }
 
-// HTTPS 是显式 opt-in：没有 tls_mode 时保持 off，不在升级时自动启用。
-// 显式保存 selfsigned（PUT /api/tls/settings 或 POST /api/tls/selfsigned）后
-// 重启/Ensure 才生成证书；-tls=off 只覆盖本次进程，不写库。
+// HTTPS는 명시적 opt-in입니다: tls_mode가 없으면 off를 유지하고, 업그레이드 시 자동으로 활성화하지 않습니다.
+// selfsigned를 명시적으로 저장한 후(PUT /api/tls/settings 또는 POST /api/tls/selfsigned)
+// 재시작/Ensure 시에만 인증서를 생성하며, -tls=off는 이번 프로세스에만 적용되고 DB에 기록하지 않습니다.
 func TestTLSDefaultsOffUntilExplicitlyEnabled(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
 	defer m.Close()
-	// 共享测试库里可能已有 TLS 设置（其他用例建过 Server），先清干净。
+	// 공유 테스트 DB에 다른 테스트 케이스가 Server를 만들어 TLS 설정이 이미 있을 수 있으니 먼저 정리하세요.
 	if _, err := m.pg.Exec(`DELETE FROM settings WHERE key IN ($1,$2,$3,$4,$5,$6,$7)`,
 		settingTLSMode, settingTLSAddr, settingTLSHSTS, settingTLSSANs,
 		settingTLSFirewallAuto, settingTLSACME, "tls_migration_https_v1"); err != nil {
@@ -162,7 +162,7 @@ func TestTLSDefaultsOffUntilExplicitlyEnabled(t *testing.T) {
 		t.Fatalf("off 模式应沿用 -addr，得到 %q", addr)
 	}
 
-	// 显式 PUT 设置（设置页「保存设置」）→ 落库，重启后仍是 selfsigned。
+	// 명시적 PUT 설정(설정 페이지 '설정 저장') → DB 저장, 재시작 후에도 selfsigned 유지.
 	req := httptest.NewRequest(http.MethodPut, "/api/tls/settings", strings.NewReader(`{"mode":"selfsigned"}`))
 	w := httptest.NewRecorder()
 	s.tlsSaveSettings(w, req)
@@ -176,13 +176,13 @@ func TestTLSDefaultsOffUntilExplicitlyEnabled(t *testing.T) {
 	if got := s2.TLSSettings().Mode; got != "selfsigned" {
 		t.Fatalf("显式启用后重启应保持 selfsigned，得到 %q", got)
 	}
-	// 主程序在监听前调用 EnsureTLS：自签证书此时才生成。
+	// 메인 프로그램은 리스닝 전에 EnsureTLS를 호출합니다: 자체 서명 인증서는 이때 생성됩니다.
 	s2.EnsureTLS(context.Background())
 	if info := s2.TLSManager().CertInfo(); info == nil || info.Source != "selfsigned" {
 		t.Fatalf("显式启用后应生成自签证书，得到 %+v", info)
 	}
 
-	// 设置页「启用 HTTPS（自签）」按钮走 POST /api/tls/selfsigned：立即生成并落库。
+	// 설정 페이지의 「HTTPS 사용(자체 서명)」 버튼은 POST /api/tls/selfsigned를 호출해 즉시 생성하고 DB에 저장합니다.
 	s3 := newTestServer(t, context.Background(), m, td, td, td)
 	req2 := httptest.NewRequest(http.MethodPost, "/api/tls/selfsigned", strings.NewReader(`{"sans":[]}`))
 	w2 := httptest.NewRecorder()
@@ -194,7 +194,7 @@ func TestTLSDefaultsOffUntilExplicitlyEnabled(t *testing.T) {
 		t.Fatalf("一键启用后应有自签证书，得到 %+v", info)
 	}
 
-	// -tls=off 逃生阀：只覆盖内存，库里的 selfsigned 保持不变。
+	// -tls=off 탈출 밸브: 메모리만 덮어쓰고, DB의 selfsigned는 그대로 유지됩니다.
 	if err := s3.OverrideTLSMode("off"); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestTLSDefaultsOffUntilExplicitlyEnabled(t *testing.T) {
 	if addr := s3.TLSEffectiveAddr("127.0.0.1:9999"); addr != "127.0.0.1:9999" {
 		t.Fatalf("override off 后应沿用 -addr，得到 %q", addr)
 	}
-	// EnsureTLS 在 off 下清空内存证书，main 会走明文监听。
+	// EnsureTLS는 off에서 메모리 인증서를 비우고, main은 평문 리스닝을 사용합니다.
 	s3.EnsureTLS(context.Background())
 	if info := s3.TLSManager().CertInfo(); info != nil {
 		t.Fatalf("off 模式不应持有证书，得到 %+v", info)

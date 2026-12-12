@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// TestDocxImageEmbed 验证图片嵌入的 OOXML 结构：media 部件、document.xml 的
-// drawing、关系表、Content_Types 四处缺一不可（Word 对缺关系/缺类型零容忍）。
+// TestDocxImageEmbed는 이미지 삽입의 OOXML 구조를 검증합니다: media 파트, document.xml의
+// drawing, 관계 테이블, Content_Types 네 곳은 하나도 빠져서는 안 됩니다(Word는 관계/유형 누락을 전혀 용납하지 않습니다).
 func TestDocxImageEmbed(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 4, 3))
 	for x := 0; x < 4; x++ {
@@ -65,7 +65,7 @@ func TestDocxImageEmbed(t *testing.T) {
 	if !strings.Contains(files["[Content_Types].xml"], `Extension="png"`) {
 		t.Fatal("content types missing png")
 	}
-	// 坏图不 panic、返回 false，调用方降级。
+	// 깨진 이미지는 panic하지 않고 false를 반환하며, 호출자는 폴백한다.
 	if d.Image([]byte("not-an-image"), "x") {
 		t.Fatal("invalid image must be rejected")
 	}

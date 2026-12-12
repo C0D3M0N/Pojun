@@ -32,9 +32,9 @@ func cleanupKBEntry(t *testing.T, s *KBStore, id int64) {
 	}
 }
 
-// 迁移必须可重复执行：schema.sql 里既有 CREATE TABLE IF NOT EXISTS，也有
-// ALTER TABLE ADD COLUMN IF NOT EXISTS / DROP-CREATE TRIGGER，跑两遍不应报错，
-// 且 v2 列/索引真实存在。
+// 마이그레이션은 반복 실행 가능해야 합니다: schema.sql에는 CREATE TABLE IF NOT EXISTS도 있고,
+// ALTER TABLE ADD COLUMN IF NOT EXISTS / DROP-CREATE TRIGGER, 두 번 실행해도 오류가 나서는 안 됩니다,
+// 그리고 v2 컬럼/인덱스가 실제로 존재합니다.
 func TestKBSchemaMigrationIdempotent(t *testing.T) {
 	d := openKBTestDB(t)
 	for i := 0; i < 2; i++ {
@@ -61,7 +61,7 @@ func TestKBSchemaMigrationIdempotent(t *testing.T) {
 	if idx != 1 {
 		t.Fatalf("kb_entries FTS GIN 索引缺失")
 	}
-	// 检索日志的归因列必须是 NOT NULL（actor 有默认 unknown、task_id 默认 0）。
+	// 검색 로그의 귀속 열은 반드시 NOT NULL이어야 합니다(actor는 기본 unknown, task_id는 기본 0).
 	var nullable string
 	if err := d.QueryRow(`SELECT is_nullable FROM information_schema.columns
 		WHERE table_name='kb_retrieval_logs' AND column_name='actor'`).Scan(&nullable); err != nil {
@@ -97,7 +97,7 @@ func TestKBEntryCRUDAndStatus(t *testing.T) {
 		t.Fatalf("质量分应 >0: %v", e.QualityScore)
 	}
 
-	// 同标题再建 → 冲突（nkey 唯一）。
+	// 같은 제목으로 다시 생성 → 충돌(nkey 고유).
 	if _, err := s.Create(KBEntryInput{Title: title, Detail: "dup"}); err != ErrKBEntryNameConflict {
 		t.Fatalf("同标题应返回 ErrKBEntryNameConflict，实际 %v", err)
 	}
@@ -150,7 +150,7 @@ func TestKBEntryCRUDAndStatus(t *testing.T) {
 	}
 }
 
-// 中文长句 + 二元组：查询和标题用词不完全一致时仍应命中。
+// 중국어 장문 + 바이그램: 쿼리와 제목의 용어가 완전히 일치하지 않아도 여전히 매칭되어야 합니다.
 func TestKBSearchChineseLongQuery(t *testing.T) {
 	d := openKBTestDB(t)
 	s := d.KB()
@@ -193,7 +193,7 @@ func TestKBSearchChineseLongQuery(t *testing.T) {
 		t.Fatalf("中文长句目标条目排在第 %d 位（期望前 5），hits=%d", pos+1, len(hits))
 	}
 
-	// 草稿默认不参与检索。
+	// 초안은 기본적으로 검색에 참여하지 않음.
 	draftTitle := uniqueKBTitle(t, "草稿不可见")
 	draft, err := s.Create(KBEntryInput{Title: draftTitle, Detail: "draft only", Status: KBStatusDraft})
 	if err != nil {
@@ -231,7 +231,7 @@ func TestKBFacetsAndRRFChannels(t *testing.T) {
 	}
 	cleanupKBEntry(t, s, e.ID)
 
-	// 只给 facet 条件（无 q）→ structured/usage 通道。
+	// facet 조건만 제공(q 없음) → structured/usage 채널.
 	facetHits, err := s.Search(KBSearchQuery{
 		Products: []string{tag}, Limit: 10, Actor: "test-facet", NoLog: true,
 	})
@@ -253,7 +253,7 @@ func TestKBFacetsAndRRFChannels(t *testing.T) {
 		t.Fatalf("facet 检索应标记 facet 通道: %v", facetHits[0].Channels)
 	}
 
-	// q + facet → lexical + facet 两路都命中。
+	// q + facet → lexical + facet 두 경로 모두 일치합니다.
 	both, err := s.Search(KBSearchQuery{
 		Query: "RRF 融合", Products: []string{tag}, Limit: 10, Actor: "test-rrf", NoLog: true,
 	})
@@ -288,7 +288,7 @@ func TestKBFacetsAndRRFChannels(t *testing.T) {
 	}
 }
 
-// 检索日志必须带 Actor/TaskID 归因，且不落条目正文（只记 query/ids/延迟）。
+// 검색 로그는 반드시 Actor/TaskID 귀인을 포함하고, 항목 본문은 기록하지 않습니다(query/ids/지연만 기록).
 func TestKBRetrievalLogAttribution(t *testing.T) {
 	d := openKBTestDB(t)
 	s := d.KB()
@@ -342,14 +342,14 @@ func TestKBRetrievalLogAttribution(t *testing.T) {
 	if stats.AttributedPct <= 0 || stats.Actors < 1 {
 		t.Fatalf("归因统计应 >0: %+v", stats)
 	}
-	// 另一个天数路径也必须可执行（同一处文本绑定）。
+	// 또 다른 일수 경로도 실행 가능해야 합니다(같은 텍스트 바인딩).
 	if _, err := s.RetrievalStats(30); err != nil {
 		t.Fatalf("RetrievalStats(30): %v", err)
 	}
 }
 
-// v2 0 命中回退 legacy 时只能记一条日志，且记录的是最终结果——否则
-// 「零结果率」会把一次成功检索算成失败。
+// v2 0 히트로 legacy로 폴백할 때는 로그를 한 줄만 남겨야 하며, 기록되는 것은 최종 결과여야 합니다. 그렇지 않으면
+// "제로 결과율"은 성공한 검색 한 건을 실패로 계산한다.
 func TestKBSearchFallbackLogsFinalResultOnce(t *testing.T) {
 	d := openKBTestDB(t)
 	s := d.KB()
@@ -362,7 +362,7 @@ func TestKBSearchFallbackLogsFinalResultOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleanupKBEntry(t, s, e.ID)
-	// 模拟 v2 之前导入的存量行：search_text 为空 → v2 0 命中 → legacy ILIKE 命中。
+	// v2 이전에 가져온 기존 행을 시뮬레이션합니다: search_text가 비어 있음 → v2 0건 일치 → legacy ILIKE 일치.
 	if _, err := d.Exec(`UPDATE kb_entries SET search_text='' WHERE id=$1`, e.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,7 @@ func TestShippedKBPacksValid(t *testing.T) {
 	}
 }
 
-// 播种按 id+version 幂等：同版本重播不复活被删条目；换版本才会再扫。
+// id+version 기준 시딩은 멱등: 같은 버전 재시딩은 삭제된 항목을 되살리지 않음; 버전이 바뀌어야 다시 스캔.
 func TestKBPackSeedIdempotent(t *testing.T) {
 	d := openKBTestDB(t)
 	s := d.KB()
@@ -504,7 +504,7 @@ func TestKBPackSeedIdempotent(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("首次播种应有 2 条，实际 %d", n)
 	}
-	// 用户删除一条后重播同一版本：flag=done，不得复活。
+	// 사용자가 하나를 삭제한 후 동일 버전을 재생: flag=done, 다시 살아나면 안 됩니다.
 	var id int64
 	if err := d.QueryRow(`SELECT id FROM kb_entries WHERE title=$1`, title1).Scan(&id); err != nil {
 		t.Fatal(err)
@@ -523,7 +523,7 @@ func TestKBPackSeedIdempotent(t *testing.T) {
 	}
 }
 
-// 启动播种入口：扫描 skills/*/kb-packs/* 并按 id+version 幂等落库。
+// 시작 시 시딩 진입점: skills/*/kb-packs/*를 스캔하고 id+version 기준으로 멱등하게 DB에 저장합니다.
 func TestSeedKBPacksFromShippedSkills(t *testing.T) {
 	d := openKBTestDB(t)
 	root := filepath.Join("..", "skills")
@@ -534,7 +534,7 @@ func TestSeedKBPacksFromShippedSkills(t *testing.T) {
 	if seeded+skipped < 3 {
 		t.Fatalf("应发现至少 3 个包，seeded=%d skipped=%d", seeded, skipped)
 	}
-	// 第二次必须全部跳过（同 id+version flag），并且不复活被用户删除的条目。
+	// 두 번째에는 모두 건너뛰어야 하며(동일 id+version flag), 사용자가 삭제한 항목을 되살리지 않습니다.
 	seeded2, skipped2, errs2 := d.SeedKBPacks(root)
 	if len(errs2) > 0 {
 		t.Fatalf("二次播种失败: %v", errs2)
@@ -553,7 +553,7 @@ func TestSeedKBPacksFromShippedSkills(t *testing.T) {
 	}
 }
 
-// 外部包导入默认 draft：manifest 自填 approved 也不能绕过人工审核。
+// 외부 패키지 가져오기는 기본 draft: manifest에 approved가 적혀 있어도 수동 검토를 우회할 수 없습니다.
 func TestKBPackExternalStatusOverride(t *testing.T) {
 	dir := t.TempDir()
 	body := `{"title":"外部条目","description":"x","detail":"适用：x。验证：x。误报：x。","commands":["echo x"],"source":"https://example.com"}` + "\n"

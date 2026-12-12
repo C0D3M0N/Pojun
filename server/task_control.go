@@ -135,7 +135,7 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		// compensated and does not lose an otherwise valid conversation turn.
 		s.cancelTaskChat(t.ID, agent.AbortChatPausedWithTask)
 		out.Paused, out.Status = true, "paused"
-		// 暂停 = 停止执行：后台作业（扫描/爆破）也必须停，否则继续打目标。
+		// 일시정지 = 실행 중지: 백그라운드 작업(스캔/브루트포스)도 반드시 멈춰야 하며, 그렇지 않으면 계속 대상를 공격합니다.
 		if n := agent.KillJobsForTaskDir(filepath.Join(s.dataDir, "tasks", t.ID)); n > 0 {
 			log.Printf("[task] #%s 일시 중지 시 백그라운드 작업 %d개 정리", t.ID, n)
 		}
@@ -154,7 +154,7 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 	return out, nil
 }
 
-// intentSummaryOf 取意图 payload 里的 summary,供删除通知在意图节点消失(真删除)前留档。
+// intentSummaryOf는 의도 payload의 summary를 가져와, 삭제 알림이 의도 노드가 사라지기(실제 삭제) 전에 기록을 남길 수 있게 합니다.
 func intentSummaryOf(n *db.Node) string {
 	if n == nil {
 		return ""
@@ -191,9 +191,9 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 		if err := s.engine.ControlWork(ctx, iid, "pause"); err != nil {
 			return out, err
 		}
-		// ControlWork 返回时意图已落库为 paused。若它是最后一条在跑意图，frontier
-		// 就此抽干——挂起的收尾（如 goal_met）需要一次唤醒才会被消费，否则要等
-		// 一个心跳周期。只在确有挂起收尾时唤醒，普通暂停不额外触发规划轮。
+		// ControlWork가 반환될 때 인텐트는 이미 paused로 DB에 저장됩니다. 그것이 마지막으로 실행 중인 인텐트라면 frontier
+		// 이대로 소진됩니다—대기 중인 마무리(예: goal_met)는 한 번 깨어나야 소비되며, 그렇지 않으면 기다려야 합니다
+		// 하나의 하트비트 주기. 실제로 보류된 마무리가 있을 때만 깨우며, 일반 일시정지는 추가로 계획 라운드를 트리거하지 않는다.
 		if reason, _ := t.peekSettle(); reason != "" {
 			t.Notify()
 		}
@@ -212,12 +212,12 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 		t.Notify()
 		out.State = "open"
 	case "cancel":
-		// 删除支持两种模式:
-		//   soft(默认,假删除):意图停到 state='deleted'、删除原因记入 delete_reason 字段,
-		//     保留意图节点与全部产出/血缘,不再在图上另挂 fact。
-		//   hard(真删除):物理删除该意图及"仅由它支撑"的独占子孙节点(级联到叶子),避免留下
-		//     孤立数据;共享节点、goal、任务根事实保留。
-		// 两种模式都用 cancelled 触发告知 planner(意图内容 + 删除原因),让它据此重规划。
+		// 삭제는 두 가지 모드를 지원:
+		//   soft(기본값, 가짜 삭제): 인텐트는 state='deleted'에 멈추고, 삭제 이유는 delete_reason 필드에 기록합니다,
+		//     인텐트 노드와 모든 산출물/리니지를 유지하고, 더 이상 그래프에 fact를 별도로 붙이지 않습니다.
+		//   hard(실제 삭제): 해당 의도와 "그것에 의해서만 지지되는" 독점 자손 노드(리프까지 연쇄)를 물리 삭제하여 남지 않게 합니다
+		//     고립 데이터; 공유 노드, goal, 작업 루트 사실은 보존.
+		// 두 모드 모두 cancelled로 planner에게 알리고(의도 내용 + 삭제 이유), planner가 이를 토대로 재계획하게 합니다.
 		if node.State != "running" && node.State != "paused" && node.State != "open" {
 			return out, fmt.Errorf("대기/실행 중/일시정지 상태의 의도만 삭제할 수 있습니다")
 		}
@@ -239,7 +239,7 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 			s.cancelWorkerSide(t.ID, t.ExpID, iid)
 			t.NotifyCancelled(iid, summary, reason)
 			out.Deleted = &cleanup
-			out.State = "" // 节点已删除,前端据 Deleted 从列表移除
+			out.State = "" // 노드가 삭제됨, 프런트엔드는 Deleted에 따라 목록에서 제거
 		} else {
 			if _, err := t.Store.SoftDeleteIntent(iid, reason); err != nil {
 				return out, err

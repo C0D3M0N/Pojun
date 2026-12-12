@@ -12,8 +12,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// 审计 B1：会话吊销机制。改密码（轮 key）之外，管理员应能不改密码就踢掉
-// 已签发的 7 天 token；「吊销当前会话」按 jti 精确失效不牵连其他设备。
+// 감사 B1: 세션 폐기 메커니즘. 비밀번호 변경(key 순환) 외에도 관리자는 비밀번호를 바꾸지 않고 세션을 강제로 끊을 수 있어야 합니다.
+// 이미 발급된 7일 token; 「현재 세션 폐기」는 jti 기준으로 정확히 무효화하여 다른 기기에 영향 없음.
 func newRevokeTestServer(t *testing.T) (*Server, *db.DB) {
 	t.Helper()
 	dsn, _, err := db.DSN()
@@ -28,7 +28,7 @@ func newRevokeTestServer(t *testing.T) (*Server, *db.DB) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	s := &Server{m: &Manager{pg: d}, dataDir: t.TempDir()}
 	s.jwtKey.Store(key)
-	// 清掉可能残留的吊销状态，保证用例独立
+	// 남아 있을 수 있는 폐기 상태를 지워 테스트 케이스의 독립성을 보장합니다.
 	_ = d.SetSetting(authRevokeAllBeforeKey, "")
 	_ = d.SetSetting(authRevokedJtisKey, "")
 	t.Cleanup(func() {
@@ -62,8 +62,8 @@ func requireAuthCode(s *Server, tok string) int {
 	return w.Code
 }
 
-// TestSessionRevokeAll — 无 confirm 拒绝；吊销后旧 token（含无 jti 的历史 token）
-// 全部 401；吊销之后新签发的 token 正常（等 1.1s 跨秒，iat 才严格大于哨兵）。
+// TestSessionRevokeAll — confirm 없이는 거부; 폐기 후 이전 token(jti 없는 기존 token 포함)
+// 전부 401; 폐기 후 새로 발급된 token은 정상입니다(1.1s 대기해 초를 넘겨야 iat가 엄격히 센티널보다 큽니다).
 func TestSessionRevokeAll(t *testing.T) {
 	s, _ := newRevokeTestServer(t)
 	oldTok, err := signJWT(s.currentJWTKey())
@@ -80,7 +80,7 @@ func TestSessionRevokeAll(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1) 缺 confirm：400
+	// 1) confirm 누락: 400
 	body, _ := json.Marshal(map[string]any{})
 	w := httptest.NewRecorder()
 	s.sessionRevokeAll(w, authedRequestWithBody(oldTok, "/api/sessions/revoke-all", body))
@@ -88,7 +88,7 @@ func TestSessionRevokeAll(t *testing.T) {
 		t.Fatalf("缺 confirm 应 400，得 %d：%s", w.Code, w.Body.String())
 	}
 
-	// 2) 带 confirm：200；旧 token 全部失效（含无 jti 的历史 token）
+	// 2) confirm 포함: 200; 기존 token은 전부 무효화됩니다(jti 없는 레거시 token 포함).
 	body, _ = json.Marshal(map[string]any{"confirm": true})
 	w = httptest.NewRecorder()
 	s.sessionRevokeAll(w, authedRequestWithBody(oldTok, "/api/sessions/revoke-all", body))
@@ -102,7 +102,7 @@ func TestSessionRevokeAll(t *testing.T) {
 		t.Fatalf("吊销后无 jti 历史 token 应 401（哨兵覆盖），得 %d", code)
 	}
 
-	// 3) 哨兵是秒级：跨 1 秒后新签发的 token 必须存活
+	// 3) 센티널은 초 단위입니다: 1초를 넘긴 뒤 새로 발급된 token은 반드시 살아 있어야 합니다
 	time.Sleep(1100 * time.Millisecond)
 	newTok, err := signJWT(s.currentJWTKey())
 	if err != nil {
@@ -113,8 +113,8 @@ func TestSessionRevokeAll(t *testing.T) {
 	}
 }
 
-// TestSessionRevokeCurrent — 吊销按 jti 精确生效：A 被吊销 401，B 仍 200；
-// 无 jti 的历史 token 不能逐个吊销（400 提示走 revoke-all）。
+// TestSessionRevokeCurrent — 폐기는 jti 기준으로 정확히 적용됩니다: A는 폐기되어 401, B는 여전히 200;
+// jti 없는 기존 token은 개별 폐기 불가(400은 revoke-all로 안내).
 func TestSessionRevokeCurrent(t *testing.T) {
 	s, _ := newRevokeTestServer(t)
 	tokA, err := signJWT(s.currentJWTKey())
@@ -131,15 +131,15 @@ func TestSessionRevokeCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1) 历史 token 无 jti：400
+	// 1) 기존 token에 jti 없음: 400
 	w := httptest.NewRecorder()
 	s.sessionRevokeCurrent(w, authedRequest(legacyTok, "/api/sessions/revoke-current"))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("无 jti 应 400，得 %d：%s", w.Code, w.Body.String())
 	}
 
-	// 2) 吊销当前会话：200，A 失效、新签的 B 存活
-	time.Sleep(1100 * time.Millisecond) // 与后续新 token 隔开一个秒级 iat
+	// 2) 현재 세션 폐기: 200, A는 무효화되고 새로 발급된 B는 유지됨
+	time.Sleep(1100 * time.Millisecond) // 후속 새 token과 초 단위 iat 하나만큼 분리
 	tokB, err := signJWT(s.currentJWTKey())
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestSessionRevokeCurrent(t *testing.T) {
 	}
 }
 
-// TestSignJWTJtiUnique — 每次签发的 jti 唯一（「吊销当前会话」的前提）。
+// TestSignJWTJtiUnique — 발급할 때마다 jti가 고유함(「현재 세션 폐기」의 전제).
 func TestSignJWTJtiUnique(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	a, err := signJWT(key)

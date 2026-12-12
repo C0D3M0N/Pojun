@@ -1,25 +1,25 @@
 package agent
 
-// 出货前 Triage 闸门（v0.9.86，A1-2）。
+// 출하 전 Triage 게이트(v0.9.86, A1-2).
 //
-// ## 为什么
+// ## 이유
 //
-// ARTEMIS 的做法是：报告前先过独立 triager（相关性/范围/重复/可复现），
-// 82% 的报告因此是有效漏洞。我们的现状是 report_finding 只管"写进去"，
-// 证据不足、跨范围、同根因重复的记录照样进列表与报告——人工复核时才被发现。
+// ARTEMIS의 방식은 보고 전에 독립 triager를 거치는 것입니다(관련성/범위/중복/재현 가능성).
+// 82%의 보고서가 따라서 유효한 취약점입니다. 현재 report_finding은 '기록하는' 것만 담당하고,
+// 증거가 부족하거나 범위를 벗어났거나 동일 근본 원인으로 중복된 기록도 목록과 보고서에 그대로 포함된다—수동 검토 시에만 발견된다.
 //
-// ## 为什么是确定性的
+// ## 왜 결정적인가
 //
-// 与 audit_finding 同口径：**不调模型**。LLM 判官会把"看起来很专业"的文本判成
-// 真漏洞，且不可复现；这里只检查可枚举的事实（证据、流量、复核、重复候选、
-// 资产归属），结论可解释、可回归。
+// audit_finding과 동일한 기준: **모델을 호출하지 않음**. LLM 판정자는 '전문적으로 보이는' 텍스트를 ...로 판정합니다
+// 진짜 취약점이고 재현 불가능; 여기서는 열거 가능한 사실만 확인합니다(증거, 트래픽, 재검토, 중복 후보,
+// 자산 소유권), 결론은 설명 가능하고 회귀 가능하다.
 //
-// ## 为什么只提示不阻断
+// ## 왜 경고만 하고 차단하지 않는가
 //
-// 与 v0.9.85「evidence_warnings 只警告不拒绝」保持一致：真实漏洞常因目标环境
-// 拿不到完整证据（无回显 RCE、TCP 服务、需要授权的写操作）。阻断会丢漏洞，
-// 提示 + 报告里标注"待验证"才是正确取舍。verdict 会进 report_finding 回执与
-// triage_finding 结果，reporter 写报告时按 verdict 决定是否标注。
+// v0.9.85의 「evidence_warnings는 경고만 하고 거부하지 않음」과 일관되게 유지합니다: 실제 취약점은 종종 대상 환경 때문에
+// 완전한 증거를 확보할 수 없음(무응답 RCE, TCP 서비스, 권한이 필요한 쓰기 작업). 차단하면 취약점을 놓치게 되므로,
+// 힌트 + 보고서에 "검증 대기"를 명시하는 것이 올바른 절충입니다. verdict는 report_finding 영수증과
+// triage_finding 결과로, reporter는 보고서를 작성할 때 verdict에 따라 표시 여부를 결정합니다.
 
 import (
 	"context"
@@ -32,14 +32,14 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// TriageCheck 是一项检查的结论：pass / warn / fail。
+// TriageCheck는 한 검사의 결과입니다: pass / warn / fail.
 type TriageCheck struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
 }
 
-// TriageResult 是一条 finding 的出货前体检结论。
+// TriageResult는 finding 하나의 출고 전 점검 결과입니다.
 type TriageResult struct {
 	FindingID  int64         `json:"finding_id"`
 	Verdict    string        `json:"verdict"` // pass|review|needs_evidence|duplicate
@@ -56,9 +56,9 @@ const (
 	TriageDuplicate     = "duplicate"
 )
 
-// triageCore 只依赖调用方已取到的数据（finding 行、verification_strategy、
-// 流量数、同任务合并候选）。报告回执与 triage_finding 工具共用这一份逻辑，
-// 避免两处口径漂移。纯函数、可单测。
+// triageCore는 호출자가 이미 확보한 데이터에만 의존합니다(finding 행, verification_strategy,
+// 트래픽 수, 동일 작업 병합 후보). 보고서 영수증과 triage_finding 도구는 이 로직을 공유,
+// 두 곳의 기준이 달라지는 것을 방지합니다. 순수 함수이며 단위 테스트가 가능합니다.
 func triageCore(f *db.DBFinding, payload map[string]any, trafficCount int, mergeCandidates []int64) TriageResult {
 	out := TriageResult{FindingID: f.ID, Duplicates: mergeCandidates}
 	add := func(name, status, detail string) {
@@ -102,7 +102,7 @@ func triageCore(f *db.DBFinding, payload map[string]any, trafficCount int, merge
 	} else {
 		add("duplicate", "pass", "동일 근본 원인 후보 없음")
 	}
-	// 判定顺序：已合并/重复状态 → 证据硬缺口 → 其余提示。
+	// 판정 순서: 병합됨/중복 상태 → 증거의 하드 갭 → 나머지 힌트.
 	switch {
 	case f.Status == db.FindingDuplicate:
 		out.Verdict = TriageDuplicate
@@ -127,7 +127,7 @@ func triageCore(f *db.DBFinding, payload map[string]any, trafficCount int, merge
 	return out
 }
 
-// triageFindingTool：planner/main 可用（与 audit_finding 同口径，worker 不给）。
+// triageFindingTool: planner/main 사용 가능(audit_finding과 동일 기준, worker에는 제공 안 함).
 func (t *ToolSet) triageFindingTool() actool.CoreTool {
 	return t.readExpTool(
 		"triage_finding",
@@ -178,7 +178,7 @@ func (t *ToolSet) triageFindingTool() actool.CoreTool {
 				ids = append(ids, c.ID)
 			}
 			out := triageCore(f, payload, trafficCount, ids)
-			// 资产归属：triage 工具独有的检查（报告回执里没有 asset store 上下文）。
+			// 자산 귀속: triage 도구 고유의 검사입니다(보고서 응답에는 asset store 컨텍스트가 없습니다).
 			if len(f.AssetIDs) == 0 {
 				out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "warn", Detail: "finding이 어떤 자산에도 연결되어 있지 않습니다"})
 				if out.Verdict == TriagePass {
@@ -210,7 +210,7 @@ func (t *ToolSet) triageFindingTool() actool.CoreTool {
 		})
 }
 
-// pg 取工具集背后的 DB（测试里可能为 nil）。
+// pg는 도구 세트 뒤의 DB를 가져옵니다(테스트에서는 nil일 수 있음).
 func (t *ToolSet) pg() *db.DB {
 	if t.as != nil {
 		return t.as.DB()

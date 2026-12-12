@@ -15,9 +15,9 @@ import (
 	"github.com/chu0119/pojun/llmpresets"
 )
 
-// DTO 是配置页看到的“实际结论”：三态压过一切、探测缓存按指纹生效、否则走
-// 预设/名字启发。UI 与请求侧守卫必须读同一个解析，否则会出现“页面说支持、
-// 请求把图剥了”的分裂。
+// DTO는 설정 페이지에서 보이는 '실제 결론'이다: 삼상태가 모든 것을 압도하고, 프로브 캐시는 지문에 따라 적용되며, 그렇지 않으면 진행한다
+// 프리셋/이름 휴리스틱. UI와 요청 측 가드는 동일한 파싱을 읽어야 하며, 그렇지 않으면 '페이지에서는 지원한다고 하지만,
+// 요청이 그래프를 벗겨 버렸다”는 분열.
 func TestLLMProfileDTOVisionResolution(t *testing.T) {
 	sig := llmpresets.VisionSignature("openai", "https://api.example.com/v1", "unknown-model")
 	cases := []struct {
@@ -37,7 +37,7 @@ func TestLLMProfileDTOVisionResolution(t *testing.T) {
 		{"probe off (stale sig)", &db.LLMProfile{
 			Model: "claude-opus-4-8", Format: "openai", BaseURL: "https://api.example.com/v1",
 			VisionProbe: "off", VisionProbeSig: sig,
-		}, true, llmpresets.VisionSourceName}, // 指纹不匹配（模型不同）→ 探测作废
+		}, true, llmpresets.VisionSourceName}, // 지문 불일치(모델 상이) → 프로브 무효
 		{"user on beats probe off", &db.LLMProfile{
 			Model: "unknown-model", Format: "openai", BaseURL: "https://api.example.com/v1",
 			VisionMode: "on", VisionProbe: "off", VisionProbeSig: sig,
@@ -54,7 +54,7 @@ func TestLLMProfileDTOVisionResolution(t *testing.T) {
 	}
 }
 
-// model-meta 给配置页即时显示「自动」档的实际结论。
+// model-meta가 설정 페이지에 「자동」 단계의 실제 결론을 즉시 표시합니다.
 func TestLLMModelMetaVisionFields(t *testing.T) {
 	s := &Server{}
 	get := func(model string) map[string]any {
@@ -78,7 +78,7 @@ func TestLLMModelMetaVisionFields(t *testing.T) {
 	}
 }
 
-// 自动探测只花在「自动档 + 没测过/指纹变了」的配置上；同配置永不重复。
+// 자동 탐지는 '자동 모드 + 테스트한 적 없음/지문 변경됨' 구성에만 사용됩니다; 같은 구성은 절대 반복하지 않습니다.
 func TestVisionProbeNeeded(t *testing.T) {
 	sig := llmpresets.VisionSignature("openai", "https://api.example.com/v1", "m")
 	base := &db.LLMProfile{Format: "openai", BaseURL: "https://api.example.com/v1", Model: "m"}
@@ -114,7 +114,7 @@ func TestVisionProbeNeeded(t *testing.T) {
 	}
 }
 
-// 并发保存同一配置：只有第一个拿到探测权。
+// 동일 구성 동시 저장: 첫 번째만 프로브 권한을 얻습니다.
 func TestBeginVisionProbeDedup(t *testing.T) {
 	var m sync.Map
 	if !beginVisionProbe(&m, 7) {
@@ -132,8 +132,8 @@ func TestBeginVisionProbeDedup(t *testing.T) {
 	}
 }
 
-// 探测请求必须：挂一次性 session 头（网关缺它会 400）、带上真实图片、且只把
-// msg.Text() 当正文（Complete 第二个返回值是 stopReason）。
+// 탐색 요청은 반드시: 일회용 session 헤더를 붙이고(게이트웨이에 없으면 400), 실제 이미지를 포함하며, 그리고 오직
+// msg.Text()를 본문으로 사용(Complete의 두 번째 반환값은 stopReason).
 func TestProbeVisionConfigSessionHeaderAndReply(t *testing.T) {
 	const header = "x-opencode-session"
 	var gotHeader, gotBody string
@@ -167,7 +167,7 @@ func TestProbeVisionConfigSessionHeaderAndReply(t *testing.T) {
 	}
 }
 
-// 空正文 + finish_reason=stop：不得把 stopReason 当回答，必须判失败。
+// 빈 본문 + finish_reason=stop: stopReason을 답변으로 간주하면 안 되며, 실패로 판정해야 합니다.
 func TestProbeVisionConfigDoesNotUseStopReasonAsReply(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/json")
@@ -175,7 +175,7 @@ func TestProbeVisionConfigDoesNotUseStopReasonAsReply(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := agent.Config{Format: llm.FormatOpenAI, BaseURL: srv.URL, APIKey: "k", Model: "m"}
-	// 关掉空响应重试，测试不必等退避。
+	// 빈 응답 재시도를 끄면 테스트가 백오프를 기다릴 필요가 없다.
 	cfg.Retry.EmptyAttempts = -1
 	out := probeVisionConfig(t.Context(), cfg)
 	if out.ErrMsg != "" {
@@ -186,8 +186,8 @@ func TestProbeVisionConfigDoesNotUseStopReasonAsReply(t *testing.T) {
 	}
 }
 
-// 保存配置的向后兼容：旧客户端不发送 vision_mode 时不得把 on/off 重置成自动；
-// 显式发送 "" 才表示回到自动档。
+// 설정 저장의 하위 호환: 구 클라이언트가 vision_mode를 보내지 않을 때 on/off를 자동으로 재설정하면 안 된다;
+// 명시적으로 ""를 보내야 자동 모드로 돌아갑니다.
 func TestPGSaveProfilePreservesVisionMode(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -198,8 +198,8 @@ func TestPGSaveProfilePreservesVisionMode(t *testing.T) {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer d.Close()
-	// reapplyActiveProfile 需要完整的 engine；共享库若残留激活配置就跳过这个
-	// 最小 Server 用例（CI 新库不会有）。
+	// reapplyActiveProfile에는 완전한 engine이 필요함; 공유 라이브러리에 활성 구성이 남아 있으면 이것을 건너뜀
+	// 최소 Server 테스트 케이스(CI 새 라이브러리에는 없음).
 	if act, _ := d.ActiveProfile(); act != nil {
 		t.Skip("shared DB has an active profile — skipping minimal-server save test")
 	}
@@ -225,7 +225,7 @@ func TestPGSaveProfilePreservesVisionMode(t *testing.T) {
 	}
 	defer func() { _ = d.DeleteProfile(created.ID) }()
 
-	// 缺省 vision_mode 的更新（旧客户端）→ 保留 on。
+	// 기본 vision_mode 업데이트(구 클라이언트) → on 유지.
 	rr = save(map[string]any{"id": created.ID, "name": name, "format": "openai", "model": "m2"})
 	if rr.Code != 200 {
 		t.Fatalf("update status=%d body=%s", rr.Code, rr.Body.String())
@@ -234,7 +234,7 @@ func TestPGSaveProfilePreservesVisionMode(t *testing.T) {
 	if err != nil || p == nil || p.VisionMode != "on" {
 		t.Fatalf("omitted vision_mode cleared it: %+v err=%v", p, err)
 	}
-	// 显式 "" → 回到自动。
+	// 명시적 "" → 자동으로 복귀.
 	rr = save(map[string]any{"id": created.ID, "name": name, "format": "openai", "model": "m2", "vision_mode": ""})
 	if rr.Code != 200 {
 		t.Fatalf("clear status=%d body=%s", rr.Code, rr.Body.String())
@@ -292,7 +292,7 @@ func TestLLMVisionProbeEndpointPersistsResult(t *testing.T) {
 		t.Fatalf("探测结果未按指纹落库: probe=%q sig=%q want=%q", p.VisionProbe, p.VisionProbeSig, wantSig)
 	}
 
-	// 不存在的配置 → 404（错误脱敏，不回显内部细节）。
+	// 존재하지 않는 구성 → 404(오류 마스킹, 내부 세부 정보 미노출).
 	w2 := httptest.NewRecorder()
 	s.llmVisionProbe(w2, httptest.NewRequest(http.MethodPost, "/api/llm/vision-probe", strings.NewReader(`{"profile_id":99999999}`)))
 	if w2.Code != 404 {

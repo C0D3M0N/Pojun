@@ -25,10 +25,10 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, key
 	return err
 }
 
-// InsertSettingIfAbsent 只在 key 尚未存在时写入，已存在则原样保留并返回 inserted=false。
-// 给 auth.password_hash 这类"只允许首次设置"的键用：判定落在数据库的主键约束上，
-// 调用方先 GetSetting 再写的那种检查就只是快速失败路径——读出错或并发撞车时，
-// 已有的值也不会被 ON CONFLICT DO UPDATE 顺手覆盖掉。
+// InsertSettingIfAbsent는 key가 아직 없을 때만 기록하고, 이미 있으면 그대로 유지한 뒤 inserted=false를 반환합니다.
+// auth.password_hash 같은 "최초 설정만 허용" 키에 사용: 판정은 데이터베이스 기본 키 제약에 기반합니다,
+// 호출자가 먼저 GetSetting한 뒤 쓰는 방식의 검사는 단지 빠른 실패 경로일 뿐입니다—읽기 오류나 동시성 충돌 시,
+// 기존 값도 ON CONFLICT DO UPDATE로 인해 덤으로 덮어쓰이지 않습니다.
 func (d *DB) InsertSettingIfAbsent(key, value string) (inserted bool, err error) {
 	res, err := d.Exec(`
 INSERT INTO settings(key, value) VALUES ($1, $2)

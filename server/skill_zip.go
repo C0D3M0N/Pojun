@@ -14,18 +14,18 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
-// Go 的 archive/zip 只内置 Store(0) 和 Deflate(8) 两种解压器，遇到别的方法会返回
-// "zip: unsupported compression algorithm"。压缩软件在非默认档位下经常写出别的方法
-// (7-Zip 的 bzip2、WinZip 的 zstd)，所以这里把纯 Go 能解的两种补上；真的解不了的
-// (Deflate64 / LZMA / XZ / PPMd / 加密包) 在解压前就报出中文提示，而不是把底层
-// 错误原样甩给用户。
+// Go의 archive/zip에는 Store(0)와 Deflate(8) 두 가지 해제기만 내장되어 있어, 다른 방식은 반환합니다
+// "zip: unsupported compression algorithm". 압축 소프트웨어는 기본이 아닌 설정에서 종종 다른 방식을 기록합니다
+// (7-Zip의 bzip2, WinZip의 zstd), 그래서 여기서 순수 Go로 풀 수 있는 두 가지를 추가합니다; 정말 풀 수 없는
+// (Deflate64 / LZMA / XZ / PPMd / 암호화 패키지)는 압축 해제 전에 중국어 안내를 표시하고, 하위
+// 오류를 그대로 사용자에게 전달합니다.
 const (
 	zipMethodStore     = 0
 	zipMethodDeflate   = 8
 	zipMethodDeflate64 = 9
 	zipMethodBzip2     = 12
 	zipMethodLZMA      = 14
-	zipMethodZstdPKW   = 20 // PKWARE 早期给 zstd 分配的编号
+	zipMethodZstdPKW   = 20 // PKWARE가 초기에 zstd에 할당한 번호
 	zipMethodZstd      = 93
 	zipMethodXZ        = 95
 	zipMethodJPEG      = 96
@@ -90,16 +90,16 @@ func skillZipEntries(zr *zip.Reader) []skillZipEntry {
 		name := zipEntryName(f)
 		if strings.HasPrefix(name, "__MACOSX/") || strings.Contains(name, "/__MACOSX/") ||
 			path.Base(name) == ".DS_Store" {
-			continue // macOS 打包残留
+			continue // macOS 패키징 잔여물
 		}
 		out = append(out, skillZipEntry{f: f, name: name})
 	}
 	return out
 }
 
-// zipEntryName returns the entry path as UTF-8. Windows 上的 7-Zip / WinRAR / 资源管理器
-// 在不置 UTF-8 标志位时会把中文文件名按 GBK 写进 zip，Go 原样保留这些字节，于是名字
-// 既不是合法 UTF-8 也过不了路径校验 —— 这里按 GBK 兜底解码。
+// zipEntryName returns the entry path as UTF-8. Windows의 7-Zip / WinRAR / 파일 탐색기
+// UTF-8 플래그를 설정하지 않으면 중국어 파일명이 GBK로 zip에 기록되고, Go는 이 바이트를 그대로 보존하므로 이름이
+// 유효한 UTF-8도 아니고 경로 검증도 통과하지 못하므로 — 여기서는 GBK로 폴백 디코딩합니다.
 func zipEntryName(f *zip.File) string {
 	if utf8.ValidString(f.Name) {
 		return f.Name

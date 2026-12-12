@@ -11,16 +11,16 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// 回连接收器工具（红队杀伤链的 C2 前置）：接住反弹 shell / OOB 回连并留证。
-// 设计边界见 listener 包注释——本工具集只管「接住 + 看到会话」，交互式 shell
-// 由 agent 用 Bash 里的 nc/socat 自行完成。
+// 콜백 수신기 도구(레드팀 킬 체인의 C2 사전 단계): reverse shell / OOB 콜백을 받아 증거를 남깁니다.
+// 설계 경계는 listener 패키지 주석 참고—이 도구 모음은 '받아내기 + 세션 보기'만 담당, 대화형 shell
+// agent가 Bash의 nc/socat으로 직접 완료합니다.
 //
-// 审批语义：启停走拦截规则「[内置] 启停回连接收器」（ask，人工确认——开放
-// 本机端口是平台能力边界变更）；查询会话是只读操作不走拦截。
+// 승인 의미론: 시작/중지는 차단 규칙 「[내장] 시작/중지 콜백 수신기」를 거칩니다(ask, 수동 확인 — 개방
+// 로컬 포트는 플랫폼 기능 경계 변경입니다); 세션 조회는 읽기 전용 작업이라 인터셉트를 거치지 않습니다.
 
 var listenerMgr *listener.Manager
 
-// ConnectBack 是给 agent 的回连参数（payload 的 LHOST/LPORT）。
+// ConnectBack은 agent로의 콜백 파라미터(payload의 LHOST/LPORT)입니다.
 type ConnectBack struct {
 	Mode  string `json:"mode"`
 	LHOST string `json:"lhost"`
@@ -28,14 +28,14 @@ type ConnectBack struct {
 	Via   string `json:"via,omitempty"`
 }
 
-// connectBackFn 由 server 注入：把监听端口解析成目标应连的地址
-// （direct=本机网卡；ssh/manual=公网中转）。nil=未注入（回落 127.0.0.1）。
+// connectBackFn은 server에서 주입: 리스닝 포트를 대상이 연결해야 할 주소로 해석
+// (direct=로컬 NIC; ssh/manual=공인 중계). nil=주입되지 않음(127.0.0.1로 폴백).
 var connectBackFn func(port int) ConnectBack
 
 // SetConnectBackResolver wires the C2 egress resolver.
 func SetConnectBackResolver(fn func(port int) ConnectBack) { connectBackFn = fn }
 
-// resolveConnectBack 解析回连地址；无注入时用保守回退。
+// resolveConnectBack은 콜백 주소를 해석하며, 주입이 없으면 보수적 폴백을 사용.
 func resolveConnectBack(port int) ConnectBack {
 	if connectBackFn != nil {
 		return connectBackFn(port)
@@ -54,7 +54,7 @@ func listenerUnavailable() (actool.Result, bool) {
 	return actool.Result{}, false
 }
 
-// listenerStart 起一个监听器（ask 门在拦截规则层）。
+// listenerStart는 리스너 하나를 시작합니다(ask 게이트는 차단 규칙 계층에 있음).
 func (t *ToolSet) listenerStart() actool.CoreTool {
 	return writeTool(
 		"listener_start",
@@ -90,7 +90,7 @@ func (t *ToolSet) listenerStart() actool.CoreTool {
 	)
 }
 
-// listenerStop 停监听器并带走最终会话快照。
+// listenerStop는 리스너를 중지하고 최종 세션 스냅샷을 가져갑니다.
 func (t *ToolSet) listenerStop() actool.CoreTool {
 	return writeTool(
 		"listener_stop",
@@ -118,7 +118,7 @@ func (t *ToolSet) listenerStop() actool.CoreTool {
 	)
 }
 
-// listenerSessions 查看监听器捕获的会话（只读）。
+// listenerSessions는 리스너가 캡처한 세션을 조회한다(읽기 전용).
 func (t *ToolSet) listenerSessions() actool.CoreTool {
 	return readTool(
 		"listener_sessions",

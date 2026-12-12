@@ -331,13 +331,13 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		return "company_id = " + b.next(n), nil
 	}
 
-	// cidr —— 按网段查资产（渗透里最高频的查询：「这个网段里有哪些主机」）。
-	// assets.ip 是自由文本（agent 可能写进主机名），所以走 try_inet() 安全转换；
-	// 转换不出 inet 的行（主机名）自然被排除，不会让一条脏数据把整个查询打挂。
+	// cidr — 대역으로 자산 조회(침투 테스트에서 가장 빈번한 쿼리: 「이 대역에 어떤 호스트가 있나」).
+	// assets.ip는 자유 텍스트(agent가 호스트명을 넣을 수 있음)이므로 try_inet() 안전 변환을 거칩니다;
+	// inet로 변환되지 않는 행(호스트명)은 자연스럽게 제외되어, 한 줄의 잘못된 데이터가 전체 쿼리를 죽이지 않습니다.
 	//
-	// 之前 DSL 只有 ip 的精确/模糊匹配，agent 想查网段只能写 `ip >= 10.0.0.0`，
-	// 而 ip 是字符串字段不支持比较运算符 —— 实测 24 次「字符串字段 ip 不支持
-	// 运算符 >=」，还有 11 次 DSL 语法错误，全是这一个能力缺失逼出来的。
+	// 이전 DSL은 ip의 정확/부분 일치만 지원해 agent가 네트워크 대역을 조회하려면 `ip >= 10.0.0.0`이라고 써야 했습니다,
+	// 그런데 ip는 문자열 필드여서 비교 연산자를 지원하지 않음 — 실측 24회 "문자열 필드 ip 미지원
+	// 연산자 >=」, 그리고 DSL 구문 오류 11건도 모두 이 하나의 기능 누락이 초래한 것
 	if f == "cidr" {
 		if _, _, err := net.ParseCIDR(e.Value); err != nil {
 			return "", fmt.Errorf("cidr은 네트워크 대역 형식(예: 10.10.0.0/16)이 필요합니다: %s", e.Value)
@@ -389,10 +389,10 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		case "=":
 			return col + " ILIKE " + b.next("%"+e.Value+"%"), nil
 		case "==":
-			// 空值精确匹配要同时覆盖 NULL 与空串：资产库里大量"没有 service_name
-			// 的 HTTP 服务"存的是 NULL 而不是 ''（实测 2180 个 http 服务里 2073 个
-			// service_name 为 NULL），`= ''` 匹配不到它们，agent 就看不见这批
-			// 「端口开着、服务类型已知、但还没深挖」的面。
+			// 빈 값 정확 매칭은 NULL과 빈 문자열을 동시에 포함해야 합니다: 자산 라이브러리에 다수의 "service_name 없음
+			// HTTP 서비스"는 ''가 아니라 NULL을 저장함(실측 2180개 http 서비스 중 2073개
+			// service_name이 NULL), `= ''`가 이들과 매칭되지 않아 agent는 이 배치를 볼 수 없습니다
+			// 「포트는 열려 있고 서비스 유형은 알지만 아직 깊게 파보지 않은」 표면.
 			if e.Value == "" {
 				return "(" + col + " IS NULL OR " + col + " = '')", nil
 			}
@@ -423,10 +423,10 @@ func buildDSLWhereBase(node *astNode, base int) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	// 整体再包一层括号：调用方会在本谓词后追加 " AND ..."（type 过滤、task_ids
-	// 归属、任务范围 target）。build() 只给 or 的每个分支单独加括号，顶层 OR 若
-	// 不再包一层，`a OR b AND scope` 会把 scope 只绑到最后一个分支，前面分支的
-	// 资产越出任务范围。对 AND / 叶子节点多包一层括号语义等价。
+	// 전체를 한 겹 더 괄호로 감쌉니다: 호출자는 이 술어 뒤에 " AND ..."를 추가합니다(type 필터, task_ids
+	// 소속, 작업 범위 target). build()는 or의 각 분기에만 개별적으로 괄호를 추가하며, 최상위 OR가
+	// 더 이상 한 겹 더 감싸지 않으면 `a OR b AND scope`는 scope를 마지막 분기에만 연결하고 앞 분기의
+	// 자산이 작업 범위를 벗어납니다. AND / 리프 노드에 괄호를 한 겹 더 감싸는 것은 의미상 동일합니다.
 	return "(" + clause + ")", b.args, nil
 }
 
@@ -586,7 +586,7 @@ func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) 
 // direct source tasks') declared scope — membership, not literal value: a
 // root_domain scope returns every subdomain / service / endpoint under it. This is
 // the agent-facing list_assets path, so an agent queries the task's relevant assets
-// instead of the whole shared库. taskID<=0 (non-task contexts: Auto / pentest / chat)
+// instead of the whole shared 라이브러리. taskID<=0 (non-task contexts: Auto / pentest / chat)
 // has no scope to honor and falls back to the plain global QueryDSL. Rows carry the
 // same per-task source metadata as QueryByTask.
 func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {

@@ -9,19 +9,19 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// 流空闲看门狗（v0.4.96，对照内部版 v0.9.50）：LLM 网关偶发「连接活着但不再发
-// 字节」的断流——SDK 的读循环纯阻塞，Pojun 侧既有的同 provider 重试又只在「未提交
-// 输出」时生效，卡死的流会一直挂着直到任务超时。装饰器监视频道产出间隔：超过
-// idle 未有任何事件 → cancel 派生 context 断开底层流 → 错误冒泡为可重试瞬时故障，
-// 由 task_llm 的重试层承接（norma fork 零改动）。
+// 스트림 유휴 워치독(v0.4.96, 내부 버전 v0.9.50 대조): LLM 게이트웨이에서 간헐적으로 「연결은 살아 있지만 더 이상 보내지 않음
+// "바이트"의 단절—SDK의 읽기 루프는 순수 블로킹이며, Pojun 측의 기존 동일 provider 재시도는 오직 "미커밋
+// 출력」 시 적용되며, 멈춘 스트림은 작업 타임아웃까지 계속 매달려 있다. 데코레이터는 채널 산출 간격을 모니터링: 초과 시
+// idle에 아무 이벤트도 없음 → cancel 파생 context가 하위 스트림을 끊음 → 오류가 재시도 가능한 일시 장애로 버블링,
+// task_llm의 재시도 계층이 담당합니다(norma fork 무변경).
 //
-// Complete 不需要装饰——它有整体超时与同步返回，不存在「挂着不给字节」的窗口。
+// Complete는 별도 장식이 필요 없습니다——전체 타임아웃과 동기 반환이 있어 '매달려 있으면서 바이트를 주지 않는' 구간이 없습니다.
 
 const defaultStreamIdleTimeout = 180 * time.Second
 
-// WithStreamIdleWatchdog 给 provider 的 Stream 路径包一层空闲看门狗。
-// idle<=0 用默认 180s。装饰在 provider 构建链内层（Retry 之下），断流错误
-// 由重试层按瞬时故障重放。
+// WithStreamIdleWatchdog는 provider의 Stream 경로를 유휴 워치독으로 한 겹 감쌉니다.
+// idle<=0이면 기본 180s를 사용합니다. provider 빌드 체인의 내부 계층(Retry 아래)에 데코레이션되며, 스트림 중단 오류
+// 재시도 계층에서 일시적 장애로 재생합니다.
 func WithStreamIdleWatchdog(prov llm.Provider, idle time.Duration) llm.Provider {
 	if idle <= 0 {
 		idle = defaultStreamIdleTimeout
@@ -36,7 +36,7 @@ type idleWatchdogProvider struct {
 
 func (w *idleWatchdogProvider) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	return func(yield func(llm.StreamEvent, error) bool) {
-		// 看门狗 ctx：cancel 后底层流读取立即报错退出。
+		// 와치독 ctx: cancel 후 하위 스트림 읽기가 즉시 오류로 종료됩니다.
 		wctx, wcancel := context.WithCancel(ctx)
 		defer wcancel()
 
@@ -57,7 +57,7 @@ func (w *idleWatchdogProvider) Stream(ctx context.Context, req llm.CompletionReq
 					return
 				case <-ticker.C:
 					if time.Since(last.load()) >= w.idle {
-						wcancel() // 断开底层流 → inner 返回超时错误
+						wcancel() // 하위 스트림 연결을 끊으면 → inner가 타임아웃 오류를 반환
 						return
 					}
 				}
@@ -81,7 +81,7 @@ func (w *idleWatchdogProvider) Complete(ctx context.Context, req llm.CompletionR
 	return w.inner.Complete(ctx, req)
 }
 
-// activityStamp 是并发安全的最近活动时间戳（watchdog goroutine 与流消费方各持一端）。
+// activityStamp는 동시성 안전한 최근 활동 타임스탬프(watchdog goroutine과 스트림 소비 측이 각각 한쪽 끝을 보유).
 type activityStamp struct {
 	mu sync.Mutex
 	t  time.Time

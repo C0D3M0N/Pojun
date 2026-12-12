@@ -1,9 +1,9 @@
-// 代理池 API:CRUD + 批量导入 + 连通性验证 + 主动健康检查。
+// 프록시 풀 API: CRUD + 일괄 가져오기 + 연결성 검증 + 능동 헬스 체크.
 //
-// 持久化仍在 settings(proxy_pool_entries JSONB + proxy_pool_strategy),内存态经
-// Traffic.SetProxyPool 原子推送。批量导入与验证解决原页面「只能一行行加、坏没坏
-// 看不出、筛不掉」的问题;健康检查是后台协程,把「连败 5 次才熔断」升级成「主动
-// 发现不通就立刻熔断」。
+// 영속화는 여전히 settings(proxy_pool_entries JSONB + proxy_pool_strategy)에 있으며, 메모리 상태는 경유
+// Traffic.SetProxyPool 원자적 푸시. 일괄 가져오기와 검증은 기존 페이지의 「한 줄씩만 추가할 수 있고, 고장인지 아닌지
+// 「알아볼 수 없고 걸러낼 수 없다」는 문제; 헬스 체크는 백그라운드 고루틴으로, 「5회 연속 실패해야 서킷 브레이커」를 「능동
+// 연결이 안 되면 즉시 회로를 끊습니다」.
 package server
 
 import (
@@ -28,34 +28,34 @@ const (
 	settingProxyPoolEntries    = "proxy_pool_entries"
 	settingProxyPoolStrategy   = "proxy_pool_strategy"
 	settingProxyPoolEnabled    = "proxy_pool_enabled"
-	settingProxyBreaks         = "proxy_pool_break_state" // 跨重启保留的熔断状态(URL→解禁 unix)
+	settingProxyBreaks         = "proxy_pool_break_state" // 재시작 간 유지되는 서킷 브레이커 상태(URL→해제 unix)
 	settingProxyCheckTarget    = "proxypool_check_target"
 	settingProxyHealthMinutes  = "proxypool_health_minutes"
 	settingProxyHealthCooldown = "proxypool_health_cooldown_minutes"
-	// settingProxyAllowSocks5：是否允许 socks5 上游入池。历史上 go-mitmproxy 在
-	// socks5 拨号失败时会对 nil conn 调 Close() 触发 panic（v1.9.4 已修）。v0.8.0
-	// 起默认允许——SOCKS5 是 Clash/mihomo 混合端的常见出口，默认拒绝会让「导入
-	// Clash 节点」看起来完全不可用。显式设置为 false/0 时才关闭。
+	// settingProxyAllowSocks5: socks5 업스트림을 풀에 허용할지 여부. 과거 go-mitmproxy에서는
+	// socks5 다이얼 실패 시 nil conn에 Close()를 호출해 panic이 발생합니다(v1.9.4에서 수정됨). v0.8.0
+	// 기본 허용으로 시작——SOCKS5는 Clash/mihomo 혼합 단말의 흔한 출구이므로, 기본 거부하면 「가져오기
+	// Clash 노드」는 완전히 사용할 수 없어 보입니다. 명시적으로 false/0으로 설정할 때만 꺼집니다.
 	settingProxyAllowSocks5 = "proxypool_allow_socks5"
 )
 
 const (
 	defaultProxyCheckTarget    = "https://api.ipify.org?format=json"
-	defaultProxyHealthMinutes  = 10 // 0 = 关闭主动健康检查
-	defaultProxyHealthCooldown = 30 // 主动熔断的冷却时长(分钟)
+	defaultProxyHealthMinutes  = 10 // 0 = 능동 상태 검사 끄기
+	defaultProxyHealthCooldown = 30 // 능동 서킷 브레이커의 쿨다운 시간(분)
 	defaultProxyCheckTimeout   = 8 * time.Second
 	proxyCheckConcurrency      = 8
-	// 导入验活：并发更高、单条超时更短——导入是同步请求，240 条也要在 ~1 分钟内出结果。
+	// 가져오기 유효성 확인: 동시성이 더 높고 단건 타임아웃이 더 짧습니다—가져오기는 동기 요청이므로 240개도 ~1분 안에 결과가 나와야 합니다.
 	importVerifyConcurrency = 32
 	importVerifyTimeout     = 6 * time.Second
 )
 
-// proxyPoolState 是持久化的池配置。URL 明文入库(与 LLM 配置密码同级别,
-// settings 表不对外),对外输出掩码。
+// proxyPoolState는 영속화된 풀 구성입니다. URL은 평문으로 DB에 저장됩니다(LLM 설정 비밀번호와 같은 등급,
+// settings 테이블은 외부에 공개하지 않음), 외부 출력은 마스킹.
 type proxyPoolState struct {
 	Entries  []traffic.PoolEntry `json:"entries"`
 	Strategy string              `json:"strategy"`
-	Enabled  bool                `json:"enabled"` // 总开关：false 时池不参与出口选择
+	Enabled  bool                `json:"enabled"` // 마스터 스위치: false이면 풀이 출구 선택에 참여하지 않습니다
 }
 
 func (s *Server) loadProxyPool() *proxyPoolState {
@@ -69,7 +69,7 @@ func loadProxyPoolState(pg *pgdb.DB) *proxyPoolState {
 	if v, ok, _ := pg.GetSetting(settingProxyPoolStrategy); ok && v != "" {
 		st.Strategy = v
 	}
-	// 总开关独立成键：老数据没有它时默认开启（升级前池是「有条目即生效」的语义）。
+	// 마스터 스위치는 별도 키: 기존 데이터에 없으면 기본적으로 켜짐(업그레이드 전 풀은 「항목이 있으면 유효」라는 의미).
 	if v, ok, err := pg.GetSetting(settingProxyPoolEnabled); err == nil && ok {
 		st.Enabled = !(v == "false" || v == "0")
 	}
@@ -79,8 +79,8 @@ func loadProxyPoolState(pg *pgdb.DB) *proxyPoolState {
 	return &st
 }
 
-// socks5Allowed 读取「允许 socks5 上游」开关（v0.8.0 起默认 true；
-// 只有显式写入 false/0 才关闭）。socks5 拨号 panic 在 v1.9.4 已修复。
+// socks5Allowed는 ‘socks5 업스트림 허용’ 스위치를 읽습니다(v0.8.0부터 기본 true;
+// 명시적으로 false/0을 써야만 꺼집니다). socks5 다이얼 panic은 v1.9.4에서 수정되었습니다.
 func (s *Server) socks5Allowed() bool {
 	if s == nil || s.m == nil || s.m.pg == nil {
 		return true
@@ -93,7 +93,7 @@ func (s *Server) socks5Allowed() bool {
 	return !(v == "0" || v == "false" || v == "off" || v == "no")
 }
 
-// validateProxyScheme 在 URL 校验之后再做 scheme 策略校验。
+// validateProxyScheme는 URL 검증 후 scheme 정책 검증을 수행합니다.
 func (s *Server) validateProxyScheme(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -105,7 +105,7 @@ func (s *Server) validateProxyScheme(raw string) error {
 	return nil
 }
 
-// effectivePoolEntries 返回真正推给 MITM 的条目，并统计被 scheme 策略挡下的条数。
+// effectivePoolEntries는 실제로 MITM에 전달되는 항목을 반환하고, scheme 정책에 가로막힌 개수를 집계한다.
 func (s *Server) effectivePoolEntries(st *proxyPoolState) ([]traffic.PoolEntry, int) {
 	if st == nil {
 		return nil, 0
@@ -129,7 +129,7 @@ func (s *Server) saveProxyPool(st proxyPoolState) error {
 	return saveProxyPoolState(s.m.pg, st)
 }
 
-// saveProxyPoolState 是 saveProxyPool 的包级版本，供 Manager 启动期自动探测使用。
+// saveProxyPoolState는 saveProxyPool의 패키지 레벨 버전이며, Manager 시작 시 자동 탐지에 사용됩니다.
 func saveProxyPoolState(pg *pgdb.DB, st proxyPoolState) error {
 	raw, err := json.Marshal(st)
 	if err != nil {
@@ -148,7 +148,7 @@ func saveProxyPoolState(pg *pgdb.DB, st proxyPoolState) error {
 	return pg.SetSetting(settingProxyPoolEnabled, enabled)
 }
 
-// applyProxyPool 把配置推到运行态：总开关关闭时与「池为空」同义（回退全局代理/直连）。
+// applyProxyPool은 구성을 런타임 상태로 푸시합니다: 마스터 스위치가 꺼져 있으면 '풀 비어 있음'과 동일합니다(전역 프록시/직접 연결로 폴백).
 func (s *Server) applyProxyPool(st proxyPoolState) error {
 	t := s.m.traffic
 	if t == nil {
@@ -167,16 +167,16 @@ func (s *Server) applyProxyPool(st proxyPoolState) error {
 	if err != nil {
 		return err
 	}
-	// 池是原地更新的（熔断状态仍保留），把当前熔断状态同步落盘；
-	// 否则页面保存后 settings 里还是旧快照，重启会恢复到不一致的状态。
+	// 풀은 제자리에서 갱신되며(서킷 브레이커 상태는 그대로 유지), 현재 서킷 브레이커 상태를 동기화하여 디스크에 기록합니다;
+	// 그렇지 않으면 페이지 저장 후 settings에 여전히 오래된 스냅샷이 남아, 재시작 시 불일치 상태로 복구됩니다.
 	s.m.persistProxyBreaks()
 	s.refreshAgentsForEgressChange()
 	return nil
 }
 
-// refreshAgentsForEgressChange 在「流量捕获关闭」时重建 Agent：出口地址是在建
-// Agent 时烤进 worker 的 HTTP_PROXY 的，池一改就得重新装配才能生效。
-// 捕获开启时代理地址是常量（MITM 本地端口），池在 MITM 钩子里按请求选，无需重建。
+// refreshAgentsForEgressChange는 '트래픽 캡처 끔'일 때 Agent를 재생성합니다: 이그레스 주소는 생성 중
+// Agent 시점에 worker에 구워진 HTTP_PROXY라서, 풀이 바뀌면 다시 조립해야 적용됨.
+// 캡처가 켜져 있으면 프록시 주소는 상수(MITM 로컬 포트)이며, 풀은 MITM 훅에서 요청별로 선택되므로 재구성 불필요.
 func (s *Server) refreshAgentsForEgressChange() {
 	if s.m == nil || s.m.TrafficEnabled() {
 		return
@@ -192,7 +192,7 @@ func (s *Server) refreshAgentsForEgressChange() {
 	}
 }
 
-// proxyPoolGet 返回当前配置(含运行状态:熔断计数/掩码/最近一次验证)。
+// proxyPoolGet은 현재 구성을 반환합니다(실행 상태 포함: 서킷 브레이커 카운트/마스크/최근 검증).
 func (s *Server) proxyPoolGet(w http.ResponseWriter, r *http.Request) {
 	st := s.loadProxyPool()
 	running := []traffic.PoolEntry{}
@@ -220,17 +220,17 @@ func (s *Server) proxyPoolGet(w http.ResponseWriter, r *http.Request) {
 		"last_check":             last,
 		"strict":                 s.m.traffic != nil && s.m.traffic.StrictEgress(),
 		"direct_record_fallback": s.m.traffic != nil && s.m.traffic.DirectRecordFallback(),
-		// effective_proxy 是 Agent/Bash/WebFetch 当前真正拿到的出口（掩码凭据），
-		// 便于确认「配置了代理后没有回退直连」；空串 = 直连。
+		// effective_proxy는 Agent/Bash/WebFetch가 현재 실제로 받는 출구(마스킹된 자격 증명)이며,
+		// 프록시를 구성한 후 직접 연결로 폴백하지 않았는지 확인하기 쉽게 합니다; 빈 문자열 = 직접 연결.
 		"effective_proxy": maskProxyURL(s.m.ProxyAddr()),
-		// 录制代理就绪状态：启动失败时页面能直接看到原因（回退池/全局/严格关闭），
-		// 而不是只看到目标请求莫名其妙失败。
+		// 녹화 프록시 준비 상태: 시작 실패 시 페이지에서 원인을 바로 볼 수 있음(폴백 풀/전역/엄격 종료),
+		// 단지 대상 요청이 알 수 없이 실패하는 것만 보는 대신.
 		"recorder_ready": s.m.RecorderReady(),
 		"recorder_error": s.m.RecorderError(),
 	})
 }
 
-// maskProxyURL 掩码代理地址里的账号密码，供状态接口回显。
+// maskProxyURL은 프록시 주소의 계정/비밀번호를 마스킹하여 상태 인터페이스에서 다시 표시할 수 있게 합니다.
 func maskProxyURL(raw string) string {
 	if raw == "" {
 		return ""
@@ -243,7 +243,7 @@ func maskProxyURL(raw string) string {
 	return u.String()
 }
 
-// usableProxyCount 数「未被熔断」的条目（running 里的 break_remaining==0）。
+// usableProxyCount는 '서킷 브레이커에 걸리지 않은' 항목 수를 셉니다(running의 break_remaining==0).
 func (s *Server) usableProxyCount(running []traffic.PoolEntry) int {
 	n := 0
 	for _, e := range running {
@@ -254,7 +254,7 @@ func (s *Server) usableProxyCount(running []traffic.PoolEntry) int {
 	return n
 }
 
-// settingOr 读字符串设置,缺失/空时用默认值。
+// settingOr는 문자열 설정을 읽고, 누락/비어 있으면 기본값을 사용합니다.
 func settingOr(pg *pgdb.DB, key, def string) string {
 	v, ok, err := pg.GetSetting(key)
 	if err != nil || !ok || strings.TrimSpace(v) == "" {
@@ -263,16 +263,16 @@ func settingOr(pg *pgdb.DB, key, def string) string {
 	return strings.TrimSpace(v)
 }
 
-// proxyPoolPut 全量替换配置并热应用。
+// proxyPoolPut은 구성을 전체 교체하고 핫 적용합니다.
 func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
-	// Enabled 用指针区分「没传」和「显式 false」：老客户端不传时保持原值。
+	// Enabled는 포인터로 "전달 안 됨"과 "명시적 false"를 구분한다: 구 클라이언트가 전달하지 않으면 원래 값을 유지한다.
 	var in struct {
 		Entries  []traffic.PoolEntry `json:"entries"`
 		Strategy string              `json:"strategy"`
 		Enabled  *bool               `json:"enabled"`
 		Strict   *bool               `json:"strict"`
-		// ConfirmClear 显式确认「把非空池清空」。页面状态过期（GET 失败 / 旧标签页）
-		// 时 entries=[] 的误保存会静默清掉整池，必须由调用方明确确认。
+		// ConfirmClear는 「비어 있지 않은 풀 비우기」를 명시적으로 확인합니다. 페이지 상태가 만료된 경우(GET 실패 / 오래된 탭)
+		// entries=[]일 때 잘못 저장하면 전체 풀이 조용히 비워지므로 호출자가 명시적으로 확인해야 합니다.
 		ConfirmClear bool `json:"confirm_clear"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -296,7 +296,7 @@ func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
 	} else {
 		st.Enabled = prev.Enabled
 	}
-	// 校验:URL 可解析、权重下限、名称去重留白
+	// 검증: URL 파싱 가능, 가중치 하한, 이름 중복 제거, 공백 유지
 	seen := map[string]bool{}
 	for i := range st.Entries {
 		e := &st.Entries[i]
@@ -305,8 +305,8 @@ func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		// 统一存规范化 URL：否则 "1.2.3.4:8080" 与 "http://1.2.3.4:8080" 会被当成
-		// 两条不同代理，批量导入去重也会失配（重复条目越导越多）。
+		// 정규화된 URL로 통일 저장한다: 그렇지 않으면 "1.2.3.4:8080"과 "http://1.2.3.4:8080"은 별개로 취급된다
+		// 서로 다른 프록시 2개, 일괄 가져오기 중복 제거도 어긋납니다(중복 항목이 가져올수록 증가).
 		e.URL = norm.String()
 		if err := s.validateProxyScheme(e.URL); err != nil {
 			writeErr(w, 400, err.Error())
@@ -333,7 +333,7 @@ func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// 严格出口开关独立于池条目：显式传了就持久化并立即生效（页面「保存并热应用」）。
+	// 엄격한 이그레스 스위치는 풀 엔트리와 별개입니다: 명시적으로 전달하면 영속화되고 즉시 적용됩니다(페이지 「저장 및 핫 적용」).
 	if in.Strict != nil && s.m.traffic != nil {
 		val := "true"
 		if !*in.Strict {
@@ -344,14 +344,14 @@ func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.m.traffic.SetStrictEgress(*in.Strict)
-		// 严格开关会改变 ProxyAddr（可能变成哨兵地址），Agent 的 HTTP_PROXY 是
-		// 建 Agent 时固定的，必须重建才能立刻生效。
+		// 엄격 스위치는 ProxyAddr를 변경하며(센티널 주소가 될 수 있음), Agent의 HTTP_PROXY는
+		// Agent 생성 시 고정되며, 즉시 적용하려면 반드시 다시 생성해야 합니다.
 		s.refreshAgentsForEgressChange()
 	}
 	s.proxyPoolGet(w, r)
 }
 
-// --- 批量导入 ---
+// --- 일괄 가져오기 ---
 
 type proxyBulkInvalid struct {
 	Line   int    `json:"line"`
@@ -359,15 +359,15 @@ type proxyBulkInvalid struct {
 	Reason string `json:"reason"`
 }
 
-// parseProxyLine 解析一行代理。支持的形态(用户从付费站导出的常见格式):
+// parseProxyLine은 프록시 한 줄을 파싱합니다. 지원 형식(사용자가 유료 사이트에서 내보낸 일반적인 형식):
 //
 //	1.2.3.4:8080
 //	http://1.2.3.4:8080  /  socks5://user:pass@1.2.3.4:1080
 //	1.2.3.4:8080:user:pass
-//	名字 | 1.2.3.4:8080     (名字用竖线,避免与 URL 里的冒号混淆)
-//	以 # 开头或空行 = 注释
+//	이름 | 1.2.3.4:8080     (이름에는 세로줄을 사용해 URL의 콜론과 혼동하지 않도록)
+//	#으로 시작하거나 빈 줄 = 주석
 //
-// 省略 scheme 一律按 http 补——socks5 必须显式写出来,否则会被当 http 代理连失败。
+// scheme을 생략하면 일괄 http로 보완합니다 — socks5는 반드시 명시해야 하며, 그렇지 않으면 http 프록시로 처리되어 연결에 실패합니다.
 func parseProxyLine(raw string) (name, u string, comment bool, err error) {
 	line := strings.TrimSpace(raw)
 	if line == "" {
@@ -380,7 +380,7 @@ func parseProxyLine(raw string) (name, u string, comment bool, err error) {
 		name = strings.TrimSpace(line[:i])
 		line = strings.TrimSpace(line[i+1:])
 	}
-	// host:port:user:pass(最常见的付费商导出格式)
+	// host:port:user:pass(가장 흔한 유료 제공업체 내보내기 형식)
 	if strings.Count(line, ":") == 3 && !strings.Contains(line, "://") {
 		parts := strings.SplitN(line, ":", 4)
 		if strings.Contains(parts[0], ".") && parts[1] != "" {
@@ -400,11 +400,11 @@ func parseProxyLine(raw string) (name, u string, comment bool, err error) {
 	return name, line, false, nil
 }
 
-// proxyPoolBulk 批量导入。mode=append 追加(默认),replace 整体替换。
-// verify 默认开启：逐条经该代理请求 check_target，连不通的行**不导入**并逐行说明原因
-// （用户诉求：「导入的时候不通的这一部分就不会被导入进去了」）。若 check_target 本身
-// 直连不可达（内网/被墙），自动跳过验证并在响应里警告，绝不因为验活环境坏了把整包丢弃。
-// 返回逐行结果,让前端能明确指出哪一行错在哪。
+// proxyPoolBulk 일괄 가져오기. mode=append 추가(기본값), replace 전체 교체.
+// verify 기본 활성화: 해당 프록시를 통해 check_target을 건별 요청하고, 연결되지 않는 행은 **가져오지 않으며** 행별로 이유를 설명
+// (사용자 요청: 「가져올 때 통하지 않는 부분은 가져오지 않게 된다」). check_target 자체가
+// 직접 연결 불가(내부망/차단) 시 검증을 자동 건너뛰고 응답에 경고하며, 검증 환경이 망가졌다고 패키지 전체를 버리지 않는다.
+// 줄별 결과를 반환해 프런트엔드가 어느 줄이 어디서 잘못됐는지 명확히 알 수 있게 합니다.
 func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Text             string `json:"text"`
@@ -446,8 +446,8 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 
 	var invalid []proxyBulkInvalid
 	added, updated := 0, 0
-	// incoming 记录本次文本里解析出的全部条目（新增 + 已存在）。两条路径都验活：
-	// 新增的连不通就丢弃；已存在的连不通就停用（不删用户数据，但也不再参与出口选择）。
+	// incoming은 이번 텍스트에서 파싱된 모든 항목(신규 + 기존)을 기록합니다. 두 경로 모두 활성 상태를 검증합니다:
+	// 새로 추가된 것이 연결 불가면 버리고; 이미 존재하는 것이 연결 불가면 비활성화합니다(사용자 데이터는 삭제하지 않지만 더 이상 출구 선택에 참여하지 않습니다).
 	type incomingEntry struct {
 		line  int
 		entry traffic.PoolEntry
@@ -499,8 +499,8 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Mode == "replace" && len(incoming) == 0 {
-		// 替换模式 + 空文本/全是无效行/只有注释：st.Entries 已在上面清空，
-		// 再往下走会把现有池真的清掉。必须在这里拒绝并保留原池。
+		// 교체 모드 + 빈 텍스트/전부 유효하지 않은 행/주석만 있음: st.Entries는 위에서 이미 비워졌으므로,
+		// 더 진행하면 기존 풀을 실제로 지워 버립니다. 여기서 거부하고 원래 풀을 보존해야 합니다.
 		msg := "대체 가져오기에 사용 가능한 프록시가 없어 거부했습니다(기존 풀은 지워지지 않습니다)"
 		if strings.TrimSpace(req.Text) == "" {
 			msg = "가져오기로 대체할 텍스트가 비어 있어 거부됨(기존 풀은 비우지 않음)"
@@ -509,7 +509,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// --- 导入验活 ---
+	// --- 가져오기 활성 검증 ---
 	verify := true
 	if req.Verify != nil {
 		verify = *req.Verify
@@ -525,7 +525,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 			timeout = importVerifyTimeout
 		}
 		if !targetReachableDirect(target, 4*time.Second) {
-			// 验活环境本身不可用：宁可全导入也不能把整包误杀。
+			// 검증 환경 자체가 사용 불가: 전부 가져올지언정 패키지 전체를 오탐으로 제거해선 안 된다.
 			verifySkipped = true
 			verifyNote = "검증 대상 " + target + " 직접 연결 불가하여 이번 연결성 검증은 생략합니다(설정 페이지에서 proxypool_check_target 변경 가능)"
 		} else {
@@ -578,8 +578,8 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Mode == "replace" && len(st.Entries) == 0 {
-		// 验活把所有新代理都判死时，同样不能把池清空（否则用户只是导入失败，
-		// 却把正在工作的旧池一起弄没了）。
+		// 활성 검사에서 모든 신규 프록시가 죽은 것으로 판정될 때도 풀을 비워서는 안 됩니다(그렇지 않으면 사용자는 단지 가져오기 실패일 뿐이며,
+		// 그런데 작동 중인 기존 풀까지 함께 없애 버렸다).
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "가져온 교체 프록시가 모두 활성 검증을 통과하지 못해 기존 풀을 유지했습니다", "invalid": invalid, "rejected": rejected,
 		})
@@ -592,8 +592,8 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// 验活通过的条目必须解除旧熔断：applyProxyPool 会按 URL 继承旧条目的
-	// breakOpen，如果不在这里清掉，页面会显示「验活成功但可用 0」。
+	// 활성 검사를 통과한 항목은 기존 서킷 브레이커를 해제해야 함: applyProxyPool은 URL에 따라 기존 항목의
+	// breakOpen, 여기서 정리하지 않으면 페이지에 「검증 성공했지만 사용 가능 0」이 표시된다.
 	if len(verifiedOK) > 0 && s.m != nil && s.m.traffic != nil {
 		for _, u := range verifiedOK {
 			s.m.traffic.ProxyPoolClearBreak(u)
@@ -615,14 +615,14 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// targetReachableDirect 判断验活目标「本机直连」是否可达——不可达时验活没有意义
-// （所有代理都会报错），必须跳过而不是把整包代理判死。
+// targetReachableDirect는 생존 확인 대상의 '로컬 직접 연결' 도달 가능 여부를 판단합니다——도달할 수 없으면 생존 확인은 의미가 없습니다
+// (모든 프록시가 오류를 발생시킴), 전체 패키지 프록시를 실패로 판정하지 말고 건너뛰어야 합니다.
 func targetReachableDirect(target string, timeout time.Duration) bool {
 	if strings.TrimSpace(target) == "" {
 		return false
 	}
-	// 强制直连：装机环境的 HTTP_PROXY/HTTPS_PROXY 会污染默认 Transport，
-	// 让「验活目标直连可达」误判（走代理可达 ≠ 直连可达），验活结果失真。
+	// 강제 직접 연결: 설치 환경의 HTTP_PROXY/HTTPS_PROXY가 기본 Transport를 오염시키므로,
+	// 「활성 검사 대상 직접 연결 가능」을 오판하게 만들어(프록시 경유 가능 ≠ 직접 연결 가능), 활성 검사 결과가 왜곡됩니다.
 	hc := &http.Client{
 		Timeout:   timeout,
 		Transport: &http.Transport{Proxy: nil},
@@ -635,7 +635,7 @@ func targetReachableDirect(target string, timeout time.Duration) bool {
 	return true
 }
 
-// probeProxies 用指定并发/超时验证一批代理（导入验活专用：比手动验证并发更高）。
+// probeProxies는 지정된 동시성/타임아웃으로 프록시 배치를 검증합니다(가져오기 활성 확인 전용: 수동 검증보다 동시성이 높음).
 func probeProxies(ctx context.Context, entries []traffic.PoolEntry, target string, timeout time.Duration, concurrency int) []proxyCheckResult {
 	if concurrency < 1 {
 		concurrency = importVerifyConcurrency
@@ -657,11 +657,10 @@ func probeProxies(ctx context.Context, entries []traffic.PoolEntry, target strin
 	return results
 }
 
-// --- 连通性验证 ---
-
+// --- 연결성 검증 ---
 type proxyCheckResult struct {
 	Index     int    `json:"index"`
-	URL       string `json:"url"` // 掩码
+	URL       string `json:"url"` // 마스크
 	OK        bool   `json:"ok"`
 	LatencyMS int64  `json:"latency_ms"`
 	ExitIP    string `json:"exit_ip,omitempty"`
@@ -669,11 +668,11 @@ type proxyCheckResult struct {
 	CheckedAt string `json:"checked_at"`
 }
 
-// proxyPoolCheck 验证给定（或全部）代理的真实可用性。结果写回内存态的
-// last_ok/last_fail,失败直接熔断——「一键筛选可用」正是建立在这些结果上。
+// proxyPoolCheck는 주어진(또는 전체) 프록시의 실제 사용 가능성을 검증합니다. 결과는 메모리 상태에 다시 기록됩니다.
+// last_ok/last_fail, 실패 시 바로 회로를 차단——「원클릭으로 사용 가능 항목 필터링」이 바로 이러한 결과 위에 구축됩니다.
 func (s *Server) proxyPoolCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URLs        []string `json:"urls"` // 空 = 全部已启用条目
+		URLs        []string `json:"urls"` // 비어 있음 = 모든 활성 항목
 		Target      string   `json:"target"`
 		TimeoutSec  int      `json:"timeout_seconds"`
 		BreakOnFail bool     `json:"break_on_fail"`
@@ -694,7 +693,7 @@ func (s *Server) proxyPoolCheck(w http.ResponseWriter, r *http.Request) {
 		want[u] = true
 	}
 	type pick struct {
-		index int // 全量 entries 里的下标：前端勾选/删除失效依赖它，不能是子集下标
+		index int // 전체 entries 내 인덱스: 프런트엔드의 선택/삭제 무효화가 이에 의존하므로 부분 집합 인덱스여서는 안 됩니다
 		entry traffic.PoolEntry
 	}
 	selected := make([]pick, 0, len(st.Entries))
@@ -708,7 +707,7 @@ func (s *Server) proxyPoolCheck(w http.ResponseWriter, r *http.Request) {
 	sem := make(chan struct{}, proxyCheckConcurrency)
 	var wg sync.WaitGroup
 	for i, sel := range selected {
-		// 掩码 URL 用于回显;真实凭据只在请求时用。
+		// 마스킹 URL은 표시용, 실제 자격 증명은 요청 시에만 사용.
 		masked := maskProxy(sel.entry.URL)
 		wg.Add(1)
 		go func(slot int, fullIndex int, entry traffic.PoolEntry, echo string) {
@@ -720,8 +719,8 @@ func (s *Server) proxyPoolCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
-	// 把验证结果写回池状态(成功清零连败、失败按需熔断),让下一次 Pick
-	// 立刻避开坏出口,同时刷新页面上的 last_ok/last_fail。
+	// 검증 결과를 풀 상태에 기록(성공 시 연패 초기화, 실패 시 필요에 따라 서킷 브레이크)해 다음 Pick이
+	// 즉시 불량 출구를 회피하고 페이지의 last_ok/last_fail을 새로 고칩니다.
 	t := s.m.traffic
 	cooldown := time.Duration(intSetting(s.m.pg, settingProxyHealthCooldown, defaultProxyHealthCooldown)) * time.Minute
 	for i, res := range results {
@@ -738,7 +737,7 @@ func (s *Server) proxyPoolCheck(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 记录一次「最近检查」供 UI 展示时间戳。
+	// UI에서 타임스탬프를 표시할 수 있도록 「최근 검사」를 한 번 기록합니다.
 	s.m.proxyCheckMu.Lock()
 	s.m.proxyCheckLast = map[string]any{
 		"at":       time.Now().Format(time.RFC3339),
@@ -747,7 +746,7 @@ func (s *Server) proxyPoolCheck(w http.ResponseWriter, r *http.Request) {
 		"ok_count": countOK(results),
 	}
 	s.m.proxyCheckMu.Unlock()
-	s.m.persistProxyBreaks() // 手动验证同样落盘，重启后仍然跳过死代理
+	s.m.persistProxyBreaks() // 수동 검증도 동일하게 디스크에 기록되어, 재시작 후에도 죽은 프록시를 계속 건너뜁니다.
 
 	writeJSON(w, 200, map[string]any{
 		"target":        target,
@@ -766,8 +765,8 @@ func countOK(list []proxyCheckResult) int {
 	return n
 }
 
-// s_probeAll 并发验证一批上游。手动验证与后台健康检查共用同一套探测逻辑——
-// 两条路径对「什么叫可用」的理解必须一致,否则页面显示可用但实际不通。
+// s_probeAll은 업스트림 배치를 동시에 검증합니다. 수동 검증과 백그라운드 상태 검사는 동일한 탐지 로직을 공유합니다—
+// 두 경로가 「무엇을 사용 가능이라 하는지」에 대한 이해가 반드시 일치해야 함, 그렇지 않으면 페이지에는 사용 가능으로 표시되지만 실제로는 통하지 않음.
 func s_probeAll(ctx context.Context, m *Manager, entries []traffic.PoolEntry, target string) []proxyCheckResult {
 	results := make([]proxyCheckResult, len(entries))
 	sem := make(chan struct{}, proxyCheckConcurrency)
@@ -786,7 +785,7 @@ func s_probeAll(ctx context.Context, m *Manager, entries []traffic.PoolEntry, ta
 	return results
 }
 
-// checkOneProxy 经由该代理请求 target,记录耗时与出口 IP。
+// checkOneProxy가 해당 프록시를 통해 target을 요청하고 소요 시간과 출구 IP를 기록합니다.
 func checkOneProxy(ctx context.Context, idx int, masked, raw, target string, timeout time.Duration) proxyCheckResult {
 	res := proxyCheckResult{Index: idx, URL: masked, CheckedAt: time.Now().Format(time.RFC3339)}
 	proxyURL, err := traffic.ValidateProxyURL(raw)
@@ -797,7 +796,7 @@ func checkOneProxy(ctx context.Context, idx int, masked, raw, target string, tim
 	transport := &http.Transport{}
 	switch proxyURL.Scheme {
 	case "socks5", "socks5h":
-		// SOCKS5 交给 x/net/proxy 拨号:http.Transport 只认 HTTP 代理。
+		// SOCKS5는 x/net/proxy로 다이얼링을 넘긴다: http.Transport는 HTTP 프록시만 인식한다.
 		transport.Proxy = nil
 		transport.DialContext = func(c context.Context, network, addr string) (net.Conn, error) {
 			return socksDial(c, proxyURL, addr)
@@ -831,7 +830,7 @@ func checkOneProxy(ctx context.Context, idx int, masked, raw, target string, tim
 	return res
 }
 
-// socksDial 通过 SOCKS5 代理建立到 addr 的连接。
+// socksDial은 SOCKS5 프록시를 통해 addr로 연결을 설정합니다.
 func socksDial(ctx context.Context, proxyURL *url.URL, addr string) (net.Conn, error) {
 	var auth *proxy.Auth
 	if proxyURL.User != nil {
@@ -848,7 +847,7 @@ func socksDial(ctx context.Context, proxyURL *url.URL, addr string) (net.Conn, e
 	return dialer.Dial("tcp", addr)
 }
 
-// extractIP 从探测响应里抓出口 IP(抓不到就留空,不影响可用性判定)。
+// extractIP는 프로브 응답에서 출구 IP를 추출합니다(추출하지 못하면 비워 두며, 가용성 판정에는 영향 없음).
 func extractIP(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -892,7 +891,7 @@ func looksLikeIP(v string) bool {
 	return true
 }
 
-// maskProxy 隐藏凭据,只用于回显（用户名保留、密码替换为 ****）。
+// maskProxy는 자격 증명을 숨기고, 에코 표시에만 사용합니다(사용자 이름 유지, 비밀번호는 ****로 대체).
 func maskProxy(raw string) string {
 	u, err := traffic.ValidateProxyURL(raw)
 	if err != nil {

@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// v0.4.27：worker run 内部的 context canceled（provider 流取消等）不算终局失败，
-// 与 model_error 同待遇进退避重试；任务级取消不算（由既有分支处理）。
+// v0.4.27: worker run 내부의 context canceled(provider 스트림 취소 등)는 최종 실패로 간주되지 않습니다,
+// model_error와 동일하게 취급하여 백오프 재시도합니다. 작업 수준 취소는 제외합니다(기존 분기에서 처리).
 func TestIsTransientContextCanceled(t *testing.T) {
 	cases := []struct {
 		name string

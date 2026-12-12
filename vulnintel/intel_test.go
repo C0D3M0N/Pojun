@@ -191,8 +191,8 @@ func TestSyncStateRoundTrip(t *testing.T) {
 	}
 }
 
-// CWE 数组的写读闭环 + 两源合并语义：NVD 先写 → GHSA merge 并集去重，
-// 谁后写都不该抹掉先写的（cwes 列是 M1「CVE→方法论 skill」联动的数据基础）。
+// CWE 배열의 쓰기-읽기 폐루프 + 두 소스 병합 의미론: NVD가 먼저 쓰고 → GHSA merge는 합집합 후 중복 제거,
+// 누가 나중에 작성해도 먼저 작성된 값을 덮어써서는 안 됩니다(cwes 열은 M1 'CVE→방법론 skill' 연동의 데이터 기반).
 func TestCwesRoundTripAndMerge(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()
@@ -203,7 +203,7 @@ func TestCwesRoundTripAndMerge(t *testing.T) {
 	})
 
 	c := cve(id, "acme", "widget", "1.0", 9.8)
-	c.Cwes = []string{"CWE-89", "CWE-89", "CWE-79"} // 重复项应在入库前去重（数组归一由 SQL 兜底）
+	c.Cwes = []string{"CWE-89", "CWE-89", "CWE-79"} // 중복 항목은 저장 전에 제거해야 합니다(배열 정규화는 SQL이 최후 처리).
 	if err := st.UpsertCVE(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestCwesRoundTripAndMerge(t *testing.T) {
 		t.Fatalf("cwes=%v，应含 CWE-89 与 CWE-79", got.Cwes)
 	}
 
-	// GHSA merge：补一条 NVD 没有的 CWE，已有值不被覆盖。
+	// GHSA merge: NVD에 없는 CWE를 하나 보충하며, 기존 값은 덮어쓰지 않습니다.
 	if err := st.mergeGhsaCWEs(ctx, GhsaFinding{ID: id, Cwes: []string{"CWE-200"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestCwesRoundTripAndMerge(t *testing.T) {
 		t.Fatalf("GHSA merge 后 cwes=%v，应为三源并集", got2.Cwes)
 	}
 
-	// search_vulns 的命中行也要带出 cwes。
+	// search_vulns의 적중 라인에도 cwes를 함께 내보내야 함.
 	hits, err := st.SearchVulns(ctx, "acme", "widget", "", 10)
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("SearchVulns: %v", err)

@@ -49,8 +49,8 @@ GROUP BY c.id`)
 
 // Conversation is one ChatGPT-style chat thread bound to an agent key. It lives
 // independent of the pentest exploration graph — see schema.sql §I.
-// TaskID 非 nil 时是「绑定任务的会话」（任务专家 / 规划纠偏）；Origin 标记发起来源，
-// 供 UI 区分机器发起与人工会话。
+// TaskID가 nil이 아니면 '작업에 바인딩된 세션'(작업 전문가 / 계획 교정)이며, Origin은 시작 출처를 표시합니다.
+// UI에서 기계 시작과 사람 세션을 구분하기 위해 제공됩니다.
 type Conversation struct {
 	ID           int64      `json:"id"`
 	AgentKey     string     `json:"agent_key"`
@@ -143,8 +143,8 @@ ORDER BY id DESC LIMIT 1`, taskID, agentKey, origin)
 }
 
 // FindOriginConversation returns the most recent task-less conversation for
-// agentKey+origin, or nil when none exists. 全局通道（如 AI 环境修复）跨打开复用
-// 一条线程，同 planreview 的幂等语义。
+// agentKey+origin, or nil when none exists. 전역 채널(예: AI 환경 복구)은 열기 간에 재사용됩니다
+// 단일 스레드, planreview와 동일한 멱등 의미론.
 func (d *DB) FindOriginConversation(agentKey, origin string) (*Conversation, error) {
 	if agentKey == "" {
 		return nil, nil
@@ -163,7 +163,7 @@ ORDER BY id DESC LIMIT 1`, agentKey, origin)
 }
 
 // CreateOriginConversation opens a task-less conversation tagged with an origin
-// (全局专用通道)。Mirrors CreateConversation's profile-lock protocol.
+// (전역 전용 채널). Mirrors CreateConversation's profile-lock protocol.
 func (d *DB) CreateOriginConversation(agentKey, title string, llmProfileID *int64, origin string) (*Conversation, error) {
 	tx, err := d.Begin()
 	if err != nil {

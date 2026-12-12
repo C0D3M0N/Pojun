@@ -16,7 +16,7 @@ import (
 //  2. a single wrapper object: {"finding": {...}} / {"fact": {...}} / {"data": {...}};
 //  3. aliases: vulnerability/type -> vulnclass, desc -> summary, proof/poc -> evidence;
 //  4. scalar-to-list: asset_ids: 12 / "12,13" -> [12,13];
-//  5. scalar-to-string: severity 高危 -> high, evidence object -> JSON text.
+//  5. scalar-to-string: severity 고위험 -> high, evidence object -> JSON text.
 //
 // It never invents content: missing required fields still fail in the handler.
 // The goal is to stop discarding a confirmed finding over a stray wrapper key.
@@ -244,7 +244,7 @@ func coerceIDList(v any) []any {
 
 // deriveVulnClass is a last-resort classifier when the model omitted
 // vulnclass but the summary/evidence clearly names a class. Returns "" when
-// nothing matches (caller decides whether to reject or use 其他).
+// nothing matches (호출자가 거부할지 기타를 사용할지 결정한다).
 func deriveVulnClass(text string) string {
 	low := strings.ToLower(text)
 	switch {

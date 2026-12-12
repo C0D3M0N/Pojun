@@ -17,9 +17,10 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 100 个模拟 beacon 注册并轮询 30 秒：断言全部注册成功、轮询无 5xx、结束时
-// goroutine 不随会话数线性增长。Run:
-//   POJUN_PG_DSN=... go test ./c2/native -tags loadtest -run TestHundredBeacons -v
+// 100개의 모의 beacon을 등록하고 30초 동안 폴링: 전부 등록 성공, 폴링에 5xx 없음, 종료 시
+// goroutine은 세션 수에 따라 선형으로 증가하지 않습니다. Run:
+//
+//	POJUN_PG_DSN=... go test ./c2/native -tags loadtest -run TestHundredBeacons -v
 func TestHundredBeacons(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 压测", "goal", nil, 0, 0)
@@ -112,7 +113,7 @@ func TestHundredBeacons(t *testing.T) {
 	if len(sessions) < beacons {
 		t.Fatalf("sessions=%d, want >=%d", len(sessions), beacons)
 	}
-	// 允许后台 http server goroutine 常驻；会话本身不应再持有每会话 goroutine。
+	// 백그라운드 http server goroutine의 상주를 허용; 세션 자체는 더 이상 세션별 goroutine을 보유하지 않아야 합니다.
 	time.Sleep(time.Second)
 	after := runtime.NumGoroutine()
 	t.Logf("beacons=%d goroutines before=%d after=%d", beacons, before, after)

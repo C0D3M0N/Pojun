@@ -57,7 +57,7 @@ func TestGitSafeCloneArgsNoCheckout(t *testing.T) {
 	if !strings.Contains(joined, "clone") || !strings.Contains(joined, "http://t/.git/") {
 		t.Errorf("clone 参数缺失：%v", args)
 	}
-	// -c 全局参数必须在子命令 clone 之前
+	// -c 전역 인자는 서브커맨드 clone 앞에 있어야 합니다
 	cloneIdx := -1
 	flagIdx := -1
 	for i, a := range args {
@@ -137,7 +137,7 @@ func TestEnsureQuarantineAndWriteMeta(t *testing.T) {
 	}
 }
 
-// 执行位检测：正例（必须拦）。
+// 실행 비트 검사: 양성 사례(반드시 차단).
 func TestExecFromQuarantineCatchesExecForms(t *testing.T) {
 	pos := []string{
 		`bash /data/tasks/1/untrusted/x.sh`,
@@ -168,7 +168,7 @@ func TestExecFromQuarantineCatchesExecForms(t *testing.T) {
 	}
 }
 
-// 执行位检测：反例（读取/分析不得误伤）。
+// 실행 비트 검사: 반례(읽기/분석은 오탐해선 안 됨).
 func TestExecFromQuarantineSkipsReads(t *testing.T) {
 	neg := []string{
 		`cat untrusted/x.sh`,

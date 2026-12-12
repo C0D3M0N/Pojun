@@ -24,7 +24,7 @@ import (
 // upstream nodes it derived from: facts/intents/findings) and yields (the facts/
 // findings it produced) — without pulling full payloads. parentsOf/yieldsOf are
 // built from the exploration edges in graph_overview. tokens (B7, optional) maps
-// intent id → llm_usage 总 token, 给每条意图标「这个方向烧了多少」; nil = 不标。
+// intent id → llm_usage 총 token, 각 의도에 「이 방향에 얼마나 소모했는지」 표시; nil = 표시 안 함.
 func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64, tokens map[int64]int64) []map[string]any {
 	out := make([]map[string]any, 0, len(ns))
 	for _, n := range ns {
@@ -36,15 +36,15 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64, tokens
 				m["tokens"] = tok
 			}
 		}
-		// stop_reason（B1）：终态意图「为什么停」。planner 提示词要求用它区分
-		// 「接续 vs 换方向」（exhausted=手段穷尽可接续 / blocked=传输故障可重试 /
-		// stopped=被 kill），此前该字段在 DB 列里但态势从不携带——planner 每轮
-		// 要么猜、要么对每条意图多花 1-3 次 node_detail 读图。
+		// stop_reason(B1): 종료 상태 의도 '왜 멈췄는가'. planner 프롬프트는 이를 구분에 사용하도록 요구한다
+		// 「이어가기 vs 방향 전환」(exhausted=수단 고갈 시 이어가기 가능 / blocked=전송 장애 시 재시도 가능 /
+		// stopped=kill됨), 이전에는 이 필드가 DB 컬럼에 있었지만 태세는 절대 전달하지 않음—planner 매 라운드
+		// 추측하거나, 의도마다 node_detail 이미지 읽기를 1-3회 더 소비해야 합니다.
 		if n.BlockedReason != "" {
 			m["stop_reason"] = n.BlockedReason
 		}
-		// wall_ms（v0.4.27）：意图墙钟（runIntent 结算时落 payload），planner 直接看到
-		// 「这条方向烧了多久」，配合 tokens 判断该不该续派。
+		// wall_ms(v0.4.27): 의도 월클록(runIntent 정산 시 payload 기록), planner가 직접 확인
+		// 「이 방향에 얼마나 오래 태웠는지」, tokens와 함께 계속 파견할지 판단.
 		if wm, ok := p["wall_ms"].(float64); ok && wm > 0 {
 			m["wall_ms"] = int64(wm)
 		}
@@ -63,10 +63,10 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64, tokens
 			m["asset_ids"] = []any{tg}
 		}
 		if ps := parentsOf[n.ID]; len(ps) > 0 {
-			m["parents"] = ps // 上游：本意图派生自哪些节点（多个事实可共同产生一个意图）
+			m["parents"] = ps // 업스트림: 이 의도가 어떤 노드에서 파생되었는지(여러 사실이 함께 하나의 의도를 만들 수 있음)
 		}
 		if ys := yieldsOf[n.ID]; len(ys) > 0 {
-			m["yields"] = ys // 下游：本意图产生了哪些事实/发现
+			m["yields"] = ys // 다운스트림: 이 의도가 어떤 사실/발견을 생성했는가
 		}
 		out = append(out, m)
 	}
@@ -77,20 +77,20 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64, tokens
 // One ToolSet is created per planner/worker run; per-run signals live here.
 type ToolSet struct {
 	findingRecorder FindingRecorder
-	// artifactRecorder 由 host 注入（v0.5.0 证据附件）；nil=当前环境不支持存档。
+	// artifactRecorder는 host가 주입(v0.5.0 증거 첨부); nil=현재 환경은 아카이브를 지원하지 않음.
 	artifactRecorder ArtifactRecorder
-	// ── 授权边界守卫（v0.4.63）──
-	// 三个开关由 server 在装配时从设置读取（scope_write_guard / scope_inherit_writes /
-	// notify_cross_task_dedup），改动下一条意图生效。全部关闭=回到软约束旧行为。
-	ScopeWriteGuard      bool // 写回锚定守卫：fact/finding 只能锚定自有范围资产（默认开）
-	ScopeInheritWrites   bool // 继承/来源任务范围资产也可写（默认关；串资产根因开关）
-	CrossTaskNotifyDedup bool // 跨任务同指纹漏洞不再重复推送（默认开）
-	// egressProxy / egressCA 是原生 HTTP 执行器（http_request/session_login）的出口：
-	// 与 Bash 的 HTTP_PROXY 同源（记录 MITM 或全局代理），保证流量留痕一致。
+	// ── 인가 경계 가드(v0.4.63) ──
+	// 세 스위치는 server가 구성 시 설정에서 읽음(scope_write_guard / scope_inherit_writes /
+	// notify_cross_task_dedup), 변경 사항은 다음 인텐트부터 적용됩니다. 모두 끄면 = 소프트 제약의 이전 동작으로 돌아갑니다.
+	ScopeWriteGuard      bool // 쓰기 앵커 가드: fact/finding은 자체 범위 자산에만 앵커링 가능(기본 켜짐)
+	ScopeInheritWrites   bool // 상속/출처 작업 범위 자산도 기록 가능(기본 꺼짐; 자산 연계 근본 원인 스위치)
+	CrossTaskNotifyDedup bool // 작업 간 동일 지문 취약점은 더 이상 중복 푸시하지 않음(기본 켜짐)
+	// egressProxy / egressCA는 네이티브 HTTP 실행기(http_request/session_login)의 출구입니다:
+	// Bash의 HTTP_PROXY와 동일한 출처입니다(MITM 또는 전역 프록시 기록). 트래픽 흔적이 일관되도록 보장합니다.
 	egressProxy string
 	egressCA    string
-	// programProfile 是任务级 SRC/众测 profile（v0.4.112）：仅用于原生 HTTP 的
-	// X-Bug-Bounty/RPS/dry-run 与提示渲染；nil=未配置，行为完全不变。
+	// programProfile은 작업 수준 SRC/크라우드테스트 profile(v0.4.112): 네이티브 HTTP에만 사용되는
+	// X-Bug-Bounty/RPS/dry-run 및 프롬프트 렌더링; nil=미설정, 동작 완전 동일.
 	programProfile       *db.ProgramProfile
 	programHandle        string
 	dryRun               bool
@@ -100,17 +100,17 @@ type ToolSet struct {
 	programWindowEnd     string
 	programLoc           *time.Location
 	programMaxConcurrent int
-	// lastScopeWarnings 是最近一次 record_fact 中 source/foreign 资产的提示，
-	// 只回传、不阻断写入。
+	// lastScopeWarnings는 최근 record_fact에서 source/foreign 자산에 대한 경고입니다,
+	// 회신만 하고 쓰기는 차단하지 않습니다.
 	lastScopeWarnings []string
-	// lastLowNovelty 是本轮 record_fact 中「低新颖度」条数（与最近事实高度相似或
-	// 没有任何 evidence）。这类写回仍会入库，但不会重置意图租约的零写回计时。
+	// lastLowNovelty는 이번 라운드 record_fact의 '낮은 새로움' 항목 수입니다(최근 사실과 매우 유사하거나
+	// evidence가 전혀 없음). 이러한 쓰기 반영은 여전히 저장되지만, 의도 리스의 0 쓰기 타이머를 재설정하지 않습니다.
 	lastLowNovelty int
-	// runDir 是本次运行的专属工作目录（worker 在这里产生截图/样本），
-	// save_evidence 的相对路径基准；由 Worker.Execute 注入。
+	// runDir는 이번 실행의 전용 작업 디렉터리입니다(worker가 여기서 스크린샷/샘플을 생성),
+	// save_evidence의 상대 경로 기준; Worker.Execute에 의해 주입됩니다.
 	runDir string
-	// vision 是本次 run 的模型是否支持图片输入：view_image 的闸门，也决定
-	// system prompt 是否追加视觉说明。每 run 由当前生效 profile 解析。
+	// vision은 이번 run의 모델이 이미지 입력을 지원하는지 여부입니다: view_image의 게이트이며, 또한 결정합니다
+	// system prompt에 시각 설명을 추가할지 여부. 각 run은 현재 적용 중인 profile에 의해 해석된다.
 	vision bool
 	as     *db.AssetStore   // asset store (optional; nil = asset tools not available)
 	cs     *db.CompanyStore // company store (optional)
@@ -118,8 +118,8 @@ type ToolSet struct {
 	// taskCredResolver resolves task-level named credentials (#24) without
 	// exposing secrets to the model. nil = feature unavailable (tests/legacy).
 	taskCredResolver TaskCredentialResolver
-	// hostEnv 是「AI 环境修复」的宿主操作回调（issue #104：hostfix agent 专用）。
-	// nil = 当前进程未装配（工具给可操作错误）；构造期不解引用，seed 壳安全。
+	// hostEnv는 「AI 환경 복구」의 호스트 작업 콜백(issue #104: hostfix agent 전용).
+	// nil = 현재 프로세스에 미장착(도구가 조치 가능한 오류를 줌); 생성 단계에서 역참조하지 않으므로 seed 셸은 안전하다.
 	hostEnv *HostEnvCallbacks
 	worker  string
 	taskID  int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
@@ -140,14 +140,14 @@ type ToolSet struct {
 	// record_fact call that do NOT exist in the asset table. The tool result
 	// reports them back so the model stops reusing a fabricated id.
 	lastMissingAssets []int64
-	// ── 派发节流（v0.4.68）──
-	// intentQueue 返回 (阈值, worker 数)；nil = 不限制（测试/主 agent 场景）。
+	// ── 디스패치 스로틀링(v0.4.68)──
+	// intentQueue는 (임계값, worker 수)를 반환; nil = 제한 없음(테스트/주 agent 시나리오).
 	intentQueue func() (int, int)
-	// intentAdded 是本次 ToolSet 生命周期内新增的意图数（每轮规划一个新 ToolSet）。
+	// intentAdded는 이번 ToolSet 수명 주기 동안 새로 추가된 의도 수입니다(라운드마다 새 ToolSet을 하나씩 계획).
 	intentAdded int
-	// retiredThisRun 是本轮规划已退役的意图数（护栏：每轮 6 条）。
+	// retiredThisRun은 이번 라운드 계획에서 은퇴한 의도 수입니다(가드레일: 라운드당 6개).
 	retiredThisRun int
-	// intentRequiresGate 控制 requires_intents 串行闸门是否生效（默认关）。
+	// intentRequiresGate는 requires_intents 직렬 게이트의 적용 여부를 제어합니다(기본값 꺼짐).
 	intentRequiresGate bool
 	// killWork, if set, terminates a running work by intent id (engine callback,
 	// wired by the planner). nil = the kill_work tool reports unavailable.
@@ -173,14 +173,14 @@ type ToolSet struct {
 	// can't, because the planner's terminal gate swallows wakes. Wired ONLY for the
 	// main agent (human steering); nil for the goals decomposer and workers.
 	resumeTask func()
-	// notifyGoal, if set, wakes the planner AND records ONE "人新增了 N 个目标：…" trigger
+	// notifyGoal이 설정되어 있으면 플래너를 깨우고 「사람이 N개 목표를 추가함: …」 트리거를 하나 기록한다
 	// for a whole set_goals call (batch-aware — one call, one trigger, not one per goal)
 	// so the next round spells out the added goals (instead of the planner having to
 	// spot new open goals in the overview). Wired ONLY for the main agent; nil for the
 	// goals decomposer (round-0 has no running planner to inform) and workers → those
 	// fall back to the bare notify.
 	notifyGoal func(texts []string)
-	// notifyHint, if set, wakes the planner AND records ONE "人新增了 N 条战略提示：…"
+	// notifyHint, if set, wakes the planner AND records ONE "사람이 전략 힌트 N개를 추가했습니다: …"
 	// trigger for a whole add_hint call (batch-aware — one call, one trigger) so the next
 	// round is told the round was fired by a new hint and spells the hint out, instead of
 	// the planner having to spot it folded into the graph overview. Wired for the main
@@ -188,8 +188,8 @@ type ToolSet struct {
 	notifyHint func(texts []string)
 	// attributions, if set, returns Guard failure-attribution stats (ok/blocked/error
 	// counts + B6 recent samples, guard/guard.go AttributionStats) for graph_overview
-	// 的 guard_attributions 块——planner 由此看到「这个任务被 WAF/拦截打回了 N 次、
-	// 最近被拦的是哪几条命令」并换打法（v0.3.88 体检 N5 + B6 样本补完）。nil = 块省略。
+	// 의 guard_attributions 블록 — planner는 이를 통해 「이 작업이 WAF/차단에 의해 N번 반려되었고,
+	// 최근에 차단된 명령은 어느 것들인지」 그리고 전술 전환(v0.3.88 점검 N5 + B6 샘플 보완). nil = 블록 생략.
 	attributions func() map[string]any
 }
 
@@ -237,7 +237,7 @@ type WriteCounts struct {
 // "explored but persisted nothing" signal (Total == 0).
 func (w WriteCounts) Total() int { return w.Facts + w.Assets + w.Findings }
 
-// String renders the per-kind breakdown for logs, e.g. "事实1 资产25 漏洞0".
+// String renders the per-kind breakdown for logs, e.g. "사실1 자산25 취약점0".
 func (w WriteCounts) String() string {
 	return fmt.Sprintf("사실%d 자산%d 취약점%d", w.Facts, w.Assets, w.Findings)
 }
@@ -260,9 +260,9 @@ func (t *ToolSet) SetTaskID(id int64) {
 	}
 }
 
-// SetProgramProfile 注入任务级 SRC/众测 profile（v0.4.112）。nil/空 profile
-// 会清掉限速与身份头，行为回到基线。必须在 SetTaskID 之后或同时调用；若先于
-// SetTaskID，SetTaskID 会补上 RPS 配置。
+// SetProgramProfile은 작업 수준 SRC/공공 테스트 profile을 주입합니다(v0.4.112). nil/빈 profile
+// 속도 제한과 신원 헤더를 지워 동작이 기준선으로 복귀. SetTaskID 이후 또는 동시에 호출해야 함; 만약 그보다 먼저라면
+// SetTaskID, SetTaskID가 RPS 설정을 보완한다.
 func (t *ToolSet) SetProgramProfile(p *db.ProgramProfile) {
 	t.programProfile = p
 	if p == nil || p.IsZero() {
@@ -290,17 +290,17 @@ func (t *ToolSet) SetProgramProfile(p *db.ProgramProfile) {
 	}
 }
 
-// SetArtifactRecorder 注入证据附件存储（host 实现）。
+// SetArtifactRecorder는 증거 첨부 저장소를 주입(host 구현).
 func (t *ToolSet) SetArtifactRecorder(r ArtifactRecorder) { t.artifactRecorder = r }
 
-// SetTaskCredentialResolver 注入任务级多角色凭据解析器（#24）。
+// SetTaskCredentialResolver는 작업 단위 다중 역할 자격 증명 리졸버를 주입합니다(#24).
 func (t *ToolSet) SetTaskCredentialResolver(r TaskCredentialResolver) { t.taskCredResolver = r }
 
-// SetRunDir 注入本次运行的工作目录（save_evidence 的相对路径基准）。
+// SetRunDir는 이번 실행의 작업 디렉터리를 주입한다(save_evidence의 상대 경로 기준).
 func (t *ToolSet) SetRunDir(dir string) { t.runDir = dir }
 
-// SetScopeFlags（v0.4.63）：授权边界守卫与跨任务去重的三个开关，
-// 由 server 在装配时从设置读取；改动下一条意图生效。全部关=回到软约束旧行为。
+// SetScopeFlags(v0.4.63): 권한 경계 가드와 작업 간 중복 제거의 세 가지 스위치,
+// server가 조립 시 설정에서 읽는다. 변경은 다음 의도부터 적용된다. 모두 끄기=소프트 제약의 이전 동작으로 복귀.
 func (t *ToolSet) SetScopeFlags(scopeGuard, scopeInheritWrites, crossTaskNotifyDedup bool) {
 	t.ScopeWriteGuard = scopeGuard
 	t.ScopeInheritWrites = scopeInheritWrites
@@ -323,7 +323,7 @@ func (t *ToolSet) CoverageDisabled() bool { return t.coverageDisabled }
 // they neither pollute the prompt nor let the model build a disabled denominator.
 // add_task_scope is deliberately NOT here: task_scope is the task's range boundary
 // (the filter basis for asset queries), not merely a coverage denominator, so the
-// agents that own范围定义 keep it either way — in lockstep with insertAssets'
+// agents that own 범위 정의 keep it either way — in lockstep with insertAssets'
 // auto-scope hook, which also runs regardless of the switch.
 var coverageOnlyTools = map[string]bool{"list_untested_assets": true}
 
@@ -401,30 +401,30 @@ func pidList(raw []json.RawMessage) []int64 {
 	return out
 }
 
-// maxIntentSummaryRunes 是意图 summary 的长度上限（rune 数）。
+// maxIntentSummaryRunes는 의도 summary의 최대 길이(rune 수)입니다.
 //
-// 为什么要限：线上实测 205 条意图的 summary 平均 737 字、最长 2267 字——
-// 远超「一句话描述方向」的设计意图。超长带来两个具体问题：
+// 왜 제한하는가: 운영 환경에서 실측한 205개 의도의 summary는 평균 737자, 최장 2267자——
+// 「한 문장으로 방향을 설명」하는 설계 의도를 훨씬 뛰어넘습니다. 지나치게 길면 두 가지 구체적인 문제가 생깁니다:
 //
-//  1. **planner 的判断会失真**。planner 靠 summary 判断「这个方向是不是快
-//     挖到了」——summary 越长、细节越多，planner 越容易觉得「信息这么丰富，
-//     肯定快到了，再给一次机会」。而实测线上 exhausted(99) 远多于 done(18)，
-//     接续链还出现了三代（#635→#578→#660）。长 summary → 更容易续派 → 意图更长
-//     → summary 更长，这是个正反馈。
-//  2. **写回被挤掉**。summary 越长，worker 花在组织语言上的 token 越多，
-//     而 detail 字段才是放细节的地方。
+//  1. **planner의 판단이 왜곡됩니다**. planner는 summary로 '이 방향이 곧
+//     찾았다」—summary가 길고 세부 사항이 많을수록 planner는 「정보가 이렇게 풍부하니,
+//     분명 거의 다 왔으니 한 번 더 기회를 주자」. 그런데 실제 운영 측정에서는 exhausted(99)가 done(18)보다 훨씬 많았습니다,
+//     연속 체인에 3세대(#635→#578→#660)가 나타났습니다. 긴 summary → 더 쉬운 연속 할당 → 의도가 더 길어짐
+//     → summary가 더 길어짐, 이는 긍정적 피드백입니다.
+//  2. **쓰기 반영이 밀려남**. summary가 길수록 worker가 문장 구성에 쓰는 token이 많아지고,
+//     반면 detail 필드가 세부 사항을 넣는 곳입니다.
 //
-// 400 字的由来：中文一句完整的技术描述大约 100-200 字，400 字足够写清
-// 「目标 + 做什么 + 为什么值得做 + 上次到哪了」——还能带上一次接续的上下文。
-// 超过这个长度的信息量，多出来的基本是重复叙述。
+// 400자의 유래: 중국어 한 문장의 완전한 기술 설명은 대략 100-200자이고, 400자면 충분히 명확하게 작성할 수 있다.
+// 「목표 + 무엇을 할지 + 왜 할 가치가 있는지 + 지난번에 어디까지 왔는지」— 이어지는 이전 컨텍스트도 함께 담을 수 있다.
+// 이 길이를 초과하는 정보량에서 초과분은 대부분 반복 서술이다.
 //
-// 超限的处理是**截断并保留头部**（目标+做什么在开头），而不是拒绝——拒绝会让
-// planner 白跑一轮拿不到任何意图，代价更大。截断后末尾追加标记，让 planner
-// 知道这里被截过。
+// 초과 시 처리는 **잘라내고 앞부분을 보존**하는 것(목표+무엇을 할지가 시작 부분에 있음)이며, 거부하는 것이 아닙니다——거부하면
+// planner가 한 라운드를 헛되이 돌고 아무 의도도 얻지 못하면 비용이 더 큽니다. 잘라낸 뒤 끝에 표시를 덧붙여 planner가
+// 여기서 잘린 것을 알고 있습니다.
 const maxIntentSummaryRunes = 400
 
-// clampIntentSummary 把过长的 summary 截到上限，头部保留（目标+做什么在
-// 开头），末尾追加截断标记。
+// clampIntentSummary는 지나치게 긴 summary를 상한까지 자르며, 앞부분은 유지합니다(목표+무엇을 할지가
+// 시작), 끝에 잘림 표시를 덧붙인다.
 func clampIntentSummary(s string) string {
 	s = strings.TrimSpace(s)
 	if utf8.RuneCountInString(s) <= maxIntentSummaryRunes {
@@ -439,25 +439,25 @@ func clampIntentSummary(s string) string {
 	return head + marker
 }
 
-// maxContinuationDepth 是同一条方向上允许的最大接续代数。
+// maxContinuationDepth는 같은 방향에서 허용되는 최대 연속 세대 수입니다.
 //
-// 3 的由来：接续不是坏事——一条方向被预算掐断、但确实有明确的下一步时，
-// 接一次是对的（实测线上 205 条意图里 26 条是接续）。问题在于**没有闸**：
-// 线上出现过三代接续（#635 → #578 → #660），每一代都从零重建上下文、重复读
-// 同一批文件、重复扫同一批资产。
+// 3의 유래: 이어가는 것은 나쁜 일이 아닙니다—한 방향이 예산 때문에 끊겼지만 정말 명확한 다음 단계가 있을 때,
+// 한 번 이어받는 건 맞습니다(실제 운영 중 205개 의도 중 26개가 이어받기). 문제는 **게이트가 없다**는 것입니다:
+// 운영 환경에서 세 세대가 연속으로 나타났으며(#635 → #578 → #660), 각 세대는 컨텍스트를 처음부터 다시 구축하고 반복해서 읽었습니다
+// 동일한 파일 묶음, 동일한 자산 묶음을 반복 스캔합니다.
 //
-// 3 意味着：一条方向最多被接续 3 次（首探 + 3 次接续 = 4 代）。到这个数还
-// 没拿到结果，说明问题不在「时间不够」而在「这条路本身不通」或「打法不对」，
-// 该换方向了，不该继续接。
+// 3은 의미합니다: 한 방향은 최대 3회까지 이어질 수 있습니다(최초 탐색 + 3회 연속 = 4세대). 이 수에 도달해도
+// 결과를 얻지 못했다면 문제는 「시간 부족」이 아니라 「이 경로 자체가 막혀 있음」 또는 「접근 방식이 잘못됨」에 있습니다,
+// 방향을 바꿀 때이며, 계속 이어가면 안 됩니다.
 //
-// 刻意不取 2：接续两次是常见且合理的（被重启打断 + 被预算掐断），卡太紧会
-// 误杀正当的深挖。
+// 의도적으로 2를 택하지 않음: 연속 두 번은 흔하고 합리적임(재시작으로 중단 + 예산으로 차단), 너무 빡빡하면
+// 정당한 심층 조사를 잘못 차단합니다.
 const maxContinuationDepth = 3
 
-// continuationDepthOf 读一个意图节点上记录的接续代数。
+// continuationDepthOf는 의도 노드에 기록된 연속 세대 수를 읽습니다.
 //
-// 老的意图（功能上线前创建的）payload 里没有这个字段，返回 1（当作首探）——
-// 它们本来就没有结构化的接续关系，不该被代数限制误伤。
+// 이전 인텐트(기능 출시 전 생성)의 payload에는 이 필드가 없으므로 1을 반환합니다(첫 프로브로 간주)—
+// 이들은 원래 구조화된 연결 관계가 없으므로 대수 제한에 잘못 영향을 받아서는 안 됩니다.
 func continuationDepthOf(n *db.Node) int {
 	if n == nil {
 		return 1
@@ -533,7 +533,7 @@ func writeTool(name, desc string, schema map[string]any, run func(context.Contex
 // task-bound ExplorationStore. Two ToolSets carry a nil store: the catalog's
 // seed-only shell (never called) and the server-level one behind buildDomainReg,
 // which the tools table can bind to ANY agent — including ones that never run
-// inside a task (auto/pentest/reporter/自定义 agent/旁路提问). Refusing there
+// 작업 내(auto/pentest/reporter/사용자 정의 agent/우회 질문). 해당 위치에서는 거부
 // keeps a mis-bound tool a bad tool call; without the guard it was a nil deref,
 // and tool handlers run on the harness's own goroutine, so the panic is out of
 // reach of every recover() in the server and kills the whole process.
@@ -615,8 +615,8 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		gsum = append(gsum, gm)
 	}
 	out["goals"] = gsum
-	// hints: 人类/主 agent 通过 add_hint 挂上图的战略提示；folded in so the
-	// planner reads them every round when generating intents (否则只写不读).
+	// hints: 인간/주 agent가 add_hint로 그래프에 붙인 전략 힌트; folded in so the
+	// planner reads them every round when generating intents (그렇지 않으면 쓰기만 하고 읽지 않습니다).
 	hints, _ := t.ts.ListByKind(db.KindHint, 50)
 	hsum := make([]map[string]any, 0, len(hints))
 	for _, h := range hints {
@@ -629,8 +629,8 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		hsum = append(hsum, hint)
 	}
 	out["hints"] = hsum
-	// v0.4.100 终态经验：每个终态意图由引擎确定性地写一条 lesson（不是模型自述）。
-	// planner 每轮直接看到最近窗口，不必再 get_worker_trace 才知道上次为什么失败。
+	// v0.4.100 터미널 상태 경험: 각 터미널 상태 의도마다 엔진이 결정적으로 lesson 한 건을 기록합니다(모델 자술 아님).
+	// planner는 매 라운드 최근 창을 직접 보므로, 지난번 실패 이유를 알기 위해 더 이상 get_worker_trace를 호출할 필요가 없습니다.
 	if t.ts != nil {
 		if rs, err := t.ts.RecentReflections(8); err == nil && len(rs) > 0 {
 			out["recent_lessons"] = compactReflections(rs)
@@ -668,16 +668,16 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		hotAtRender = cg.hotSet()
 	}
 	hidden := func(id int64) bool { _, c := covered[id]; return c && !hotAtRender[id] }
-	// B7:意图级 token（llm_usage 按 session 后缀 i<n> 记账）。一次拉全图,给
-	// open/running/recent_done 的每条意图标 tokens —— planner/人在环路直接看到
-	// 「哪个方向烧了多少」,是判断该不该续派最直接的账。
+	// B7: 의도 수준 token(llm_usage는 session 접미사 i<n>로 기록). 한 번에 전체 그래프를 가져와,
+	// open/running/recent_done의 각 의도에 tokens 표시 —— planner/휴먼 인 더 루프가 바로 확인
+	// 「어느 방향에 얼마나 소모했는가」는 계속 파견할지 판단하는 가장 직접적인 회계다.
 	tokByIntent, _ := t.ts.TokenByIntent()
 	tokens := make(map[int64]int64, len(tokByIntent))
 	for _, it := range tokByIntent {
 		tokens[it.IntentID] = it.InputTokens + it.OutputTokens
 	}
 	const openIntentsCap = 30
-	fr, _ := t.ts.Frontier(openIntentsCap) // priority DESC, id ASC —— 优先级最高的前 N 条；真实总数见 frontier_open
+	fr, _ := t.ts.Frontier(openIntentsCap) // priority DESC, id ASC —— 우선순위가 가장 높은 상위 N개; 실제 총수는 frontier_open 참조
 	out["open_intents"] = compactIntents(fr, parentsOf, yieldsOf, tokens)
 	all, _ := t.ts.ListByKind(db.KindIntent, 300)
 	var running, recentDone []*db.Node
@@ -689,17 +689,17 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 			if hidden(n.ID) {
 				continue // in a cold_digest and still cold — shown via cold_digests (§6.2)
 			}
-			recentDone = append(recentDone, n) // 最新在前（all 按 id 降序）；折叠的已剔除，输出时截最新 N
+			recentDone = append(recentDone, n) // 최신 우선(all은 id 내림차순); 접힌 항목은 제외되고, 출력 시 최신 N개만 잘림
 		}
 	}
 	out["running_intents"] = compactIntents(running, parentsOf, yieldsOf, tokens)
-	// done_intents_total：已结束意图（done/blocked/exhausted）总数，与 recent_done_intents
-	// 平行命名——后者只是它的最新窗口截断视图。两键并排即自描述："看到的是 N/总数"，
-	// 让 planner 去重时别把"没显示"当成"没派过"，无需在提示词里另行解释。
+	// done_intents_total: 종료된 의도(done/blocked/exhausted)의 총수, recent_done_intents와
+	// 평행 명명——후자는 단지 그것의 최신 창 잘림 뷰입니다. 두 키를 나란히 두면 자기 설명적입니다: "보이는 것은 N/전체",
+	// planner가 중복 제거 시 '표시되지 않음'을 '할당된 적 없음'으로 여기지 않도록 하며, 프롬프트에 따로 설명할 필요가 없습니다.
 	if dt, err := t.ts.CountFinishedIntents(); err == nil {
 		out["done_intents_total"] = dt
 	}
-	// frontier_open：开放意图真实总数（open_intents 只是其中优先级最高的前 N 条截断视图）。
+	// frontier_open: 열린 의도 실제 총수(open_intents는 그중 우선순위가 가장 높은 앞 N개의 잘린 뷰일 뿐).
 	if fo, err := t.ts.CountOpenIntents(); err == nil {
 		out["frontier_open"] = fo
 	} else {
@@ -711,12 +711,12 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	// via node_detail(id).
 	vulnNodes, _ := t.ts.ListByKind(db.KindFinding, 1000)
 	factNodes, _ := t.ts.ListByKind(db.KindFact, 1000) // newest first
-	out["findings_total"] = len(vulnNodes)             // 确认漏洞总数（目标判定看它）；明细见 finding_list（最新一窗）
-	out["facts"] = len(factNodes)                      // 探索事实/结论数（含否定结论）
-	// findings 是任务里最高价值的产物 → 概览带最新一窗（≤10 条，vulnNodes 已按 id 降序即最新在前），
-	// 让 planner 每轮判目标时一眼看到最近确认的漏洞；全量/更早的用 list_findings 取。
-	// 每条只留 {id, summary, from_intent?}：from_intent 是产生本漏洞的意图。
-	// evidence/assets/vulnclass/severity/state 等仍可用 list_findings / node_detail(id) 取。
+	out["findings_total"] = len(vulnNodes)             // 취약점 총수 확인(목표 판정에서 이를 봄); 상세는 finding_list(최신 윈도) 참조
+	out["facts"] = len(factNodes)                      // 탐색 사실/결론 수(부정 결론 포함)
+	// findings는 작업에서 가장 가치 있는 산출물 → 개요에는 최신 창(≤10개, vulnNodes는 id 내림차순이라 최신이 앞)을 포함,
+	// planner가 매 라운드 목표를 판단할 때 최근 확인된 취약점을 한눈에 보게 하고, 전체/더 이전 것은 list_findings로 가져오게 함.
+	// 각 항목에는 {id, summary, from_intent?}만 남깁니다: from_intent는 이 취약점을 생성한 의도입니다.
+	// evidence/assets/vulnclass/severity/state 등은 여전히 list_findings / node_detail(id)로 가져올 수 있습니다.
 	const findingListCap = 10
 	findingList := make([]map[string]any, 0, findingListCap)
 	for _, n := range vulnNodes {
@@ -727,14 +727,14 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		_ = json.Unmarshal(n.Payload, &fp)
 		m := map[string]any{"id": n.ID, "summary": fp["summary"]}
 		if from := factFrom[n.ID]; from > 0 {
-			m["from_intent"] = from // 本漏洞由哪个意图产生
+			m["from_intent"] = from // 이 취약점은 어느 의도에서 발생했는가
 		}
 		findingList = append(findingList, m)
 	}
 	out["finding_list"] = findingList
-	// recent_facts：非折叠事实里最新的一窗（≤N，factNodes 按 id 降序即最新在前）。已折进
-	// digest 且仍冷的（hidden）走 cold_digests，不在此重复。每条 {id, summary, from_intent?,
-	// confidence?}；evidence 等详情用 node_detail(id)。更早的用 list_facts 翻。
+	// recent_facts: 접히지 않은 사실 중 최신 윈도(≤N, factNodes는 id 내림차순으로 최신이 앞). 이미 접힌
+	// digest이면서 아직 cold(hidden)인 항목은 cold_digests로 가고 여기서 반복하지 않습니다. 각 항목 {id, summary, from_intent?,
+	// confidence?}; evidence 등 상세는 node_detail(id)로. 더 이전 것은 list_facts로 찾는다.
 	const recentFactsCap = 20
 	recentFacts := make([]map[string]any, 0, recentFactsCap)
 	for _, n := range factNodes {
@@ -742,14 +742,14 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 			break
 		}
 		if hidden(n.ID) {
-			continue // 已折进 digest 且仍冷 —— 见 cold_digests
+			continue // 이미 digest에 포함되었고 여전히 콜드 상태 —— cold_digests 참조
 		}
 		m := compactNode(n)
 		if from := factFrom[n.ID]; from > 0 {
-			m["from_intent"] = from // 本事实由哪个意图产生
+			m["from_intent"] = from // 이 사실은 어떤 의도에서 생성되었는가
 		}
-		// confidence 带进概览：让规划者一眼看出哪条结论只是 inferred（尤其否定结论
-		// 别当铁案）；evidence 较长，留给 node_detail(id)。
+		// confidence를 개요에 포함: 어떤 결론이 단지 inferred인지 기획자가 한눈에 보도록(특히 부정 결론
+		// 확정으로 보지 말 것); evidence가 길어서 node_detail(id)에 남김.
 		var fp map[string]any
 		if json.Unmarshal(n.Payload, &fp) == nil {
 			if c, ok := fp["confidence"].(string); ok && c != "" {
@@ -759,36 +759,36 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		recentFacts = append(recentFacts, m)
 	}
 	out["recent_facts"] = recentFacts
-	// recent_done_intents：非折叠的已结束意图里最新的一窗（≤N，recentDone 已按 id 降序）。
-	// 更早的看 done_intents_total 计数 + node_detail(id)。
+	// recent_done_intents: 접히지 않은 종료된 인텐트 중 가장 최신 윈도(≤N, recentDone은 id 내림차순으로 정렬됨).
+	// 더 이른 것은 done_intents_total 카운트 + node_detail(id)를 본다.
 	const recentDoneCap = 12
 	if len(recentDone) > recentDoneCap {
 		recentDone = recentDone[:recentDoneCap]
 	}
 	out["recent_done_intents"] = compactIntents(recentDone, parentsOf, yieldsOf, tokens)
-	// 收官态势(边际收益):最近 N 轮规划后,全任务有没有新的 fact/finding 产出。
-	// 连续 ≥3 轮零新产出且 frontier 空 → 提示用 goal_met 收官(预算保护:
-	// 这时候继续派大概率烧 token 无产出)。程序算好放在这里,planner 不用自己数。
+	// 마무리 상황(한계 이익): 최근 N라운드 계획 후, 전체 작업에서 새로운 fact/finding 산출이 있었는지.
+	// 연속 ≥3 라운드 동안 새로운 산출물이 없고 frontier가 비어 있음 → goal_met로 마무리하도록 안내(예산 보호:
+	// 이때 계속 파견하면 높은 확률로 token만 소모하고 산출물이 없습니다). 프로그램이 계산해 여기에 두므로 planner는 직접 세지 않아도 됩니다.
 	if t.ts != nil && t.taskID > 0 {
 		out["stall"] = t.stallOverview()
 	}
-	// Guard 归因(ok/blocked/error 计数):blocked 高=目标在防(WAF/拦截规则),继续
-	// 同款打法是烧 token;error 高=工具/环境在坏。nil(未接线,如测试构造)=块省略。
+	// Guard 귀인(ok/blocked/error 카운트): blocked가 높음=대상이 방어 중(WAF/차단 규칙), 계속
+	// 같은 방식은 토큰을 태웁니다; error가 높음=도구/환경이 고장난 것. nil(미배선, 예: 테스트 구성)=블록 생략.
 	if t.attributions != nil {
 		if att := t.attributions(); len(att) > 0 {
 			out["guard_attributions"] = att
 		}
 	}
-	// 宿主工具体检:本机 PATH 可直接经 Bash 调用的工具(可用/缺失+安装提示),
-	// 派意图选手段以家底为准——二进制部署形态下系统里有什么就能用什么。
+	// 호스트 도구 점검: 로컬 PATH에서 Bash로 직접 호출 가능한 도구(사용 가능/누락+설치 안내),
+	// 의도에 맞는 수단 선택은 가용 자산 기준이다——바이너리 배포 형태에서는 시스템에 있는 것을 그대로 쓸 수 있다.
 	out["tools"] = hosttools.Summary()
-	// cold-digest §6.1: 折叠冷区的 digest body，按最新成员时间降序取前 N；被截的更旧 digest
-	// 只给裸 id（仍可 expand_digest 展开），避免冷区唯一出口被无限拉长。
+	// cold-digest §6.1: 콜드 영역의 digest body를 접고, 최신 멤버 시간 내림차순으로 상위 N개를 가져옵니다. 잘린 더 오래된 digest
+	// id만 그대로 제공(여전히 expand_digest로 확장 가능), 콜드 영역의 유일한 출구가 무한히 길어지는 것을 방지합니다.
 	const coldDigestsCap = 15
 	if cds, more := coldDigestsRecent(t.ts, coldDigestsCap); len(cds) > 0 {
-		out["cold_digests"] = cds // [{id, body, member_count}] —— 直接读 body (§6.1)
+		out["cold_digests"] = cds // [{id, body, member_count}] —— 직접 body를 읽음 (§6.1)
 		if len(more) > 0 {
-			out["cold_digests_more"] = more // 被截断的更旧 digest 的 id；用 expand_digest(id) 展开
+			out["cold_digests_more"] = more // 잘린 더 오래된 digest의 id; expand_digest(id)로 펼치세요.
 		}
 	}
 	// the original task (root) so the planner always has it, not just the
@@ -800,11 +800,11 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	// summaries in a separate field so their intents never enter this task's
 	// frontier or get mistaken for locally claimable work.
 	out["related_tasks"] = t.relatedTaskOverviews()
-	// coverage：粗略的资产测试覆盖度参考——范围(task_scope)内的资产里，被 fact 碰过的
-	// 占比 + by_type(按类型的 总数/已测)。要看未测的具体资产由 agent 按需调 list_untested_assets 自行判断。仅任务上下文有。
-	// 资产覆盖度功能关闭时(coverageDisabled)：只保留 host_count(目标主机数的感知信息)，
-	// 丢弃 denominator/tested/pct/by_type/note 等覆盖度度量，避免污染上下文、也不诱导
-	// 已隐藏的 add_task_scope/list_untested_assets。
+	// coverage: 대략적인 자산 테스트 커버리지 참고——범위(task_scope) 내 자산 중 fact가 건드린
+	// 비율 + by_type(유형별 총수/테스트됨). 미테스트 구체 자산을 보려면 agent가 필요에 따라 list_untested_assets를 호출해 스스로 판단합니다. 작업 컨텍스트에만 있습니다.
+	// 자산 커버리지 기능이 꺼져 있을 때(coverageDisabled): host_count(대상 호스트 수에 대한 인지 정보)만 유지하고,
+	// denominator/tested/pct/by_type/note 등의 커버리지 측정값은 버리고, 컨텍스트를 오염시키지 않으며 유도하지도 않습니다.
+	// 숨겨진 add_task_scope/list_untested_assets.
 	if t.as != nil && t.ts != nil && t.taskID > 0 {
 		{
 			m := map[string]any{}
@@ -823,12 +823,12 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 				}
 			}
 			if hosts, err := t.as.HostsByTaskWithSources(t.taskID); err == nil {
-				// 只给主机总数，不再把 host 列表平铺进 graph_overview（大范围任务里那是每轮
-				// 都重复携带的大量字符串，对规划决策价值有限）；具体主机按需 list_assets 查。
+				// 호스트 총수만 제공하고 더 이상 host 목록을 graph_overview에 펼쳐 넣지 않습니다(대규모 작업에서는 그것이 매 라운드
+				// 모두 반복 포함하는 대량 문자열은 계획 결정에 가치 제한적); 구체 호스트는 필요 시 list_assets로 조회.
 				m["host_count"] = len(hosts)
 			}
-			// v0.4.100 覆盖矩阵：asset × dimension 的唯一事实源。planner 的派单、
-			// 引擎 nudge、autopilot 续杯与报告都从这里取数，避免三套口径。
+			// v0.4.100 커버리지 매트릭스: asset × dimension의 단일 진실 소스. planner의 할당,
+			// 엔진 nudge, autopilot 리필, 리포트 모두 여기서 데이터를 가져와 세 가지 기준이 생기지 않게 함.
 			if !t.coverageDisabled {
 				if cm := t.coverageMatrix(); cm != nil && cm.Assets > 0 {
 					cmv := map[string]any{
@@ -853,14 +853,14 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	return out
 }
 
-// workerOverviewData is the worker-start lean situational snapshot. 任务 5 实测
-// worker 占全部 token 的 76.8%、单意图均 ≈300 万 input——每个 worker 启动都全量
-// 重建 planner 级态势（冷图×2、全血缘 edges、意图 token 台账、覆盖 CTE 算完即删、
-// cold_digests 整 body），再原样注入启动消息，是最大的固定浪费。worker 只需要
-// 「别人发现了什么」做去重与联想：goals/hints/计数/最新 findings/facts/根任务/
-// host 工具家底。规划专用字段（frontier、running/recent_done intents、cold 折叠、
-// stall、guard 归因、related_tasks、lineage、TokenByIntent、coverage）全部不进
-// worker 视图——既省每次启动的重建计算，也把注入前缀压到最短。
+// workerOverviewData는 워커 시작 시의 간략 상황 스냅샷입니다. 작업 5 실측
+// worker가 전체 token의 76.8%를 차지하고, 단일 의도당 평균 ≈300만 input——각 worker 시작은 모두 전체
+// planner 수준 상황 재구성(콜드 그래프×2, 전체 혈통 edges, 의도 token 원장, 커버리지 CTE 계산 후 즉시 삭제,
+// cold_digests 전체 body), 이를 그대로 시작 메시지에 주입하는 것이 가장 큰 고정 낭비임. worker는 오직
+// 「다른 사람이 무엇을 발견했는지」를 중복 제거 및 연상에 사용: goals/hints/카운트/최신 findings/facts/루트 작업/
+// host 도구 인벤토리. 계획 전용 필드(frontier, running/recent_done intents, cold 접기,
+// stall, guard 귀인, related_tasks, lineage, TokenByIntent, coverage)는 모두 포함하지 않음
+// worker 뷰——매번 시작할 때의 재구성 계산을 아끼고 주입 접두사도 최소로 줄입니다.
 func (t *ToolSet) workerOverviewData() map[string]any {
 	out := map[string]any{}
 	goals, _ := t.ts.ListByKind(db.KindGoal, 100)
@@ -1186,7 +1186,7 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 			}
 			item["cold_digests"] = cds
 			if len(more) > 0 {
-				item["cold_digests_more"] = more // 被截断的更旧 digest 的 id；expand_digest(id) 展开
+				item["cold_digests_more"] = more // 잘린 더 오래된 digest 의 id; expand_digest(id) 로 확장
 			}
 		}
 		if statsErr == nil {
@@ -1281,7 +1281,7 @@ func (t *ToolSet) listFindings() actool.CoreTool {
 			if err := t.ts.PopulateFindingTrafficIDs(f); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			intentOf, _ := t.ts.FindingIntentsWithSources() // finding id -> 产生它的 intent id
+			intentOf, _ := t.ts.FindingIntentsWithSources() // finding id -> 이를 생성한 intent id
 			taskID := t.taskID
 			if taskID <= 0 {
 				taskID, _ = t.ts.TaskID()
@@ -1342,7 +1342,7 @@ func (t *ToolSet) listFacts() actool.CoreTool {
 			}
 			res := map[string]any{"facts": out, "total": total, "has_more": hasMore}
 			if hasMore && len(f) > 0 {
-				res["next_before"] = f[len(f)-1].ID // 传回它取下一页(更旧的)
+				res["next_before"] = f[len(f)-1].ID // 다시 전달하면 다음 페이지(더 오래된 것)를 가져옵니다.
 			}
 			return jsonResult(res)
 		})
@@ -1392,57 +1392,57 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 
 // --- planner write tools ---
 
-// intentItem 是 add_intent 批量/单条的一条探索方向。
+// intentItem은 add_intent 일괄/단건의 탐색 방향 하나입니다.
 type intentItem struct {
 	Summary   string            `json:"summary"`
-	Dimension string            `json:"dimension,omitempty"` // 攻击链续跳：继任意图的维度（injection/authz/…）
+	Dimension string            `json:"dimension,omitempty"` // 공격 체인 연속 점프: 임의 그래프의 차원(injection/authz/…) 계승
 	AssetIDs  []json.RawMessage `json:"asset_ids"`
 	ParentIDs []json.RawMessage `json:"parent_ids"`
 	Priority  int               `json:"priority"`
-	// Continues 是本意图【接续】的上游意图 id（0/1/多个）。
+	// Continues는 이 의도가 [이어받는] 업스트림 의도 id이다(0/1/여러 개).
 	//
-	// 为什么需要它：接续链此前只存在于 summary 的**自然语言**里（「接续被预算
-	// 掐断的意图 #432」「接续两次被后端重启打断的 #635/#578」）。实测线上 205
-	// 条意图里有 26 条是接续（12.7%），而 #660 的 summary 直接写着「接续两次」。
+	// 왜 필요한가: 연결 체인이 이전에는 summary의 **자연어**에만 존재했다(「연결이 예산에
+	// 끊긴 의도 #432」「백엔드 재시작으로 두 번 중단된 #635/#578을 이어받음). 실측 온라인 205
+	// 의도 중 26개가 이어짐(12.7%)이며, #660의 summary에는 「두 번 이어짐」이라고 바로 적혀 있습니다.
 	//
-	// 文字形态接续有两个坏处：
-	//  1. **算不出代数**。#660 接续 #635、#635 接续 #578，但图里 #660 的 parent
-	//     是 #14（一个 fact）——接续关系在数据层根本没表达，所以「这条链已经接了
-	//     几代」无法回答。而接续代数正是防止无限续派的关键闸门。
-	//  2. **查不了**。想找「所有接续自 #578 的意图」只能全表扫 summary 文本。
+	// 텍스트 형태로 이어지는 방식에는 두 가지 단점이 있습니다:
+	//  1. **대수를 계산할 수 없음**. #660은 #635를 잇고, #635는 #578을 잇지만, 그래프에서 #660의 parent
+	//     #14(하나의 fact)임 — 연결 관계가 데이터 계층에서 전혀 표현되지 않아, 「이 체인은 이미 연결되었
+	//     「몇 세대」는 답할 수 없음. 반면 연속 세대 수는 무한 재파견을 막는 핵심 관문임.
+	//  2. **조회할 수 없음**. 「#578에서 이어지는 모든 의도」를 찾으려면 summary 텍스트를 전체 테이블 스캔해야 함.
 	//
-	// 结构化之后：接续代数可算、可查、可限。parent_ids 语义不变（只能挂
-	// fact/finding，意图必须锚在已确认知识上）——continues 是**额外**的接续
-	// 标记，不替代 parent_ids。
+	// 구조화 이후: 연속 대수는 계산·조회·제한할 수 있습니다. parent_ids 의미는 그대로입니다(오직 연결만 가능
+	// fact/finding, 의도는 확인된 지식에 기반해야 합니다)—continues는 **추가** 연결입니다
+	// 표시일 뿐 parent_ids를 대체하지 않음.
 	Continues []json.RawMessage `json:"continues"`
-	// Hypothesis 本方向的假设（可选）：依据哪条 fact 的什么推测，引用 fact id。
-	// worker 拿到后作为「definition of done」的验证目标（v0.3.95 B3）。
+	// Hypothesis 이 방향의 가설(선택): 어느 fact의 무엇에 근거한 추측인지, fact id를 인용한다.
+	// worker가 받은 후 'definition of done'의 검증 목표로 사용(v0.3.95 B3).
 	Hypothesis string `json:"hypothesis"`
-	// SuccessCriteria 怎么算成了/没成（可选）：期望拿到的 fact/finding 形态。
+	// SuccessCriteria가 어떻게 성공/실패로 계산되는지(선택 사항): 기대하는 fact/finding 형태.
 	SuccessCriteria string `json:"success_criteria"`
-	// RequiresIntents 是严格串行链的先决意图 id（平台开关关闭时仅作记录）。
+	// RequiresIntents는 엄격한 직렬 체인의 선행 의도 id입니다(플랫폼 스위치가 꺼져 있으면 기록만 합니다).
 	RequiresIntents []json.RawMessage `json:"requires_intents"`
 }
 
-// addOneIntent 创建一条意图节点并连上游血缘，返回 id。
-// 约束：意图只能锚在已确认知识上——每个 parent_id 必须是已存在的 fact/finding
-// 节点（不能挂在别的意图/目标/提示上）。顶层全新方向留空 parent_ids，兜底连 origin fact。
-// 这样"每个意图都连到 fact 节点、且是发现驱动而非凭空规划"从创建路径上被强制。
+// addOneIntent는 의도 노드 하나를 생성하고 상위 리니지에 연결하며 id를 반환합니다.
+// 제약: 의도는 확정된 지식에만 앵커될 수 있음—각 parent_id는 이미 존재하는 fact/finding이어야 합니다
+// 노드(다른 인텐트/목표/프롬프트에 붙일 수 없음). 최상위의 완전히 새로운 방향은 parent_ids를 비워 두고, 폴백으로 origin fact에 연결합니다.
+// 이렇게 "모든 의도가 fact 노드에 연결되고, 발견 주도이며 허구적 계획이 아니다"가 생성 경로에서 강제된다.
 func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	summary := clampIntentSummary(it.Summary)
 	if strings.TrimSpace(summary) == "" {
 		return 0, fmt.Errorf("summary는 비워 둘 수 없습니다")
 	}
-	// 意图粒度闸门（v0.4.44）：意图 summary 不能是任务 description/goal 的复读——
-	// 第一轮最常见错误就是 planner 把总目标原封不动包成一条意图派下去，worker
-	// 收到等于收到整个任务。这里用「前缀匹配 + 长度」做确定性检测。
+	// 의도 세분성 게이트(v0.4.44): 의도 summary는 작업 description/goal의 반복이어서는 안 됩니다—
+	// 첫 라운드에서 가장 흔한 오류는 planner가 총목표를 그대로 하나의 의도로 감싸 내려보내는 것이고, worker
+	// 수신했다는 것은 전체 작업을 수신한 것과 같습니다. 여기서는 「접두사 일치 + 길이」로 결정론적 검사를 합니다.
 	if rootDesc, rootGoal, rootErr := t.ts.Root(); rootErr == nil {
 		for _, src := range []string{rootDesc, rootGoal} {
 			src = strings.TrimSpace(src)
 			if len(src) < 40 {
 				continue
 			}
-			// 取目标文本的前 60 字节做前缀匹配（足够区分「复读」和「正常引用」）
+			// 대상 텍스트의 처음 60바이트로 접두사 매칭(「반복」과 「정상 인용」을 구분하기에 충분)
 			probe := src
 			if len(probe) > 60 {
 				probe = probe[:60]
@@ -1455,7 +1455,7 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 			}
 		}
 	}
-	// 先校验锚点（建节点前，避免坏锚点留下孤儿意图）。
+	// 먼저 앵커를 검증합니다(노드 생성 전에 잘못된 앵커가 고아 의도를 남기지 않도록).
 	parents := pidList(it.ParentIDs)
 	for _, pidv := range parents {
 		n, err := t.ts.GetNodeWithSources(pidv)
@@ -1470,16 +1470,16 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if priority == 0 {
 		priority = 5
 	}
-	// 接续校验 + 代数计算。
+	// 연속성 검증 + 대수 계산.
 	//
-	// 约束：continues 只能指向**已存在的意图**节点（接续的是一条探索方向，
-	// 不是一条事实）。代数 = 1 + 上游接续链上的最大代数。
+	// 제약: continues는 **이미 존재하는 의도** 노드만 가리킬 수 있습니다(이어지는 것은 하나의 탐색 방향이며,
+	// 하나의 사실이 아닙니다). 세대 수 = 1 + 업스트림 연결 체인상의 최대 세대 수.
 	//
-	// 为什么要有代数上限：接续链一旦没有闸就会无限拉长。线上实测到三代接续
-	// ——#635 → #578 → #660，摘要在说「接续两次被后端重启打断的 #635/#578 继续
-	// 攻 ZStack 管理 API 凭据这条皇冠链（#635 上一轮已跑到 56 轮/28 分钟）」。
-	// 每一代都从零重建上下文、重复读同一批文件、重复扫同一批资产，而接续的那
-	// 条链可能压根不值得继续。
+	// 세대 상한이 필요한 이유: 이어지는 체인에 제동이 없으면 끝없이 길어집니다. 운영에서 3세대 연속 연결까지 실측했습니다
+	// ——#635 → #578 → #660, 요약이 「백엔드 재시작으로 두 번 끊긴 #635/#578을 이어 계속」이라고 말하는 중
+	// ZStack 관리 API 자격 증명이라는 크라운 체인을 공략(#635는 지난 라운드에서 이미 56라운드/28분까지 진행)」.
+	// 세대마다 컨텍스트를 처음부터 다시 만들고, 같은 파일을 반복해서 읽고, 같은 자산을 반복해서 스캔하며, 이어지는 그
+	// 이 체인은 계속할 가치가 전혀 없을 수도 있습니다.
 	continues := pidList(it.Continues)
 	depth := 1
 	for _, cid := range continues {
@@ -1490,8 +1490,8 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		if cn.Kind != db.KindIntent {
 			return 0, fmt.Errorf("continues %d은(는) %q 노드라서 연속 출처로 쓸 수 없습니다: continues에는 [의도] id만 입력할 수 있습니다(연속되는 것은 하나의 탐색 방향입니다)", cid, cn.Kind)
 		}
-		// 接续不能从【正在跑】的意图出发——那是并行竞争。
-		// open 允许：可能是暂停回退的意图，planner 认为需要换角度接续是合理的。
+		// 이어가기는 【실행 중】인 의도에서 출발할 수 없다 — 그것은 병렬 경쟁이다.
+		// open 허용: 일시 중지 후 폴백하려는 의도일 수 있고, planner가 다른 관점에서 이어가는 것이 합리적이라고 봅니다.
 		if cn.State == "running" {
 			return 0, fmt.Errorf("continues %d 실행 중이라 이어받을 수 없음: 종료 후 이어받기 의도를 보내세요", cid)
 		}
@@ -1518,7 +1518,7 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		}
 	}
 	anchors := pidList(it.AssetIDs)
-	// 资产拦截：意图绑定的资产若命中系统资产拦截规则，则禁止下发该意图。
+	// 자산 차단: 의도에 바인딩된 자산이 시스템 자산 차단 규칙에 걸리면 해당 의도 전송을 금지합니다.
 	if t.as != nil && len(anchors) > 0 {
 		hits, err := t.as.CheckAssetsIntercept(t.taskID, anchors)
 		if err != nil {
@@ -1544,15 +1544,15 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		payload["asset_ids"] = anchors
 	}
 	if len(continues) > 0 {
-		// 存成结构化字段，接续代数可算可查（见 intentItem.Continues 的注释）。
+		// 구조화 필드로 저장하여 연속 대수를 계산·조회할 수 있다(intentItem.Continues 주석 참고).
 		payload["continues"] = continues
 		payload["continuation_depth"] = depth
 	}
 	if len(requires) > 0 {
 		payload["requires_intents"] = requires
 	}
-	// 派发去重：同任务里已有高度相似的 open/running 意图就不再重复下发——两条并行
-	// worker 干同一件事纯属浪费；planner 能看到提示并改写差异。
+	// 디스패치 중복 제거: 같은 작업에 이미 매우 유사한 open/running 의도가 있으면 더 이상 중복 하달하지 않음——두 개 병렬
+	// worker가 같은 일을 하는 것은 순전히 낭비이며, planner는 프롬프트를 보고 차이를 재작성할 수 있다.
 	if existID, existSum, similar, err := t.ts.FindSimilarOpenIntent(summary); err == nil && similar {
 		return 0, fmt.Errorf("매우 유사한 미완료 의도 #%d「%s」가 이미 존재하여 중복 발행하지 않았습니다. 정말로 다른 작업을 해야 한다면 summary에 차이를 명확히 적어 주세요",
 			existID, firstLine(existSum, 60))
@@ -1577,13 +1577,13 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	return id, nil
 }
 
-// SetIntentQueueLimit 安装派发阈值 resolver（nil = 不限制）。
+// SetIntentQueueLimit은 디스패치 임계값 resolver를 설치합니다(nil = 제한 없음).
 func (t *ToolSet) SetIntentQueueLimit(fn func() (int, int)) { t.intentQueue = fn }
 
-// SetIntentRequiresGate 控制 requires_intents 串行闸门（默认关，只作记录）。
+// SetIntentRequiresGate는 requires_intents 직렬 게이트를 제어합니다(기본값은 꺼짐, 기록만 함).
 func (t *ToolSet) SetIntentRequiresGate(on bool) { t.intentRequiresGate = on }
 
-// queueBudget 返回派发阈值与 worker 数；nil resolver = 0,0（不限制）。
+// queueBudget은 디스패치 임계값과 worker 수를 반환; nil resolver = 0,0(제한 없음).
 func (t *ToolSet) queueBudget() (limit, workers int) {
 	if t == nil || t.intentQueue == nil {
 		return 0, 0
@@ -1591,12 +1591,12 @@ func (t *ToolSet) queueBudget() (limit, workers int) {
 	return t.intentQueue()
 }
 
-// intentRoundAddCap 返回本轮还能新增的意图数上限（-1=不限），以及当前积压与阈值。
+// intentRoundAddCap는 이번 라운드에 추가할 수 있는 의도 수 상한(-1=무제한)과 현재 적체 및 임계값을 반환합니다.
 //
-// 阈值 T = max(limit, 2*workers)：
-//   - active >= T      → 本轮 0 条（先等产出；规划轮本身照常跑，可读结果/证目标/写事实）
-//   - active >= T-2    → 本轮 1 条（只补最关键的下一步）
-//   - 其他              → 本轮 3 条
+// 임계값 T = max(limit, 2*workers):
+//   - active >= T      → 이번 라운드 0건 (먼저 산출을 기다림; 계획 라운드 자체는 평소처럼 실행되어 결과 읽기/목표 입증/사실 기록 가능)
+//   - active >= T-2    → 이번 라운드 1개(가장 중요한 다음 단계만 보충)
+//   - 기타              → 이번 라운드 3건
 func (t *ToolSet) intentRoundAddCap() (capN, active, threshold int) {
 	capN = -1
 	if t.worker != "planner" {
@@ -1615,21 +1615,21 @@ func (t *ToolSet) intentRoundAddCap() (capN, active, threshold int) {
 	if 2*workers > threshold {
 		threshold = 2 * workers
 	}
-	// 内部版 v0.12.2：不再固定每轮 3 条——高核机器（workers=58）每轮 3 条永远
-	// 填不满 worker，规划派发饿死执行面。上限随空闲 worker 数推导，
-	// 夹在单轮硬上限 16 内（intentRoundAddCapFor 纯函数便于回归测试）。
+	// 내부 버전 v0.12.2: 더 이상 매 라운드 3개로 고정하지 않음——고코어 머신(workers=58)에서 매 라운드 3개는 영원히
+	// worker를 채우지 못하면 계획 디스패치가 실행 측을 굶겨 죽인다. 상한은 유휴 worker 수에 따라 산출되며,
+	// 단일 라운드 하드 상한 16 안에 포함됩니다(intentRoundAddCapFor 순수 함수는 회귀 테스트에 용이).
 	capN = intentRoundAddCapFor(limit, workers, active)
 	return
 }
 
-// maxIntentAddPerRound 是单轮新增意图的硬上限。没有它，弱模型一次
-// 提交几十条方向时会把队列和成本一起打爆；但也不能像旧实现那样固定
-// 3 条——高核机器 workers=58 时，每轮 3 条永远填不满 worker。
+// maxIntentAddPerRound는 단일 라운드에서 새 의도 추가의 하드 상한입니다. 이것이 없으면 약한 모델이 한 번에
+// 수십 개 방향을 제출하면 큐와 비용이 함께 터집니다; 하지만 예전 구현처럼 고정할 수도 없습니다
+// 3개 — 고코어 머신에서 workers=58이면 라운드당 3개로는 worker를 절대 채울 수 없습니다.
 const maxIntentAddPerRound = 16
 
-// intentRoundAddCapFor 计算本轮新增上限（纯函数，便于回归测试）。
-// 语义与内部版 v0.12.2 一致：空闲 worker 数决定并发补充量，队列空位
-// 与单轮硬上限夹紧；队列满返回 0；worker 数未知时保守给 3。
+// intentRoundAddCapFor는 이번 라운드의 추가 상한을 계산합니다(순수 함수, 회귀 테스트에 용이).
+// 의미는 내부 버전 v0.12.2와 같습니다: 유휴 worker 수가 동시 보충량을 결정하며, 큐 빈 슬롯
+// 단일 라운드 하드 상한과 함께 클램프하고, 큐가 가득 차면 0을 반환하며, worker 수를 모르면 보수적으로 3을 줍니다.
 func intentRoundAddCapFor(limit, workers, active int) int {
 	if limit <= 0 {
 		return -1
@@ -1673,7 +1673,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Intents    []intentItem `json:"intents"`
-				intentItem              // 单条模式：顶层 summary/asset_ids/parent_ids/priority
+				intentItem              // 단일 모드: 최상위 summary/asset_ids/parent_ids/priority
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Intents) > 0
@@ -1689,8 +1689,8 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			capN, active, threshold := t.intentRoundAddCap()
 			for i, it := range items {
 				if capN >= 0 && t.intentAdded >= capN {
-					// 文案口径（内部版 v0.10.25）：「本轮上限」是本轮新建配额，
-					// 「阈值」是任务未完成意图总数——此前两个数字互相矛盾让模型困惑。
+					// 문구 기준(내부판 v0.10.25): 「이번 라운드 상한」은 이번 라운드 신규 할당량,
+					// 「임계값」은 작업 미완료 의도 총수입니다——이전에 두 숫자가 서로 모순되어 모델을 혼란스럽게 했습니다.
 					limit, workers := t.queueBudget()
 					errs[strconv.Itoa(i)] = fmt.Sprintf(
 						"디스패치 스로틀: 이번 라운드에 새로 생성 %d건(이번 라운드 상한 %d건); 작업 미완료 의도 %d건, 임계값 %d(= max(큐 상한 %d, 2×worker %d)), 이번 라운드에는 추가하지 않습니다."+
@@ -1712,15 +1712,15 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 				ids = ids[:len(items)]
 			}
 
-			// 人经主 agent 直投意图 → 若任务已 done（无 open 目标的 goalless 分支），把它
-			// 拉回 running，worker 才能领这条意图执行。resumeTask 仅由主 agent 的 Chat 接入
-			// (SetResumeTask)；planner 的 ToolSet 为 nil，故 planner 自己调 add_intent 时此段
-			// no-op，不影响其正常产意图。意图节点已在上面建好(open)，复活时不会被误判抽干。
+			// 사용자가 메인 agent를 통해 의도를 직접 투입 → 작업이 이미 done이면(open 목표가 없는 goalless 분기), 그것을
+			// running으로 되돌려야 worker가 이 의도를 가져가 실행할 수 있습니다. resumeTask는 메인 agent의 Chat을 통해서만 연결됩니다
+			// (SetResumeTask); planner의 ToolSet이 nil이므로, planner가 직접 add_intent를 호출할 때 이 구간은
+			// no-op, 정상적인 의도 생성에 영향을 주지 않습니다. 의도 노드는 위에서 이미 생성되었으므로(open), 되살아날 때 고갈된 것으로 잘못 판단되지 않습니다.
 			if createdAny && t.resumeTask != nil {
 				t.resumeTask()
 			}
 
-			if !batch { // 单条：保持原返回
+			if !batch { // 단건: 기존 반환 유지
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -1787,7 +1787,7 @@ func (t *ToolSet) retireIntent() actool.CoreTool {
 					}
 					switch sn.State {
 					case "open", "running", "done":
-						// 存活替代，可接受
+						// 생존 대체, 허용 가능
 					default:
 						return actool.Errorf(fmt.Sprintf("superseded_by #%d의 현재 상태는 %s입니다: 대체 항목이 이미 폐기/종료되어 연쇄 폐기가 금지됩니다(먼저 해당 커버 유형에 아직 살아 있는 의도 또는 사실 폴백이 있는지 확인하세요)", sid, sn.State)), nil
 					}
@@ -1812,7 +1812,7 @@ func (t *ToolSet) retireIntent() actool.CoreTool {
 				}
 				switch n.State {
 				case "open":
-					// 可退役
+					// 사용 중단 가능
 				case "running", "paused":
 					errs[key] = "실행 중: 먼저 kill_work로 종료한 뒤 은퇴 처리"
 					continue
@@ -1931,9 +1931,9 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			if msg := capabilityEvidenceError(goalNode, evidenceNode); msg != "" {
 				return actool.Errorf(msg), nil
 			}
-			// v0.4.96（内部版 v0.9.49）：目标带 criteria 时逐条验收——每条必须有
-			// 独立证据（high/critical finding），全部满足才 met。无 criteria 的
-			// 旧目标走 capabilityGoalTerms 逻辑不变（向后兼容）。
+			// v0.4.96(내부 버전 v0.9.49): 대상에 criteria가 있으면 항목별로 검수—각 항목에는 반드시
+			// 독립 증거(high/critical finding)이며, 모두 충족해야 met. criteria가 없는
+			// 기존 대상은 capabilityGoalTerms 로직을 그대로 사용합니다(하위 호환).
 			var criteriaRaw string
 			if goalNode.Payload != nil {
 				var gp struct {
@@ -1998,14 +1998,14 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			_ = t.ts.Link(ev, db.RelProves, goal)
 			_ = t.ts.SetNodeState(goal, "met")
 			if len(proofsJSON) > 0 {
-				// proof 结构原子合并进目标 payload（v0.4.96 内部版 v0.9.49 逐条验收）。
+				// proof 구조를 대상 payload에 원자적으로 병합합니다(v0.4.96 내부 버전 v0.9.49 항목별 검증).
 				var proofs []map[string]any
 				if json.Unmarshal(proofsJSON, &proofs) == nil {
 					_ = t.ts.MergeGoalPayload(goal, map[string]any{"proofs": proofs})
 				}
 			}
-			// 每标记一个目标 met，就检查本任务是否【所有目标】都已 met；若是，自动判定
-			// 任务完成（置 GoalMet），无需再依赖模型显式调 goal_met。
+			// 목표를 하나 met으로 표시할 때마다 이 작업의 【모든 목표】가 모두 met인지 확인하고, 그렇다면 자동 판정
+			// 작업 완료(GoalMet 설정), 모델이 goal_met을 명시적으로 호출하는 것에 더 이상 의존할 필요가 없습니다.
 			if goals, err := t.ts.ListByKind(db.KindGoal, 1000); err == nil && len(goals) > 0 {
 				allMet := true
 				for _, g := range goals {
@@ -2024,7 +2024,7 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 		})
 }
 
-// evNodeSummary 从 finding/fact 节点的 payload 提取 summary 或 text 作为证据摘要。
+// evNodeSummary는 finding/fact 노드의 payload에서 summary 또는 text를 추출해 증거 요약으로 사용합니다.
 func clipStr(s string, n int) string {
 	if len(s) > n {
 		return s[:n] + "…"
@@ -2052,9 +2052,9 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct{ Reason string }
 			_ = json.Unmarshal(in, &a)
-			// v0.6.31 内部版同款闸门：未达成/未证明的目标存在时禁止整体收官。
-			// 旧实现允许 planner 以「边际收益耗尽」为由 goal_met 结束任务（目标被标 unverified），
-			// 界面/报告却显示「已完成」——这正是「只完成一部分却自己判完成」的来源。
+			// v0.6.31 내부 버전과 같은 게이트: 달성/증명되지 않은 목표가 있으면 전체 마무리를 금지합니다.
+			// 기존 구현에서는 planner가 '한계 이익 소진'을 이유로 goal_met으로 작업을 종료할 수 있었습니다(목표는 unverified로 표시됨),
+			// 그런데 UI/보고서에는 '완료됨'으로 표시됩니다 — 바로 이것이 '일부만 완료하고 스스로 완료로 판단'하는 원인입니다.
 			if t.ts != nil {
 				unmet := 0
 				var ids []string
@@ -2074,11 +2074,11 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 			}
 			t.GoalMet = true
 			t.Reason = a.Reason
-			// 可审计：goal_met 是「整体声称达成」，没有走 prove_goal 的逐条证据链。
-			// 把仍未 met 的目标打上未验证标记，报告与界面才能区分「被证明」和「被声称」，
-			// 而不是让一次偷懒的收官看起来和验证过的达成一样。
-			// t.ts 为 nil 时（无任务上下文的 ToolSet，如工具目录构造期）跳过：那条路径
-			// 本来就调不到这里，但 nil 解引用会直接把进程带走，不值得赌。
+			// 감사 가능: goal_met은 '전체적으로 달성했다고 주장'일 뿐, prove_goal의 항목별 증거 체인을 거치지 않는다.
+			// 아직 met되지 않은 목표에 미검증 표시를 붙여야 보고서와 UI가 「증명됨」과 「주장됨」을 구분할 수 있습니다,
+			// 한 번의 게으른 마무리가 검증된 달성처럼 보이게 하지 않기 위해서다.
+			// t.ts가 nil일 때(작업 컨텍스트 없는 ToolSet, 예: 도구 디렉터리 구성 시) 건너뜁니다: 해당 경로
+			// 원래는 여기로 호출되지 않지만, nil 역참조가 프로세스를 바로 날려버릴 수 있으니 도박할 가치는 없습니다.
 			unproven := 0
 			if t.ts != nil {
 				if goals, err := t.ts.ListByKind(db.KindGoal, 1000); err == nil {
@@ -2122,9 +2122,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
 			EvidenceHintID                               json.RawMessage   `json:"evidence_hint_id"`
 		}
-		// v0.4.101：写入工具参数容错。模型常把入参包在 {"finding":{...}}、
-		// 用 vulnerability/desc/proof 等别名，或把 asset_ids 写成单个数字。
-		// 先归一，避免一个可恢复的格式问题丢掉已确认漏洞。
+		// v0.4.101: 쓰기 도구 파라미터를 관대하게 처리. 모델은 종종 입력 파라미터를 {"finding":{...}}로 감싸며,
+		// vulnerability/desc/proof 등의 별칭을 쓰거나 asset_ids를 단일 숫자로 쓰세요.
+		// 먼저 정규화하여 복구 가능한 형식 문제로 확인된 취약점을 잃지 않도록 합니다.
 		normalizedNote := ""
 		normIn := in
 		if norm, nerr := normalizeToolInput(in, "finding", "vulnerability", "result", "data"); nerr == nil {
@@ -2164,19 +2164,19 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if t.ts == nil {
 			return actool.Errorf("report_finding은 작업 컨텍스트가 필요합니다. 플랫폼 대화에서는 add_task_hint를 통해 해당 작업에 취약점을 인계하고, 프롬프트에 기존 traffic_refs를 포함시켜 작업 Agent가 등록하도록 하십시오. 이미 등록된 취약점은 bind_finding_traffic으로 추가 바인딩할 수 있습니다."), nil
 		}
-		// 证据门槛（v0.4.5）：critical/high 需要足量可核验证据；不足时打回，
-		// 模型可补证据或降级后重试，而不是让"一句话高危"进入报告。
+		// 증거 기준(v0.4.5): critical/high에는 충분히 검증 가능한 증거가 필요하며, 부족하면 반려하고,
+		// 모델이 증거를 보충하거나 다운그레이드한 뒤 재시도하게 하고, "한 문장 고위험"이 보고서에 들어가지 않도록.
 		if msg := validateFindingEvidence(a.Severity, a.Evidence); msg != "" {
 			return actool.Errorf(msg), nil
 		}
-		// 机械验证凭据校验（v0.4.52）：critical/high 必须附 HTTP 状态码/curl 输出/
-		// 工具命中结果等可机械复现的验证凭据。纯版本匹配不通过。
+		// 기계적 검증 자격 증명 확인(v0.4.52): critical/high에는 HTTP 상태 코드/curl 출력/이 반드시 첨부되어야 한다
+		// 도구 적중 결과 등 기계적으로 재현 가능한 검증 근거. 순수 버전 매칭은 통과하지 못한다.
 		if msg := validateMechanicalEvidence(a.Severity, a.Evidence); msg != "" {
 			return actool.Errorf(msg), nil
 		}
-		// 证据逐字回验（v0.4.29，P0b #2，PentestGPT 机制自研）：先告警后拦截。
-		// 证据里至少要有一行能在本次 run 的真实工具回显里逐字找到出处——
-		// 「none」且档位=block 时只打回 critical/high（误报代价最高的两档）。
+		// 증거 문자 단위 재검증(v0.4.29, P0b #2, PentestGPT 메커니즘 자체 개발): 먼저 경고 후 차단.
+		// 증거에는 이번 run의 실제 도구 출력에서 글자 그대로 출처를 찾을 수 있는 줄이 최소 한 줄 있어야 합니다—
+		// 「none」이고 레벨=block일 때는 critical/high만 반려합니다(오탐 비용이 가장 높은 두 등급).
 		verifyNote := ""
 		if ledger, mode := ToolOutputsFromContext(ctx); ledger != nil && mode != EvidenceVerifyOff && strings.TrimSpace(a.Evidence) != "" {
 			matched, total := ledger.VerifyEvidence(a.Evidence)
@@ -2193,23 +2193,23 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				verifyNote = fmt.Sprintf("⚠️ 증거 출처 확인: 이번 도구 출력에서 %d/%d줄만 그대로 찾을 수 있으며 나머지는 전언입니다. 핵심 결론은 원문을 인용하세요.", matched, total)
 			}
 		}
-		// 全量验证 / SRC 证据完整性审查（只读、不阻断）：13 项检查 + src_ready + missing，
-		// 写进回执供模型自检；高/危漏洞的缺口会带进自动续跳意图再补齐。
+		// 전체 검증 / SRC 증거 무결성 검토(읽기 전용, 차단하지 않음): 13개 검사 + src_ready + missing,
+		// 영수증에 기록해 모델 자체 점검에 사용; 고/위험 취약점의 누락은 자동 연속 점프 의도로 이어져 보완됩니다.
 		review := ReviewEvidence(a.Severity, a.VulnClass, a.Evidence)
 		// Auto-binding off: ignore the evidence params instead of rejecting the call.
 		// stripTrafficParameters already removes them from the advertised schema, but
 		// models routinely emit fields anyway — failing here would discard a confirmed
 		// finding over a stray parameter. The success path below reports evidence_status
-		// "not_bound" with the "已关闭，可在页面人工关联" note, which is what the caller needs.
+		// "not_bound"와 "닫혔으며 페이지에서 수동으로 연결할 수 있음" 주석, 이것이 호출자에게 필요한 것입니다.
 		if !findingTrafficBindingEnabled() {
 			a.TrafficRefs, a.EvidenceHintID = nil, nil
 		}
 		if len(a.EvidenceHintID) > 0 && pid(a.EvidenceHintID) <= 0 {
 			return actool.Errorf("evidence_hint_id는 유효한 프롬프트 노드 ID여야 합니다. 인계 프롬프트가 없으면 생략하세요."), nil
 		}
-		// 漏洞资产自动锚定（v0.4.40，与 record_fact 同一策略）：模型没给 asset_ids
-		// 时，从 summary/evidence 文本反查任务资产补上——归属链路保证 finding 能
-		// 连到资产/意图，报告与按资产聚合才不缺项。
+		// 취약점 자산 자동 앵커링(v0.4.40, record_fact 와 동일 전략): 모델이 asset_ids 를 주지 않으면
+		// 경우, summary/evidence 텍스트에서 태스크 자산을 역조회해 보완합니다——귀속 체인은 finding이
+		// 자산/의도에 연결되어야 보고서와 자산별 집계에 누락이 없습니다.
 		if len(a.AssetIDs) == 0 {
 			if auto := t.autoAnchorFact(map[string]any{
 				"summary":  a.Summary,
@@ -2227,7 +2227,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
 		}
-		// 授权边界守卫（v0.4.63）：finding 的 asset_ids 只能落在自有范围资产上。
+		// 권한 경계 가드(v0.4.63): finding의 asset_ids는 자체 범위 자산에만 속할 수 있습니다.
 		if msg := t.scopeGuardError(pidList(a.AssetIDs)); msg != "" {
 			return actool.Errorf(msg), nil
 		}
@@ -2305,8 +2305,8 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			}
 		}
 		if recorded.Duplicate {
-			// 指纹命中:证据已合并进已有记录。硬闸语义必须讲清,否则模型会把
-			// "重复"理解成失败而换个说法再报一遍。
+			// 지문 적중: 증거가 기존 기록에 병합되었습니다. 하드 게이트의 의미를 반드시 명확히 해야 하며, 그렇지 않으면 모델이
+			// '중복'을 실패로 이해하고 다른 표현으로 다시 보고함.
 			result.EvidenceNote = "★ 이 취약점은 이전에 이미 보고되었습니다(finding_id=" + strconv.FormatInt(recorded.FindingID, 10) +
 				", 이번 증거는 원본 기록에 【병합】되었습니다——실패가 아니므로 report_finding을 다시 할 필요가 없고, 제목/범주를 바꿔 다시 보고하지 마세요." +
 				"다른 방향을 계속 탐색하면 됩니다; 원래 기록의 severity가 변경되었다면 이번 병합에서 이미 업데이트되었습니다."
@@ -2314,9 +2314,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				result.EvidenceStatus = "merged"
 			}
 		}
-		// 部分引用没挂上（流量 ID 不存在/正文不可读）：漏洞已入库，但要让模型
-		// 知道哪几条证据没生效，否则它会以为证据齐全、报告里就少了这段。
-		// 放在重复分支之后：两条提示都要留（先说合并，再补未生效的引用）。
+		// 일부 참조가 연결되지 않음(트래픽 ID 없음/본문을 읽을 수 없음): 취약점은 DB에 저장됐지만, 모델이
+		// 어떤 증거가 적용되지 않았는지 알아야 한다. 그렇지 않으면 증거가 모두 갖춰졌다고 여겨 보고서에서 이 부분이 빠진다.
+		// 중복 분기 뒤에 둔다: 두 메시지를 모두 남겨야 한다(먼저 병합을 말하고, 이어서 적용되지 않은 참조를 보충).
 		if len(recorded.SkippedRefs) > 0 {
 			ids := make([]string, 0, len(recorded.SkippedRefs))
 			for _, r := range recorded.SkippedRefs {
@@ -2326,7 +2326,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			result.EvidenceNote += " ⚠ 다음 트래픽 참조가 적용되지 않았습니다(ID가 존재하지 않거나 본문을 읽을 수 없음):" + strings.Join(ids, ", ") +
 				". 적용된 참조는 정상적으로 바인딩되었습니다. 이 ID가 실제로 존재한다면 traffic_get으로 실제 ID를 확인한 뒤 bind_finding_traffic으로 추가 바인딩하세요."
 		}
-		// 攻击链自动续跳（v0.4.63 红队批次下放）：只有新建的 finding 才续跳；重复上报（已合并）不派。
+		// 공격 체인 자동 연속 점프(v0.4.63 레드팀 배치에서 하향): 새로 생성된 finding만 연속 점프; 중복 보고(병합됨)는 배정하지 않음.
 		if !recorded.Duplicate {
 			if cid, note := t.dispatchChainIntent(a.VulnClass, a.Name, a.Summary, a.Severity,
 				pidList(a.AssetIDs), recorded.NodeID, pid(a.IntentID), review.Missing); cid > 0 || note != "" {
@@ -2334,8 +2334,8 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				result.ChainNote = note
 			}
 		}
-		// 经验层（v0.4.94）：validator PASS 的 critical/high 上报 → playbook 入库 +
-		// 同簇端点变体意图族（确定性派发，planner 的 variant hunting 纪律之上再加下限）。
+		// 경험 계층(v0.4.94): validator PASS의 critical/high 보고 → playbook 저장 +
+		// 동일 클러스터 엔드포인트 변형 의도군(결정적 디스패치, planner의 variant hunting 규율 위에 하한을 추가).
 		if !recorded.Duplicate && (a.Severity == "critical" || a.Severity == "high") {
 			marker := ValidateMarkerFromEvidence(a.Evidence)
 			if marker != "" {
@@ -2350,7 +2350,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				}
 			}
 		}
-		// 回溯归属（v0.4.47）：同一意图目录下所有 finding_id 为空的证据一次性归属。
+		// 소급 귀속(v0.4.47): 같은 의도 디렉터리의 finding_id가 빈 모든 증거를 일괄 귀속합니다.
 		if bindIntent := pid(a.IntentID); bindIntent > 0 && t.taskID > 0 {
 			if n, err := t.ts.RetroBindIntentEvidence(t.taskID, bindIntent, recorded.FindingID); err == nil && n > 0 {
 				result.EvidenceNote += fmt.Sprintf(" ✨ 이 의도에 해당하는 과거 증거 %d개를 자동 귀속했습니다.", n)
@@ -2366,18 +2366,18 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 // This is the home for observations and — importantly — negative results
 // ("port closed", "param not injectable", "no login found"). Such conclusions
 // must NOT be stuffed into the asset graph via upsert_asset.
-// factItem 是 record_fact 批量/单条的一条事实。
+// factItem은 record_fact 일괄/단건의 사실 한 건입니다.
 type factItem struct {
 	Summary    string            `json:"summary"`
 	Detail     string            `json:"detail"`
-	Evidence   string            `json:"evidence"`   // 一行关键证据（命令+关键输出行），支撑结论、便于事后核对
-	Confidence string            `json:"confidence"` // observed（直接看到）| inferred（据现象推断）
+	Evidence   string            `json:"evidence"`   // 핵심 증거 한 줄(명령+핵심 출력 행)로 결론을 뒷받침하고 사후 확인을 용이하게 함
+	Confidence string            `json:"confidence"` // observed(직접 확인) | inferred(현상 기반 추론)
 	IntentID   json.RawMessage   `json:"intent_id"`
 	AssetIDs   []json.RawMessage `json:"asset_ids"`
 }
 
-// recordOneFact 写一条 fact 节点并连到意图（intent→yields→fact）。defaultIntent 为
-// 批量时的默认意图（本条未给 intent_id 时用）。
+// recordOneFact는 fact 노드를 하나 작성해 의도(intent→yields→fact)에 연결합니다. defaultIntent는
+// 배치 시 기본 의도(intent_id가 없을 때 사용).
 func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error) {
 	if strings.TrimSpace(it.Summary) == "" {
 		return 0, fmt.Errorf("summary는 비워 둘 수 없습니다")
@@ -2405,16 +2405,16 @@ func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error)
 	// a fact is its OWN node kind (distinct from a vuln finding).
 	assetIDs := pidList(it.AssetIDs)
 	missing := t.missingAssetIDs(assetIDs)
-	// 覆盖归账（v0.4.27）：模型没给 asset_ids 时，从事实文本里反查任务资产自动锚定。
-	// 任务 5 实测 493 个 endpoint 只测到 30% 的主因不是没测——worker 大量用 Bash curl
-	// 探测后 record_fact 不带 asset_ids，覆盖度对账不出来，规划者被误导继续扫面上。
-	// 锚点是 provenance 边：自动锚定只影响覆盖统计与血缘展示，不改事实内容。
+	// 오버라이드 정산(v0.4.27): 모델이 asset_ids를 주지 않으면 사실 텍스트에서 작업 자산을 역조회해 자동 앵커링합니다.
+	// 작업 5에서 실측한 493개 endpoint 중 30%만 테스트된 주된 원인은 테스트하지 않았기 때문이 아닙니다——worker가 Bash curl을 대량 사용했습니다
+	// 탐지 후 record_fact에 asset_ids가 없으면 커버리지 대사가 불가능해 플래너가 오도되어 계속 표면 스캔을 하게 된다.
+	// 앵커는 provenance 엣지: 자동 앵커링은 커버리지 통계와 lineage 표시에만 영향을 주고 사실 내용은 바꾸지 않음.
 	if len(assetIDs) == 0 {
 		if auto := t.autoAnchorFact(payload); len(auto) > 0 {
 			assetIDs = auto
 		}
 	}
-	// 授权边界守卫（v0.4.63）：fact 锚定只能落在自有范围资产上。
+	// 권한 경계 가드(v0.4.63): fact 앵커링은 자체 범위 자산에만 적용되어야 합니다.
 	if msg := t.scopeGuardError(assetIDs); msg != "" {
 		return 0, fmt.Errorf("%s", msg)
 	}
@@ -2426,9 +2426,9 @@ func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error)
 		_ = t.ts.Link(intent, db.RelYields, id) // chain: intent -> fact
 	}
 	t.writes.Facts++
-	// 事实已经写下去了，但锚点里指向不存在资产的边被丢弃了。把这件事告诉模型，
-	// 它下次就知道该 asset id 根本不存在——否则它会一直用同一个假 id，
-	// 而 planner 看到的资产链路里会少掉本该关联的资产。
+	// 사실은 이미 기록되었지만, 앵커에서 존재하지 않는 자산을 가리키는 엣지는 버려졌습니다. 이 사실을 모델에 알리세요,
+	// 다음번에 해당 asset id가 존재하지 않음을 알게 됩니다. 그렇지 않으면 계속 같은 가짜 id를 사용하고,
+	// 그러면 planner가 보는 자산 체인에서 마땅히 연결되어야 할 자산이 빠지게 됨.
 	if len(missing) > 0 {
 		t.lastMissingAssets = append(t.lastMissingAssets, missing...)
 	}
@@ -2461,23 +2461,23 @@ func (t *ToolSet) missingAssetIDs(ids []int64) []int64 {
 	return missing
 }
 
-// scopeGuardError 是写回锚定的授权边界闸门（v0.4.63，跨任务串资产
-// 防线的第④层硬化）：fact/finding 的 asset_ids 只允许「自有范围」资产——
+// scopeGuardError는 쓰기 반영에 고정된 권한 경계 게이트(v0.4.63, 작업 간 자산 연계
+// 방어선의 ④번째 계층 강화): fact/finding의 asset_ids에는 「자체 범위」 자산만 허용——
 //
-//	own    ：匹配本任务自己的 scope，或本任务发现/登记（task_ids 含本任务）→ 放行；
-//	source ：只匹配来源/继承任务的 scope → 默认拒绝（继承范围只读；确属授权时
-//	         用 add_task_scope 显式纳入，或开启 scope_inherit_writes）；
-//	foreign：完全越界 → 一律拒绝。
+//	own    : 이 작업 자체의 scope와 일치하거나, 이 작업이 발견/등록한 경우(task_ids에 이 작업 포함) → 통과;
+//	source: 출처/상속 작업의 scope만 일치 → 기본 거부(상속 범위는 읽기 전용; 실제 승인된 경우
+//	         add_task_scope로 명시적으로 포함하거나 scope_inherit_writes를 활성화);
+//	foreign: 완전히 범위를 벗어남 → 일률적으로 거부.
 //
-// 返回空串表示放行；非空是给模型的中文纠正提示（含资产标签，便于它自己纠正）。
-// 查询失败 fail-open（返回空串）——闸门故障不能把正常任务全部卡死，由调用方记日志。
+// 빈 문자열을 반환하면 통과를 의미합니다. 비어 있지 않으면 모델에 주는 중국어 교정 힌트입니다(자산 태그 포함, 스스로 교정하도록).
+// 조회 실패 시 fail-open(빈 문자열 반환)——게이트 장애로 정상 작업이 전부 막히면 안 되며, 호출자가 로그를 기록합니다.
 func (t *ToolSet) scopeGuardError(ids []int64) string {
 	if !t.ScopeWriteGuard || t.as == nil || t.taskID <= 0 || len(ids) == 0 {
 		return ""
 	}
 	own, source, foreign, err := t.as.ClassifyAssetsForTask(t.taskID, ids)
 	if err != nil {
-		return "" // fail-open：分类查询故障不阻断正常任务，由调用方日志兜底
+		return "" // fail-open: 분류 조회 장애가 정상 작업을 막지 않으며, 호출자 로그로 대체합니다
 	}
 	_ = own
 	if t.ScopeInheritWrites {
@@ -2611,9 +2611,9 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Facts    []factItem `json:"facts"`
-				factItem            // 单条模式 + 批量默认 intent_id
+				factItem            // 단건 모드 + 배치 기본 intent_id
 			}
-			// v0.4.101：容错（外层 fact/data 包装、desc/detail_text 别名、asset_ids 标量）。
+			// v0.4.101: 내결함성(외부 fact/data 래핑, desc/detail_text 별칭, asset_ids 스칼라).
 			normIn := in
 			if norm, nerr := normalizeToolInput(in, "fact", "result", "data"); nerr == nil {
 				normIn = norm
@@ -2623,7 +2623,7 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 			}
 			batch := len(a.Facts) > 0
 			items := a.Facts
-			// 单条模式：summary 缺失时从 detail/evidence 首行兜底（不改变批量语义）。
+			// 단일 모드: summary가 없으면 detail/evidence의 첫 줄에서 대체하며(배치 의미는 변경하지 않음).
 			if !batch && strings.TrimSpace(a.factItem.Summary) == "" {
 				if d := strings.TrimSpace(a.factItem.Detail); d != "" {
 					a.factItem.Summary = firstLine(d, 160)
@@ -2631,15 +2631,15 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 					a.factItem.Summary = firstLine(e, 160)
 				}
 			}
-			// 单次最多 10 条（v0.4.44）：防 worker 一次调用写几十条拆碎的事实，
-			// 图谱会被灌爆。超限截断并在返回值里告知模型。
+			// 1회 최대 10건(v0.4.44): worker가 한 번 호출에 수십 건의 조각난 사실을 쓰는 것을 방지,
+			// 그래프가 넘치게 됩니다. 한도를 초과하면 잘라내고 반환값으로 모델에 알립니다.
 			if len(items) > 10 {
 				items = items[:10]
 			}
 			if !batch {
 				items = []factItem{a.factItem}
 			}
-			defaultIntent := pid(a.factItem.IntentID) // 顶层 intent_id = 批量默认
+			defaultIntent := pid(a.factItem.IntentID) // 최상위 intent_id = 배치 기본값
 
 			ids := make([]int64, len(items))
 			errs := map[string]string{}
@@ -2654,7 +2654,7 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 			}
 			missing := t.lastMissingAssets
 
-			if !batch { // 单条：保持原返回
+			if !batch { // 단건: 기존 반환 유지
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -2689,7 +2689,7 @@ type hintItem struct {
 	TrafficRefs []db.TrafficRef   `json:"traffic_refs"`
 }
 
-// addOneHint 挂一条 hint 节点(active/human)到探索图,可锚定资产,返回 id。
+// addOneHint는 탐색 그래프에 hint 노드(active/human)를 달고, 자산을 앵커링할 수 있으며 id를 반환합니다.
 func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 	if len(it.TrafficRefs) > 0 && !findingTrafficBindingEnabled() {
 		return 0, fmt.Errorf("Agent 자동 트래픽 바인딩이 꺼져 있어 traffic_refs가 포함된 안내가 저장되지 않았습니다. 시스템 설정에서 켜거나 텍스트만 인계할 수 있습니다.")
@@ -2711,22 +2711,22 @@ func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 	if len(refs) > 0 {
 		payload["traffic_refs"] = refs
 	}
-	// 唤醒 planner 不在此处逐条做——由 addHint 在整批写完后统一触发一次（带上提示文本），
-	// 避免一次 add_hint 多条提示逐条刷屏 planner 的触发行。
+	// planner 깨우기는 여기서 항목별로 하지 않음—addHint가 전체 배치 작성 후 힌트 텍스트와 함께 한 번만 트리거함,
+	// 한 번의 add_hint로 여러 힌트가 각각 planner의 트리거 행을 도배하는 것을 방지.
 	return t.ts.AddNode(db.KindHint, payload, 0, "active", "human", anchors)
 }
 
 type goalItem struct {
 	Text      string `json:"text"`
 	VulnClass string `json:"vulnclass"`
-	// Criteria 是目标的验收标准（多条用「；」分隔，v0.4.96 内部版 v0.9.49 同步）。
-	// 非空时 prove_goal 必须逐条给出 proof 才允许 met；空 = 旧目标走 capabilityGoalTerms。
+	// Criteria는 목표의 인수 기준입니다(여러 항목은 「；」로 구분, v0.4.96 내부 버전 v0.9.49 동기화).
+	// 비어 있지 않으면 prove_goal은 proof를 항목별로 제시해야만 met이 허용됩니다. 비어 있음 = 기존 목표는 capabilityGoalTerms 경로로 처리됩니다.
 	Criteria string `json:"criteria,omitempty"`
 }
 
-// addOneGoal 挂一条 goal 节点(open)到探索图:连到任务根(origin fact,rel spawns)。
-// origin 取 t.worker(缺省 system):goals 拆解器写入的记 "goals"、主 agent 运行时记
-// "human"。唤醒 planner 由 setGoals 在整批写完后统一做(见下),这里只负责落库。
+// addOneGoal은 goal 노드(open)를 탐색 그래프에 추가: 작업 루트(origin fact,rel spawns)에 연결.
+// origin은 t.worker(기본값 system)를 사용: goals 분해기가 기록한 것은 "goals", 메인 agent 런타임 기록은
+// "human". planner 깨우기는 setGoals가 전체 배치를 쓴 뒤 일괄 처리하며(아래 참조), 여기서는 저장만 담당합니다.
 func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
 	text := strings.TrimSpace(it.Text)
 	if text == "" {
@@ -2753,8 +2753,8 @@ func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
 	return id, nil
 }
 
-// setGoals 给【本任务】新增探索目标(goal 节点)。既是目标拆解器的提交工具,也是主
-// agent 运行时补目标的工具——同一个受管工具,可在 web 端改描述/schema、按 agent 绑定。
+// setGoals는 【이 작업】에 탐색 목표(goal 노드)를 추가합니다. 목표 분해기의 제출 도구이자 메인
+// agent 런타임에 대상을 보완하는 도구 — 동일한 관리형 도구로, web에서 설명/schema를 수정하고 agent별로 바인딩할 수 있습니다.
 func (t *ToolSet) setGoals() actool.CoreTool {
 	return writeTool("set_goals",
 		"【본 과업】에 새로운 탐색 목표(goal)를 추가한다. 목표=최종적으로 납품 가능/검증 가능한 결과이며, 공격 단계나 정찰 동작이 아니다.\n"+
@@ -2771,7 +2771,7 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 			}
 			var a struct {
 				Goals    []goalItem `json:"goals"`
-				goalItem            // 单条模式:顶层 text/vulnclass
+				goalItem            // 단일 항목 모드: 최상위 text/vulnclass
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Goals) > 0
@@ -2793,23 +2793,23 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 				addedTexts = append(addedTexts, strings.TrimSpace(it.Text))
 			}
 			if len(addedTexts) > 0 {
-				// 唤醒 planner(整批一次)。优先 notifyGoal:一次 set_goals 记一条「人新增了
-				// N 个目标:…」触发,不逐条刷屏;拆解器/worker 无此回调 → 退回纯 notify(拆解器
-				// round-0 连 notify 也没接,即无操作,因为此时 planner 尚未启动)。
+				// planner를 깨웁니다(전체 배치를 한 번에). notifyGoal 우선: set_goals 한 번에 '사람이 추가한' 한 건을 기록합니다.
+				// N개 대상:…」이 트리거되고 항목별로 도배하지 않습니다; 분해기/worker에 이 콜백이 없으면 → 순수 notify로 폴백합니다(분해기
+				// round-0에서는 notify조차 연결되지 않아 무동작이다. 이때 planner가 아직 시작되지 않았기 때문이다).
 				switch {
 				case t.notifyGoal != nil:
 					t.notifyGoal(addedTexts)
 				case t.notify != nil:
 					t.notify()
 				}
-				// 主 agent 运行时新增目标 → 把已完成/暂停的任务拉回 running 继续跑(终态门会
-				// 吞掉普通 notify,必须显式复活)。仅 mainagent 接了此回调;拆解器/worker 为 nil。
+				// 메인 agent 실행 중 새 목표 추가 → 완료/일시정지된 작업을 running으로 되돌려 계속 실행(종료 상태 게이트는
+				// 일반 notify를 삼키므로 반드시 명시적으로 되살려야 한다). mainagent만 이 콜백을 연결했고; 분해기/worker는 nil이다.
 				if t.resumeTask != nil {
 					t.resumeTask()
 				}
 			}
 
-			if !batch { // 单条:保持原返回
+			if !batch { // 단건: 원래 반환 유지
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -2828,8 +2828,8 @@ type constraintItem struct {
 	Type string `json:"type"` // allow | deny
 }
 
-// addOneConstraint 落一条操作约束到 task_constraints。origin 取 t.worker(缺省 system):
-// 拆解器写 "goals"、主 agent 写 "human"。
+// addOneConstraint는 task_constraints에 작업 제약을 하나 기록합니다. origin은 t.worker(기본값 system)를 사용합니다:
+// 분해기는 "goals"를 쓰고, 메인 agent는 "human"을 씁니다.
 func (t *ToolSet) addOneConstraint(it constraintItem) (int64, error) {
 	text := strings.TrimSpace(it.Text)
 	if text == "" {
@@ -2837,7 +2837,7 @@ func (t *ToolSet) addOneConstraint(it constraintItem) (int64, error) {
 	}
 	kind := strings.TrimSpace(strings.ToLower(it.Type))
 	if kind == "" {
-		kind = "deny" // 默认按禁止处理:未标注类型时更保守
+		kind = "deny" // 기본은 금지로 처리: 유형이 표시되지 않으면 더 보수적으로
 	}
 	if kind != "allow" && kind != "deny" {
 		return 0, fmt.Errorf("type은 allow 또는 deny여야 합니다")
@@ -2845,9 +2845,9 @@ func (t *ToolSet) addOneConstraint(it constraintItem) (int64, error) {
 	return t.ts.AddConstraint(kind, text, t.worker)
 }
 
-// setConstraints 给【本任务】新增操作约束(allow=允许做什么 / deny=禁止做什么)。既是目标
-// 拆解器 round-0 抽约束的提交工具,也是主 agent 运行时补约束的工具——同一受管工具,可在 web
-// 端改描述/schema、按 agent 绑定。约束会被注入 planner/worker 的系统提示以约束探索边界。
+// setConstraints는 【본 작업】에 새 작업 제약을 추가합니다(allow=허용할 작업 / deny=금지할 작업). 이는 목표이자
+// 분해기 round-0의 제약 추출 제출 도구이자, 메인 agent 런타임에서 제약을 보충하는 도구——동일한 관리형 도구이며, web에서
+// 클라이언트에서 설명/schema를 변경하고, agent에 따라 바인딩한다. 제약은 planner/worker의 시스템 프롬프트에 주입되어 탐색 범위를 제한한다.
 func (t *ToolSet) setConstraints() actool.CoreTool {
 	return writeTool("set_constraints",
 		"【본 작업】에 새 운영 제약을 추가하여 탐색 경계를 규정한다: type=allow(허용되는 작업) 또는 deny(금지되는 작업).\n"+
@@ -2865,7 +2865,7 @@ func (t *ToolSet) setConstraints() actool.CoreTool {
 			}
 			var a struct {
 				Constraints    []constraintItem `json:"constraints"`
-				constraintItem                  // 单条模式:顶层 text/type
+				constraintItem                  // 단일 모드: 최상위 text/type
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Constraints) > 0
@@ -2883,7 +2883,7 @@ func (t *ToolSet) setConstraints() actool.CoreTool {
 				}
 				ids[i] = id
 			}
-			if !batch { // 单条:保持简单返回
+			if !batch { // 단일 항목: 단순 반환 유지
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -2909,7 +2909,7 @@ func (t *ToolSet) addHint() actool.CoreTool {
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Hints    []hintItem `json:"hints"`
-				hintItem            // 单条模式：顶层 text/asset_ids
+				hintItem            // 단일 항목 모드: 최상위 text/asset_ids
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Hints) > 0
@@ -2931,9 +2931,9 @@ func (t *ToolSet) addHint() actool.CoreTool {
 				addedTexts = append(addedTexts, strings.TrimSpace(it.Text))
 			}
 			if len(addedTexts) > 0 {
-				// 唤醒 planner（整批一次）。优先 notifyHint：一次 add_hint 记一条「人新增了
-				// N 条战略提示：…」触发，让 planner 明确"本轮由新增 hint 触发"并看到提示内容；
-				// 未接该回调时退回纯 notify（bare wake，hint 仍折在图里供其自行读取）。
+				// planner를 깨웁니다(전체 배치 한 번). notifyHint 우선: add_hint 한 번에 ‘사람이 새로 추가함’ 한 건을 기록합니다
+				// N개의 전략 힌트: …」 트리거로 planner가 "이번 라운드는 추가된 hint에 의해 트리거됨"을 분명히 하고 힌트 내용을 보도록 합니다;
+				// 해당 콜백이 연결되지 않으면 순수 notify로 폴백(bare wake, hint는 여전히 그래프에 접혀 있어 자체적으로 읽을 수 있음).
 				switch {
 				case t.notifyHint != nil:
 					t.notifyHint(addedTexts)
@@ -2942,7 +2942,7 @@ func (t *ToolSet) addHint() actool.CoreTool {
 				}
 			}
 
-			if !batch { // 单条：保持原返回
+			if !batch { // 단건: 기존 반환 유지
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -2986,7 +2986,7 @@ func (t *ToolSet) killWorkTool() actool.CoreTool {
 // steerWorkTool lets the planner inject a mid-run course-correction into a running
 // work WITHOUT killing it: the message reaches the worker before its next tool call,
 // which re-plans its next step (already-gathered context is kept). For in-intent
-// nudges ("停做 X、聚焦 Y"); if the whole direction is wrong use kill_work + a new intent.
+// nudges ("X 중단, Y에 집중"); 전체 방향이 틀렸다면 kill_work + 새 인텐트를 사용하세요.
 func (t *ToolSet) steerWorkTool() actool.CoreTool {
 	return t.writeExpTool("steer_work", "실행 중인 의도(work)에 실시간으로 교정 지시를 주입하여 중단시키지 않고 기존 진행 상황을 잃지 않게 합니다: worker는 다음 동작 전에 당신의 지시를 받고 그에 따라 조정합니다. '더 이상 X로 가지 말고 Y에 집중' 같은【의도 내】교정에 사용하세요; 방향 자체가 완전히 틀렸다면 kill_work로 바꾼 뒤 새 의도를 내려야 합니다. 먼저 get_worker_output으로 무엇을 하고 있는지 확인하는 것을 권장합니다.",
 		obj(map[string]any{
@@ -3020,7 +3020,7 @@ func (t *ToolSet) steerWorkTool() actool.CoreTool {
 		})
 }
 
-// getWorkerOutput returns a work's final (or截至中止时的) conclusion text by intent id.
+// getWorkerOutput returns a work's final (또는 중단 시점까지의) conclusion text by intent id.
 func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 	return t.readExpTool("get_worker_output", "본 작업 또는 직접 연관된 작업의 특정 의도(work)의 최종 출력 결론을 가져옵니다. 연관 작업 결과는 source_task_id/inherited=true를 가지며 읽기 전용입니다. 정상 종료 시 해당 요약을 반환하고, 종료(stopped)/비정상 work는 중지 시점까지의 마지막 출력을 반환합니다.",
 		obj(map[string]any{"intent_id": idp("의도 id(= work 핸들)")}, "intent_id"),
@@ -3229,7 +3229,7 @@ func (t *ToolSet) searchAllWorkerTraces() actool.CoreTool {
 			if strings.TrimSpace(a.Q) == "" {
 				return actool.Errorf("q 필수"), nil
 			}
-			// 排除调用者自身这条意图的步骤（worker 的自有 trace 已在其上下文里）。
+			// 호출자 자신의 해당 의도 단계는 제외합니다(worker의 자체 trace는 이미 그 컨텍스트에 있습니다).
 			acts, err := t.ts.ActivityTraceSearchAllWithSources(t.ownerNode, a.Q, a.Limit)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -3258,7 +3258,7 @@ func (t *ToolSet) searchAllWorkerTraces() actool.CoreTool {
 // this task — intent_id + one-line summary + state — so they can DISCOVER which
 // works to inspect via get_worker_trace during cross-work review. Registered in
 // MainAgentTools only: workers get their per-intent context from the engine and
-// must not wander the graph (tools_insert.go WorkerTools 注释)。Excludes
+// must not wander the graph (tools_insert.go WorkerTools 주석). Excludes
 // still-open intents (not yet run → no process to inspect).
 func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 	return t.readExpTool("list_worker_traces",
@@ -3321,44 +3321,44 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.expandDigest(),
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.addIntent(), t.retireIntent(), t.proveGoal(), t.goalMet(),
 		t.killWorkTool(), t.steerWorkTool(),
-		// report_finding：规划态势研判时若自身已确证漏洞，可直接登记（与 worker 同工具）。
+		// report_finding: 계획 상황 판단 중 자체적으로 취약점이 확인되면 바로 등록할 수 있습니다(worker와 같은 도구).
 		t.addFinding(),
-		// list_companies：查看企业列表 + scope + 资产数（拿 company_id / 理解归属范围）。
+		// list_companies: 기업 목록 + scope + 자산 수 조회(company_id 획득 / 소속 범위 이해).
 		t.listCompanies(),
-		// list_assets：规划时按 DSL 检索全资产库（配合 list_untested_assets 的"范围内未测"视角，
-		// 补上"按域名/指纹/端口/状态码等条件在整库里查"的能力）。
+		// list_assets: 계획 시 DSL로 전체 자산 라이브러리를 검색합니다(list_untested_assets의 "범위 내 미테스트" 관점과 함께,
+		// "도메인/지문/포트/상태 코드 등의 조건으로 전체 라이브러리에서 조회"하는 기능을 추가).
 		t.listAssets(),
-		// add_company_scope：规划时可把域名/IP/CIDR/ICP/关键词纳入某公司的资产范围（自动认领命中资产）。
+		// add_company_scope: 계획 시 도메인/IP/CIDR/ICP/키워드를 특정 회사의 자산 범위에 포함할 수 있습니다(일치하는 자산 자동 클레임).
 		t.addCompanyScope(),
-		// add_task_scope：主动把整根域/整公司/某子域/IP 纳入本任务测试范围(覆盖度分母)。
+		// add_task_scope: 전체 루트 도메인/전체 회사/특정 서브도메인/IP를 이 작업의 테스트 범위(커버리지 분모)에 능동적으로 포함한다.
 		t.addTaskScope(),
-		// list_untested_assets：按需查本任务范围内未测资产(类型+分页)，自行决定补测。
+		// list_untested_assets: 필요 시 이 작업 범위 내 미테스트 자산을 조회하고(유형+페이지네이션), 보충 테스트 여부를 스스로 결정합니다.
 		t.listUntestedAssets(),
-		// 白盒入口（v0.9.86）：规划者先看仓库地图决定方向，不直接跑扫描。
+		// 화이트박스 진입점(v0.9.86): 플래너가 먼저 저장소 맵을 보고 방향을 정하며, 스캔을 직접 실행하지 않습니다.
 		t.repoMap(),
-		// 出货前体检（v0.9.86）：planner/main 可用，worker 不给。
+		// 출하 전 점검(v0.9.86): planner/main 사용 가능, worker는 제공하지 않음.
 		t.triageFindingTool(),
-		// search_vulns / get_vuln：识别出目标组件后查公开已知漏洞（NVD+KEV），
-		// 规划阶段把「有现成利用的方向」排进 todolist。
+		// search_vulns / get_vuln: 대상 구성 요소를 식별한 뒤 공개된 알려진 취약점(NVD+KEV)을 조회하고,
+		// 계획 단계에서 '바로 이용 가능한 방향'을 todolist에 넣습니다.
 		t.searchVulns(), t.getVuln(), t.getPoc(), t.scanWithNuclei(), t.netContext(),
-		// search_experience（v0.4.103）：按需检索终态经验与跨任务 playbook。
+		// search_experience(v0.4.103): 필요 시 최종 상태 경험과 작업 간 playbook을 검색합니다.
 		t.searchExperience(),
-		// kb_search / kb_get / kb_mark_used：跨任务实战知识库（内置/人工采纳的条目）。
+		// kb_search / kb_get / kb_mark_used: 작업 간 실전 지식 베이스(내장/수동 채택 항목).
 		t.kbSearch(), t.kbGet(), t.kbMarkUsed(),
-		// listener_*：回连接收器（红队 C2 前置）——start/stop 走 ask 审批，sessions 只读。
+		// listener_*: 콜백 수신기(레드팀 C2 프런트엔드) — start/stop은 ask 승인을 거치고, sessions는 읽기 전용.
 		t.listenerStart(), t.listenerStop(), t.listenerSessions(),
-		// oast_token / oast_poll：带外回调检测（盲 SSRF/XXE/无回显注入的确定性证据）。
-		// 监听器由服务端启动时开启（只绑 loopback），token 铸造/轮询无需审批。
+		// oast_token / oast_poll: 대역 외 콜백 감지(블라인드 SSRF/XXE/무응답 인젝션의 확정적 증거).
+		// 리스너는 서버 측에서 시작할 때 켜집니다(loopback에만 바인딩), token 발행/폴링에는 승인이 필요 없습니다.
 		t.oastToken(), t.oastPoll(),
-		// auth_request：用资产上已登记的凭据组装带认证的请求（横向/越权验证的前提）。
+		// auth_request: 자산에 등록된 자격 증명으로 인증된 요청을 구성합니다(측면 이동/권한 초과 검증의 전제).
 		t.authRequest(),
-		// diff_responses：对比两个响应的结构性差异（越权/可枚举/状态机三类的共同基础）。
+		// diff_responses: 두 응답의 구조적 차이 비교(권한 초과/열거 가능/상태 머신 세 부류의 공통 기반).
 		t.diffResponses(),
-		// api_contract：读目标暴露的 API 契约文件，拿到比爬虫更准的接口清单。
+		// api_contract: 대상이 노출한 API 계약 파일을 읽어 크롤러보다 정확한 인터페이스 목록을 얻습니다.
 		t.apiContractTool(),
-		// search_recent_critical：按【时间】查最近披露的高危漏洞（不需先知道组件名/CVE 号）。
+		// search_recent_critical: 【시간】 기준으로 최근 공개된 고위험 취약점을 조회한다(구성 요소 이름/CVE 번호를 미리 알 필요 없음).
 		t.searchRecentCritical(),
-		// evidence_check（v0.4.71）：规划阶段复核高/危漏洞证据是否足以支撑危害结论。
+		// evidence_check（v0.4.71）: 기획 단계에서 고/위험 취약점 증거가 피해 결론을 뒷받침하기에 충분한지 재검토합니다.
 		t.evidenceCheck(),
 		t.auditFindingTool(),
 		t.validateFinding(),
@@ -3366,10 +3366,10 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	}
 }
 
-// stallOverview 计算本任务的"边际收益"态势:最近的产出轮是第几轮、
-// 距今几轮无新 fact/finding(零产出即停)。读 activity 的 round/result
-// 流水在 SQL 一把算,per-turn 开销受探索图 EXPLAIN的可控范围。
-// 返回 nil 也有意义:任务还年轻,没到能谈收官的规模。
+// stallOverview는 이 작업의 "한계 수익" 상황을 계산한다: 최근 산출 라운드가 몇 번째 라운드인지,
+// 지금까지 몇 라운드 동안 새 fact/finding 없음(산출물 0이면 정지). activity의 round/result를 읽는다
+// 파이프라인은 SQL에서 한 번에 계산되며, per-turn 오버헤드는 탐색 그래프 EXPLAIN의 통제 가능 범위에 있습니다.
+// nil을 반환하는 것도 의미가 있다: 작업이 아직 초기라 마무리를 논할 규모가 아니다.
 func (t *ToolSet) stallOverview() map[string]any {
 	rounds, recentNew, openCnt, err := t.ts.StallOverview()
 	if err != nil {
@@ -3377,12 +3377,12 @@ func (t *ToolSet) stallOverview() map[string]any {
 	}
 	out := map[string]any{"planner_rounds": rounds}
 	if rounds < 5 {
-		// 前几轮还在打底,谈边际收益太早
+		// 앞선 몇 라운드는 아직 기반을 다지는 중이라 한계 수익을 논하기엔 너무 이릅니다
 		return out
 	}
 	out["new_facts_findings_6h"] = recentNew
 	out["open_intents_now"] = openCnt
-	// 提示位:零新产出 + 无 open → 建议收官
+	// 힌트 플래그: 신규 산출물 0 + open 없음 → 마무리 권장
 	if recentNew == 0 && openCnt == 0 {
 		out["hint"] = "최근 6시간 동안 새로운 fact/finding이 없고 open 의도도 없음 — 한계 수익이 소진되었을 수 있습니다. 대상이 정말로 최선을 다했다면," +
 			"goal_met으로 마무리(reason에 한계 효용 소진을 솔직히 요약); 미검증 방향이 남아 있으면 계속 의도 발행."

@@ -11,17 +11,17 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// 任务级共享脚本目录（v0.7.0）：tasks/<id>/shared/scripts。
-// 每个意图的 runDir 是 tasks/<id>/i<intent>，默认下一个意图看不到上一个写的脚本；
-// PoC/登录脚本因此无法复用。这里把脚本放到任务级 shared，跨意图可读可执行。
+// 작업별 공유 스크립트 디렉터리(v0.7.0): tasks/<id>/shared/scripts.
+// 각 의도의 runDir은 tasks/<id>/i<intent>이며, 기본적으로 다음 의도는 이전 의도가 작성한 스크립트를 볼 수 없습니다;
+// PoC/로그인 스크립트를 따라서 재사용할 수 없다. 여기서는 스크립트를 태스크 수준 shared에 두어 의도를 넘어 읽고 실행할 수 있게 한다.
 func (t *ToolSet) sharedDir() string {
 	if t.runDir == "" {
 		return ""
 	}
 	root := filepath.Dir(t.runDir)
 	if filepath.Base(root) == "tasks" {
-		// planner/mainagent 注入的是任务目录 tasks/<id>（没有 i<intent> 层）；
-		// 直接取 Dir 会落到全局 tasks/，导致看不到 worker 的作业、跨任务互串。
+		// planner/mainagent가 주입하는 것은 작업 디렉터리 tasks/<id>(i<intent> 계층 없음);
+		// Dir을 직접 가져오면 전역 tasks/로 떨어져 worker의 작업을 볼 수 없고 작업 간에 서로 섞입니다.
 		root = t.runDir
 	}
 	if filepath.Base(root) == "shared" {
@@ -51,7 +51,7 @@ func sanitizeScriptName(name string) string {
 	return clean
 }
 
-// saveScript 把一段脚本/PoC 写进任务级 shared/scripts，供后续意图复用。
+// saveScript는 스크립트/PoC를 작업 수준 shared/scripts에 기록하여 이후 인텐트에서 재사용합니다.
 func (t *ToolSet) saveScript() actool.CoreTool {
 	return writeTool("save_script",
 		"스크립트/PoC를 작업 레벨 공유 디렉터리(tasks/<id>/shared/scripts)에 작성하면, 후속 의도에서 run_script로 바로 재사용할 수 있습니다."+
@@ -115,7 +115,7 @@ func (t *ToolSet) saveScript() actool.CoreTool {
 		})
 }
 
-// runScript 生成一条执行共享脚本的命令（交给 Bash，保留 guard/流量/审计）。
+// runScript는 공유 스크립트를 실행하는 명령을 생성합니다(Bash에 전달, guard/트래픽/감사 유지).
 func (t *ToolSet) runScript() actool.CoreTool {
 	return readTool("run_script",
 		"실행 작업 공유 스크립트 생성 명령(명령만 생성하고 실행은 Bash에 위임). 스크립트는 반드시 먼저 tasks/<id>/shared/scripts 아래에 있어야 합니다"+

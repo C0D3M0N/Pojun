@@ -7,71 +7,71 @@ import (
 	"github.com/chu0119/pojun/agent"
 )
 
-// thinking 拒绝错误的识别与自动降级。
+// thinking 거부 오류 식별 및 자동 다운그레이드.
 //
-// ## 这个坑为什么值得单独一个文件
+// ## 이 함정이 왜 별도 파일로 다룰 가치가 있는가
 //
-// MiniMax-M3.1 这类**强制 adaptive thinking** 的模型会直接拒绝
-// thinking.type="disabled"（以及 reasoning.effort=none）：
+// MiniMax-M3.1 같은 **adaptive thinking을 강제하는** 모델은 곧바로 거부합니다
+// thinking.type="disabled"(및 reasoning.effort=none):
 //
 //	400 {"error":{"type":"server_error","message":"Upstream request failed:
 //	 [bad_request_error] invalid params, model \"MiniMax-M3.1-Flash\" requires
 //	 adaptive thinking; thinking.type=\"disabled\" (including reasoning.effort=none)
 //	 is not allowed (2013)"}}
 //
-// 这个坑在 POJUN 里**已经踩了三次**：裁决路径（server/intercept.go）、
-// 压缩路径（agent/compaction.go）、旁路摘要路径（sidequestion/context.go）——
-// 三处都各自硬编码了 thinking 参数，各修一次，但只要再有一处新代码带上
-// thinking，就会复发第四次。
+// 이 함정은 POJUN에서 **이미 세 번 밟았습니다**: 판정 경로(server/intercept.go),
+// 압축 경로(agent/compaction.go), 우회 요약 경로(sidequestion/context.go) —
+// 세 곳 모두 각각 thinking 파라미터를 하드코딩했으니 각각 한 번씩 수정해야 하지만, 새 코드에 한 곳이라도 더 들어가면
+// thinking, 그러면 네 번째로 재발한다.
 //
-// 实测代价不轻：线上一次配置切换（LongCat → minimax-m3.1）后的两小时里，
-// 裁决失败 787 次、压缩失败 130 次，**全部是同一个 400**。裁决路径每次失败
-// 都走「按失败策略处理」，于是 787 次工具调用被静默放行——
-// 裁决这道关卡在那两小时等于完全失效。
+// 실측 비용이 만만치 않다: 운영에서 구성 전환(LongCat → minimax-m3.1) 후 두 시간 동안,
+// 판정 실패 787회, 압축 실패 130회, **전부 동일한 400**입니다. 판정 경로는 실패할 때마다
+// 모두 「실패 정책에 따라 처리」 경로를 타서 787회의 도구 호출이 조용히 통과되었습니다—
+// 이 관문의 판정은 그 두 시간 동안 완전히 무효였습니다.
 //
-// ## 为什么在这里兜底
+// ## 왜 여기서 최후의 안전장치를 두는가
 //
-// llmpool 的 shouldFailover 明确把 400 判为「不切换」——
+// llmpool의 shouldFailover는 400을 명확히 「전환하지 않음」으로 판단합니다——
 // "a malformed or over-long request fails identically everywhere"。
-// 这个判断对「请求本身有问题」是对的，但 thinking 拒绝是**参数配置问题**，
-// 不是请求问题：摘掉 thinking 字段后同一个请求就能成功。
+// 이 판단은 '요청 자체에 문제가 있음'에는 맞지만, thinking 거부는 **파라미터 구성 문제**입니다,
+// 요청 문제가 아니다: thinking 필드를 제거하면 같은 요청이 성공한다.
 //
-// 所以在任务侧 LLM 调用的统一入口（taskLLMRuntime.Stream / Complete）做一次
-// 「检测 → 换 provider → 原样重试」，这类错误就能自愈，而不必要求每个
-// 调用方都记得别写 thinking。
+// 그래서 작업 측 LLM 호출의 통합 진입점(taskLLMRuntime.Stream / Complete)에서 한 번 처리합니다
+// 「감지 → provider 교체 → 그대로 재시도」, 이런 오류는 스스로 복구될 수 있어, 각각에 요구할 필요 없이
+// 호출자들은 thinking을 쓰지 않도록 기억해야 합니다.
 //
-// ## 降级为什么必须换 provider 而不是改请求
+// ## 다운그레이드 시 요청을 수정하는 대신 provider를 바꿔야 하는 이유
 //
-// thinking 参数是在 **provider 配置层**注入的（llm.Config.ThinkingType，
-// 见 agent/provider.go 的 NewProvider），**不在 llm.CompletionRequest 里**。
-// 请求里的 req.Thinking 恒为空（那是「本次调用覆盖 profile 设置」用的
-// 请求级开关，与 profile 级的 thinking_type 不是一回事）。
+// thinking 파라미터는 **provider 설정 계층**에서 주입됩니다(llm.Config.ThinkingType,
+// agent/provider.go의 NewProvider 참고), **llm.CompletionRequest에는 없다**.
+// 요청의 req.Thinking은 항상 비어 있습니다(이는 「이번 호출에서 profile 설정을 재정의」하는 데 쓰는
+// 요청 수준 스위치이며, profile 수준의 thinking_type과는 다릅니다).
 //
-// 所以第一版实现（改 req.Thinking）**根本不触发**——条件
-// requestHasThinking(req) 永远为 false。实测：把 profile 的 thinking_type
-// 设成 disabled 后，2013 错误如期出现 23 次，而降级日志 0 次。
+// 그래서 첫 번째 구현(req.Thinking 변경)은 **전혀 트리거되지 않는다**——조건
+// requestHasThinking(req)는 항상 false이다. 실측: profile의 thinking_type을
+// disabled로 설정한 후, 2013 오류는 예상대로 23회 발생했고 다운그레이드 로그는 0회였습니다.
 //
-// 正确的降级是**重建一个不发 thinking.type 的 provider**（agent.Config
-// .SuppressThinking），用它在同一次调用里重试。
+// 올바른 강등은 **thinking.type을 발행하지 않는 provider를 재생성하는 것**입니다(agent.Config
+// .SuppressThinking), 이것을 사용해 같은 호출에서 재시도합니다.
 
-// thinkingRejectedMarkers 是上游拒绝 thinking 参数时的特征串。
+// thinkingRejectedMarkers는 업스트림이 thinking 파라미터를 거부할 때의 특징 문자열입니다.
 //
-// 用小写匹配，因为不同网关的大小写不一致（实测见过 "requires adaptive
-// thinking" 与 "thinking.type=\"disabled\" is not allowed" 两种形态，
-// 且 2013 这个错误码来自网关而非模型本身）。
+// 소문자로 매칭합니다. 게이트웨이마다 대소문자가 일치하지 않기 때문입니다(실측에서 "requires adaptive
+// thinking" 및 "thinking.type=\"disabled\" is not allowed" 두 가지 형태,
+// 또한 2013 오류 코드는 모델 자체가 아니라 게이트웨이에서 발생합니다).
 var thinkingRejectedMarkers = []string{
 	"requires adaptive thinking",
 	"thinking.type=\"disabled\"",
 	"thinking.type='disabled'",
 	"is not allowed (2013)",
-	"2013)", // 兜底：部分网关只回错误码
+	"2013)", // 폴백: 일부 게이트웨이는 오류 코드만 반환한다.
 }
 
-// isThinkingRejected 报告 err 是否是「模型拒绝 thinking 参数」这一类错误。
+// isThinkingRejected는 err가 「모델이 thinking 파라미터를 거부」한 유형의 오류인지 보고합니다.
 //
-// 只在错误文本里找特征串，不看 HTTP 状态码：上游把 400 包在
-// server_error 里传回来，走标准库的 statusOf 未必能取到 400，
-// 而文本特征在实测的三次踩坑里都稳定出现。
+// 오류 텍스트에서만 시그니처 문자열을 찾고 HTTP 상태 코드는 보지 않습니다: 업스트림이 400을 포장해
+// server_error로 전달되어 표준 라이브러리의 statusOf로는 400을 반드시 얻을 수 있는 것은 아닙니다,
+// 그리고 텍스트 특징은 실측한 세 번의 문제 상황에서 모두 일관되게 나타났습니다.
 func isThinkingRejected(err error) bool {
 	if err == nil {
 		return false
@@ -85,10 +85,10 @@ func isThinkingRejected(err error) bool {
 	return false
 }
 
-// providerSendsThinking 报告 provider 的配置是否会发送 thinking.type。
+// providerSendsThinking은 provider 설정이 thinking.type을 전송하는지 보고함.
 //
-// 判定依据是**配置**（agent.Config.ThinkingType），不是请求——因为请求里
-// 永远没有这个参数（见文件头注释）。
+// 판정 근거는 **설정**(agent.Config.ThinkingType)이며 요청이 아닙니다—요청에는
+// 이 매개변수는 항상 없습니다(파일 헤더 주석 참조).
 func providerSendsThinking(cfg agent.Config) bool {
 	if cfg.SuppressThinking {
 		return false
@@ -96,5 +96,5 @@ func providerSendsThinking(cfg agent.Config) bool {
 	return cfg.ThinkingType != ""
 }
 
-// ensure llm 引用保留（降级后的 provider 仍是 llm.Provider）。
+// ensure llm 참조를 유지한다(강등된 provider도 여전히 llm.Provider이다).
 var _ llm.Provider = (llm.Provider)(nil)

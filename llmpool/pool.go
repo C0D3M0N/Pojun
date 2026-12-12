@@ -92,14 +92,14 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 					break // safe window: nothing reached the caller yet
 				}
 				if err != nil {
-					// 审计 F6：中流失败也要计入熔断记账——部分输出已交付、无法
-					// 转移，但失败事实不能丢，否则坏节点永远攒不起 trip 计数。
-					// 只记 failover-eligible 的失败：ctx 取消是调用方停读，不是
-					// provider 之过；确定性 4xx 与转移路径同样不计。
+					// 감사 F6: 중간 스트림 실패도 서킷 브레이커 집계에 포함해야 함——일부 출력은 이미 전달되어 ...할 수 없음
+					// 전환되지만 실패 사실을 잃어서는 안 됩니다. 그렇지 않으면 불량 노드는 trip 카운트를 영원히 쌓지 못합니다.
+					// failover-eligible 실패만 기록합니다: ctx 취소는 호출자가 읽기를 멈춘 것이지,
+					// provider의 과실이며, 확정적 4xx와 전환 경로도 마찬가지로 집계하지 않습니다.
 					if shouldFailover(ctx, err) && p.health.Trip(m.ID, trimErr(err), isHardFailure(err)) {
 						log.Printf("[llmpool] 구성 %q(%s)이 서킷 브레이커로 차단됨: %s", m.Name, m.Model, trimErr(err))
 					}
-					_ = yield(ev, err) // 终态错误交付调用方收尾
+					_ = yield(ev, err) // 터미널 상태 오류를 호출자에게 전달해 마무리한다.
 					return
 				}
 				emitted = true
@@ -108,7 +108,7 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 				}
 			}
 			if failed == nil {
-				p.health.Pass(m.ID) // completed cleanly（中流失败走上面的 Trip，不清零）
+				p.health.Pass(m.ID) // completed cleanly(중간 실패는 위의 Trip으로 가며, 초기화하지 않음)
 				return
 			}
 			lastErr = failed
@@ -145,9 +145,9 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 			return msg, sr, usage, nil
 		}
 		if !shouldFailover(ctx, err) {
-			// 审计 F5：非转移失败不清零——ctx 取消 / 确定性 4xx 不该把累计的
-			// 失败计数洗掉（每次请求都撞 401 的坏配置将永远攒不起 trip 计数）。
-			// 与 Stream 的非转移路径对齐：只交付错误，记账原地保留。
+			// 감사 F5: 비전이 실패는 초기화하지 않음——ctx 취소 / 확정적 4xx는 누적된
+			// 실패 카운트를 초기화한다(요청마다 401에 걸리는 잘못된 설정은 trip 카운트를 영원히 쌓을 수 없다).
+			// Stream의 비전이 경로와 정렬: 오류만 전달하고, 장부는 그대로 유지합니다.
 			return llm.Message{}, "", llm.Usage{}, err
 		}
 		lastErr = err

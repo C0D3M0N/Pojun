@@ -15,18 +15,18 @@ import (
 	"github.com/chu0119/pojun/docpreview"
 )
 
-// 文档预览（v0.4.21）：Word/Excel/PPT/PDF 取样渲染成图片，供任务证据卡与
-// 报告使用。预览是 sidecar 文件（artifacts/previews/<id>/page-N.jpg），
-// 不重复入库、不计入 100 个附件限额；单独按任务 100MB 上限保护。
+// 문서 미리보기(v0.4.21): Word/Excel/PPT/PDF를 샘플링해 이미지로 렌더링하여 작업 증거 카드와
+// 보고서에 사용됩니다. 미리보기는 사이드카 파일(artifacts/previews/<id>/page-N.jpg)이며,
+// 중복 저장하지 않고 100개 첨부 한도에 포함되지 않음; 작업별 100MB 상한으로 별도 보호.
 const (
 	maxPreviewPages      = docpreview.DefaultPages
 	maxTaskPreviewBytes  = 100 << 20
 	previewQueueCapacity = 64
 )
 
-// ensurePreviewWorker 懒启动单 worker。LibreOffice 转换并发会抢 profile 锁，
-// 所以整个进程只跑一个转换（队列串行），慢但稳定。worker 由 Shutdown 停掉并
-// 等待退出——它会把预览图写进数据目录，不能在目录删除后还活着。
+// ensurePreviewWorker는 단일 worker를 지연 시작합니다. LibreOffice 변환 동시 실행은 profile 잠금을 두고 경쟁하며,
+// 따라서 전체 프로세스는 변환을 하나만 실행합니다(큐 직렬). 느리지만 안정적입니다. worker는 Shutdown에 의해 중지되고
+// 종료를 기다립니다. 미리보기 이미지를 데이터 디렉터리에 쓰므로 디렉터리가 삭제된 뒤에도 살아 있으면 안 됩니다.
 func (s *Server) ensurePreviewWorker() {
 	// previewMu serializes the lazy start with stopPreviewWorker: either the
 	// worker exists before the stop closes previewStop, or the stop is observed
@@ -66,15 +66,15 @@ func (s *Server) stopPreviewWorker() {
 	s.previewWG.Wait()
 }
 
-// enqueueArtifactPreview 把文档附件排进预览队列。force=true 用于手动重试，
-// 会覆盖已 ready 的预览；默认跳过已 ready/pending 的记录。
+// enqueueArtifactPreview는 문서 첨부를 미리보기 큐에 넣습니다. force=true는 수동 재시도용입니다,
+// 이미 ready인 미리보기를 덮어씁니다. 기본적으로 ready/pending 기록은 건너뜁니다.
 func (s *Server) enqueueArtifactPreview(a *db.TaskArtifact, force bool) {
 	if a == nil || a.ID <= 0 || !docpreview.Supports(a.Name) {
 		return
 	}
-	// 只跳过已就绪的；pending 必须继续投递——新附件在 Insert 前就标了 pending，
-	// 若这里把 pending 当“已排队”就会永远卡住（v0.4.22 实测）。真正的重复投递
-	// 由下面的 previewIDs 在途表挡住。
+	// 이미 준비된 것만 건너뜀; pending은 계속 전달해야 함 — 새 첨부는 Insert 전에 pending으로 표시되므로,
+	// 여기서 pending을 '대기열에 추가됨'으로 처리하면 영원히 멈춥니다(v0.4.22 실측). 실제 중복 전달
+	// 아래 previewIDs 인플라이트 테이블에 의해 차단됩니다.
 	if !force && a.PreviewState == "ready" {
 		return
 	}
@@ -109,8 +109,8 @@ func (s *Server) enqueueArtifactPreview(a *db.TaskArtifact, force bool) {
 	}()
 }
 
-// recoverPendingPreviews 服务启动时把上次进程退出前没做完的预览重新排队
-// （v0.4.23）。否则 pending 记录会一直停在“生成中”。
+// recoverPendingPreviews는 서비스 시작 시 이전 프로세스 종료 전에 끝나지 않은 미리보기를 다시 큐에 넣습니다
+// (v0.4.23). 그렇지 않으면 pending 레코드가 계속 “생성 중”에 머뭅니다.
 func (s *Server) recoverPendingPreviews() {
 	pg := s.m.PG()
 	if pg == nil {
@@ -126,7 +126,7 @@ func (s *Server) recoverPendingPreviews() {
 	}
 }
 
-// generateArtifactPreview 执行实际转换（worker 串行调用）。
+// generateArtifactPreview는 실제 변환을 수행(worker에서 직렬 호출).
 func (s *Server) generateArtifactPreview(id int64) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -164,7 +164,7 @@ func (s *Server) previewDir(taskID string, artifactID int64) string {
 	return filepath.Join(s.taskArtifactsDir(taskID), "previews", strconv.FormatInt(artifactID, 10))
 }
 
-// taskPreviewBytes 统计该任务已生成的预览图总量（避免无上限占盘）。
+// taskPreviewBytes는 해당 작업에서 생성된 미리보기 이미지 총량을 집계합니다(무제한 디스크 점유 방지).
 func (s *Server) taskPreviewBytes(taskID string) int64 {
 	root := filepath.Join(s.taskArtifactsDir(taskID), "previews")
 	var total int64
@@ -180,7 +180,7 @@ func (s *Server) taskPreviewBytes(taskID string) int64 {
 	return total
 }
 
-// serveArtifactPreview 提供预览页（page-1.jpg…）：图片内联，可缓存。
+// serveArtifactPreview는 미리보기 페이지(page-1.jpg…)를 제공합니다: 이미지는 인라인되며 캐시할 수 있습니다.
 func (s *Server) serveArtifactPreview(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	aid, err := strconv.ParseInt(r.PathValue("aid"), 10, 64)
@@ -218,7 +218,7 @@ func (s *Server) serveArtifactPreview(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, file)
 }
 
-// regenerateArtifactPreview 手动重试（或首次生成）文档预览。
+// regenerateArtifactPreview로 문서 미리보기를 수동 재시도(또는 최초 생성)합니다.
 func (s *Server) regenerateArtifactPreview(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	aid, err := strconv.ParseInt(r.PathValue("aid"), 10, 64)

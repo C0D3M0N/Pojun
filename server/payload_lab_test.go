@@ -69,7 +69,7 @@ func TestPayloadLabBuildScanAndDownload(t *testing.T) {
 		t.Fatalf("download: %d", code)
 	}
 
-	// 平台标识必须被自检闸门拦住，且不落盘。
+	// 플랫폼 식별자는 자체 검사 게이트에 걸려야 하며 디스크에 기록되지 않아야 한다.
 	code, _, _ = do("POST", "/api/payload-lab/build", map[string]any{
 		"task_id": taskID, "template": "py-exec", "params": map[string]string{"url": "https://pojun.example/x"},
 	})
@@ -83,8 +83,8 @@ func TestPayloadLabBuildScanAndDownload(t *testing.T) {
 	}
 }
 
-// 自检闸门的落盘约束：产物只允许出现在 <data>/payloads/<day>/<sha>.<ext>，
-// 下载路径防穿越（path 里带 .. 的记录必须被拒）。
+// 자체 점검 게이트의 디스크 기록 제약: 산출물은 <data>/payloads/<day>/<sha>.<ext>에만 나타나야 함,
+// 다운로드 경로 순회 방지(path에 ..가 있는 레코드는 반드시 거부됨).
 func TestPayloadLabDownloadPathTraversalRejected(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -96,7 +96,7 @@ func TestPayloadLabDownloadPathTraversalRejected(t *testing.T) {
 	createC2TestTask(t, s)
 	tok, _ := signJWT(s.currentJWTKey())
 
-	// 直接种一条带穿越路径的构建记录（绕过 buildPayload 的写入路径）。
+	// 순회 경로가 포함된 빌드 레코드를 직접 심습니다(buildPayload의 쓰기 경로 우회).
 	if err := m.PG().CreatePayloadBuild(&db.PayloadBuild{Path: "../../outside/evil.php",
 		Template: "evil", SHA256: "traversal"}); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestPayloadLabDownloadPathTraversalRejected(t *testing.T) {
 	if rec.Code != 400 {
 		t.Fatalf("traversal path must be rejected with 400, got %d", rec.Code)
 	}
-	// 目标文件确实不存在（没有写到 data 目录之外）。
+	// 대상 파일이 실제로 존재하지 않습니다(data 디렉터리 밖에 쓰지 않음).
 	if _, err := os.Stat(filepath.Join(filepath.Dir(td), "outside")); !os.IsNotExist(err) {
 		t.Fatal("payload write escaped the data dir")
 	}

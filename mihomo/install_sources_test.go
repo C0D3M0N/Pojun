@@ -33,7 +33,7 @@ func TestPayloadFromArchive(t *testing.T) {
 	if err != nil || !bytes.Equal(got, raw) {
 		t.Fatalf("gz unpack: %v %q", err, got)
 	}
-	// 裸二进制按原样返回（自定义来源常见）。
+	// 원시 바이너리는 그대로 반환됩니다(사용자 정의 소스에서 흔함).
 	got, err = payloadFromArchive("mihomo", raw)
 	if err != nil || !bytes.Equal(got, raw) {
 		t.Fatalf("raw unpack: %v %q", err, got)
@@ -90,7 +90,7 @@ func TestInstallFromURLVerifiesSHA(t *testing.T) {
 		t.Fatalf("payload mismatch")
 	}
 
-	// 错误的 sha 必须拒绝安装，且不留下可执行文件。
+	// 잘못된 sha는 반드시 설치를 거부해야 하며, 실행 파일을 남기지 않아야 한다.
 	m2 := New(t.TempDir())
 	if _, err := m2.InstallFromURL(context.Background(), srv.URL+"/mihomo-linux-amd64-v1.gz", "deadbeef", ""); err == nil {
 		t.Fatalf("expected checksum failure")
@@ -98,7 +98,7 @@ func TestInstallFromURLVerifiesSHA(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(m2.Dir(), "mihomo")); !os.IsNotExist(err) {
 		t.Fatalf("checksum failure must not leave binary behind")
 	}
-	// 已有可用二进制时，升级包校验失败不能把它删掉。
+	// 사용 가능한 바이너리가 이미 있을 때 업그레이드 패키지 검증이 실패해도 이를 삭제하면 안 됩니다.
 	first, err := m2.InstallFromURL(context.Background(), srv.URL+"/mihomo-linux-amd64-v1.gz", sha, "")
 	if err != nil {
 		t.Fatalf("initial install: %v", err)
@@ -113,8 +113,8 @@ func TestInstallFromURLVerifiesSHA(t *testing.T) {
 	}
 }
 
-// 审计 B8：远程 URL 安装缺 sha256 必须直接拒绝（供应链投毒防线），
-// 不再「先装上再人工比对」。
+// 감사 B8: 원격 URL 설치 시 sha256 누락은 반드시 즉시 거부(공급망 오염 방어선),
+// 더 이상 '먼저 설치한 뒤 수동으로 비교'하지 않습니다.
 func TestInstallFromURLRequiresSHA(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(gzBytes(t, []byte("mihomo-binary")))
@@ -129,13 +129,13 @@ func TestInstallFromURLRequiresSHA(t *testing.T) {
 	}
 }
 
-// 服务端忽略 Range 时（返回 200）必须从头写，不能把两段数据拼坏。
+// 서버가 Range를 무시할 때(200 반환)는 처음부터 써야 하며, 두 데이터 조각을 잘못 이어 붙이면 안 됩니다.
 func TestDownloadResumableIgnoresRange(t *testing.T) {
 	payload := bytes.Repeat([]byte("A"), 4096)
 	body := gzBytes(t, payload)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Range") != "" {
-			w.WriteHeader(http.StatusOK) // 忽略 Range，整包返回
+			w.WriteHeader(http.StatusOK) // Range를 무시하고 전체 패키지를 반환합니다
 		}
 		_, _ = w.Write(body)
 	}))

@@ -1,6 +1,6 @@
-// Package docpreview 把任务里抓到的 Office / PDF 文档取样渲染成图片：
-// Office（doc/xls/ppt/csv）先经 LibreOffice 转 PDF，再用 poppler 的 pdftoppm
-// 渲染前 N 页为 JPEG。只做无状态的转换，落库/排队由调用方负责。
+// Package docpreview는 작업에서 수집한 Office / PDF 문서를 샘플링해 이미지로 렌더링합니다:
+// Office(doc/xls/ppt/csv)는 먼저 LibreOffice를 거쳐 PDF로 변환한 뒤, poppler의 pdftoppm을 사용합니다
+// 앞 N페이지를 JPEG로 렌더링합니다. 무상태 변환만 수행하며, DB 저장/대기열 추가는 호출자가 담당합니다.
 package docpreview
 
 import (
@@ -16,20 +16,20 @@ import (
 	"time"
 )
 
-// ErrSofficeMissing / ErrPdftoppmMissing 让调用方能区分“依赖没装”和“文档坏了”。
+// ErrSofficeMissing / ErrPdftoppmMissing를 통해 호출자는 '의존성이 설치되지 않음'과 '문서가 손상됨'을 구분할 수 있습니다.
 var (
 	ErrSofficeMissing  = errors.New("LibreOffice(soffice)가 설치되지 않음")
 	ErrPdftoppmMissing = errors.New("poppler-utils(pdftoppm)가 설치되지 않았습니다")
 )
 
-// DefaultPages 是每份文档的取样页数上限。
+// DefaultPages는 문서당 샘플링 페이지 수 상한이다.
 const DefaultPages = 3
 
-// 单次转换的时间上限：LibreOffice 冷启动 + 大文档可能慢，但不能无限挂。
+// 단일 변환 시간 상한: LibreOffice 콜드 스타트 + 대용량 문서는 느릴 수 있지만 무한정 걸려 있을 수는 없습니다.
 const convertTimeout = 120 * time.Second
 
-// KindFor 按扩展名判断文档类型；返回空串表示不支持预览。
-// Kubernetes 无关；命名与 server 的 artifact kind 对齐：document/spreadsheet/
+// KindFor는 확장자로 문서 유형을 판단합니다; 빈 문자열을 반환하면 미리보기를 지원하지 않음을 뜻합니다.
+// Kubernetes와 무관; 명명은 server의 artifact kind에 맞춤: document/spreadsheet/
 // presentation/pdf。
 func KindFor(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -45,11 +45,11 @@ func KindFor(name string) string {
 	return ""
 }
 
-// Supports 报告该文件是否可生成预览。
+// Supports는 해당 파일의 미리보기 생성 가능 여부를 보고합니다.
 func Supports(name string) bool { return KindFor(name) != "" }
 
-// Generate 把 src 渲染到 outDir/page-1.jpg...，最多 maxPages 页，返回实际页数。
-// outDir 会被创建（已存在则覆盖同名页文件）；临时文件自动清理。
+// Generate는 src를 outDir/page-1.jpg...로 렌더링하며, 최대 maxPages페이지까지 처리하고 실제 페이지 수를 반환합니다.
+// outDir이 생성됩니다(이미 존재하면 동일 이름 페이지 파일을 덮어씀); 임시 파일은 자동 정리됩니다.
 func Generate(ctx context.Context, src, outDir string, maxPages int) (int, error) {
 	if maxPages <= 0 {
 		maxPages = DefaultPages
@@ -76,7 +76,7 @@ func Generate(ctx context.Context, src, outDir string, maxPages int) (int, error
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return 0, fmt.Errorf("미리보기 디렉터리 생성: %w", err)
 	}
-	// 清掉上一次的页文件，避免重试后残留多余页。
+	// 이전 페이지 파일을 지워 재시도 후 불필요한 페이지가 남지 않도록 합니다.
 	if olds, _ := filepath.Glob(filepath.Join(outDir, "page-*.jpg")); len(olds) > 0 {
 		for _, f := range olds {
 			_ = os.Remove(f)
@@ -85,8 +85,8 @@ func Generate(ctx context.Context, src, outDir string, maxPages int) (int, error
 	return pdfToJPEGs(ctx, pdf, outDir, maxPages)
 }
 
-// officeToPDF 用 LibreOffice headless 转 PDF。隔离 UserInstallation，避免并发
-// 抢同一个用户 profile；HOME 也指向临时目录，防止往服务用户家目录写文件。
+// officeToPDF는 LibreOffice headless로 PDF를 변환합니다. UserInstallation을 격리해 동시 실행을 방지합니다.
+// 같은 사용자 profile을 두고 경쟁하며, HOME도 임시 디렉터리로 지정해 서비스 사용자 홈에 파일이 쓰이지 않게 한다.
 func officeToPDF(ctx context.Context, src, tmp string) (string, error) {
 	bin, err := findSoffice()
 	if err != nil {
@@ -106,8 +106,8 @@ func officeToPDF(ctx context.Context, src, tmp string) (string, error) {
 	}
 	cmd := exec.CommandContext(runCtx, bin, args...)
 	cmd.Env = append(os.Environ(), "HOME="+tmp)
-	// cwd 必须是可访问目录：soffice 包装脚本会 cd 回启动时目录（比如以 root
-	// 从 /root 启动、再 sudo -u pojun 运行时，pojun 无权进入 /root 直接失败）。
+	// cwd는 접근 가능한 디렉터리여야 합니다: soffice 래퍼 스크립트는 시작 시 디렉터리로 cd해 돌아갑니다(예: root로
+	// /root에서 시작한 뒤 sudo -u pojun으로 실행하면 pojun이 /root에 들어갈 권한이 없어 바로 실패).
 	cmd.Dir = tmp
 	out, runErr := cmd.CombinedOutput()
 	if runErr != nil {
@@ -127,7 +127,7 @@ func officeToPDF(ctx context.Context, src, tmp string) (string, error) {
 	if len(matches) == 0 {
 		return "", fmt.Errorf("LibreOffice가 PDF를 생성하지 않았습니다")
 	}
-	// 优先同名 PDF，否则取第一个（LibreOffice 可能规整文件名）。
+	// 동일 이름 PDF 우선, 없으면 첫 번째 선택(LibreOffice가 파일명을 정리할 수 있음).
 	want := strings.TrimSuffix(filepath.Base(src), filepath.Ext(src)) + ".pdf"
 	for _, m := range matches {
 		if strings.EqualFold(filepath.Base(m), want) {
@@ -137,11 +137,11 @@ func officeToPDF(ctx context.Context, src, tmp string) (string, error) {
 	return matches[0], nil
 }
 
-// pdfToJPEGs 渲染前 maxPages 页。输出页文件名归一为 page-1.jpg...，避免
-// pdftoppm 按总页数补零（page-01.jpg）导致前端拼 URL 不稳定。
+// pdfToJPEGs는 렌더링 전 maxPages 페이지. 출력 페이지 파일명은 page-1.jpg...로 정규화해 피한다
+// pdftoppm이 총 페이지 수에 맞춰 0을 채워(page-01.jpg) 프런트엔드의 URL 조합이 불안정해진다.
 //
-// pdftoppm 先写 outDir 内的临时子目录再 rename：/tmp 与数据盘常不在同一
-// 文件系统，跨设备 rename 会 EXDEV 失败（Kali 实测）。
+// pdftoppm은 outDir 내부의 임시 하위 디렉터리에 먼저 쓴 뒤 rename합니다: /tmp와 데이터 디스크는 흔히 같은
+// 파일 시스템에서 장치 간 rename은 EXDEV로 실패한다(Kali 실측).
 func pdfToJPEGs(ctx context.Context, pdf, outDir string, maxPages int) (int, error) {
 	bin, err := findPdftoppm()
 	if err != nil {
@@ -190,7 +190,7 @@ func pdfToJPEGs(ctx context.Context, pdf, outDir string, maxPages int) (int, err
 		if err := os.Rename(f, dst); err != nil {
 			return 0, fmt.Errorf("미리보기 페이지 쓰기: %w", err)
 		}
-		_ = os.Chmod(dst, 0o644) // maint 以 root 跑时也要让服务用户可读
+		_ = os.Chmod(dst, 0o644) // maint가 root로 실행될 때도 서비스 사용자가 읽을 수 있어야 합니다
 	}
 	return len(files), nil
 }
@@ -227,8 +227,8 @@ func findPdftoppm() (string, error) {
 	return "", ErrPdftoppmMissing
 }
 
-// lookFirst 先查 PATH，再查常见安装路径（Windows/macOS 的 GUI 安装器通常
-// 不改 PATH）。
+// lookFirst는 먼저 PATH를 조회한 뒤 일반적인 설치 경로를 조회합니다(Windows/macOS의 GUI 설치 프로그램은 보통
+// PATH를 변경하지 않음).
 func lookFirst(names []string, candidates ...string) (string, error) {
 	for _, name := range names {
 		if p, err := exec.LookPath(name); err == nil {
@@ -243,7 +243,7 @@ func lookFirst(names []string, candidates ...string) (string, error) {
 	return "", errors.New("not found")
 }
 
-// Available 报告两个依赖是否齐全（宿主环境页/排障用）。
+// Available은 두 종속성이 모두 갖춰졌는지 보고한다(호스트 환경 페이지/문제 해결용).
 func Available() (soffice, pdftoppm bool) {
 	_, err1 := findSoffice()
 	_, err2 := findPdftoppm()

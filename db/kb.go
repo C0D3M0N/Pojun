@@ -1,17 +1,17 @@
 package db
 
-// 知识库（KB v2）。
+// 지식 베이스(KB v2).
 //
-// 与 skills/（随包分发的静态方法论）和 vuln_cves（外部 CVE 情报）互补：
-// 这里存「实战沉淀的方法与技巧」，agent 在任务里检索（kb_search），人工在
-// 知识页维护。外部知识包默认 draft，人工采纳后才进入默认检索。
+// skills/(패키지와 함께 배포되는 정적 방법론) 및 vuln_cves(외부 CVE 정보)와 상호 보완적입니다:
+// 여기에는 '실전에서 축적된 방법과 기법'을 저장합니다. agent는 작업에서 검색(kb_search)하고, 사람은
+// 지식 페이지 유지보수. 외부 지식 팩은 기본적으로 draft이며, 수동 채택 후에만 기본 검색에 들어갑니다.
 //
-// 设计约束：
-//   - 新知识默认 status=draft，不参与默认检索。单条错误经验会被后续所有任务
-//     检索到，等于让知识库自我污染；人工采纳后才转 approved。
-//   - 去重键是「归一化标题」（nkey），同题重复写入只会累加 uses，不堆垃圾。
-//   - 检索先用 search_text + FTS/facets 粗筛，再在 Go 侧做 RRF 融合，避免为
-//     中文安装分词扩展；条目量级（百到千）下足够快。
+// 설계 제약:
+//   - 새 지식은 기본 status=draft이며 기본 검색에 참여하지 않습니다. 단일 오류 경험은 이후 모든 작업에
+//     검색되면 지식베이스가 스스로 오염되는 셈이므로, 사람이 채택한 뒤에야 approved로 전환된다.
+//   - 중복 제거 키는 '정규화 제목'(nkey)이며, 같은 문제를 반복 기록하면 uses만 누적되고 쓰레기는 쌓이지 않습니다.
+//   - 검색은 먼저 search_text + FTS/facets로 대략 필터링한 뒤 Go 측에서 RRF 융합을 수행하여 ...을 방지합니다
+//     중국어 설치 토큰화 확장; 항목 규모(수백~수천)에서 충분히 빠름.
 
 import (
 	"context"
@@ -38,12 +38,12 @@ const (
 	MaxKBCommandRunes     = 2000
 	MaxKBTags             = 32
 	MaxKBTagRunes         = 48
-	// MaxKBPageSize 限制单页返回条数（前端分页与 API 共用）。
+	// MaxKBPageSize는 한 페이지에 반환되는 항목 수를 제한합니다(프런트엔드 페이지네이션과 API 공용).
 	MaxKBPageSize = 200
 )
 
-// 知识分层。通用知识落 general；安全运营可按 object/infra/weakness/evidence
-// 四层组织（对象/基础设施/弱点/证据）。
+// 지식 계층화. 일반 지식은 general에 저장; 보안 운영은 object/infra/weakness/evidence 기준으로 분류 가능
+// 4계층 구성(객체/인프라/약점/증거).
 const (
 	KBLayerGeneral  = "general"
 	KBLayerObject   = "object"
@@ -75,7 +75,7 @@ var (
 	ErrKBEntryNotFound     = errors.New("kb entry not found")
 )
 
-// ValidKBLayer 校验知识分层。
+// ValidKBLayer는 지식 계층을 검증합니다.
 func ValidKBLayer(v string) bool {
 	switch v {
 	case KBLayerGeneral, KBLayerObject, KBLayerInfra, KBLayerWeakness, KBLayerEvidence:
@@ -84,7 +84,7 @@ func ValidKBLayer(v string) bool {
 	return false
 }
 
-// ValidKBStatus 校验条目状态。
+// ValidKBStatus는 항목 상태를 검증.
 func ValidKBStatus(v string) bool {
 	switch v {
 	case KBStatusDraft, KBStatusApproved, KBStatusDeprecated:
@@ -93,7 +93,7 @@ func ValidKBStatus(v string) bool {
 	return false
 }
 
-// ValidKBOrigin 校验来源类型。
+// ValidKBOrigin은 출처 유형을 검증합니다.
 func ValidKBOrigin(v string) bool {
 	switch v {
 	case KBOriginSeed, KBOriginLearned, KBOriginManual:
@@ -102,7 +102,7 @@ func ValidKBOrigin(v string) bool {
 	return false
 }
 
-// ValidKBConfidence 校验置信度。
+// ValidKBConfidence는 신뢰도를 검증합니다.
 func ValidKBConfidence(v string) bool {
 	switch v {
 	case KBConfidenceObserved, KBConfidenceInferred:
@@ -111,7 +111,7 @@ func ValidKBConfidence(v string) bool {
 	return false
 }
 
-// KBEntry 是知识库的一条知识。
+// KBEntry는 지식 베이스의 지식 한 항목이다.
 type KBEntry struct {
 	ID          int64      `json:"id"`
 	NKey        string     `json:"-"`
@@ -132,7 +132,7 @@ type KBEntry struct {
 	CreatedBy   string     `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
-	// v2 结构化字段：检索/筛选用；旧条目为空。
+	// v2 구조화 필드: 검색/필터링용; 이전 항목은 비어 있음.
 	QualityScore float64    `json:"quality_score,omitempty"`
 	Products     []string   `json:"products,omitempty"`
 	VulnClasses  []string   `json:"vuln_classes,omitempty"`
@@ -142,7 +142,7 @@ type KBEntry struct {
 	VerifiedAt   *time.Time `json:"verified_at,omitempty"`
 }
 
-// KBEntryInput 是创建/回写载荷（已归一化后使用）。
+// KBEntryInput은 생성/기록 페이로드입니다(정규화 후 사용).
 type KBEntryInput struct {
 	Title       string
 	Description string
@@ -164,7 +164,7 @@ type KBEntryInput struct {
 	License     string
 }
 
-// KBEntryPatch 只改显式设置的字段。
+// KBEntryPatch는 명시적으로 설정된 필드만 변경합니다.
 type KBEntryPatch struct {
 	Title          *string
 	Description    *string
@@ -188,7 +188,7 @@ type KBEntryPatch struct {
 	License        *string
 }
 
-// KBFilter 是管理页的筛选条件（精确匹配 + 标题/正文模糊搜索）。
+// KBFilter는 관리 페이지의 필터 조건(정확 일치 + 제목/본문 퍼지 검색)입니다.
 type KBFilter struct {
 	Query       string
 	Layer       string
@@ -200,29 +200,29 @@ type KBFilter struct {
 	VulnClasses []string
 }
 
-// KBSearchQuery 是 agent 检索用的条件。
+// KBSearchQuery는 agent 검색에 사용하는 조건입니다.
 type KBSearchQuery struct {
 	Query             string
 	Tags              []string
 	Layers            []string
 	Limit             int
-	IncludeDraft      bool // 默认 false：草稿不参与检索
+	IncludeDraft      bool // 기본값 false: 초안은 검색에 참여하지 않음
 	IncludeDeprecated bool
-	// NoLog 为 true 时关闭检索日志（评测/只读库用）。
+	// NoLog가 true이면 검색 로그를 비활성화합니다(평가/읽기 전용 DB용).
 	NoLog bool
-	// Mode：auto（默认 v2，失败回退 legacy）/ v2 / legacy。
+	// Mode: auto(기본값 v2, 실패 시 legacy 폴백) / v2 / legacy.
 	Mode        string
 	MinQuality  float64
 	Products    []string
 	VulnClasses []string
 	CVEIDs      []string
-	// Actor/TaskID 是检索日志的归因必填项。Actor 为空时落库为 "unknown"；
-	// TaskID=0 表示非任务会话（聊天/评测），任务内调用必须传真实 tasks.id。
+	// Actor/TaskID는 검색 로그의 귀속 필수 항목입니다. Actor가 비어 있으면 "unknown"으로 저장됩니다;
+	// TaskID=0은 비작업 세션(채팅/평가)을 나타내며, 작업 내 호출은 실제 tasks.id를 전달해야 합니다.
 	Actor  string
 	TaskID int64
 }
 
-// KBSearchHit 是带打分的检索结果（只回摘要，正文走 Get）。
+// KBSearchHit은 점수가 포함된 검색 결과입니다(요약만 반환하고 본문은 Get으로 가져옵니다).
 type KBSearchHit struct {
 	*KBEntry
 	Score    float64  `json:"score"`
@@ -235,19 +235,19 @@ const kbEntryCols = `id, nkey, title, description, detail, commands, tags, layer
        created_by, created_at, updated_at, quality_score, products, vuln_classes,
        platforms, cve_ids, license, verified_at`
 
-// KBStore 是知识库仓储。全局共享（跨任务），构造后长期持有。
+// KBStore는 지식 베이스 저장소이다. 전역 공유(작업 간)되며, 생성 후 오래 유지된다.
 //
-// learnedStatus 是 agent 回写条目的默认状态：默认 draft（待审），运维可在设置页
-// 切成 approved（自动生效）。用 atomic 存，设置变更时热更新，不影响正在跑的任务。
+// learnedStatus는 agent가 다시 쓰는 항목의 기본 상태입니다: 기본 draft(검토 대기), 운영자는 설정 페이지에서
+// approved로 전환(자동 적용). atomic으로 저장하고, 설정 변경 시 핫 업데이트되어 실행 중인 작업에 영향을 주지 않습니다.
 type KBStore struct {
 	db            *DB
 	learnedStatus atomic.Value // string
 }
 
-// KB 返回知识库仓储。
+// KB는 지식 베이스 저장소를 반환합니다.
 func (d *DB) KB() *KBStore { return &KBStore{db: d} }
 
-// SetLearnedStatus 设置 agent 回写条目的默认状态（draft/approved）。
+// SetLearnedStatus는 에이전트 회신 항목의 기본 상태를 설정합니다(draft/approved).
 func (s *KBStore) SetLearnedStatus(status string) {
 	if !ValidKBStatus(status) {
 		return
@@ -306,8 +306,8 @@ func marshalKBStrings(items []string) ([]byte, error) {
 	return json.Marshal(items)
 }
 
-// kbNKey 是去重键：标题折叠空白 + 转小写。同题不同措辞不会自动合并——
-// 宁可留两条让人工合并，也不要把不同经验错误折叠成一条。
+// kbNKey는 중복 제거 키입니다: 제목 공백 축약 + 소문자화. 같은 주제라도 표현이 다르면 자동 병합되지 않습니다—
+// 서로 다른 경험을 잘못 하나로 합치는 것보다, 두 항목을 남겨 수동으로 병합하게 하는 편이 낫습니다.
 func kbNKey(title string) string {
 	return strings.ToLower(strings.Join(strings.Fields(title), " "))
 }
@@ -414,7 +414,7 @@ func kbUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// Create 新建一条知识。同标题已存在时返回 ErrKBEntryNameConflict。
+// Create는 지식을 새로 만든다. 같은 제목이 이미 있으면 ErrKBEntryNameConflict를 반환한다.
 func (s *KBStore) Create(in KBEntryInput) (*KBEntry, error) {
 	in, nkey, err := normalizeKBEntryInput(in)
 	if err != nil {
@@ -457,8 +457,8 @@ RETURNING `+kbEntryCols,
 	return &e, nil
 }
 
-// UpsertLearned 写入 agent 学到的知识：同标题已存在时只累加 uses 并返回原条目，
-// 不覆盖人工整理过的正文。created 表示本次是否新建。
+// UpsertLearned는 agent가 학습한 지식을 기록: 같은 제목이 이미 있으면 uses만 누적하고 원래 항목을 반환하며,
+// 수동으로 정리한 본문은 덮어쓰지 않습니다. created는 이번에 새로 생성했는지 여부를 나타냅니다.
 func (s *KBStore) UpsertLearned(in KBEntryInput) (*KBEntry, bool, error) {
 	in.Origin = KBOriginLearned
 	if in.Status == "" {
@@ -519,7 +519,7 @@ RETURNING `+kbEntryCols+`, (xmax = 0)`,
 	return &e, inserted, nil
 }
 
-// Get 按 id 取一条。不存在返回 ErrKBEntryNotFound。
+// Get은 id로 한 건을 가져옵니다. 없으면 ErrKBEntryNotFound를 반환합니다.
 func (s *KBStore) Get(id int64) (*KBEntry, error) {
 	e, err := scanKBEntry(s.db.QueryRow(`SELECT `+kbEntryCols+` FROM kb_entries WHERE id=$1`, id))
 	if err == sql.ErrNoRows {
@@ -531,7 +531,7 @@ func (s *KBStore) Get(id int64) (*KBEntry, error) {
 	return &e, nil
 }
 
-// GetByNKey 按去重键取一条（供回写判重）。
+// GetByNKey는 중복 제거 키로 1건 조회(쓰기 중복 판정용).
 func (s *KBStore) GetByNKey(nkey string) (*KBEntry, error) {
 	e, err := scanKBEntry(s.db.QueryRow(`SELECT `+kbEntryCols+` FROM kb_entries WHERE nkey=$1`, nkey))
 	if err == sql.ErrNoRows {
@@ -543,11 +543,11 @@ func (s *KBStore) GetByNKey(nkey string) (*KBEntry, error) {
 	return &e, nil
 }
 
-// kbTextOR 把查询切成 token，生成「任一词命中」的 ILIKE 粗筛条件。
+// kbTextOR는 쿼리를 token으로 나누어 '임의 단어 하나라도 일치'하는 ILIKE 초벌 필터 조건을 생성합니다.
 //
-// 不能用整串 `%q%` 匹配：知识条目里的写法几乎不会和查询逐字相同
-// （查 "ThinkPHP RCE"、正文写 "ThinkPHP 路由 RCE"），整串匹配会先被粗筛
-// 丢掉，后面打分再准也没用。
+// 전체 문자열 `%q%`로는 매칭할 수 없습니다: 지식 항목의 표현은 쿼리와 거의 글자 단위로 같지 않습니다
+// ('ThinkPHP RCE' 조회, 본문에는 'ThinkPHP 라우트 RCE' 작성), 전체 문자열 매칭은 먼저 대략 필터링됨.
+// 버리면 이후 점수가 아무리 정확해도 소용없습니다.
 func kbTextOR(alias, query string, args []any) (string, []any) {
 	tokens := kbTokenize(query)
 	if len(tokens) == 0 {
@@ -559,7 +559,7 @@ func kbTextOR(alias, query string, args []any) (string, []any) {
 		if seen[t] {
 			continue
 		}
-		if len(ors) >= 8 { // 粗筛条件不宜无限膨胀
+		if len(ors) >= 8 { // 1차 필터 조건은 무한정 늘리지 않는 것이 좋습니다.
 			break
 		}
 		seen[t] = true
@@ -575,7 +575,7 @@ func kbTextOR(alias, query string, args []any) (string, []any) {
 	return "(" + strings.Join(ors, " OR ") + ")", args
 }
 
-// kbWhere 构造管理页筛选条件（共享给分页与计数）。
+// kbWhere는 관리 페이지 필터 조건을 구성합니다(페이징과 카운트에 공유).
 func kbWhere(f KBFilter) (string, []any) {
 	var conds []string
 	var args []any
@@ -628,7 +628,7 @@ func kbWhere(f KBFilter) (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-// List 返回管理页的一页数据与总数。page 从 1 开始。
+// List는 관리 페이지의 한 페이지 데이터와 총계를 반환합니다. page는 1부터 시작합니다.
 func (s *KBStore) List(f KBFilter, page, pageSize int) ([]*KBEntry, int, error) {
 	if page <= 0 {
 		page = 1
@@ -669,8 +669,8 @@ LIMIT $%d OFFSET $%d`, kbEntryCols, where, len(args)+1, len(args)+2)
 	return out, total, rows.Err()
 }
 
-// Facets 返回各结构化维度的取值计数（管理页筛选器用）。只统计指定状态，
-// 空状态表示全部；结果按计数降序、值升序，最多每维 50 项。
+// Facets는 각 구조화 차원의 값 개수를 반환합니다(관리 페이지 필터용). 지정된 상태만 집계하며,
+// 빈 상태는 전체를 의미합니다. 결과는 카운트 내림차순, 값 오름차순이며, 차원당 최대 50개 항목입니다.
 func (s *KBStore) Facets(status string) (map[string][]KBFacet, error) {
 	out := map[string][]KBFacet{}
 	for _, col := range []string{"products", "vuln_classes", "platforms", "cve_ids"} {
@@ -706,13 +706,13 @@ func (s *KBStore) Facets(status string) (map[string][]KBFacet, error) {
 	return out, nil
 }
 
-// KBFacet 是一个 facet 取值及其条目数。
+// KBFacet은 facet 값 및 해당 항목 수입니다.
 type KBFacet struct {
 	Value string `json:"value"`
 	Count int    `json:"count"`
 }
 
-// KBRetrievalStats 是近 N 天检索质量摘要。
+// KBRetrievalStats는 최근 N일 검색 품질 요약입니다.
 type KBRetrievalStats struct {
 	Days          int     `json:"days"`
 	Total         int     `json:"total"`
@@ -723,12 +723,12 @@ type KBRetrievalStats struct {
 	AttributedPct float64 `json:"attributed_rate"`
 }
 
-// RetrievalStats 汇总近 days 天的检索日志。
+// RetrievalStats는 최근 days일의 검색 로그를 집계합니다.
 //
-// days 必须以文本参数绑定：pgx 会把 int 推断为 int4，而 SQL 里
-// `$1::text || ' days'` 期望 text，直接把 7 传进去会得到
-// "cannot cast type integer to text"（线上曾因此 500）。这里先转成字符串，
-// 并在 SQL 侧显式 ::text，两层都保证绑定类型正确。
+// days는 반드시 텍스트 매개변수로 바인딩해야 합니다: pgx는 int를 int4로 추론하지만 SQL에서는
+// `$1::text || ' days'`는 text를 기대하므로, 7을 바로 전달하면 다음을 얻게 된다
+// "cannot cast type integer to text"（온라인에서 이 때문에 500이 발생한 적 있음）。여기서는 먼저 문자열로 변환합니다,
+// 그리고 SQL 측에서 명시적으로 ::text를 사용해, 두 계층 모두 바인딩 타입이 올바르도록 보장합니다.
 func (s *KBStore) RetrievalStats(days int) (*KBRetrievalStats, error) {
 	if days <= 0 {
 		days = 7
@@ -755,7 +755,7 @@ func (s *KBStore) RetrievalStats(days int) (*KBRetrievalStats, error) {
 	return st, nil
 }
 
-// Patch 原子更新指定字段。
+// Patch는 지정 필드를 원자적으로 업데이트합니다.
 func (s *KBStore) Patch(id int64, p KBEntryPatch) (*KBEntry, error) {
 	if p.Title == nil && p.Description == nil && p.Detail == nil && !p.SetCommands &&
 		!p.SetTags && p.Layer == nil && p.Status == nil && p.Confidence == nil && p.Source == nil &&
@@ -850,7 +850,7 @@ RETURNING `+kbEntryCols,
 	return s.refreshKBDerived(context.Background(), e.ID)
 }
 
-// SetStatus 切换条目状态（批准/弃用/退回草稿）。
+// SetStatus: 항목 상태 전환(승인/사용 중지/초안으로 반려).
 func (s *KBStore) SetStatus(id int64, status string) (*KBEntry, error) {
 	if !ValidKBStatus(status) {
 		return nil, fmt.Errorf("%w: unknown status %q", ErrKBEntryInvalid, status)
@@ -858,7 +858,7 @@ func (s *KBStore) SetStatus(id int64, status string) (*KBEntry, error) {
 	return s.Patch(id, KBEntryPatch{Status: &status})
 }
 
-// MarkUsed 记录一次采纳，用于排序与质量判断。
+// MarkUsed는 한 번의 채택을 기록하며 정렬과 품질 판단에 사용됩니다.
 func (s *KBStore) MarkUsed(id int64) error {
 	res, err := s.db.Exec(`UPDATE kb_entries SET uses = uses + 1, last_used_at = now() WHERE id=$1`, id)
 	if err != nil {
@@ -874,7 +874,7 @@ func (s *KBStore) MarkUsed(id int64) error {
 	return nil
 }
 
-// Delete 删除一条，返回是否存在。
+// Delete는 한 건을 삭제하고 존재 여부를 반환합니다.
 func (s *KBStore) Delete(id int64) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM kb_entries WHERE id=$1`, id)
 	if err != nil {
@@ -884,7 +884,7 @@ func (s *KBStore) Delete(id int64) (bool, error) {
 	return n > 0, err
 }
 
-// CountByStatus 返回各状态条目数（管理页统计）。
+// CountByStatus는 각 상태별 항목 수를 반환합니다(관리 페이지 통계).
 func (s *KBStore) CountByStatus() (map[string]int, error) {
 	rows, err := s.db.Query(`SELECT status, COUNT(*) FROM kb_entries GROUP BY status`)
 	if err != nil {
@@ -903,8 +903,8 @@ func (s *KBStore) CountByStatus() (map[string]int, error) {
 	return out, rows.Err()
 }
 
-// kbTokenize 切分检索词：中文/日文按二元组（避免单字把「边界/界面」混在一起），
-// 其余按连续字母/数字成词；不引入分词依赖。
+// kbTokenize 검색어 분할: 중국어/일본어는 바이그램 단위(한 글자로 「경계/인터페이스」가 뒤섞이는 것 방지),
+// 나머지는 연속된 영문자/숫자를 단어로 처리하며, 토큰화 의존성은 도입하지 않습니다.
 func kbTokenize(s string) []string {
 	out := []string{}
 	var cur strings.Builder
@@ -915,8 +915,8 @@ func kbTokenize(s string) []string {
 			cur.Reset()
 		}
 	}
-	// 中文按二元组切分：单字会把「边界」「界面」混在一起，粗筛和打分都失真；
-	// 单字串（如「路」）才退回单字。日文假名同理。
+	// 중국어는 바이그램으로 분할합니다: 단자로 하면 「경계」와 「인터페이스」가 섞여 거친 필터와 점수 산정이 모두 왜곡됩니다;
+	// 한 글자 문자열(예: '길')일 때만 한 글자로 폴백합니다. 일본어 가나도 마찬가지입니다.
 	flushHan := func() {
 		if len(han) == 1 {
 			out = append(out, string(han[0]))
@@ -944,7 +944,7 @@ func kbTokenize(s string) []string {
 	return out
 }
 
-// escapeLike 转义 ILIKE 通配符，保证用户输入按字面匹配。
+// escapeLike는 ILIKE 와일드카드를 이스케이프하여 사용자 입력이 문자 그대로 일치하도록 보장합니다.
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }

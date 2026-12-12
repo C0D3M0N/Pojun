@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// TestOriginalDstIPv4ClosedConnFails 已关闭的连接上 getsockopt 必然失败
-// （EBADF），验证 Linux 实现确实走内核路径并正确返回错误。
-// 注意：真实 REDIRECT 语义（内核改写 conntrack 后 SO_ORIGINAL_DST 返回原始
-// 目标）需要 root + iptables，CI 不覆盖——正确性以代码审阅与真机自测为准
-// （见 docs/透明代理转发.md 的自测章节）。
+// TestOriginalDstIPv4ClosedConnFails: 닫힌 연결에서 getsockopt는 반드시 실패합니다
+// (EBADF), Linux 구현이 실제로 커널 경로를 타고 오류를 올바르게 반환하는지 검증합니다.
+// 주의: 실제 REDIRECT 의미(커널이 conntrack을 재작성한 뒤 SO_ORIGINAL_DST가 원본을 반환)
+// 대상) root + iptables가 필요하며 CI에서는 다루지 않습니다 — 정확성은 코드 리뷰와 실제 기기 자체 테스트를 기준으로 합니다
+// （docs/투명 프록시 전달.md의 자체 테스트 장을 참고）。
 func TestOriginalDstIPv4ClosedConnFails(t *testing.T) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

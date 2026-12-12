@@ -127,8 +127,8 @@ func (s *Server) pgDeleteAgentPromptOverride(w http.ResponseWriter, r *http.Requ
 		writeErr(w, 400, "profile_id는 양의 정수여야 합니다")
 		return
 	}
-	// 不做「配置是否存在」的前置校验：删除配置会级联清掉覆盖行，重试 DELETE 时
-	// 配置已不存在，但终态正是调用方要的——按幂等处理（204），而不是报 404。
+	// 「구성 존재 여부」 사전 검증을 하지 않음: 구성을 삭제하면 오버라이드 행이 연쇄적으로 지워지므로 DELETE 재시도 시
+	// 구성이 더 이상 존재하지 않지만 최종 상태가 바로 호출자가 원하는 것이므로 멱등으로 처리(204)하고 404를 반환하지 않습니다.
 	if _, err := pg.DeleteAgentProfilePrompt(a.Key, id); err != nil {
 		if errors.Is(err, db.ErrAgentNotFound) {
 			writeErr(w, 404, "agent not found")

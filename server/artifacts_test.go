@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// TestArtifactKindDocument v0.4.21：Office/PDF 归入可预览类型。
+// TestArtifactKindDocument v0.4.21: Office/PDF는 미리보기 가능 유형으로 분류됩니다.
 func TestArtifactKindDocument(t *testing.T) {
 	cases := map[string]string{
 		"a.docx": "document", "a.xlsx": "spreadsheet", "a.pptx": "presentation", "a.pdf": "pdf", "a.csv": "spreadsheet",
@@ -24,7 +24,7 @@ func TestArtifactKindDocument(t *testing.T) {
 	}
 }
 
-// TestWriteThumbnail 验证缩略图：长边缩到 480 内、输出是合法 JPEG。
+// TestWriteThumbnail은 썸네일을 검증합니다: 긴 변을 480 이내로 줄이고, 출력은 유효한 JPEG입니다.
 func TestWriteThumbnail(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "big.png")
@@ -58,7 +58,7 @@ func TestWriteThumbnail(t *testing.T) {
 	if cfg.Width != 480 || cfg.Height != 270 {
 		t.Fatalf("thumb size=%dx%d want 480x270", cfg.Width, cfg.Height)
 	}
-	// 坏图返回错误（调用方退回原图）。
+	// 잘못된 이미지는 오류를 반환합니다(호출자는 원본 이미지로 되돌아감).
 	bad := filepath.Join(dir, "bad.jpg")
 	_ = os.WriteFile(bad, []byte("not-an-image"), 0o644)
 	if err := writeThumbnail(bad, filepath.Join(dir, "bad.thumb.jpg"), 480); err == nil {

@@ -9,23 +9,23 @@ import (
 	"time"
 )
 
-// ═══ 诊断包 v2（v0.6.32）═══
+// ═══ 진단 패키지 v2(v0.6.32) ═══
 //
-// 目标：客户环境出问题时，一份 zip 就能回答「任务为什么停、意图为什么烧、worker 卡在哪、
-// 日志被什么刷屏、漏洞到底有没有入库」。全部只读；不含 LLM/代理凭据、流量正文、漏洞证据正文。
+// 목표: 고객 환경에 문제가 생겼을 때 zip 하나로 「작업이 왜 멈췄는지, 의도가 왜 소진됐는지, worker가 어디서 막혔는지,
+// 로그가 무엇으로 도배되는지, 취약점이 실제로 DB에 저장되었는지」. 전부 읽기 전용이며 LLM/프록시 자격 증명, 트래픽 본문, 취약점 증거 본문은 포함하지 않습니다.
 //
-// 与 v1 的差异：
-//   - 修 findings 恒为 [] 的 SQL 类型错误（BIGINT → text），并给每条查询保留错误；
-//   - 补 tasks 全字段、goals、intents、activity、engine 快照、traffic、proxy_pool、
-//     findings_debug、integrity（表行数/schema 列）、logs 分层聚合（panic 不再淹没日志）；
-//   - settings 里的代理 URL 掩码；
-//   - ?detail=1 放大轨迹/日志/事实窗口；总包仍控制在几 MB 量级。
+// v1과의 차이:
+//   - findings가 항상 []인 SQL 타입 오류(BIGINT → text)를 수정하고, 각 쿼리의 오류를 보존합니다;
+//   - tasks 전체 필드, goals, intents, activity, engine 스냅샷, traffic, proxy_pool 보충,
+//     findings_debug, integrity(테이블 행 수/schema 열), logs 계층 집계(panic이 더 이상 로그를 압도하지 않음);
+//   - settings의 프록시 URL 마스크;
+//   - ?detail=1은 트레이스/로그/팩트 윈도우를 확대합니다; 전체 패키지는 여전히 몇 MB 수준으로 유지됩니다.
 //
-// 行数上限按 detail 分层；每节独立，某节失败不影响其它节，错误写进 manifest。
+// 행 수 상한은 detail에 따라 계층화됩니다. 각 섹션은 독립적이며 한 섹션이 실패해도 다른 섹션에 영향을 주지 않고, 오류는 manifest에 기록됩니다.
 
 const diagnosticsFormatVersion = 2
 
-// startTime 近似进程启动时刻（包初始化即记；诊断包里的 uptime 是排查参考值）。
+// startTime은 프로세스 시작 시각에 가깝습니다(패키지 초기화 시 바로 기록; 진단 패키지의 uptime은 조사 참고값).
 var startTime = time.Now()
 
 type diagnosticsOptions struct {
@@ -89,8 +89,8 @@ func (b *diagBuilder) note(s string) {
 	}
 }
 
-// collectDiagnostics 采集全部诊断节。pg 为 nil 时只回 meta/settings/engine/proxy 这类
-// 不依赖数据库的部分（与旧实现一致）。
+// collectDiagnostics는 모든 진단 섹션을 수집합니다. pg가 nil이면 meta/settings/engine/proxy 같은 것만 반환합니다
+// 데이터베이스에 의존하지 않는 부분(기존 구현과 동일).
 func (s *Server) collectDiagnostics(opts diagnosticsOptions) *diagBuilder {
 	b := newDiagBuilder(opts)
 	pg := s.m.pg
@@ -171,7 +171,7 @@ func (s *Server) collectDiagnostics(opts diagnosticsOptions) *diagBuilder {
 	integrity, err := diagIntegrity(pg)
 	b.add("integrity", integrity, 0, err)
 
-	// 拦截：读真实审批行并带上规则/判定来源；空表是正常（没有命中规则的调用不进此表）。
+	// 차단: 실제 승인 행을 읽고 규칙/판정 출처를 함께 표시합니다. 빈 테이블은 정상입니다(규칙에 매칭되지 않은 호출은 이 테이블에 들어가지 않습니다).
 	intercept, err := diagQuery(pg, `
 		SELECT p.id::text AS id, COALESCE(p.task_id,'') AS task_id, COALESCE(p.tool_name,'') AS tool_name,
 		       COALESCE(p.status,'') AS status, COALESCE(p.rule_id::text,'') AS rule_id,
@@ -183,7 +183,7 @@ func (s *Server) collectDiagnostics(opts diagnosticsOptions) *diagBuilder {
 	return b
 }
 
-// handleDiagnosticsExport GET /api/diagnostics/export[?detail=1&since=24h] —— 下载诊断包 zip。
+// handleDiagnosticsExport GET /api/diagnostics/export[?detail=1&since=24h] —— 진단 패키지 zip을 다운로드합니다.
 func (s *Server) handleDiagnosticsExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErr(w, 405, "method not allowed")
@@ -223,7 +223,7 @@ func (s *Server) handleDiagnosticsExport(w http.ResponseWriter, r *http.Request)
 			"rows": sec.Rows, "bytes": len(data), "truncated": sec.Truncated, "error": sec.Error,
 		}
 	}
-	// 说明文件放在最后写，manifest 里已含所有节的错误/截断标记。
+	// 설명 파일은 마지막에 작성하며, manifest에 이미 모든 섹션의 오류/잘림 표시가 포함되어 있습니다.
 	mf, err := zw.Create("manifest.json")
 	if err == nil {
 		if data, merr := json.MarshalIndent(manifest, "", "  "); merr == nil {
@@ -233,7 +233,7 @@ func (s *Server) handleDiagnosticsExport(w http.ResponseWriter, r *http.Request)
 	_ = zw.Close()
 }
 
-// ── 小工具：写进 zip 的缓冲与键排序（保留给测试/旧调用）──
+// ── 작은 도구: zip에 쓰는 버퍼와 키 정렬(테스트/구 호출용으로 유지)──
 
 type byteWriter struct{ b []byte }
 

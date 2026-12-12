@@ -62,7 +62,7 @@ func TestOpenCodeGoWindows(t *testing.T) {
 	if w["rolling"].ResetsAt == nil {
 		t.Fatal("rolling reset missing")
 	}
-	// 0% 的窗口不展示重置倒计时（上游给的是占位值）。
+	// 0% 창에서는 재설정 카운트다운을 표시하지 않음(업스트림이 준 값은 자리 표시자임).
 	if w["monthly"].ResetsAt != nil {
 		t.Fatal("0% window must not expose placeholder reset")
 	}
@@ -78,7 +78,7 @@ func TestKimiWindowsFromLegacyAndRatio(t *testing.T) {
 	if len(w) != 2 {
 		t.Fatalf("windows=%+v", snap.Windows)
 	}
-	if w["five_hour"].Utilization != 40 { // 旧计数字段优先，忽略 ratio
+	if w["five_hour"].Utilization != 40 { // 기존 카운트 필드를 우선하고 ratio는 무시합니다
 		t.Fatalf("five_hour=%+v", w["five_hour"])
 	}
 	if w["weekly"].Utilization != 25 {
@@ -202,11 +202,11 @@ func TestNewAPIBalanceAndValidation(t *testing.T) {
 	if snap.Balance.Remaining == nil || *snap.Balance.Remaining != 1 || *snap.Balance.Used != 0.5 {
 		t.Fatalf("balance=%+v", snap.Balance)
 	}
-	// 缺账号 ID：本地直接失败，不发请求。
+	// 계정 ID 누락: 로컬에서 바로 실패하고 요청을 보내지 않습니다.
 	if _, err := query(t, "newapi", Profile{BaseURL: "https://relay.example.com"}, Credentials{Token: "at"}); err == nil {
 		t.Fatal("missing account id must fail")
 	}
-	// 带 userinfo 的地址必须拒绝。
+	// userinfo가 포함된 주소는 반드시 거부해야 한다.
 	if _, err := query(t, "newapi", Profile{BaseURL: "https://u:p@relay.example.com"}, Credentials{Token: "at", AccountID: "1"}); err == nil {
 		t.Fatal("userinfo base url must fail")
 	}

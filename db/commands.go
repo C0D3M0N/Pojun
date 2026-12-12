@@ -77,11 +77,11 @@ ORDER BY total DESC, tool ASC`, args...)
 	return out, rows.Err()
 }
 
-// maxListPageSize 是列表接口单页大小的硬上限：GET /api/commands?size=100000
-// 曾一次返回 4.4 MB / 1935 条，LLM 记录同理（full 正文模式还会再放大几十倍）。
+// maxListPageSize는 목록 인터페이스의 페이지당 크기 하드 상한: GET /api/commands?size=100000
+// 한 번에 4.4 MB / 1935건을 반환한 적이 있으며, LLM 기록도 마찬가지입니다(full 본문 모드에서는 수십 배 더 커집니다).
 const maxListPageSize = 500
 
-// clampListSize 把调用方给的页大小收进 [1, maxListPageSize]；<=0 用默认值。
+// clampListSize는 호출자가 준 페이지 크기를 [1, maxListPageSize] 범위로 제한합니다. <=0이면 기본값을 사용합니다.
 func clampListSize(size, def int) int {
 	if size <= 0 {
 		size = def

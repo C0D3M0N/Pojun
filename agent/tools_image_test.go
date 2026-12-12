@@ -16,7 +16,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// newImageTaskDir 造一个 tasks/<id>/i<n> 形态的工作目录，返回 runDir 与任务根。
+// newImageTaskDir가 tasks/<id>/i<n> 형태의 작업 디렉터리를 만들고 runDir과 작업 루트를 반환.
 func newImageTaskDir(t *testing.T) (runDir, taskRoot string) {
 	t.Helper()
 	base := t.TempDir()
@@ -51,7 +51,7 @@ func callViewImage(t *testing.T, ts *ToolSet, paths ...string) (actool.Result, e
 	return ts.viewImage().Call(context.Background(), in, nil)
 }
 
-// 非视觉配置：直接给可操作错误，不发任何图片块。
+// 비시각 구성: 바로 조치 가능한 오류를 주고, 이미지 블록은 전혀 보내지 않습니다.
 func TestViewImageRefusesWithoutVision(t *testing.T) {
 	runDir, _ := newImageTaskDir(t)
 	writePNG(t, filepath.Join(runDir, "shot.png"))
@@ -71,7 +71,7 @@ func TestViewImageRefusesWithoutVision(t *testing.T) {
 	}
 }
 
-// 视觉配置：成功把 png 变成 image 块，文本头声明不可信边界。
+// 비전 설정: png를 image 블록으로 성공적으로 변환했고, 텍스트 헤더가 신뢰할 수 없는 경계를 선언합니다.
 func TestViewImageSuccess(t *testing.T) {
 	runDir, _ := newImageTaskDir(t)
 	writePNG(t, filepath.Join(runDir, "shot.png"))
@@ -100,7 +100,7 @@ func TestViewImageSuccess(t *testing.T) {
 	}
 }
 
-// 扩展名骗不过 magic：文本文件即使叫 .png 也被跳过。
+// 확장자로 magic을 속일 수 없습니다: 텍스트 파일은 .png라 해도 건너뜁니다.
 func TestViewImageRejectsNonImage(t *testing.T) {
 	runDir, _ := newImageTaskDir(t)
 	if err := os.WriteFile(filepath.Join(runDir, "fake.png"), []byte("not an image"), 0o644); err != nil {
@@ -115,7 +115,7 @@ func TestViewImageRejectsNonImage(t *testing.T) {
 	}
 }
 
-// 路径锁：任务目录外的文件（含 ../ 逃逸）不可读。
+// 경로 잠금: 작업 디렉터리 밖 파일(../ 이탈 포함)은 읽을 수 없다.
 func TestViewImagePathEscape(t *testing.T) {
 	runDir, taskRoot := newImageTaskDir(t)
 	outside := filepath.Join(filepath.Dir(taskRoot), "secret.png")
@@ -133,7 +133,7 @@ func TestViewImagePathEscape(t *testing.T) {
 		}
 	}
 
-	// 绝对路径落在任务根内允许（保存到任务根的证据材料），落在根外拒绝。
+	// 절대 경로가 작업 루트 안에 있으면 허용합니다(작업 루트에 저장되는 증거 자료). 루트 밖이면 거부합니다.
 	absInside := filepath.Join(taskRoot, "evidence.png")
 	writePNG(t, absInside)
 	res, _ = callViewImage(t, ts, absInside)
@@ -146,7 +146,7 @@ func TestViewImagePathEscape(t *testing.T) {
 	}
 }
 
-// chat 的 runDir 是 sessions/<id>：必须锁在本会话目录，不能跨会话读别人的文件。
+// chat의 runDir은 sessions/<id>입니다: 반드시 이 세션 디렉터리에 잠가야 하며, 세션을 넘어 다른 사람의 파일을 읽으면 안 됩니다.
 func TestViewImageRejectsCrossSessionEscape(t *testing.T) {
 	base := t.TempDir()
 	sessionDir := filepath.Join(base, "sessions", "conv-1")
@@ -170,7 +170,7 @@ func TestViewImageRejectsCrossSessionEscape(t *testing.T) {
 			t.Fatal("跨会话文件不得产出图片块")
 		}
 	}
-	// 本会话目录内的文件仍可读。
+	// 이 세션 디렉터리 내 파일은 여전히 읽을 수 있습니다.
 	writePNG(t, filepath.Join(sessionDir, "own.png"))
 	res, _ = callViewImage(t, ts, "own.png")
 	if res.IsError {
@@ -178,7 +178,7 @@ func TestViewImageRejectsCrossSessionEscape(t *testing.T) {
 	}
 }
 
-// 符号链接指向宿主机文件：解析后必须被拒绝。
+// 심볼릭 링크가 호스트 파일을 가리킴: 해석 후 반드시 거부되어야 합니다.
 func TestViewImageRejectsSymlinkEscape(t *testing.T) {
 	runDir, taskRoot := newImageTaskDir(t)
 	outside := filepath.Join(filepath.Dir(taskRoot), "host.png")
@@ -201,7 +201,7 @@ func TestViewImageRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
-// magic 判型覆盖四种支持格式与常见拒绝样本。
+// magic 판별은 지원되는 네 가지 형식과 흔한 거부 샘플을 포괄한다.
 func TestSniffImageMediaType(t *testing.T) {
 	cases := []struct {
 		head []byte
@@ -225,7 +225,7 @@ func TestSniffImageMediaType(t *testing.T) {
 	}
 }
 
-// 一次最多 4 张：第 5 个路径被忽略（不是报错）。
+// 한 번에 최대 4개: 5번째 경로는 무시됩니다(오류 아님).
 func TestViewImageCapsCount(t *testing.T) {
 	runDir, _ := newImageTaskDir(t)
 	var paths []string

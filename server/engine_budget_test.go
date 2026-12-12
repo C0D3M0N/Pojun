@@ -9,11 +9,11 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// v0.4.92 预算硬化：nudge 带数字 / duration 维度 / hard 模式置位。
+// v0.4.92 예산 강화: nudge에 숫자 포함 / duration 차원 / hard 모드 설정됨.
 
 func int64p(v int64) *int { x := int(v); return &x }
 
-// token 预算到顶：nudge 必须带已用/上限数字；hard 模式触发 onHard。
+// token 예산이 한도에 도달: nudge에는 사용/상한 숫자가 반드시 포함되어야 함; hard 모드는 onHard를 트리거.
 func TestIntentBudgetWatcherTokenNumbers(t *testing.T) {
 	var steered string
 	var hard atomic.Bool
@@ -23,18 +23,18 @@ func TestIntentBudgetWatcherTokenNumbers(t *testing.T) {
 	if w == nil {
 		t.Fatal("watcher 不应为 nil")
 	}
-	w(db.Activity{Kind: "usage", InputTokens: int64p(900)}) // 未到顶：不触发
+	w(db.Activity{Kind: "usage", InputTokens: int64p(900)}) // 한도 미달: 트리거 안 됨
 	if steered != "" || hard.Load() {
 		t.Fatal("未到顶不应触发")
 	}
-	w(db.Activity{Kind: "usage", InputTokens: int64p(1200)}) // 到顶
+	w(db.Activity{Kind: "usage", InputTokens: int64p(1200)}) // 한도 도달
 	if !strings.Contains(steered, "1200") || !strings.Contains(steered, "1000") {
 		t.Fatalf("nudge 应带已用/上限数字: %q", steered)
 	}
 	if !hard.Load() {
 		t.Fatal("hard 模式应触发 onHard")
 	}
-	// 二次 usage 不再重复 steer（一次为准）
+	// 두 번째 usage에서는 steer를 반복하지 않음(1회 기준)
 	steered = ""
 	w(db.Activity{Kind: "usage", InputTokens: int64p(2000)})
 	if steered != "" {
@@ -42,7 +42,7 @@ func TestIntentBudgetWatcherTokenNumbers(t *testing.T) {
 	}
 }
 
-// 墙钟维度：startedAt 早于 minutes → steer + hard 置位。
+// 벽시계 차원: startedAt이 minutes보다 이르면 → steer + hard 설정.
 func TestIntentBudgetWatcherDuration(t *testing.T) {
 	var steered string
 	var hard atomic.Bool
@@ -55,7 +55,7 @@ func TestIntentBudgetWatcherDuration(t *testing.T) {
 	}
 }
 
-// soft 模式：到顶只 steer 不置位。
+// soft 모드: 상한에 도달하면 steer만 하고 플래그를 설정하지 않는다.
 func TestIntentBudgetWatcherSoftMode(t *testing.T) {
 	var hard atomic.Bool
 	w := intentBudgetWatcher(intentBudgetConfig{Enabled: true, Tokens: 1000, HardMode: false},
@@ -66,7 +66,7 @@ func TestIntentBudgetWatcherSoftMode(t *testing.T) {
 	}
 }
 
-// hard 模式下 steerHooks 拦截非收尾工具（http_request），放行写回类（record_fact）。
+// hard 모드에서 steerHooks는 마무리 도구가 아닌 도구(http_request)를 차단하고, 쓰기 반영 계열(record_fact)은 통과시킨다.
 func TestBudgetHardBlocksNonSettlementTools(t *testing.T) {
 	var hard atomic.Bool
 	hard.Store(true)
@@ -84,7 +84,7 @@ func TestBudgetHardBlocksNonSettlementTools(t *testing.T) {
 	if blocked2 {
 		t.Fatalf("写回类应放行: %q", msg2)
 	}
-	// 未置位：不拦截
+	// 미설정: 차단하지 않음
 	h2 := h
 	h2.budgetHard = &atomic.Bool{}
 	if b, _, _ := h2.PreToolUse(t.Context(), "http_request", []byte(`{}`)); b {

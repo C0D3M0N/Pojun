@@ -6,28 +6,28 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/intercept"
 	"github.com/chu0119/pojun/db"
+	"github.com/chu0119/pojun/intercept"
 )
 
-// 规则命中 action=judge 时，guard 必须把这次调用交给模型裁决，并把裁决结果
-// 落成 allow / deny / ask —— 关键是"模型说 allow 就放行、说 deny 就拦"。
+// 규칙이 action=judge에 적중하면, guard는 이 호출을 모델의 판정에 맡기고 판정 결과를
+// allow / deny / ask로 귀결됩니다 — 핵심은 "모델이 allow라고 하면 통과, deny라고 하면 차단"입니다.
 //
-// 这条路径不能递归：裁决结果不会再走一次 Match（否则规则会把自己再命中一次，
-// 变成无限循环）。
+// 이 경로는 재귀할 수 없습니다: 판정 결과는 다시 Match를 거치지 않습니다(그렇지 않으면 규칙이 자기 자신을 또 한 번 매칭하게 됩니다,
+// 무한 루프가 됩니다).
 func TestJudgeActionRoutesToModelVerdict(t *testing.T) {
-	ic := intercept.New(nil) // nil db: 规则表为空，只测 guard 的路由
+	ic := intercept.New(nil) // nil db: 규칙 테이블이 비어 있어 guard 라우팅만 테스트
 	g := NewWithInterceptor(ic)
 
-	// 模拟一个"规则命中 judge"：直接构造 Decision 走同一条分支不方便
-	// （Match 需要 db），所以这里用 interceptor 的 JudgeRule 注入裁决器。
+	// "규칙 적중 judge" 모의: Decision을 직접 구성해 같은 분기를 타는 것은 불편하다
+	// (Match에는 db가 필요), 그래서 여기서는 interceptor의 JudgeRule로 판정기를 주입함.
 	ic.SetReviewer(func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
 		return intercept.Decision{Action: "allow", Message: "只读命令，放行"}, nil
 	})
 
-	// 手动构造 guard 内部的 judge 分支：让 Match 返回 judge 需要 db，
-	// 因此这里直接验证 guard 对 judge 裁决结果的二次路由——通过拦截器
-	// 的 SetReviewer + 一次 Judge 调用间接确认 reviewer 被调用。
+	// guard 내부의 judge 분기를 수동 구성: Match가 judge를 반환하려면 db가 필요합니다,
+	// 따라서 여기서는 인터셉터를 통해 guard가 judge 판정 결과를 2차 라우팅하는지 직접 검증합니다.
+	// 의 SetReviewer + 한 번의 Judge 호출로 reviewer가 호출되었음을 간접 확인.
 	input, _ := json.Marshal(map[string]string{"command": "cat /etc/hosts"})
 	dec, ok := ic.JudgeRule(context.Background(), "Bash", input)
 	if !ok {
@@ -36,15 +36,15 @@ func TestJudgeActionRoutesToModelVerdict(t *testing.T) {
 	if dec.Action != "allow" {
 		t.Fatalf("裁决动作=%q want allow", dec.Action)
 	}
-	// 裁决消息必须带 [模型] 前缀，便于审计页区分人工与模型。
+	// 판정 메시지에는 반드시 [모델] 접두사를 붙여 감사 페이지에서 수동과 모델을 구분할 수 있게 해야 함.
 	if !strings.HasPrefix(dec.Message, "[模型]") {
 		t.Errorf("裁决消息缺少 [模型] 前缀: %q", dec.Message)
 	}
 	_ = g
 }
 
-// 规则显式要求研判时，全局 judge 开关关掉也必须仍然研判——
-// 否则这条规则形同虚设。
+// 규칙이 명시적으로 판단을 요구할 때는 전역 judge 스위치가 꺼져 있어도 반드시 판단해야 합니다—
+// 그렇지 않으면 이 규칙은 사실상 무용지물입니다.
 func TestJudgeRuleIgnoresGlobalEnableSwitch(t *testing.T) {
 	ic := intercept.New(nil)
 	called := false
@@ -65,7 +65,7 @@ func TestJudgeRuleIgnoresGlobalEnableSwitch(t *testing.T) {
 	}
 }
 
-// 兜底路径（无规则命中）仍受全局开关控制：关掉就不裁决。
+// 폴백 경로(규칙 미일치)도 여전히 전역 스위치로 제어됩니다: 끄면 판정하지 않습니다.
 func TestJudgeFallbackRespectsGlobalSwitch(t *testing.T) {
 	ic := intercept.New(nil)
 	ic.SetReviewer(func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {

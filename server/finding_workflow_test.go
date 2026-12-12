@@ -197,8 +197,8 @@ func TestFindingWorkflowAutoHintToPlannerAndSetting(t *testing.T) {
 	workflowCall(t, ctx, s.toolGetFindingTraffic(), map[string]any{"finding_id": recorded.FindingID}, false)
 	tools, def, closeTools := agent.AugmentTools(ctx, "planner", ts.PlannerTools())
 	defer closeTools()
-	// 关闭自动绑定时不得再宣传流量绑定（traffic_refs / evidence_hint_id）；
-	// v0.4.5 证据纪律（L1–L4/安全机制判定）与绑定开关无关，允许保留。
+	// 자동 바인딩을 끄면 더 이상 트래픽 바인딩을 표방해서는 안 됩니다(traffic_refs / evidence_hint_id);
+	// v0.4.5 증거 규율(L1–L4/보안 메커니즘 판정)은 바인딩 스위치와 무관하므로 유지할 수 있습니다.
 	if strings.Contains(def.FindingGuidance, "traffic_refs") || strings.Contains(def.FindingGuidance, "evidence_hint_id") {
 		t.Fatal("disabled feature still advertises traffic binding guidance")
 	}

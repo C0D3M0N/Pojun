@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// 事故复现：同一资产上的四类互不相同的漏洞，证据里第一个 URL 都是裸资产基址。
-// 修复前它们会全部命中 endpoint:<host>/ 强键、被合并进同一 findings 行，
-// 各自的报告随后互相覆盖。修复后必须是四条独立记录。
+// 사고 재현: 동일 자산의 서로 다른 네 가지 유형 취약점에서 증거의 첫 URL은 모두 자산 기본 주소만 있습니다.
+// 수정 전에는 모두 endpoint:<host>/ 강한 키에 매칭되어 동일한 findings 행으로 병합됩니다,
+// 각자의 보고서가 이후 서로 덮어쓴다. 수정 후에는 반드시 네 개의 독립 레코드여야 한다.
 func TestRecordFindingSameAssetDifferentVulnClassCreatesSeparateRows(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {
@@ -80,7 +80,7 @@ VALUES ('service','api.dedup-vc.test','dedup-vc.test') RETURNING id`).Scan(&asse
 	}
 }
 
-// 同一端点、不同漏洞类别也不得合并：端点是位置，不是身份。
+// 동일 엔드포인트라도 취약점 범주가 다르면 병합할 수 없습니다: 엔드포인트는 위치이지 식별자가 아닙니다.
 func TestRecordFindingSameEndpointDifferentVulnClassDoesNotMerge(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {
@@ -138,7 +138,7 @@ VALUES ('service','api.dedup-ep.test','dedup-ep.test') RETURNING id`).Scan(&asse
 	}
 }
 
-// 显式声明同一根因时，跨端点仍应合并——收紧位置键不能连正当的根因归并一起关掉。
+// 동일 근본 원인을 명시적으로 선언한 경우 엔드포인트를 넘어서도 여전히 병합해야 함 — 위치 키를 조이는 것이 정당한 근본 원인 병합까지 함께 꺼서는 안 됨.
 func TestRecordFindingExplicitRootCauseKeyMergesAcrossEndpoints(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {
@@ -197,7 +197,7 @@ VALUES ('service','api.dedup-rc.test','dedup-rc.test') RETURNING id`).Scan(&asse
 	}
 }
 
-// 跨任务即使端点相同也不能合并。
+// 작업 간에는 엔드포인트가 같아도 병합할 수 없습니다.
 func TestRecordFindingCrossTaskSameEndpointDoesNotMerge(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {

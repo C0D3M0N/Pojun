@@ -15,7 +15,7 @@ func TestMaskedValueHidesBodyButKeepsTailHint(t *testing.T) {
 	if strings.Contains(got, "oapi.dingtalk.com") {
 		t.Fatalf("掩码值不应暴露地址主体: %q", got)
 	}
-	// 末 6 位要保留，用户才能认出是哪个机器人。
+	// 마지막 6자리는 유지해야 사용자가 어느 봇인지 알아볼 수 있다.
 	if !strings.HasSuffix(got, "123456") {
 		t.Fatalf("应保留末 6 位作为辨识提示: %q", got)
 	}
@@ -25,7 +25,7 @@ func TestMaskedValueHidesBodyButKeepsTailHint(t *testing.T) {
 }
 
 func TestMaskedValueShortSecretGivesNoHint(t *testing.T) {
-	// 短凭据如果也暴露末 6 位，等于把整个凭据暴露出去。
+	// 짧은 자격 증명도 마지막 6자리를 노출하면 전체 자격 증명을 노출하는 것과 같습니다.
 	for _, s := range []string{"abc", "abcdef", ""} {
 		got := MaskedValue(s)
 		if got != MaskedPrefix {
@@ -51,14 +51,14 @@ func TestMaskConfigMasksOnlySecrets(t *testing.T) {
 			t.Errorf("%s 应被掩码，得到 %q", k, s)
 		}
 	}
-	// 非凭据字段必须原样保留，否则 UI 无法展示。
+	// 자격 증명이 아닌 필드는 그대로 보존해야 하며, 그렇지 않으면 UI에서 표시할 수 없습니다.
 	if masked["port"] != float64(587) {
 		t.Errorf("非凭据字段 port 不应改动: %v", masked["port"])
 	}
 }
 
 func TestMaskConfigUnknownKindReturnsEmpty(t *testing.T) {
-	// 渠道类型无法识别时，宁可让 UI 显示空配置，也不要把可能含凭据的原始内容吐回去。
+	// 채널 유형을 식별할 수 없을 때는 UI에 빈 설정을 표시하는 편이 낫다. 자격 증명이 포함될 수 있는 원본 내용을 그대로 반환하지 말 것.
 	got := MaskConfig("nope", map[string]any{"webhook": "https://x/y?token=LEAK"})
 	if len(got) != 0 {
 		t.Fatalf("未知渠道类型应返回空配置，得到 %v", got)
@@ -66,7 +66,7 @@ func TestMaskConfigUnknownKindReturnsEmpty(t *testing.T) {
 }
 
 func TestMaskConfigDoesNotMutateInput(t *testing.T) {
-	// 掩码是展示层行为，不能反过来把库里的真值改掉。
+	// 마스킹은 표시 계층 동작이므로 저장된 실제 값을 변경하면 안 됨.
 	cfg := map[string]any{"webhook": "https://example.com/hook", "secret": "SECtest123456"}
 	_ = MaskConfig(KindDingTalk, cfg)
 	if IsMasked(cfg["secret"].(string)) {
@@ -76,7 +76,7 @@ func TestMaskConfigDoesNotMutateInput(t *testing.T) {
 
 func TestMergeConfigKeepsStoredOnMaskedIncoming(t *testing.T) {
 	stored := map[string]any{"webhook": "https://real/hook", "secret": "REALSECRET", "method": "POST"}
-	// 用户只改了 method，浏览器提交的是掩码值+新 method。
+	// 사용자는 method만 변경했고, 브라우저는 마스크 값+새 method를 제출합니다.
 	incoming := map[string]any{
 		"webhook": MaskedValue("https://real/hook"),
 		"secret":  MaskedValue("REALSECRET"),
@@ -97,7 +97,7 @@ func TestMergeConfigEmptyStringClears(t *testing.T) {
 	if _, ok := got["secret"]; ok {
 		t.Fatalf("空串应清空该字段，得到 %v", got)
 	}
-	// 没提到的字段保留（局部更新语义）。
+	// 언급되지 않은 필드는 유지합니다(부분 업데이트 의미).
 	if got["webhook"] != "https://real/hook" {
 		t.Fatalf("未提及的字段应保留，得到 %v", got)
 	}
@@ -114,18 +114,18 @@ func TestMergeConfigKeepsUnmentionedStoredKeys(t *testing.T) {
 	}
 }
 
-// TestPrepareConfigUpdateBlocksDestinationSwap 是本包最重要的一条安全不变量：
-// **改目标地址不能把旧凭据带过去**。
+// TestPrepareConfigUpdateBlocksDestinationSwap은 이 패키지에서 가장 중요한 보안 불변식이다:
+// **대상 주소를 바꿔도 이전 자격 증명을 가져가면 안 됩니다**.
 //
-// 这些用例用的正是攻击形状的输入（只改地址、对凭据避而不谈），
-// 而不是「防御逻辑的正确输入」——只测后者的话，防御没生效也照样全绿。
+// 이 테스트 케이스들은 공격 형태의 입력을 그대로 사용합니다(주소만 변경하고 자격 증명은 언급하지 않음),
+// 「방어 로직의 올바른 입력」이 아니라 — 후자만 테스트하면 방어가 작동하지 않아도 그대로 모두 통과합니다.
 func TestPrepareConfigUpdateBlocksDestinationSwap(t *testing.T) {
 	cases := []struct {
 		name     string
 		kind     string
 		stored   map[string]any
 		incoming map[string]any
-		// wantMissing 是预期被点名的凭据键。
+		// wantMissing은 이름이 지정될 것으로 예상되는 자격 증명 키입니다.
 		wantMissing string
 	}{
 		{
@@ -160,7 +160,7 @@ func TestPrepareConfigUpdateBlocksDestinationSwap(t *testing.T) {
 			wantMissing: "password",
 		},
 		{
-			// 掩码值 = 「沿用旧凭据」，在地址变更的语境下同样必须拒绝。
+			// 마스크 값 = 「기존 자격 증명 재사용」, 주소 변경 맥락에서도 반드시 거부해야 함.
 			name:        "回传掩码凭据 + 新地址",
 			kind:        KindTelegram,
 			stored:      map[string]any{"bot_token": "123456:REAL", "chat_id": "1", "base_url": "https://api.telegram.org"},
@@ -194,7 +194,7 @@ func TestPrepareConfigUpdateBlocksDestinationSwap(t *testing.T) {
 			if !found {
 				t.Fatalf("应点名缺失的凭据键 %q，得到 %v", tc.wantMissing, target.Missing)
 			}
-			// 错误信息要能指导操作者怎么修。
+			// 오류 메시지는 운영자가 수정 방법을 알 수 있게 해야 합니다.
 			if !strings.Contains(err.Error(), tc.wantMissing) {
 				t.Errorf("错误信息应提到 %q: %v", tc.wantMissing, err)
 			}
@@ -202,8 +202,8 @@ func TestPrepareConfigUpdateBlocksDestinationSwap(t *testing.T) {
 	}
 }
 
-// TestPrepareConfigUpdateAllowsLegitimateEdits 反向用例：正常的编辑不能被误拦，
-// 否则这个防护会因为「太烦」而被绕过或删掉。
+// TestPrepareConfigUpdateAllowsLegitimateEdits 역방향 케이스: 정상 편집을 잘못 차단해서는 안 됨,
+// 그렇지 않으면 이 보호는 「너무 번거롭다」는 이유로 우회되거나 삭제됩니다.
 func TestPrepareConfigUpdateAllowsLegitimateEdits(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -261,38 +261,38 @@ func TestPrepareConfigUpdateAllowsLegitimateEdits(t *testing.T) {
 	}
 }
 
-// TestPrepareConfigUpdatePortTypeTolerance 覆盖一个容易误判的细节：
-// 前端提交的端口是 JSON number（float64），库里读回来也是 float64，
-// 但两个值的类型可能不同（如 int vs float64）。用 == 比较会把「没改」判成「改了」，
-// 从而对只改了名字的用户弹出「请重新填写密码」——假警报会让人不再信任这个防护。
+// TestPrepareConfigUpdatePortTypeTolerance는 잘못 판단하기 쉬운 세부 사항을 다룹니다:
+// 프런트엔드가 제출한 포트는 JSON number(float64)이며, DB에서 다시 읽어도 float64입니다,
+// 하지만 두 값의 타입은 다를 수 있습니다(예: int vs float64). ==로 비교하면 '변경 없음'을 '변경됨'으로 판정합니다,
+// 결과적으로 이름만 바꾼 사용자에게 '비밀번호를 다시 입력하세요'를 표시한다——오탐 경보는 이 보호 기능에 대한 신뢰를 잃게 한다.
 func TestPrepareConfigUpdatePortTypeTolerance(t *testing.T) {
 	stored := map[string]any{"host": "smtp.corp.com", "port": float64(587), "password": "PW"}
-	// 同一个端口，以 int 形式提交。
+	// 동일한 포트를 int 형식으로 제출합니다.
 	if _, err := PrepareConfigUpdate(KindEmail, stored, map[string]any{"port": 587}); err != nil {
 		t.Fatalf("端口值相同（仅类型不同）不应被判为地址变更: %v", err)
 	}
-	// 真的换了端口则必须拦。
+	// 실제로 포트가 바뀌면 반드시 차단해야 합니다.
 	if _, err := PrepareConfigUpdate(KindEmail, stored, map[string]any{"port": 25}); err == nil {
 		t.Fatal("端口变更应被拦下")
 	}
 }
 
-// TestPrepareConfigUpdateSurvivesRepeatedSaveWithBlankDestination 覆盖「可留空的
-// 目的地字段」这条路径：Telegram 的 base_url 留空表示用官方 API 地址。
+// TestPrepareConfigUpdateSurvivesRepeatedSaveWithBlankDestination는 '비워 둘 수 있는
+// 「목적지 필드」 경로: Telegram의 base_url을 비우면 공식 API 주소를 사용함.
 //
-// 曾经这里会让渠道从第二次保存起永久保存失败：
+// 예전에는 여기서 채널이 두 번째 저장부터 영구 저장에 실패했습니다:
 //
-//	新建时库里存下 base_url:""（创建路径直接存前端提交的 config，不走 MergeConfig）
-//	→ 第一次保存，MergeConfig 把空串当显式清空、delete 掉该键
-//	→ 第二次保存，incoming 仍是 ""、而 stored 里已经没这个键，被判成「地址变了」
-//	→ bot_token 是掩码回显值 → 400「目标地址已变更，请同时重新填写凭据字段」
+//	새로 만들 때 DB에는 base_url:""가 저장됩니다(생성 경로는 프런트엔드가 제출한 config를 그대로 저장하며 MergeConfig를 거치지 않음)
+//	→ 처음 저장 시 MergeConfig가 빈 문자열을 명시적 비우기로 처리해 해당 키를 delete합니다
+//	→ 두 번째 저장 시 incoming은 여전히 ""이고 stored에는 이미 이 키가 없어서 「주소가 바뀌었다」로 판정됨
+//	→ bot_token은 마스킹된 에코 값 → 400 「대상 주소가 변경되었으니 자격 증명 필드도 함께 다시 입력하세요」
 //
-// 用户什么都没改，却从此再也存不上，除非重新粘贴一遍 Bot Token。
+// 사용자는 아무것도 바꾸지 않았는데 이후로 다시는 저장할 수 없게 되며, Bot Token을 다시 붙여넣어야만 한다.
 func TestPrepareConfigUpdateSurvivesRepeatedSaveWithBlankDestination(t *testing.T) {
 	stored := map[string]any{"bot_token": "123:ABC", "chat_id": "-100", "base_url": ""}
 
-	// 前端 buildConfig() 对该渠道的每个字段定义都提交一个值：凭据回填掩码，
-	// 空文本框提交空串。这里完整复现它的输出，而不是只提交「改动的键」。
+	// 프런트엔드 buildConfig()는 해당 채널의 각 필드 정의에 값을 하나씩 제출합니다: 자격 증명은 마스크로 재채움,
+	// 빈 텍스트 상자는 빈 문자열을 제출합니다. 여기서는 '변경된 키'만 제출하지 않고 그 출력을 완전히 재현합니다.
 	submit := func() map[string]any {
 		return map[string]any{
 			"bot_token": MaskedValue("123:ABC"),
@@ -301,7 +301,7 @@ func TestPrepareConfigUpdateSurvivesRepeatedSaveWithBlankDestination(t *testing.
 		}
 	}
 
-	// 第一次保存：只改了渠道名字，config 原样回传。
+	// 첫 저장: 채널 이름만 바꿨고, config는 그대로 반환됩니다.
 	merged, err := PrepareConfigUpdate(KindTelegram, stored, submit())
 	if err != nil {
 		t.Fatalf("第一次保存被误拦: %v", err)
@@ -310,27 +310,27 @@ func TestPrepareConfigUpdateSurvivesRepeatedSaveWithBlankDestination(t *testing.
 		t.Fatal("前提已变：空串应被 MergeConfig 删除——本用例要覆盖的正是「键消失之后」那一步")
 	}
 
-	// 第二次保存：提交内容与上次完全一致，用户什么都没改。
+	// 두 번째 저장: 제출 내용이 지난번과 완전히 동일하며, 사용자는 아무것도 변경하지 않았습니다.
 	merged2, err := PrepareConfigUpdate(KindTelegram, merged, submit())
 	if err != nil {
 		t.Fatalf("第二次保存被误拦（用户什么都没改）: %v", err)
 	}
-	// 第三次，确认不是「只错一次」而是稳定可保存。
+	// 세 번째에는 '한 번만 실패'가 아니라 안정적으로 저장 가능한지 확인합니다.
 	if _, err := PrepareConfigUpdate(KindTelegram, merged2, submit()); err != nil {
 		t.Fatalf("第三次保存被误拦: %v", err)
 	}
-	// 凭据必须一路保留下来，没有被空串逻辑连带清掉。
+	// 자격 증명은 끝까지 유지되어야 하며, 빈 문자열 로직에 함께 지워지지 않아야 한다.
 	if got := merged2["bot_token"]; got != "123:ABC" {
 		t.Fatalf("Bot Token 应沿用原值，得到 %v", got)
 	}
 }
 
-// TestPrepareConfigUpdateStillGuardsBlankDestinationChanges 是上一条用例的配对
-// 断言：把空串与「键不存在」视为等价，**不能**连带放过真正的地址变更。
-// 这两个方向都是真实的凭据外发路径——Telegram 的 Bot Token 走在 URL 路径里，
-// 换了 base_url 就等于把 Token 送给新地址。
+// TestPrepareConfigUpdateStillGuardsBlankDestinationChanges는 위 케이스의 짝입니다.
+// 단언: 빈 문자열과 '키 없음'을 동등하게 보되, 실제 주소 변경까지 **놓쳐서는 안 됩니다**.
+// 이 두 방향은 모두 실제 자격 증명이 외부로 나가는 경로입니다—Telegram의 Bot Token은 URL 경로에 포함됩니다,
+// base_url을 바꾸면 Token을 새 주소로 보내는 것과 같습니다.
 func TestPrepareConfigUpdateStillGuardsBlankDestinationChanges(t *testing.T) {
-	// 方向一：从「空」（官方地址）换到自建地址。
+	// 방향 1: '빈 값'(공식 주소)에서 자체 구축 주소로 변경.
 	official := map[string]any{"bot_token": "123:ABC", "chat_id": "-100"}
 	if _, err := PrepareConfigUpdate(KindTelegram, official, map[string]any{
 		"bot_token": MaskedValue("123:ABC"),
@@ -339,7 +339,7 @@ func TestPrepareConfigUpdateStillGuardsBlankDestinationChanges(t *testing.T) {
 		t.Fatal("从官方地址换到自建地址必须要求重新填写 Token")
 	}
 
-	// 方向二：把自建地址清空（= 换回官方 API）同样是地址变更。
+	// 방향 2: 자체 구축 주소 비우기(= 공식 API로 되돌리기)도 주소 변경.
 	proxied := map[string]any{"bot_token": "123:ABC", "base_url": "https://proxy.internal/bot"}
 	if _, err := PrepareConfigUpdate(KindTelegram, proxied, map[string]any{
 		"bot_token": MaskedValue("123:ABC"),
@@ -350,7 +350,7 @@ func TestPrepareConfigUpdateStillGuardsBlankDestinationChanges(t *testing.T) {
 }
 
 func TestDestinationKeysDeclaredForEveryKind(t *testing.T) {
-	// 与 SecretKeys 同理：渠道若忘记声明目的地键，PrepareConfigUpdate 就保护不到它。
+	// SecretKeys와 마찬가지로, 채널이 목적지 키 선언을 잊으면 PrepareConfigUpdate가 이를 보호하지 못함.
 	for kind, ch := range registry {
 		if len(ch.DestinationKeys()) == 0 {
 			t.Errorf("渠道 %s 未声明目的地键，改地址带出凭据的防护对它无效", kind)
@@ -362,8 +362,8 @@ func TestDestinationKeysDeclaredForEveryKind(t *testing.T) {
 }
 
 func TestSecretKeysDeclaredForEveryKind(t *testing.T) {
-	// 编译器已经强制每个渠道实现 SecretKeys，这里再确认一遍「没有渠道在掩码上
-	// 交白卷」——返回空切片的渠道意味着它的凭据会明文回显到浏览器。
+	// 컴파일러가 이미 각 채널에 SecretKeys 구현을 강제하므로, 여기서 다시 확인한다: 「마스킹에서 어떤 채널도
+	// 빈 답안 제출」——빈 슬라이스를 반환하는 채널은 해당 자격 증명이 브라우저에 평문으로 표시됨을 의미합니다.
 	expect := map[string]bool{
 		KindDingTalk: true, KindFeishu: true, KindWeCom: true,
 		KindWebhook: true, KindTelegram: true, KindEmail: true,
@@ -379,23 +379,23 @@ func TestSecretKeysDeclaredForEveryKind(t *testing.T) {
 	}
 }
 
-// TestPrepareConfigUpdateRejectsMaskedInContainer 覆盖审计指出的一处口子：
-// 把掩码哨兵塞进**非字符串**结构（如 webhook.headers 是个对象）时，
-// MergeConfig 只认「字符串且带前缀」为掩码，于是字面量 "__masked__" 会被当成
-// 真实头值存进库——后续鉴权静默失效，且没有任何报错。
+// TestPrepareConfigUpdateRejectsMaskedInContainer는 감사에서 지적된 한 구멍을 커버:
+// 마스킹 센티널을 **비문자열** 구조(예: webhook.headers가 객체)에 넣을 때,
+// MergeConfig는 '문자열이면서 접두사가 있는 것'만 마스크로 인식하므로, 리터럴 "__masked__"는 마스크로 취급됩니다
+// 실제 헤더 값을 DB에 저장——이후 인증이 조용히 무효화되고, 아무런 오류도 없다.
 func TestPrepareConfigUpdateRejectsMaskedInContainer(t *testing.T) {
 	stored := map[string]any{
 		"url":     "https://legit.example.com/hook",
 		"headers": map[string]any{"Authorization": "Bearer REAL"},
 	}
-	// 对象内部夹带掩码哨兵。
+	// 객체 내부에 마스크된 센티널이 섞여 있습니다.
 	incoming := map[string]any{
 		"headers": map[string]any{"Authorization": MaskedPrefix},
 	}
 	if _, err := PrepareConfigUpdate(KindWebhook, stored, incoming); err == nil {
 		t.Fatal("结构体内部夹带掩码哨兵应被拒绝（否则会把字面量存进库）")
 	}
-	// 整体提交对象（真实新值）照常接受。
+	// 전체 제출 객체(실제 새 값)는 평소대로 허용됩니다.
 	ok := map[string]any{"headers": map[string]any{"Authorization": "Bearer NEW"}}
 	if _, err := PrepareConfigUpdate(KindWebhook, stored, ok); err != nil {
 		t.Fatalf("正常提交新请求头不应被拦: %v", err)

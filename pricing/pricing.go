@@ -1,8 +1,8 @@
-// Package pricing 是内置模型参考价的单一来源。
+// Package pricing은 내장 모델 참조 가격의 단일 소스입니다.
 //
-// 定价只能近似：各家价格随版本/渠道变动，这里给的是公开标价的数量级，用于
-// 让用户看清“哪个任务、哪个 profile 在烧钱”的相对分布，不承诺账单精度。
-// 前缀匹配、按声明顺序命中（specific 在前，free 在最前，避免 ":free" 被当付费）。
+// 가격은 근사치일 수밖에 없습니다: 업체별 가격은 버전/채널에 따라 변동하므로, 여기서는 공개 정가의 규모를 제공하며, 다음 용도로 사용됩니다.
+// 사용자가 '어떤 작업, 어떤 profile이 비용을 태우는지'의 상대적 분포를 파악하게 하되, 청구서 정확도는 보장하지 않습니다.
+// 접두사 매칭, 선언 순서대로 매칭(specific이 앞, free가 맨 앞, ':free'가 유료로 처리되지 않도록).
 package pricing
 
 import "strings"
@@ -32,8 +32,8 @@ var modelPrices = []ModelPrice{
 	{"llama", 0.2, 0.6},
 }
 
-// Estimate 返回按模型名估算的 USD 成本；known=false 表示模型不在定价表，
-// 成本按 0 计且调用方需要把模型名上报给用户（不静默算错）。
+// Estimate는 모델 이름 기준으로 추정한 USD 비용을 반환합니다; known=false는 모델이 가격표에 없음을 의미하며,
+// 비용은 0으로 처리하고 호출자는 모델명을 사용자에게 보고해야 합니다(조용히 틀리게 계산하지 않음).
 func Estimate(model string, inTok, outTok int64) (usd float64, known bool) {
 	m := strings.ToLower(model)
 	for _, p := range modelPrices {
@@ -44,7 +44,7 @@ func Estimate(model string, inTok, outTok int64) (usd float64, known bool) {
 	return 0, false
 }
 
-// Table 返回内置价格的副本（评测报告展示用）。
+// Table은 내장 가격의 복사본을 반환한다(평가 보고서 표시용).
 func Table() []ModelPrice {
 	out := make([]ModelPrice, len(modelPrices))
 	copy(out, modelPrices)

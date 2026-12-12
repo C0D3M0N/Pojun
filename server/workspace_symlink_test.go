@@ -34,7 +34,7 @@ func TestWorkspaceResolveRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
-// 工作区内指向受保护目录的符号链接不能成为写入口。
+// 작업 영역 내 보호 디렉터리를 가리키는 심볼릭 링크는 쓰기 진입점이 될 수 없음.
 func TestWorkspaceSymlinkCannotWriteProtectedDirs(t *testing.T) {
 	data := t.TempDir()
 	traffic := filepath.Join(data, "traffic")
@@ -50,7 +50,7 @@ func TestWorkspaceSymlinkCannotWriteProtectedDirs(t *testing.T) {
 	}
 	s := &Server{m: &Manager{dir: data}}
 
-	// write：alias/pwned.txt 实际落在 traffic/
+	// write: alias/pwned.txt는 실제로 traffic/에 놓입니다
 	body, _ := json.Marshal(map[string]string{"path": "alias/pwned.txt", "content": "pwned"})
 	w := httptest.NewRecorder()
 	s.wsWrite(w, httptest.NewRequest("POST", "/api/workspace/write", bytes.NewReader(body)))
@@ -61,7 +61,7 @@ func TestWorkspaceSymlinkCannotWriteProtectedDirs(t *testing.T) {
 		t.Fatal("write through symlink created a file in protected traffic dir")
 	}
 
-	// mkdir：alias/new-dir 实际落在 traffic/
+	// mkdir: alias/new-dir는 실제로 traffic/에 생성됩니다.
 	body, _ = json.Marshal(map[string]string{"path": "alias/new-dir"})
 	w = httptest.NewRecorder()
 	s.wsMkdir(w, httptest.NewRequest("POST", "/api/workspace/mkdir", bytes.NewReader(body)))
@@ -72,7 +72,7 @@ func TestWorkspaceSymlinkCannotWriteProtectedDirs(t *testing.T) {
 		t.Fatal("mkdir through symlink created a directory in protected traffic dir")
 	}
 
-	// upload 到 alias/ 目录：目录本身是符号链接
+	// alias/ 디렉터리로 upload: 디렉터리 자체가 심볼릭 링크입니다
 	upload := func(dir string) *httptest.ResponseRecorder {
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
@@ -92,7 +92,7 @@ func TestWorkspaceSymlinkCannotWriteProtectedDirs(t *testing.T) {
 		t.Fatal("upload into symlinked dir created a file in protected traffic dir")
 	}
 
-	// 最终目标本身是符号链接：uploads/upload.txt -> traffic/existing.txt
+	// 최종 대상 자체가 심볼릭 링크입니다: uploads/upload.txt -> traffic/existing.txt
 	uploads := filepath.Join(data, "uploads")
 	if err := os.MkdirAll(uploads, 0o755); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestWorkspaceSymlinkCannotWriteProtectedDirs(t *testing.T) {
 		t.Fatalf("upload onto symlinked file: status=%d body=%s, want 403", rec.Code, rec.Body.String())
 	}
 
-	// 正常路径仍可写（不能因为修复把所有写入都挡掉）
+	// 정상 경로는 여전히 쓸 수 있다(수정 때문에 모든 쓰기를 막아서는 안 된다)
 	body, _ = json.Marshal(map[string]string{"path": "notes/a.txt", "content": "ok"})
 	w = httptest.NewRecorder()
 	s.wsWrite(w, httptest.NewRequest("POST", "/api/workspace/write", bytes.NewReader(body)))

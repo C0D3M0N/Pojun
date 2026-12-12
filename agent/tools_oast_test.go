@@ -6,9 +6,9 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// oast_token / oast_poll 必须注册到 worker/planner/mainagent 三张清单——
-// worker 注入 payload 后轮询回连证据、planner 判目标时看带外命中、
-// 人在环路上也要能铸造 token 验证盲打（AGENTS.md「工具实现了必须注册」）。
+// oast_token / oast_poll은 반드시 worker/planner/mainagent 세 목록에 등록해야 한다——
+// worker가 payload 주입 후 역연결 증거를 폴링하고, planner가 목표 판정 시 대역 외 적중을 보고,
+// 사람이 루프에 있는 경우에도 token을 주조해 블라인드 타이핑을 검증할 수 있어야 합니다(AGENTS.md '도구 구현 시 반드시 등록').
 func TestOASTToolsRegisteredInAllToolSets(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	has := func(list []actool.CoreTool) bool {
@@ -34,7 +34,7 @@ func TestOASTToolsRegisteredInAllToolSets(t *testing.T) {
 	}
 }
 
-// 工具目录种子必须包含 oast 两个工具（seed 由三张清单展开，这里是回归锁）。
+// 도구 카탈로그 시드는 반드시 oast 두 도구를 포함해야 합니다(seed는 세 개 목록에서 펼쳐지며, 여기는 회귀 잠금입니다).
 func TestOASTToolsSeededInCatalog(t *testing.T) {
 	byKey := map[string]bool{}
 	for _, s := range BuiltinToolSeeds() {

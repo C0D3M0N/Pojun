@@ -714,8 +714,8 @@ func TestProfileDeleteRestoresQuotaBlockedIntentWhenFallbackAvailable(t *testing
 	}
 }
 
-// 本地靶场 10 任务实测：工作区并发上限 20，30 条流时同 provider 重试在 0.3~1s
-// 内必然再次 429。限流类错误必须用秒级退避，普通断流仍用原来的策略。
+// 로컬 랩 10개 작업 실측: 워크스페이스 동시성 상한 20, 30개 스트림일 때 동일 provider 재시도가 0.3~1s
+// 내에서 반드시 다시 429가 발생합니다. 속도 제한 유형 오류는 초 단위 백오프를 사용해야 하며, 일반 연결 끊김은 기존 정책을 그대로 사용합니다.
 func TestRetryBackoffForRateLimit(t *testing.T) {
 	base := func(int) time.Duration { return 500 * time.Millisecond }
 	transient := errors.New("anthropic: status 500: upstream boom")
@@ -739,7 +739,7 @@ func TestRetryBackoffForRateLimit(t *testing.T) {
 	if isRateLimitedError(transient) {
 		t.Fatal("500 不应被当作限流")
 	}
-	// 策略给的退避更长时不能缩短它。
+	// 전략이 준 백오프가 더 길면 줄일 수 없습니다.
 	slow := func(int) time.Duration { return time.Minute }
 	if d := retryBackoffFor(limited, 0, slow); d != time.Minute {
 		t.Fatalf("应保留更长的策略退避，收到 %v", d)

@@ -14,7 +14,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// goalsDefaultTmpl is the built-in EDITABLE body (段 [A]) of the goals-decomposer
+// goalsDefaultTmpl은 goals-decomposer의 내장 EDITABLE 본문(섹션 [A])입니다
 // prompt, seeded into agent_prompts. No template vars are used today.
 const goalsDefaultTmpl = `당신은 침투 테스트 목표 분해기입니다. 당신의 책임은 사용자 입력에서 **최종적으로 달성해야 할 결과**를 식별하는 것이며, 공격 단계를 계획하는 것이 아닙니다.
 
@@ -84,7 +84,7 @@ type GoalSpec struct {
 // shares the rate limiter, gets recorded by llmrec, and participates in LLM
 // failover instead of quietly bypassing all three.
 //
-// desc is the task's free-text description (背景：靶标范围/flag 数量/交战说明等).
+// desc is the task's free-text description (배경: 타깃 범위/flag 수/교전 설명 등).
 // It is fed alongside the goal so the decomposer no longer splits blind — the
 // prompt still forbids inventing anything the two texts don't state.
 //
@@ -113,12 +113,12 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	if prov == nil {
 		return nil
 	}
-	// 目标拆解是一次性调用：不挂 transcript store，所以 agentcore 不会往 ctx 上挂
-	// session id（它只在有 writer 时才挂，见 agentcore.Prompt）。而按 session-id 头
-	// 做提示缓存/粘性路由的网关（opencode zen 缺 x-opencode-session 直接 400
-	// MissingSessionID）读的就是 ctx 上这个值——不补就是「对话正常、拆解 400」。
-	// 显式挂一个稳定 id：同一探索的拆解请求共享它（利于命中缓存），且命名与
-	// planner/worker 不冲突，能被 llmrec.parseSession 正确归因。
+	// 목표 분해는 일회성 호출입니다: transcript store를 연결하지 않으므로 agentcore는 ctx에 붙이지 않습니다
+	// session id(writer가 있을 때만 연결됨, agentcore.Prompt 참조). 그리고 session-id 헤더에 따라
+	// 프롬프트 캐시/스티키 라우팅을 수행하는 게이트웨이(opencode zen은 x-opencode-session이 없으면 바로 400
+	// MissingSessionID)가 읽는 값이 바로 ctx의 이 값이다 — 보충하지 않으면 '대화는 정상, 분해는 400'이다.
+	// 안정적인 id를 명시적으로 붙입니다: 같은 탐색의 분해 요청이 이를 공유하며(캐시 적중에 유리), 또한 이름은 ...와
+	// planner/worker는 충돌하지 않으며 llmrec.parseSession에서 올바르게 귀속될 수 있습니다.
 	if ts != nil {
 		ctx = transcript.WithSessionID(ctx, fmt.Sprintf("exp%d-goals", ts.ID()))
 	}
@@ -129,12 +129,12 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	// Description rides in the user message (same channel as the goal), NOT via the
 	// {{.EngagementDescription}} template var — else a prompt that references the var
 	// would inject the description twice. System prompt stays pure static instructions.
-	// 验收标准代码尾巴：即使老库的 goals 提示词只 seed 过一次、用户没重播，
-	// criteria 也必须写成“匿名读 N 条含敏感字段 / 两身份越权回读 / 自建对象写测试回读”式危害证明。
-	// set_constraints 始终可用(不依赖 asset store):正文已含「先抽操作约束再拆目标」这步
-	// (可在 agent 编辑页改措辞),这里只需接上工具。
-	// add_task_scope 只在有真实资产库+任务时挂；范围提取尾巴与之同步，提示词因此
-	// 不会要求调用一个不存在的工具。尾巴顺序/内容与只读链路投影共用同一声明。
+	// 수용 기준 코드 꼬리: 오래된 DB의 goals 프롬프트가 한 번만 시드되었고 사용자가 다시 재생하지 않았더라도,
+	// criteria도 '익명으로 민감 필드가 포함된 N개 읽기 / 두 신원으로 권한 초과 재읽기 / 직접 생성한 객체에 쓰기 테스트 후 재읽기'식 위해 증명으로 작성해야 합니다.
+	// set_constraints는 항상 사용 가능(asset store에 의존하지 않음): 본문에 이미 「먼저 조작 제약을 추출한 뒤 목표를 분해」 단계 포함
+	// (agent 편집 페이지에서 문구를 바꿀 수 있음), 여기서는 도구만 연결하면 됩니다.
+	// add_task_scope는 실제 자산 라이브러리+작업이 있을 때만 붙습니다; 범위 추출 꼬리도 이와 동기화되어 프롬프트가 따라서
+	// 존재하지 않는 도구 호출을 요구하지 않습니다. 꼬리 순서/내용은 읽기 전용 체인 투영과 동일한 선언을 공유합니다.
 	goalScope := as != nil && taskID > 0
 	sys, _ := RuntimeSystem("goals", goalsDefaultTmpl,
 		GoalsVars{DataDir: dataDir, Now: nowStr()}, ProfilePromptFrom(ctx),
@@ -161,10 +161,10 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		Tools:                  tools,
 		PermissionMode:         acperm.ModeBypass,
 		DisableBackgroundTasks: true,
-		// 3 步(抽约束 → 登记范围 → 拆目标)各需一次工具调用,给足回合避免收尾前漏调 set_goals。
+		// 3단계(제약 추출 → 범위 등록 → 목표 분해)는 각각 도구 호출 한 번이 필요하므로, 충분한 턴을 주어 마무리 전에 set_goals 호출을 빠뜨리지 않도록 하세요.
 		MaxTurns:     8,
-		NonStreaming: nonStreaming, // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    maxTokens,    // 0 = 不发上限,由服务端默认值决定
+		NonStreaming: nonStreaming, // 해당 profile이 비스트리밍을 선택하면 Provider.Complete로 처리합니다.
+		MaxTokens:    maxTokens,    // 0 = 상한 미전송, 서버 기본값으로 결정
 	}, userMsg, captureEmit)
 	// set_goals persisted the goals directly; read them back so the caller sees what
 	// was written (empty slice ⇒ the LLM produced nothing ⇒ caller falls back).

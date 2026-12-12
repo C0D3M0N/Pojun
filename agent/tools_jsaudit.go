@@ -1,28 +1,28 @@
 package agent
 
-// js_audit：SPA/webpack 前端源码泄露审计领域工具（v0.4.59）。
+// js_audit: SPA/webpack 프런트엔드 소스 유출 감사 분야 도구(v0.4.59).
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 任务 18（Vue 站点）实测：worker 对前端只有 api-recon 的 JS 逆向前文，没有系统性
-// 的 sourcemap 检测——`//# sourceMappingURL=x.js.map` 指向的 .map 若公开（webpack
-// productionSourceMap 未关），sourcesContent 里是**完整原始源码**（Vue SFC/接口/
-// 密钥/内网地址），属 CWE-540 源码信息泄露，L3 即可报 high；密钥命中直接 critical。
-// 依赖模型"想起来"去 curl .map 不可靠——做成领域工具，一次调用出全链路结论。
+// 작업 18(Vue 사이트) 실측: worker는 프런트엔드에 대해 api-recon의 JS 리버싱 사전 문맥만 있고, 체계적인
+// 의 sourcemap 탐지——`//# sourceMappingURL=x.js.map`가 가리키는 .map이 공개되면 (webpack
+// productionSourceMap가 꺼지지 않았고), sourcesContent에는 **전체 원본 소스 코드**가 있습니다(Vue SFC/인터페이스/
+// 키/내부망 주소), CWE-540 소스 정보 노출에 해당하므로 L3만으로도 high로 보고; 키가 적중하면 바로 critical.
+// 모델이 "떠올려서" curl .map 하는 것에 의존하는 건 불안정합니다—도메인 도구로 만들어 한 번 호출로 전체 링크 결론을 내도록 합니다.
 //
-// ## 检测链（脚本内实现，stdlib only）
+// ## 탐지 체인(스크립트 내 구현, stdlib only)
 //
-// 1. 入口 HTML → 提取 <script src> / modulepreload；
-// 2. 每个 JS：读尾部 sourceMappingURL（外链或 data:base64 内联）；无提示也探测
-//    <js>.map 兜底；从 bundle 里再挖 hash 命名的 chunk（上限内入队）；
-// 3. .map 是 JSON 且含 sources → 还原目录落盘（.vue/.env/config 计数），密钥与
-//    接口/路由扫描（AKIA/私钥/JWT/AK-SK kv/内网段/URL/API path/router path）；
-// 4. 每行一个 JSON 事件，summary 收尾——worker 照常 record_fact / report_finding。
+// 1. 진입 HTML → <script src> / modulepreload 추출;
+// 2. 각 JS: 끝부분의 sourceMappingURL(외부 링크 또는 data:base64 인라인)을 읽음; 안내 없이도 탐지
+//    <js>.map 폴백; bundle에서 hash로 명명된 chunk를 추가로 캐냄(상한 내에서 큐에 넣음);
+// 3. .map이 JSON이고 sources를 포함 → 디렉터리 복원 후 디스크에 저장(.vue/.env/config 집계), 비밀키와
+//    인터페이스/라우트 스캔(AKIA/개인 키/JWT/AK-SK kv/내부망 대역/URL/API path/router path);
+// 4. 각 줄에 JSON 이벤트 하나, summary로 마무리 — worker는 평소처럼 record_fact / report_finding 합니다.
 //
-// ## 设计原则（与 http_probe 同款）
+// ## 설계 원칙(http_probe와 동일)
 //
-// **只落脚本 + 组命令，不自己发请求**——流量录制、审批管控、审计全部经由 Bash
-// 自动生效（http(s)_proxy 环境变量让 python urllib 走记录代理）。
+// **스크립트 생성 + 명령 조합만 하고 스스로 요청을 보내지 않음** — 트래픽 녹화, 승인 제어, 감사는 모두 Bash를 통해
+// 자동 적용됩니다(http(s)_proxy 환경 변수로 python urllib이 기록 프록시를 사용).
 
 import (
 	"context"
@@ -35,7 +35,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// jsAuditScriptName 是前端源码审计脚本在 Agent 工作目录里的文件名。
+// jsAuditScriptName은 프론트엔드 소스 감사 스크립트가 Agent 작업 디렉터리에 있는 파일 이름입니다.
 const jsAuditScriptName = "js_audit.py"
 
 const jsAuditScript = `#!/usr/bin/env python3
@@ -603,12 +603,12 @@ if __name__ == "__main__":
     main()
 `
 
-// ensureJsAuditScript 幂等落盘审计脚本；失败返回空串（调用方退化为让模型手写）。
+// ensureJsAuditScript는 감사 스크립트를 멱등적으로 디스크에 기록하며, 실패하면 빈 문자열을 반환한다(호출 측은 모델이 직접 작성하는 것으로 대체).
 func (t *ToolSet) ensureJsAuditScript() string {
 	if strings.TrimSpace(t.runDir) == "" {
 		return ""
 	}
-	// 每次覆盖写，不复用既有同名文件（理由同 ensureProbeScript）。
+	// 매번 덮어쓰며, 같은 이름의 기존 파일을 재사용하지 않습니다(이유는 ensureProbeScript와 같음).
 	p := filepath.Join(t.runDir, jsAuditScriptName)
 	if err := os.WriteFile(p, []byte(jsAuditScript), 0o755); err != nil {
 		return ""
@@ -616,7 +616,7 @@ func (t *ToolSet) ensureJsAuditScript() string {
 	return p
 }
 
-// jsAudit SPA/webpack 源码泄露审计：给入口 URL，返回一条可直接执行的命令。
+// jsAudit SPA/webpack 소스 코드 유출 감사: 진입 URL을 주면 바로 실행 가능한 명령 하나를 반환합니다.
 func (t *ToolSet) jsAudit() actool.CoreTool {
 	return readTool(
 		"js_audit",

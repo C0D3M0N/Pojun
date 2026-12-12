@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 大文件只读前 20MB（truncated 由上层结合 TotalRows 判断，这里验证不炸）。
+// 대용량 파일은 앞 20MB만 읽습니다(truncated는 상위에서 TotalRows와 함께 판단하며, 여기서는 깨지지 않는지만 검증).
 func TestParseLargeTextHead(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "big.log")

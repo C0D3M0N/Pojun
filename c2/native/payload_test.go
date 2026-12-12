@@ -59,8 +59,8 @@ func TestGeneratePowerShellPayloadParses(t *testing.T) {
 	}
 }
 
-// 回归：poll 响应是 {data: <sealed>}，脚本必须解密后再取 tasks；PowerShell
-// 变量名大小写不敏感，响应变量不能叫 $poll（会覆盖 $POLL 间隔）。
+// 회귀: poll 응답은 {data: <sealed>}이며, 스크립트는 복호화한 뒤 tasks를 가져와야 한다; PowerShell
+// 변수명은 대소문자를 구분하지 않으며, 응답 변수 이름을 $poll로 하면 안 됩니다($POLL 간격을 덮어씀).
 func TestPayloadsDecryptPollResponse(t *testing.T) {
 	py, _ := GeneratePayload("linux", "python", PayloadParams{BaseURL: "https://x", PathToken: "p", PayloadToken: "t", Secret: "s"})
 	if !strings.Contains(py, `open_env(resp["data"])`) {
@@ -72,8 +72,8 @@ func TestPayloadsDecryptPollResponse(t *testing.T) {
 	}
 }
 
-// 回归：容器/非交互 shell 里 USER/USERNAME 常为空，username 必须回落到 getpass，
-// 否则会话列表整列显示空用户名（本地靶场实测）。
+// 회귀: 컨테이너/비대화형 shell에서는 USER/USERNAME이 종종 비어 있으므로 username은 getpass로 대체해야 합니다,
+// 그렇지 않으면 세션 목록의 해당 열 전체가 빈 사용자 이름으로 표시됩니다(로컬 랩에서 실측).
 func TestPythonPayloadUsernameFallsBackToGetpass(t *testing.T) {
 	py, err := GeneratePayload("linux", "python", PayloadParams{BaseURL: "https://x", PathToken: "p", PayloadToken: "t", Secret: "s"})
 	if err != nil {
@@ -84,9 +84,9 @@ func TestPythonPayloadUsernameFallsBackToGetpass(t *testing.T) {
 	}
 }
 
-// 回归：首次注册遇到网络抖动/监听器重启窗口时不能直接退出（本地容器实测：
-// 服务重启后 host.docker.internal 短暂不可达，脚本 register 抛 URLError 即死）。
-// 两种模板都必须带指数退避的注册重试，时间戳/签名每次重算。
+// 회귀: 최초 등록 시 네트워크 지터/리스너 재시작 구간을 만나도 바로 종료하면 안 됨(로컬 컨테이너 실측:
+// 서비스 재시작 후 host.docker.internal이 잠시 접근 불가하면 register 스크립트가 URLError를 던지며 바로 죽습니다).
+// 두 템플릿 모두 지수 백오프 등록 재시도가 필수이며, 타임스탬프/서명은 매번 재계산.
 func TestPayloadsRetryInitialRegister(t *testing.T) {
 	py, err := GeneratePayload("linux", "python", PayloadParams{BaseURL: "https://x", PathToken: "p", PayloadToken: "t", Secret: "s"})
 	if err != nil {
@@ -104,8 +104,8 @@ func TestPayloadsRetryInitialRegister(t *testing.T) {
 	}
 }
 
-// 回归：服务端重启会丢掉内存会话密钥，旧 SID 之后一律 401；植入体必须重新注册，
-// 否则会话在 UI 里掉线、脚本却还活着空转，任务永远下发不到。
+// 회귀: 서버 재시작 시 메모리 세션 키가 유실되며, 이전 SID는 이후 일괄 401입니다; 임플란트는 반드시 다시 등록해야 합니다,
+// 그렇지 않으면 세션은 UI에서 끊기고 스크립트는 살아서 헛도는 상태가 되어, 작업이 영원히 전달되지 않습니다.
 func TestPayloadsReRegisterAfterSessionLost(t *testing.T) {
 	py, err := GeneratePayload("linux", "python", PayloadParams{BaseURL: "https://x", PathToken: "p", PayloadToken: "t", Secret: "s"})
 	if err != nil {

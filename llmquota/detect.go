@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// presetTemplate 把内置预设映射到默认额度模板。按 host 识别不到时（例如
-// 中转站改了域名）仍可由用户手选；这里只做“填完 Key 即用”的默认值。
+// presetTemplate는 내장 프리셋을 기본 할당량 템플릿에 매핑합니다. host로 식별되지 않을 때(예:
+// 중계 사이트가 도메인을 변경한 경우) 사용자가 직접 선택할 수 있습니다; 여기서는 “Key를 채우면 바로 사용” 기본값만 제공합니다.
 func presetTemplate(id string) string {
 	switch strings.ToLower(strings.TrimSpace(id)) {
 	case "opencode-go":
@@ -27,7 +27,7 @@ func presetTemplate(id string) string {
 	return ""
 }
 
-// hostOf 提取小写 host；解析失败返回空串。
+// hostOf는 소문자 host를 추출하고, 파싱 실패 시 빈 문자열을 반환합니다.
 func hostOf(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -36,7 +36,7 @@ func hostOf(raw string) string {
 	return strings.ToLower(u.Hostname())
 }
 
-// hostIn 按域名边界匹配，避免 api.z.ai.example.com 之类伪造后缀命中。
+// hostIn은 도메인 경계로 매칭하여 api.z.ai.example.com 같은 위조 접미사 매칭을 피합니다.
 func hostIn(host string, domains ...string) bool {
 	for _, d := range domains {
 		if host == d || strings.HasSuffix(host, "."+d) {

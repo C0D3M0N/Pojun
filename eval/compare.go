@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Comparison 是一次 A/B 运行对比（v0.4.108）。用途是回归：同一 scenario
-// 在改代码/换模型/换预算后重跑，看 pass 是否退步、成本是否失控。
+// Comparison은 한 번의 A/B 실행 비교(v0.4.108). 용도는 회귀: 동일 scenario
+// 코드 변경/모델 교체/예산 변경 후 다시 실행해 pass가 퇴보하는지, 비용이 통제 불능인지 확인합니다.
 type Comparison struct {
 	ScenarioID   string `json:"scenario_id"`
 	ScenarioName string `json:"scenario_name"`
@@ -29,12 +29,12 @@ type Comparison struct {
 	CostDeltaUSD       float64 `json:"cost_delta_usd"`
 	DurationDeltaMin   float64 `json:"duration_delta_minutes"`
 
-	// NewlyMissing / NewlyFound 按 vulnclass+asset 对齐，便于直接看出退步点。
+	// NewlyMissing / NewlyFound는 vulnclass+asset 기준으로 맞춰져 있어 퇴보 지점을 바로 확인할 수 있습니다.
 	NewlyMissing []string `json:"newly_missing,omitempty"`
 	NewlyFound   []string `json:"newly_found,omitempty"`
 }
 
-// CompareRuns 要求两次运行属于同一 scenario；不同 scenario 直接拒绝。
+// CompareRuns는 두 실행이 동일한 scenario에 속해야 하며, 다른 scenario는 바로 거부합니다.
 func CompareRuns(a, b *RunResult) (*Comparison, error) {
 	if a == nil || b == nil {
 		return nil, fmt.Errorf("두 실행 결과 모두 비어 있으면 안 됩니다")
@@ -87,7 +87,7 @@ func expectedMap(r *RunResult) map[string]bool {
 	return out
 }
 
-// WriteJSON 原子写文件（先写 .tmp 再 rename），避免评测中断留下半个结果。
+// WriteJSON 원자적 파일 쓰기(.tmp 먼저 쓰고 rename), 평가 중단 시 반쪽 결과가 남는 것을 방지.
 func WriteJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -100,7 +100,7 @@ func WriteJSON(path string, v any) error {
 	return os.Rename(tmp, path)
 }
 
-// ReadRunResult 读取一次评分结果。
+// ReadRunResult는 평가 결과를 한 번 읽습니다.
 func ReadRunResult(path string) (*RunResult, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -116,7 +116,7 @@ func ReadRunResult(path string) (*RunResult, error) {
 	return &r, nil
 }
 
-// Markdown 渲染人类可读的 A/B 报告。
+// Markdown으로 사람이 읽을 수 있는 A/B 보고서를 렌더링.
 func (c *Comparison) Markdown() string {
 	var b strings.Builder
 	b.WriteString("# 평가 A/B 대조\n\n")

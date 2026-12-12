@@ -84,7 +84,7 @@ func TestKBSearchAttributesActorAndTask(t *testing.T) {
 		t.Fatalf("归因未传入: actor=%q task=%d", f.lastQuery.Actor, f.lastQuery.TaskID)
 	}
 
-	// 无 ToolSet 任务上下文时回退 RunInfo（planner/chat 场景）。
+	// ToolSet 작업 컨텍스트가 없으면 RunInfo로 폴백합니다(planner/chat 시나리오).
 	ts2 := NewToolSet(nil, "")
 	ctx := WithRunInfo(context.Background(), RunInfo{TaskID: 77, Kind: KindPlanner})
 	if _, err := ts2.kbSearch().Call(ctx, json.RawMessage(`{"q":"jwt"}`), nil); err != nil {

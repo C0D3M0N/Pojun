@@ -1,12 +1,12 @@
 package server
 
-// WebShell 登记与手工执行（S2 下放自内部版 v0.7.5 + v0.10 台账两批修复）。
+// WebShell 등록 및 수동 실행(S2는 내부 버전 v0.7.5 + v0.10 원장의 두 차례 수정에서 백포트됨).
 //
-// 边界：仅管理员在页面上手工登记/执行；必须显式勾选"已授权"并绑定任务；
-// 请求模板加密存凭据保险库；每次执行写审计。
-// 与内部版的差异：agent 自动入库（SaveWebshell）与 agent 执行（ExecWebshell）
-// 依赖内部版 agent 工具面，未在本次下放范围；统一走 TargetEgress 的出口选择
-// 简化为 Manager.ProxyAddr()（录制代理 → 池 → 全局 → 直连，同一优先级）。
+// 경계: 관리자만 페이지에서 수동 등록/실행; 반드시 "승인됨"을 명시적으로 체크하고 작업을 바인딩해야 함;
+// 요청 템플릿은 암호화해 자격 증명 보관소에 저장하고, 실행할 때마다 감사 기록을 남깁니다.
+// 내부 버전과의 차이: agent 자동 저장(SaveWebshell)과 agent 실행(ExecWebshell)
+// 내부 버전 agent 도구 표면에 의존하며, 이번 배포 범위에는 포함되지 않습니다; TargetEgress의 출구 선택을 일괄 사용합니다
+// Manager.ProxyAddr()로 단순화합니다(녹화 프록시 → 풀 → 전역 → 직접 연결, 동일 우선순위).
 
 import (
 	"context"
@@ -97,7 +97,7 @@ func (s *Server) listWebshells(w http.ResponseWriter, r *http.Request) {
 	}
 	switch strings.TrimSpace(q.Get("status")) {
 	case "alive":
-		// 探活标记校验失败时 last_error 非空，即使 HTTP 是 200 也不能算存活。
+		// 활성 확인 표시 검증이 실패하면 last_error가 비어 있지 않으므로, HTTP가 200이어도 활성으로 간주할 수 없습니다.
 		conds = append(conds, "last_status BETWEEN 200 AND 399 AND COALESCE(last_error,'')=''")
 	case "dead":
 		conds = append(conds, "(last_status IS NULL OR last_status < 200 OR last_status >= 400 OR COALESCE(last_error,'')<>'')")
@@ -205,8 +205,8 @@ func (s *Server) createWebshell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta, _ := json.Marshal(map[string]any{"purpose": "webshell", "url": req.URL})
-	// 空模板不写保险库（credential_id=0）：vault 拒绝空 secret，GET 型 shell 的
-	// 占位符只出现在 url 上。
+	// 빈 템플릿은 보관소에 쓰지 않음(credential_id=0): vault는 빈 secret을 거부하며, GET형 shell의
+	// 플레이스홀더는 url에만 나타납니다.
 	credID := int64(0)
 	if tpl != "" {
 		cid, err := s.vault.Save(r.Context(), vault.SaveInput{
@@ -243,8 +243,8 @@ VALUES($1,$2,$3,$4,$5,$6,'',$7,true,$8,$9,$10,$11,$12,$13,$14,'manual',now()) RE
 	writeJSON(w, 200, map[string]any{"id": id})
 }
 
-// validateWebshellTemplate 允许占位符只出现在 URL 上（GET shell / 查询参数型），
-// 也允许 body 为空；但至少一处要有占位符，且必须与编码匹配。
+// validateWebshellTemplate은 플레이스홀더가 URL에만 나타나도록 허용(GET shell / 쿼리 파라미터형),
+// body가 비어 있어도 허용하지만, 최소 한 곳에는 플레이스홀더가 있어야 하며 인코딩과 일치해야 합니다.
 func validateWebshellTemplate(rawURL, tpl, enc string) error {
 	hasCmd := strings.Contains(rawURL, "{cmd}") || strings.Contains(tpl, "{cmd}")
 	hasB64 := strings.Contains(rawURL, "{b64}") || strings.Contains(tpl, "{b64}")
@@ -317,10 +317,10 @@ func (s *Server) execWebshell(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// webshellHTTPClient builds the outbound client for shell traffic. 走 Manager 的
-// 统一出口（录制代理 → 池 → 全局 → 直连），交互进流量库作为证据。
-// 目标常见自签证书 / 只有 IP 没有 SAN 的证书，严格校验会让所有命令执行直接失败
-// （x509: doesn't contain any IP SANs）；目标已拿下，证书链不是这条链路的信任边界。
+// webshellHTTPClient builds the outbound client for shell traffic. Manager를 거치는
+// 통합 출구(녹화 프록시 → 풀 → 전역 → 직접 연결), 상호작용은 증거로 트래픽 라이브러리에 저장.
+// 자체 서명 인증서/IP만 있고 SAN이 없는 인증서가 흔한 대상에서는 엄격 검증 때문에 모든 명령 실행이 곧바로 실패합니다.
+// (x509: doesn't contain any IP SANs); 대상은 이미 확보했으며, 인증서 체인은 이 경로의 신뢰 경계가 아닙니다.
 func (s *Server) webshellHTTPClient(timeout time.Duration) *http.Client {
 	tr := proxyTransport(s.m.ProxyAddr(), s.m.ProxyCACert())
 	if tr == nil {
@@ -333,7 +333,7 @@ func (s *Server) webshellHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{Transport: tr, Timeout: timeout}
 }
 
-// execWebshellCommand 是页面手工执行与探活共用的发送/审计链路。
+// execWebshellCommand는 페이지 수동 실행과 상태 확인이 공유하는 전송/감사 경로입니다.
 func (s *Server) execWebshellCommand(ctx context.Context, x *webshellRow, credID int64, command, actor string) (int, string, error) {
 	if s.vault == nil {
 		return 0, "", errors.New("자격 증명 보관소가 초기화되지 않았습니다")
@@ -348,8 +348,8 @@ func (s *Server) execWebshellCommand(ctx context.Context, x *webshellRow, credID
 	}
 	b64 := base64.StdEncoding.EncodeToString([]byte(command))
 	var body string
-	// 占位符同时支持 body 与 URL（GET shell / 查询参数型 shell）；模板为空时按
-	// 空 body 处理（占位符只写在 url 上的 GET 型）。
+	// 플레이스홀더는 body와 URL(GET shell / 쿼리 매개변수형 shell)을 동시에 지원합니다; 템플릿이 비어 있으면 ...에 따라
+	// 빈 body 처리(url에만 플레이스홀더가 있는 GET 유형).
 	if x.Encoding == "base64" {
 		body = strings.ReplaceAll(tpl, "{b64}", b64)
 	} else {
@@ -380,7 +380,7 @@ func (s *Server) execWebshellCommand(ctx context.Context, x *webshellRow, credID
 	}
 	if _, err := s.m.pg.Exec(`INSERT INTO webshell_audit(webshell_id,task_id,actor,command,status) VALUES($1,$2,$3,$4,$5)`,
 		x.ID, x.TaskID, actor, command, resp.StatusCode); err != nil {
-		// 命令已经发出，不能回滚；但审计是这条链路的硬要求，必须让操作者知道。
+		// 명령은 이미 발송되어 롤백할 수 없다. 하지만 감사는 이 경로의 필수 요구 사항이므로 운영자에게 반드시 알려야 한다.
 		log.Printf("[webshell] #%d 감사 쓰기 실패: %v", x.ID, err)
 		return 0, "", errors.New("명령은 실행되었지만 감사 기록 쓰기에 실패했습니다. 즉시 데이터베이스를 확인하고 수동으로 보완 기록하세요")
 	}

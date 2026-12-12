@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// SeedPromptVersioned 是"提示词改进能随版本下发"的机制，规则必须精确：
-// 系统播种的可升级、用户手改的绝不覆盖。
+// SeedPromptVersioned는 "프롬프트 개선을 버전과 함께 배포할 수 있게 하는" 메커니즘이다, 규칙은 정확해야 한다:
+// 시스템이 심은 것은 업그레이드 가능하고, 사용자가 직접 수정한 것은 절대 덮어쓰지 않습니다.
 func TestSeedPromptVersioned(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {
@@ -30,17 +30,17 @@ func TestSeedPromptVersioned(t *testing.T) {
 	const v1 = "第一版内置提示词"
 	const v2 = "第二版内置提示词"
 
-	// 1) 空 → 播种
+	// 1) 비어 있음 → 시딩
 	up, err := d.SeedPromptVersioned(agentID, v1)
 	if err != nil || !up {
 		t.Fatalf("首次播种应写入，得到 upgraded=%v err=%v", up, err)
 	}
-	// 2) 内容未变 → 不重复写
+	// 2) 내용 미변경 → 중복 쓰지 않음
 	up, err = d.SeedPromptVersioned(agentID, v1)
 	if err != nil || up {
 		t.Fatalf("内容未变不应升级，得到 upgraded=%v err=%v", up, err)
 	}
-	// 3) 代码默认变了 → 升级，且旧版本进 history
+	// 3) 코드 기본값이 변경됨 → 업그레이드, 이전 버전은 history에 들어감
 	up, err = d.SeedPromptVersioned(agentID, v2)
 	if err != nil || !up {
 		t.Fatalf("系统播种的提示词应随代码升级，得到 upgraded=%v err=%v", up, err)
@@ -61,7 +61,7 @@ func TestSeedPromptVersioned(t *testing.T) {
 		t.Fatalf("当前版本应为新版，得到 %q", cur)
 	}
 
-	// 4) 用户手改后 → 永不覆盖
+	// 4) 사용자가 직접 수정한 후 → 절대 덮어쓰지 않음
 	if _, err := d.SavePrompt(agentID, "我自己改的提示词", "手动编辑", "ui"); err != nil {
 		t.Fatal(err)
 	}

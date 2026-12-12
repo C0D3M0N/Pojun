@@ -23,7 +23,7 @@ func writeCodeFixture(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// codeAuditToolSet 造一个 tasks/<id>/i1 的 runDir 与 tasks/<id>/code 源码目录。
+// codeAuditToolSet는 tasks/<id>/i1의 runDir과 tasks/<id>/code 소스 디렉터리를 만든다.
 func codeAuditToolSet(t *testing.T, files map[string]string) *ToolSet {
 	t.Helper()
 	base := t.TempDir()
@@ -291,9 +291,9 @@ func TestCodeAuditToolsRegistered(t *testing.T) {
 	}
 }
 
-// TestSastScanEndToEnd 真跑 semgrep（需要本机安装）。默认跳过，避免 CI 依赖
-// 外部二进制；本地/发布前用 POJUN_SEMGREP_E2E=1 跑一次，验证 taint_spec 产出的
-// 规则能被 sast_scan 命中（规则语法错会在这里暴露）。
+// TestSastScanEndToEnd는 semgrep을 실제로 실행한다(로컬 설치 필요). 기본적으로 건너뛰어 CI 의존성을 피한다
+// 외부 바이너리; 로컬/릴리스 전에 POJUN_SEMGREP_E2E=1로 한 번 실행하여 taint_spec이 생성한
+// 규칙이 sast_scan에 걸릴 수 있어야 합니다(규칙 구문 오류가 여기서 드러납니다).
 func TestSastScanEndToEnd(t *testing.T) {
 	if os.Getenv("POJUN_SEMGREP_E2E") != "1" {
 		t.Skip("set POJUN_SEMGREP_E2E=1 to run semgrep end-to-end")
@@ -402,7 +402,7 @@ func TestPatchVariantsFindsCopyPasteAndSameCall(t *testing.T) {
 	if len(out.CopyPaste) != 1 || out.CopyPaste[0].File != "src/B.java" {
 		t.Fatalf("copy_paste=%+v", out.CopyPaste)
 	}
-	// D.java 用不同参数调同一 sink：copy_paste 不命中，same_call 应命中且不重复报 B。
+	// D.java는 다른 인자로 같은 sink를 호출합니다: copy_paste는 일치하지 않고, same_call은 일치해야 하며 B를 중복 보고하지 않아야 합니다.
 	if len(out.SameCall) != 1 || out.SameCall[0].File != "src/D.java" {
 		t.Fatalf("same_call=%+v", out.SameCall)
 	}
@@ -411,8 +411,8 @@ func TestPatchVariantsFindsCopyPasteAndSameCall(t *testing.T) {
 	}
 }
 
-// worker 的相对路径落在 tasks/<id>/iN/（Bash 的 CWD），规划者落在 tasks/<id>/；
-// 同一个 dir=code 必须两种布局都能命中。
+// worker의 상대 경로는 tasks/<id>/iN/(Bash의 CWD)에 위치하고, 플래너는 tasks/<id>/에 위치합니다;
+// 동일한 dir=code는 두 레이아웃 모두에서 매칭되어야 합니다.
 func TestCodeAuditDirResolvesRunDirRelative(t *testing.T) {
 	base := t.TempDir()
 	taskDir := filepath.Join(base, "tasks", "1")
@@ -433,8 +433,8 @@ func TestCodeAuditDirResolvesRunDirRelative(t *testing.T) {
 	}
 }
 
-// 删除的行本身可能以 "-- " 开头（SQL 注释，diff 行前缀后变成 "--- "）。
-// 旧解析器按前缀把它当文件头，导致删除行丢失、后续行挂错文件。
+// 삭제된 행 자체가 "-- "로 시작할 수 있음(SQL 주석, diff 행 접두사 뒤에서는 "--- "가 됨).
+// 기존 파서는 접두사로 이를 파일 헤더로 간주하여, 삭제 행이 유실되고 이후 행이 잘못된 파일에 연결되었습니다.
 func TestParseUnifiedDiffKeepsSQLCommentRemoval(t *testing.T) {
 	diff := "" +
 		"--- a/db/init.sql\n" +

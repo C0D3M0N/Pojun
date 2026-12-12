@@ -1,12 +1,12 @@
 package agent
 
-// 原生 C2 工具：脚本植入体（PowerShell/Python）的监听器、载荷、会话、审批、
-// 任务与事件。公网 beacon 端点不在管理员 JWT 体系内；工具调用仍然受任务边界、
-// 本机执行闸门与审计约束。
+// 네이티브 C2 도구: 스크립트 임플란트(PowerShell/Python)의 리스너, 페이로드, 세션, 승인,
+// 작업과 이벤트. 공용 beacon 엔드포인트는 관리자 JWT 체계에 속하지 않습니다; 도구 호출은 여전히 작업 경계,
+// 로컬 실행 게이트 및 감사 제약.
 //
-// 公开版审批边界（与内部版的差异）：植入体注册只落 pending；管理员/主 Agent
-// 通过 c2_session_approve 显式放行，拒绝置终态。会话不审批就不能收任务
-// （服务端 EnqueueTask 也拒绝 pending 会话，双保险）。
+// 공개판 승인 경계(내부판과 차이): 임플란트 등록은 pending에만 기록; 관리자/메인 Agent
+// c2_session_approve를 통해 명시적으로 허용하며, 거부하면 종료 상태로 전환합니다. 세션 승인 없이는 작업을 받을 수 없습니다.
+// (서버 측 EnqueueTask도 pending 세션을 거부하므로 이중 안전장치입니다).
 
 import (
 	"context"
@@ -160,7 +160,7 @@ func (t *ToolSet) c2Sessions() actool.CoreTool {
 		})
 }
 
-// c2SessionApprove 批准/拒绝一条待审批植入体会话（公开版审批边界）。
+// c2SessionApprove는 승인 대기 중인 임플란트 세션 하나를 승인/거부합니다(공개 버전 승인 경계).
 func (t *ToolSet) c2SessionApprove() actool.CoreTool {
 	return writeTool("c2_session_approve",
 		"대기(pending) 중인 네이티브 C2 임플란트 세션 하나를 승인하거나 거부합니다. 승인 후에만 해당 세션에 작업을 내려보낼 수 있습니다. 거부는 종료 상태입니다(세션 키가 폐기되며, 임플란트가 다시 등록하면 새 대기 기록이 또 생성됩니다). 승인은 권한 범위 내에 있음이 확인된 호스트에만 하십시오.",

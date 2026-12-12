@@ -1,11 +1,11 @@
 package db
 
-// 内置/知识包条目的播种与加载。
+// 내장/지식 팩 항목 시딩 및 로딩.
 //
-// 种子正文放在 skills/<skill>/kb-packs/<id>/{manifest.json,entries.jsonl}，
-// 随技能目录分发，便于人工审阅与版本管理。启动时由 server 读取后调用
-// SeedKBPacks 幂等播种：settings flag 记 id+version，插过即跳过；用户后续的
-// 修改/删除不会被复活。
+// 시드 본문은 skills/<skill>/kb-packs/<id>/{manifest.json,entries.jsonl}에 둡니다,
+// 스킬 디렉터리와 함께 배포되어 수동 검토 및 버전 관리가 용이합니다. 시작 시 server가 읽은 뒤 호출합니다
+// SeedKBPacks 멱등 시딩: settings flag에 id+version을 기록하고, 이미 삽입했으면 건너뛰며; 사용자의 이후
+// 수정/삭제는 되살아나지 않는다.
 
 import (
 	"encoding/json"
@@ -16,10 +16,10 @@ import (
 	"strings"
 )
 
-// kbSeedEntry 是种子/知识包 JSON 的结构。与 KBEntryInput 的差别是它不含
-// 运行期字段（task_id / created_by），并允许省略 layer/confidence/source。
-// Verification/Boundary 是可选的显式字段；缺省时由 detail 里的「验证/误报」
-// 小节承载（lint 会检查至少一种形式存在）。
+// kbSeedEntry는 시드/지식 패키지 JSON의 구조입니다. KBEntryInput과의 차이는 포함하지 않는다는 점입니다
+// 런타임 필드(task_id / created_by)이며, layer/confidence/source는 생략할 수 있습니다.
+// Verification/Boundary는 선택적 명시 필드입니다. 생략 시 detail의 "검증/오탐"에 의해
+// 하위 섹션으로 수용(lint가 적어도 한 가지 형식이 존재하는지 검사).
 type kbSeedEntry struct {
 	Title        string   `json:"title"`
 	Description  string   `json:"description"`
@@ -38,7 +38,7 @@ type kbSeedEntry struct {
 	Boundary     string   `json:"boundary,omitempty"`
 }
 
-// LoadKBSeeds 读取种子目录（*.json，每个文件一条或一个数组）或单个文件。
+// LoadKBSeeds는 시드 디렉터리(*.json, 파일당 하나의 항목 또는 배열) 또는 단일 파일을 읽습니다.
 func LoadKBSeeds(path string) ([]KBEntryInput, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -67,7 +67,7 @@ func LoadKBSeeds(path string) ([]KBEntryInput, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", f, err)
 		}
-		// 一个文件既可以是单条对象，也可以是数组。
+		// 파일 하나는 단일 객체일 수도 있고 배열일 수도 있습니다.
 		var one kbSeedEntry
 		if err := json.Unmarshal(raw, &one); err == nil && one.Title != "" {
 			out = append(out, kbSeedEntryToInput(one))
@@ -111,7 +111,7 @@ func kbSeedEntryToInput(e kbSeedEntry) KBEntryInput {
 		Tags:        e.Tags,
 		Layer:       layer,
 		Origin:      KBOriginSeed,
-		Status:      KBStatusApproved, // 种子是人工整理过的，直接可用
+		Status:      KBStatusApproved, // 시드는 수작업으로 정리되어 바로 사용 가능합니다
 		Confidence:  conf,
 		Source:      e.Source,
 		CreatedBy:   "system",
@@ -123,15 +123,15 @@ func kbSeedEntryToInput(e kbSeedEntry) KBEntryInput {
 	}
 }
 
-// SeedKBEntriesBatch 用调用方给定的 setting flag 幂等播种一批条目。
-// 内容包（kb_pack_<id>_<version>）与手工导入共用；flag 已 done 时整批跳过，
-// 保证同一版本只播一次、不复活用户删掉的条目。
+// SeedKBEntriesBatch는 호출자가 지정한 setting flag로 항목 배치를 멱등하게 시딩합니다.
+// 콘텐츠 팩(kb_pack_<id>_<version>)은 수동 가져오기와 공유; flag가 이미 done이면 전체 배치를 건너뜀,
+// 동일 버전은 한 번만 재생되고, 사용자가 삭제한 항목은 되살리지 않도록 보장한다.
 func (d *DB) SeedKBEntriesBatch(flag string, entries []KBEntryInput) error {
 	if v, _, _ := d.GetSetting(flag); v == "done" {
 		return nil
 	}
 	if len(entries) == 0 {
-		// 没有种子就先把批次标记落下，避免每次启动重复扫描。
+		// 시드가 없으면 우선 배치 마크를 남겨 매번 시작할 때 중복 스캔을 피한다.
 		return d.SetSetting(flag, "done")
 	}
 	s := d.KB()

@@ -1,13 +1,13 @@
 package eval
 
-// 知识库检索评测。
+// 지식베이스 검색 평가.
 //
-// 现有 eval 包评的是“任务是否打中预期漏洞”；这里评的是“kb_search 能不能把
-// 正确条目排进前 K”。两者口径不同，所以单独建类型，不污染 Scenario/ScoreTask。
-// 纯 Go、只读；评测模式不写检索日志（Search 识别 NoLog）。
+// 기존 eval 패키지는 “작업이 예상 취약점을 맞혔는지”를 평가합니다; 여기서는 “kb_search가 ...을 가져올 수 있는지”를 평가합니다
+// 올바른 항목을 상위 K에 배치”. 두 기준이 달라 별도 유형으로 만들고 Scenario/ScoreTask를 오염시키지 않습니다.
+// 순수 Go, 읽기 전용; 평가 모드에서는 검색 로그를 기록하지 않습니다(Search는 NoLog를 인식).
 //
-// 内置样本只依赖本仓库随包分发的 3 个 kb-pack（Web/API、Java 中间件、云/K8s），
-// 查询与期望标题都写死在代码里，不访问外网、不依赖数据库里的既有 id。
+// 내장 샘플은 이 저장소에서 패키지로 함께 배포되는 3개의 kb-pack(Web/API, Java 미들웨어, 클라우드/K8s)에만 의존합니다.
+// 쿼리와 기대 제목은 모두 코드에 하드코딩되어 있으며, 외부 네트워크에 접근하지 않고 DB의 기존 id에 의존하지 않는다.
 
 import (
 	"bufio"
@@ -23,8 +23,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// GoldenQuery 是一条人工/半自动标注的检索查询。ExpectedIDs 与 ExpectedTitles
-// 至少给一个：前者用于固定库基线，后者用于跨部署（id 不稳定）的内置样本。
+// GoldenQuery는 수동/반자동으로 레이블링된 검색 쿼리이다. ExpectedIDs와 ExpectedTitles
+// 최소한 하나를 제공합니다: 전자는 고정 라이브러리 기준선에, 후자는 배포 간(id 불안정) 내장 샘플에 사용합니다.
 type GoldenQuery struct {
 	ID             string   `json:"id"`
 	Query          string   `json:"query"`
@@ -41,12 +41,12 @@ func (q GoldenQuery) expectedCount() int {
 	return len(q.ExpectedTitles)
 }
 
-// KBSearcher 是评测需要的最小检索接口；*db.KBStore 直接满足。
+// KBSearcher는 평가에 필요한 최소 검색 인터페이스이며, *db.KBStore가 직접 충족함.
 type KBSearcher interface {
 	Search(db.KBSearchQuery) ([]*db.KBSearchHit, error)
 }
 
-// RetrievalMetrics 是一组查询的聚合指标。
+// RetrievalMetrics는 쿼리 집합의 집계 지표입니다.
 type RetrievalMetrics struct {
 	Queries      int       `json:"queries"`
 	RecallAt5    float64   `json:"recall_at_5"`
@@ -58,7 +58,7 @@ type RetrievalMetrics struct {
 	FinishedAt   time.Time `json:"finished_at"`
 }
 
-// LoadGoldenQueries 读 JSONL（每行一条）。空行与 # 注释跳过。
+// LoadGoldenQueries는 JSONL을 읽습니다(한 줄에 하나). 빈 줄과 # 주석은 건너뜁니다.
 func LoadGoldenQueries(path string) ([]GoldenQuery, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -90,7 +90,7 @@ func LoadGoldenQueries(path string) ([]GoldenQuery, error) {
 	return out, sc.Err()
 }
 
-// WriteGoldenQueries 写 JSONL（构建基线用）。
+// WriteGoldenQueries는 JSONL을 작성한다(베이스라인 구축용).
 func WriteGoldenQueries(path string, queries []GoldenQuery) error {
 	var b strings.Builder
 	for _, q := range queries {
@@ -101,8 +101,8 @@ func WriteGoldenQueries(path string, queries []GoldenQuery) error {
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
-// BuildGoldenFromKB 用 approved 条目的标题生成“自检查询”。这是基线，不是
-// 人工黄金集：它衡量“从标题回查自己”的下限。
+// BuildGoldenFromKB는 approved 항목의 제목으로 “자기 점검 쿼리”를 생성한다. 이것은 기준선이며, 다음이 아니다
+// 수동 골든셋: '제목에서 자신을 다시 조회'의 하한을 측정함.
 func BuildGoldenFromKB(ctx context.Context, kb *db.KBStore, limit int) ([]GoldenQuery, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 120
@@ -142,8 +142,8 @@ func BuildGoldenFromKB(ctx context.Context, kb *db.KBStore, limit int) ([]Golden
 	return out, nil
 }
 
-// EvaluateQueries 逐条检索并计算 Recall@5 / MRR@10 / nDCG@10。
-// ExpectedTitles 与命中标题按小写、空白折叠比较；ExpectedIDs 优先。
+// EvaluateQueries는 항목별로 검색하고 Recall@5 / MRR@10 / nDCG@10을 계산한다.
+// ExpectedTitles와 매칭된 제목은 소문자 및 공백 축약으로 비교하며, ExpectedIDs가 우선입니다.
 func EvaluateQueries(ctx context.Context, searcher KBSearcher, queries []GoldenQuery) RetrievalMetrics {
 	m := RetrievalMetrics{Queries: len(queries), StartedAt: time.Now()}
 	if len(queries) == 0 {
@@ -259,8 +259,8 @@ func percentile(values []float64, p float64) float64 {
 	}
 	cp := append([]float64(nil), values...)
 	sort.Float64s(cp)
-	// 最近秩法（nearest-rank）：P95 of 5 = 最大值。用 ceil 而不是 floor，
-	// 避免小样本把 P95 报成比实际更好的分位数。
+	// 최근 순위법(nearest-rank): P95 of 5 = 최댓값. floor 대신 ceil 사용,
+	// 소규모 샘플이 P95를 실제보다 더 좋은 분위수로 보고하는 것을 방지합니다.
 	idx := int(math.Ceil(p*float64(len(cp)))) - 1
 	if idx < 0 {
 		idx = 0
@@ -271,9 +271,9 @@ func percentile(values []float64, p float64) float64 {
 	return cp[idx]
 }
 
-// BuiltinGoldenQueries 是随二进制分发的检索回归样本：覆盖 3 个已发布
-// kb-pack 的中文长句、英文组件名与云元数据场景。期望标题必须与包内标题
-// 完全一致（大小写/空白归一后比较）；包未导入时对应查询会记入无结果率。
+// BuiltinGoldenQueries는 바이너리와 함께 배포되는 검색 회귀 샘플로, 게시된 3개를 커버합니다
+// kb-pack의 중국어 장문, 영어 컴포넌트명, 클라우드 메타데이터 시나리오. 기대 제목은 패키지 내 제목과 반드시 일치해야 합니다.
+// 완전 일치(대소문자/공백 정규화 후 비교); 패키지가 임포트되지 않았을 때 해당 쿼리는 무결과율에 집계됩니다.
 func BuiltinGoldenQueries() []GoldenQuery {
 	return []GoldenQuery{
 		{ID: "web-jwt", Query: "JWT alg none kid 주입 약한 키", ExpectedTitles: []string{"JWT 테스트: alg/none, kid 주입 및 약한 키"}},

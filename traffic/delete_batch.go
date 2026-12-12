@@ -1,14 +1,14 @@
 package traffic
 
-// 批量删除指定 host 的流量。
+// 지정한 host의 트래픽을 일괄 삭제합니다.
 //
-// 旧路径 StageDeleteHostsExact 为了和 PostgreSQL 任务事务对齐，把整份删除放在
-// 一个 SQLite 事务里。十几万条交换、十几 GB 正文的单事务提交会触发整库
-// checkpoint，既长时间占住 PG 事务，也会让 WAL 涨到不可控。这里改成：
-//   - 每批最多 2000 条，独立事务，提交后释放写锁；
-//   - 每批前用 ts <= cutoff 限定，绝不碰删除开始后新录的流量；
-//   - 定期复核 host 所有权，被其他存活任务接管的 host 立即移出删除集；
-//   - 每批提交后做一次 PASSIVE checkpoint，结束时 TRUNCATE，避免 WAL 无限增长。
+// 이전 경로 StageDeleteHostsExact는 PostgreSQL 작업 트랜잭션에 맞추기 위해 전체 삭제를 넣습니다.
+// 하나의 SQLite 트랜잭션에서. 10만여 건의 교환과 10여 GB 본문을 단일 트랜잭션으로 커밋하면 전체 DB
+// checkpoint는 PG 트랜잭션을 장시간 점유할 뿐 아니라 WAL이 통제 불가능하게 증가하게 합니다. 여기서는 다음과 같이 변경합니다:
+//   - 배치당 최대 2000건, 독립 트랜잭션, 커밋 후 쓰기 잠금 해제;
+//   - 각 배치 전에 ts <= cutoff로 제한하며, 삭제 시작 후 새로 기록된 트래픽은 절대 건드리지 않습니다;
+//   - host 소유권을 주기적으로 재확인하고, 다른 살아 있는 작업이 인수한 host는 즉시 삭제 집합에서 제거;
+//   - 각 배치 커밋 후 PASSIVE checkpoint를 한 번 수행하고, 종료 시 TRUNCATE하여 WAL이 무한히 커지는 것을 방지합니다.
 
 import (
 	"context"
@@ -175,9 +175,9 @@ WHERE COALESCE(ts,0) <= ? AND host IN (SELECT host FROM _cleanup_hosts)`, cutoff
 			log.Printf("[traffic] 일괄 삭제 후 blob 회수 실패(다음 라운드에서 계속): %v", gcErr)
 		}
 		t.checkpointTruncateBestEffort(conn)
-		// 历史 host 目录（老版本落盘的 .http 树）在数据库行删完后才能移除。
-		// 只处理仍在待删集合里的 host：被其他任务接管的 host 已经被 guard
-		// 移出，它的目录必须保留。失败只是留目录，不影响正确性。
+		// 히스토리 host 디렉터리(구버전이 디스크에 남긴 .http 트리)는 DB 행이 모두 삭제된 후에야 제거할 수 있다.
+		// 아직 삭제 대기 집합에 있는 host만 처리합니다: 다른 작업에 인계된 host는 이미 guard가
+		// 이동해도 해당 디렉터리는 반드시 보존해야 합니다. 실패해도 디렉터리만 남을 뿐 정확성에는 영향 없습니다.
 		remaining, _ := remainingHosts(ctx, conn)
 		for _, host := range remaining {
 			dir := filepath.Join(t.dir, sanitize(host))

@@ -8,14 +8,14 @@ import (
 	"sync"
 )
 
-// envCapNote 是「本进程能干什么特权网络操作」的代码侧说明，追加到 Bash 工具的
-// description 上（因此只有真正持有 Bash 的 agent 才会看到它）。放在这里而不是提示词里，
-// 是因为它取决于运行形态：Docker 镜像里是 root，systemd 二进制部署下是非 root + 能力位，
-// 两种情况下模型该敲的命令不一样。判断全部来自运行时事实（euid + CapEff），不依赖配置。
+// envCapNote는 '이 프로세스가 어떤 특권 네트워크 작업을 할 수 있는지'에 대한 코드 측 설명이며, Bash 도구의
+// description에 (따라서 실제로 Bash를 가진 agent만 이를 볼 수 있습니다). 프롬프트가 아니라 여기에 두는 것은,
+// 실행 형태에 따라 달라지기 때문입니다: Docker 이미지에서는 root이고, systemd 바이너리 배포에서는 비root + capability 비트입니다,
+// 두 경우에 모델이 입력해야 할 명령이 다르다. 판단은 전부 런타임 사실(euid + CapEff)에서 나오며, 설정에 의존하지 않는다.
 //
-// 之所以值得单独说一句：agent 在旧版沙箱里为了搞清「masscan 为什么报 PF_PACKET not
-// supported」「nmap -sS 为什么说需要 root」烧掉了十几轮，最后退回自写 Python 扫描器。
-// 这类环境事实一次讲清楚，比让模型反复试探便宜得多。
+// 따로 한마디 할 만한 이유: agent가 구버전 샌드박스에서 'masscan이 왜 PF_PACKET not을 보고하는지' 알아내려고
+// 「supported」「nmap -sS 왜 root가 필요하다고 하는가」에 십여 라운드를 태우고, 결국 직접 작성한 Python 스캐너로 돌아감.
+// 이런 환경 사실을 한 번에 명확히 알려주는 것이 모델이 반복해서 시험하게 하는 것보다 훨씬 저렴합니다.
 var (
 	envCapOnce sync.Once
 	envCapText string
@@ -60,8 +60,8 @@ func buildEnvCapNote() string {
 	root := os.Geteuid() == 0
 	raw := root || capBit(caps, 13)   // CAP_NET_RAW
 	admin := root || capBit(caps, 12) // CAP_NET_ADMIN
-	// 本机面向目标的能力说明。措辞按「先给结论、再给替代方案」写——模型读到的是
-	// 当前这台机器的事实，不是建议。
+	// 이 호스트가 대상에 대해 제공하는 능력 설명. 문구는 '먼저 결론, 다음 대안' 순서로 작성——모델이 읽는 것은
+	// 현재 이 머신의 사실이며, 권장 사항이 아니다.
 	var b strings.Builder
 	b.WriteString("\n\n**로컬 네트워크 기능**（실행 환경 사실, 이에 따라 명령을 선택하고 반복적으로 시험하지 말 것）:\n")
 	switch {

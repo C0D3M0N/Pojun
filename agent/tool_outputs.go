@@ -1,19 +1,19 @@
 package agent
 
-// 工具输出台账与证据逐字回验（v0.4.29，同行对比分析 P0b #2）。
+// 도구 출력 원장 및 증거를 축자 재검증(v0.4.29, 동종 비교 분석 P0b #2).
 //
-// 来源：PentestGPT 新版 agent 的 evidence_excerpt 机制（MIT，机制自研重写）——
-// executor 返回的证据引用必须是本 episode 真实命令输出的逐字连续子串，在
-// append-only trace 里找不到出处即判 validation 失败。伪造证据是 SRC 场景误报/
-// 失信的最大来源，比"请复核"类 prompt 都硬。
+// 출처: PentestGPT 신버전 agent의 evidence_excerpt 메커니즘(MIT, 메커니즘 자체 구현 재작성) —
+// executor가 반환한 증거 참조는 이 episode의 실제 명령 출력에서 글자 그대로 연속된 부분 문자열이어야 하며,
+// append-only trace에서 출처를 찾을 수 없으면 validation 실패로 판정. 위조 증거는 SRC 시나리오 오탐/
+// 신뢰 상실의 최대 원인이며, '검토해 주세요'류 prompt보다도 더 강합니다.
 //
-// 我们的落地是「先观察后拦截」的三档模式（防负优化）：
-//   off   —— 不校验（默认之外显式关闭用）
-//   warn  —— 只核对并在 report_finding 返回里附提示，不阻断（默认）
-//   block —— critical/high 且证据里没有任何一行能在本次工具回显中找到出处 → 打回
+// 우리의 적용 방식은 「먼저 관찰 후 차단」의 3단계 모드(부정 최적화 방지):
+//   off   —— 검증하지 않음(기본값 외에 명시적으로 끌 때 사용)
+//   warn —— 검사만 하고 report_finding 반환에 안내를 덧붙이며 차단하지 않음(기본)
+//   block — critical/high이고 증거의 어떤 줄도 이번 도구 출력에서 출처를 찾을 수 없으면 → 반려
 //
-// 匹配规则按 PentestGPT 的两级放宽重写：空白归一化后逐行子串匹配；证据里
-// 短行（<20 字符）不计入分母，避免"GET /api"这类通用行干扰判定。
+// 매칭 규칙은 PentestGPT의 두 단계 완화 방식으로 재작성: 공백 정규화 후 줄별 부분 문자열 매칭; 증거에서
+// 짧은 줄(<20자)은 분모에 포함하지 않아 "GET /api" 같은 일반적인 줄이 판정을 방해하지 않도록 합니다.
 
 import (
 	"context"
@@ -22,7 +22,7 @@ import (
 	"sync"
 )
 
-// EvidenceVerifyMode 是证据回验档位。
+// EvidenceVerifyMode는 증거 재검증 등급입니다.
 type EvidenceVerifyMode int
 
 const (
@@ -31,7 +31,7 @@ const (
 	EvidenceVerifyBlock
 )
 
-// EvidenceVerifyModeFromString 解析设置值（未知值回落到 warn——宁可提示不阻断）。
+// EvidenceVerifyModeFromString 설정값 파싱(알 수 없는 값은 warn으로 폴백—차단보다 경고 우선).
 func EvidenceVerifyModeFromString(v string) EvidenceVerifyMode {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "off", "false", "0":
@@ -50,8 +50,8 @@ type toolOutputsCtx struct {
 	mode   EvidenceVerifyMode
 }
 
-// WithToolOutputs 把本次 run 的工具输出台账与回验档位挂到 ctx 上，report_finding
-// 从 ctx 读取（agent 包不依赖数据库设置层）。
+// WithToolOutputs는 이번 run의 도구 출력 기록과 재검증 단계를 ctx에 연결하고, report_finding
+// ctx에서 읽습니다(agent 패키지는 데이터베이스 설정 계층에 의존하지 않음).
 func WithToolOutputs(ctx context.Context, ledger *ToolOutputLedger, mode EvidenceVerifyMode) context.Context {
 	if ledger == nil {
 		return ctx
@@ -59,7 +59,7 @@ func WithToolOutputs(ctx context.Context, ledger *ToolOutputLedger, mode Evidenc
 	return context.WithValue(ctx, toolOutputCtxKey{}, toolOutputsCtx{ledger: ledger, mode: mode})
 }
 
-// ToolOutputsFromContext 取出台账与档位（未接线时 ledger=nil）。
+// ToolOutputsFromContext는 원장과 단계를 가져옵니다 (연결되지 않은 경우 ledger=nil).
 func ToolOutputsFromContext(ctx context.Context) (*ToolOutputLedger, EvidenceVerifyMode) {
 	v, ok := ctx.Value(toolOutputCtxKey{}).(toolOutputsCtx)
 	if !ok || v.ledger == nil {
@@ -70,24 +70,24 @@ func ToolOutputsFromContext(ctx context.Context) (*ToolOutputLedger, EvidenceVer
 
 const (
 	toolOutputLedgerMaxEntries = 200
-	toolOutputLedgerMaxBytes   = 4 << 20 // 4MB 归一化文本上限
+	toolOutputLedgerMaxBytes   = 4 << 20 // 4MB 정규화 텍스트 상한
 	toolOutputLedgerEntryCap   = 16 << 10
 )
 
-// ToolOutputLedger 是本次 run 模型实际看到过的工具回显文本（截断后的内容——
-// 恰好也是模型能引用到的全部文字）。addFinding 用它核对证据出处。
+// ToolOutputLedger는 이번 run에서 모델이 실제로 보았던 도구 에코 텍스트입니다(잘린 내용——
+// 마침 모델이 참조할 수 있는 모든 텍스트이기도 하다). addFinding은 이를 사용해 증거 출처를 대조한다.
 type ToolOutputLedger struct {
 	mu      sync.Mutex
-	entries []string // 已归一化的输出
+	entries []string // 정규화된 출력
 	bytes   int
 }
 
-// NewToolOutputLedger 建一个空台账。
+// NewToolOutputLedger는 빈 원장을 만듭니다.
 func NewToolOutputLedger() *ToolOutputLedger { return &ToolOutputLedger{} }
 
 var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
-// normalizeForMatch 去掉 ANSI 控制序列并把行内连续空白压成单空格。
+// normalizeForMatch는 ANSI 제어 시퀀스를 제거하고 행 내 연속 공백을 단일 공백으로 압축합니다.
 func normalizeForMatch(s string) string {
 	s = ansiEscapeRe.ReplaceAllString(s, "")
 	if !strings.ContainsAny(s, " \t\r\f\v") {
@@ -115,7 +115,7 @@ func normalizeForMatch(s string) string {
 	return b.String()
 }
 
-// Add 追加一条工具回显（截断后的文本）。
+// Add: 도구 에코 한 건을 추가합니다(잘린 텍스트).
 func (l *ToolOutputLedger) Add(text string) {
 	if l == nil || strings.TrimSpace(text) == "" {
 		return
@@ -134,9 +134,9 @@ func (l *ToolOutputLedger) Add(text string) {
 	}
 }
 
-// VerifyEvidence 统计证据中有多少「有意义的行」（去除空白后 ≥20 字节）能在工具
-// 回显里逐字找到。返回 (命中行数, 计入行数)。total 为 0 表示证据太短/无有效行，
-// 调用方应跳过判定。
+// VerifyEvidence는 증거에서 「의미 있는 줄」(공백 제거 후 ≥20바이트)이 도구에서 …될 수 있는 개수를 센다
+// 에코 출력에서 문자 그대로 찾습니다. (일치 행 수, 집계 행 수)를 반환합니다. total이 0이면 증거가 너무 짧거나 유효한 행이 없음을 의미합니다,
+// 호출자는 판정을 건너뛰어야 합니다.
 func (l *ToolOutputLedger) VerifyEvidence(evidence string) (matched, total int) {
 	if l == nil {
 		return 0, 0
@@ -160,7 +160,7 @@ func (l *ToolOutputLedger) VerifyEvidence(evidence string) (matched, total int) 
 	return matched, total
 }
 
-// evidenceVerdict 把命中情况归为三档；total<2 视为无法判定（返回 good，不打扰）。
+// evidenceVerdict는 적중 상황을 세 단계로 분류하며, total<2는 판정 불가로 봅니다(good 반환, 알리지 않음).
 func evidenceVerdict(matched, total int) string {
 	if total < 2 {
 		return "good"
@@ -174,7 +174,7 @@ func evidenceVerdict(matched, total int) string {
 	return "partial"
 }
 
-// String 返回设置值形式（off|warn|block），用于设置回显。
+// String은 설정 값 형식(off|warn|block)을 반환하며 설정 에코에 사용됩니다.
 func (m EvidenceVerifyMode) String() string {
 	switch m {
 	case EvidenceVerifyOff:

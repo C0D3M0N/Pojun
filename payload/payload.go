@@ -115,8 +115,8 @@ func Build(in BuildInput) (*BuildResult, error) {
 		return nil, err
 	}
 	sum := sha256.Sum256([]byte(source))
-	// 编码链会把明文藏进 base64/hex/xor，只扫生成物等于没扫：明文与生成物都要过
-	// 自检（v0.10.1 实测 base64 可绕过平台标识/私钥拦截）。
+	// 인코딩 체인은 평문을 base64/hex/xor에 숨기므로, 생성물만 스캔하는 것은 스캔하지 않은 것과 같다: 평문과 생성물 모두 검사해야 한다
+	// 자체 점검(v0.10.1 실측, base64로 플랫폼 식별/개인 키 차단 우회 가능).
 	scan := mergeScan(Scan(body), Scan(source))
 	return &BuildResult{Source: source, SHA256: hex.EncodeToString(sum[:]), Size: len(source),
 		Template: t.ID, Language: t.Language, Ext: t.Ext, Encoders: applied, Params: in.Params,
@@ -230,7 +230,7 @@ var scanRules = []struct {
 
 // Scan is a local static self-check. It is not an AV verdict; operators run
 // their own engines in an isolated VM and record the result themselves.
-// mergeScan 合并明文与编码后两份结果；任一份含 high 即 Clean=false。
+// mergeScan은 평문과 인코딩된 두 결과를 병합합니다. 어느 한쪽이라도 high를 포함하면 Clean=false입니다.
 func mergeScan(parts ...ScanResult) ScanResult {
 	out := ScanResult{Findings: []Finding{}, Clean: true}
 	seen := map[string]bool{}
@@ -251,8 +251,8 @@ func mergeScan(parts ...ScanResult) ScanResult {
 }
 
 func Scan(source string) ScanResult {
-	// 扫描接口收到的是「最终文本」，可能已经被调用方 base64/hex 过一层；
-	// 只扫明文会让编码后的平台标识/私钥漏过（A6 实测 base64("pojun") 判 clean）。
+	// 스캔 인터페이스가 받는 것은 「최종 텍스트」이며, 이미 호출 측에서 base64/hex로 한 겹 처리되었을 수 있습니다;
+	// 평문만 스캔하면 인코딩된 플랫폼 식별자/개인 키가 빠져나감(A6 실측 base64("pojun")는 clean 판정).
 	parts := []ScanResult{scanText(source)}
 	for _, decoded := range decodeCandidates(source) {
 		parts = append(parts, scanText(decoded))
@@ -278,8 +278,8 @@ func scanText(source string) ScanResult {
 	return out
 }
 
-// decodeCandidates 尝试把整段文本按 base64/hex 解一层，用于自检绕过检测。
-// 只接受「整段就是一个编码串」的形态，避免把普通文本里的片段误当编码。
+// decodeCandidates는 전체 텍스트를 base64/hex로 한 계층 디코딩하여 우회 탐지 자체 점검에 사용합니다.
+// 「전체 구간이 하나의 인코딩 문자열」인 형태만 허용하여 일반 텍스트의 일부를 인코딩으로 오인하지 않도록 함.
 func decodeCandidates(source string) []string {
 	t := strings.TrimSpace(source)
 	if t == "" {

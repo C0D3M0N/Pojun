@@ -2,8 +2,8 @@ package hosttools
 
 import "testing"
 
-// 目录里每个工具都必须有分类：漏分类的会掉进「其他」组，页面分组就失去意义。
-// 加新工具时这条测试会挡住——它会提示哪个工具没分类。
+// 디렉터리의 모든 도구에는 분류가 있어야 합니다: 분류를 빠뜨린 도구는 '기타' 그룹에 들어가며 페이지 그룹화가 의미를 잃습니다.
+// 새 도구를 추가할 때 이 테스트가 막아줍니다——어느 도구가 분류되지 않았는지 알려줍니다.
 func TestEveryToolHasCategory(t *testing.T) {
 	known := map[Category]bool{
 		CatNetwork: true, CatWeb: true, CatDNS: true, CatCred: true,
@@ -21,8 +21,8 @@ func TestEveryToolHasCategory(t *testing.T) {
 	}
 }
 
-// 分类顺序必须覆盖全部已定义分类，且不重复——页面按 categoryOrder 渲染，
-// 漏一个分类意味着该分类的工具永远不显示。
+// 분류 순서는 정의된 모든 분류를 포함해야 하며 중복이 없어야 합니다 — 페이지는 categoryOrder에 따라 렌더링됩니다,
+// 분류 하나를 누락하면 해당 분류의 도구는 영원히 표시되지 않습니다.
 func TestCategoryOrderCoversAll(t *testing.T) {
 	seen := map[Category]bool{}
 	for _, c := range categoryOrder {
@@ -41,7 +41,7 @@ func TestCategoryOrderCoversAll(t *testing.T) {
 	}
 }
 
-// 每个分类都要有标签（页面直接用标签做分组标题）。
+// 모든 분류에 태그가 있어야 한다(페이지에서 태그를 바로 그룹 제목으로 사용한다).
 func TestEveryCategoryHasLabel(t *testing.T) {
 	for _, c := range categoryOrder {
 		if CategoryLabel(c) == "" || CategoryLabel(c) == "其他" {
@@ -50,8 +50,8 @@ func TestEveryCategoryHasLabel(t *testing.T) {
 	}
 }
 
-// 分类不是可有可无的装饰：目录里的工具应当分布在这 11 个分类里，
-// 而不是全塞进一个。这个断言防止后来者把分类当成摆设。
+// 분류는 없어도 되는 장식이 아닙니다: 디렉터리의 도구는 이 11개 분류에 분포해야 합니다,
+// 하나에 전부 밀어넣는 것이 아닙니다. 이 단언은 후임자가 분류를 장식으로 취급하지 않게 합니다.
 func TestCategoriesActuallyPartitionCatalog(t *testing.T) {
 	counts := map[Category]int{}
 	for _, tool := range catalog {

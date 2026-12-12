@@ -104,7 +104,7 @@ func TestImportKBPackDefaultsDraftAndIdempotent(t *testing.T) {
 	if e.Status != db.KBStatusDraft {
 		t.Fatalf("外部导入默认应为 draft，实际 %s", e.Status)
 	}
-	// 删除后重导同一 id+version：flag 已 done，不应复活。
+	// 삭제 후 동일 id+version 재가져오기: flag가 이미 done이므로 부활하면 안 됨.
 	if _, err := d.KB().Delete(e.ID); err != nil {
 		t.Fatal(err)
 	}

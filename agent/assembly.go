@@ -36,7 +36,7 @@ var ToolAugment func(ctx context.Context, agentKey string) (extra []actool.CoreT
 
 // AugmentTools returns base plus the agent's visible skill/MCP tools, the
 // DeferredInfo, and a cleanup func the caller must defer (closes MCP clients).
-// Built-in base tools are kept as-is — never filtered (内置工具留代码层，不做可见性过滤).
+// Built-in base tools는 그대로 유지 — 절대 필터링하지 않음 (내장 도구는 코드 계층에 두고 가시성 필터링을 하지 않음).
 func AugmentTools(ctx context.Context, agentKey string, base []actool.CoreTool) ([]actool.CoreTool, DeferredInfo, func()) {
 	var (
 		def     DeferredInfo
@@ -62,12 +62,12 @@ func AugmentTools(ctx context.Context, agentKey string, base []actool.CoreTool) 
 		out = ToolResolve(ctx, agentKey, out)
 	}
 	out, def.FindingGuidance = findingWorkflowTools(agentKey, out)
-	// P2-2：schema 预算（默认 30 个可见，其余 deferred + BM25 search_tools）。
-	// 放在 findingWorkflowTools 之后，确保平台补进来的写回工具也参与评估。
+	// P2-2: schema 예산(기본 30개 표시, 나머지는 deferred + BM25 search_tools).
+	// findingWorkflowTools 뒤에 두어 플랫폼이 추가한 쓰기 반영 도구도 평가에 참여하도록 보장합니다.
 	out, def = applyToolVisibility(ctx, out, def)
 	for i, t := range out {
-		// 内层 panic 兜底，外层给外部回显加不可信边界（P2-5）。顺序不能反：
-		// panic 也要被包成普通 tool_result，再统一进入隔离层。
+		// 내부 panic 폴백, 외부는 외부 출력에 신뢰 불가 경계를 추가(P2-5). 순서를 바꾸면 안 된다:
+		// panic도 일반 tool_result로 감싼 뒤 일괄적으로 격리 계층에 들어가야 합니다.
 		out[i] = &tracedTool{CoreTool: &untrustedTool{CoreTool: guardPanic(t)}}
 	}
 	return out, def, cleanup
@@ -82,15 +82,15 @@ func guardPanic(t actool.CoreTool) actool.CoreTool { return &guardedTool{CoreToo
 
 // localExecToolNames are the SDK default tools that actually *do* something on this
 // host (run commands / mutate files). Dropped for agents whose local_exec is off.
-// Read-only inspection tools (Read/LS/Glob/Grep) are deliberately kept: 编排 agent
-// 看 skill 目录、翻产物是合理的，能跑命令才是问题。
+// Read-only inspection tools (Read/LS/Glob/Grep) are deliberately kept: 오케스트레이션 agent
+// skill 디렉터리를 보고 산출물을 뒤지는 것은 합리적이며, 명령을 실행할 수 있다는 점이 문제다.
 var localExecToolNames = map[string]bool{
 	"Bash":         true,
 	"Write":        true,
 	"Edit":         true,
 	"MultiEdit":    true,
 	"NotebookEdit": true,
-	// 领域工具也会在本机执行：semgrep 子进程与规则文件写入。
+	// 도메인 도구도 로컬에서 실행됩니다: semgrep 하위 프로세스와 규칙 파일 쓰기.
 	"sast_scan":  true,
 	"taint_spec": true,
 }
@@ -101,8 +101,8 @@ var localExecToolNames = map[string]bool{
 // server's ToolResolve hook — the SDK DefaultTools have no tools-table rows, so the
 // usual per-agent binding filter can't reach them.
 //
-// 除按名字摘，还整族摘掉 `shell_*`（持久 PTY 会话工具）：它等价于一条不受管的命令
-// 执行通道，跟 Bash 是同一件事的两种入口，只摘 Bash 等于没摘。
+// 이름으로 제거하는 것 외에 `shell_*`(지속 PTY 세션 도구) 전체 계열도 제거합니다: 이는 관리되지 않는 명령 한 줄과 같습니다
+// 실행 채널은 Bash와 같은 일의 두 가지 진입점이므로, Bash만 다루는 것은 다루지 않은 것과 같습니다.
 func DropLocalExecTools(tools []actool.CoreTool) []actool.CoreTool {
 	out := make([]actool.CoreTool, 0, len(tools))
 	for _, t := range tools {

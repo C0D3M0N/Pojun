@@ -74,7 +74,7 @@ func (m *Manager) installPair(certPEM, keyPEM []byte, source string) (CertInfo, 
 	if len(certPEM) == 0 || len(keyPEM) == 0 {
 		return CertInfo{}, fmt.Errorf("인증서 또는 개인 키가 비어 있습니다")
 	}
-	// 记录安装前的来源：新证书加载失败要回滚，meta 也必须一起回滚（见 rollbackPair）。
+	// 설치 전 출처를 기록합니다: 새 인증서 로드가 실패하면 롤백해야 하며, meta도 함께 롤백해야 합니다(rollbackPair 참조).
 	prevSource := ""
 	if info := m.CertInfo(); info != nil {
 		prevSource = info.Source
@@ -89,10 +89,10 @@ func (m *Manager) installPair(certPEM, keyPEM []byte, source string) (CertInfo, 
 	if err := atomicWrite(m.path("cert.pem"), certPEM, 0o644); err != nil {
 		return CertInfo{}, fmt.Errorf("인증서 쓰기: %w", err)
 	}
-	// 先写 meta 再 Load：Load 会按 meta 还原来源（selfsigned/import/acme）。
+	// 먼저 meta를 쓴 뒤 Load: Load는 meta에 따라 출처를 복원합니다(selfsigned/import/acme).
 	m.writeMeta(source, "")
 	if err := m.Load(); err != nil {
-		// 新证书加载失败：回滚到 .bak，保证服务还能用旧证书继续跑。
+		// 새 인증서 로드 실패: .bak로 롤백하여 서비스가 이전 인증서로 계속 실행되도록 보장.
 		return CertInfo{}, m.rollbackPair(prevSource, err)
 	}
 	m.setLastErr("")
@@ -103,11 +103,11 @@ func (m *Manager) installPair(certPEM, keyPEM []byte, source string) (CertInfo, 
 	return *info, nil
 }
 
-// rollbackPair 把 cert/key 恢复到 .bak，并把 meta 的来源写回安装前的值。
-// meta 在 installPair 里已先写成新来源；只恢复文件不恢复 meta 会把旧的自签/
-// 导入证书标记成 ACME，planACMEStart 随后会认为“已有有效 ACME 证书”，
-// 失败后再也不重试（一直服务自签证书却显示 ACME）。
-// 返回 nil 表示回滚后的证书可用；否则返回原始错误。
+// rollbackPair는 cert/key를 .bak로 복원하고, meta의 출처를 설치 전 값으로 되돌립니다.
+// meta는 installPair에서 이미 새 출처로 먼저 기록된다; 파일만 복원하고 meta는 복원하지 않으면 이전 자체 서명/
+// 가져온 인증서를 ACME로 표시하면 planACMEStart는 이후 '유효한 ACME 인증서가 이미 있음'으로 판단합니다,
+// 실패 후 다시는 재시도하지 않는다(계속 자체 서명 인증서를 서비스하면서 ACME로 표시).
+// nil 반환은 롤백 후 인증서를 사용할 수 있음을 의미하며, 그렇지 않으면 원래 오류를 반환합니다.
 func (m *Manager) rollbackPair(prevSource string, cause error) error {
 	restoreBackup(m.path("key.pem"))
 	restoreBackup(m.path("cert.pem"))
@@ -134,7 +134,7 @@ func (m *Manager) saveCA(certPEM, keyPEM []byte) error {
 	return nil
 }
 
-// restoreBackup 把 <path>.bak 复制回 <path>（存在时）。
+// restoreBackup은 <path>.bak을 <path>로 다시 복사합니다(존재 시).
 func restoreBackup(path string) {
 	b, err := os.ReadFile(path + ".bak")
 	if err != nil {

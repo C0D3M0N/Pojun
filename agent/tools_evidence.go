@@ -1,13 +1,13 @@
 package agent
 
-// 全量验证证据审查（v0.9.30）
+// 전체 검증 증거 심사(v0.9.30)
 //
-// 目标不是「有没有写证据」，而是「证据能不能支撑危害结论、能不能通过 SRC 验收」。
-// 这里用纯文本规则做一次可解释的清单审查：上报时自动附在 report_finding 回执里，
-// 也可由 worker/reporter 主动调用 evidence_check 复核。
+// 목표는 '증거를 작성했는지 여부'가 아니라 '그 증거가 피해 결론을 뒷받침할 수 있고 SRC 검수를 통과할 수 있는지'입니다.
+// 여기서는 순수 텍스트 규칙으로 설명 가능한 목록 검사를 한 번 수행합니다: 보고 시 report_finding 영수증에 자동으로 첨부됩니다,
+// worker/reporter가 evidence_check를 능동적으로 호출해 재검증할 수도 있습니다.
 //
-// 规则只做提示与评分，不阻断入库——阻断会把真实漏洞挡在门外；但对 high/critical
-// 缺少核心证据的，会明确列出缺口，并让自动续跳意图带着缺口去补齐。
+// 규칙은 알림과 점수만 매기고 수집을 차단하지 않음—차단하면 실제 취약점이 밖으로 밀려남; 다만 high/critical
+// 핵심 증거가 없으면 누락을 명확히 나열하고, 자동 이어가기 의도가 그 누락을 안고 채우도록 한다.
 
 import (
 	"context"
@@ -45,7 +45,7 @@ var (
 	evMaskRE       = regexp.MustCompile(`(\*{3,}|\[redacted\]|已脱敏|打码|masked|x{4,})`)
 	evCountRE      = regexp.MustCompile(`(?i)(?:共|总计|合计|total|count|rows?|records?)?\s*(\d{2,})\s*(?:条|行|个|records?|rows?|users?|orders?|items?)`)
 	evCmdExecRE    = regexp.MustCompile(`(?i)(uid=\d+|whoami|hostname|/etc/passwd|nt authority\\system|root@|administrator|命令执行回显|id\s*[:=]\s*\d+)`)
-	// 机验标记（v0.4.92）：validate_finding 输出的 PASS 标记，token 为 8 位 hex。
+	// 기계 검증 표시(v0.4.92): validate_finding이 출력하는 PASS 표시이며 token은 8자리 hex다.
 	evMachineVerifyRE = regexp.MustCompile(`validate:[0-9a-f]{8}:pass`)
 )
 
@@ -70,8 +70,8 @@ func countSignal(s string) (int, bool) {
 	return n, true
 }
 
-// ReviewEvidence 对一段漏洞证据做 SRC 完整性审查。severity 不区分大小写；
-// vulnclass 用于判断该类别必须证明什么（数据读取 / 写操作 / 权限 / 命令执行）。
+// ReviewEvidence는 취약점 증거 일부에 대해 SRC 무결성 검사를 수행합니다. severity는 대소문자를 구분하지 않습니다;
+// vulnclass는 해당 범주에서 무엇을 증명해야 하는지 판단하는 데 사용됩니다(데이터 읽기 / 쓰기 작업 / 권한 / 명령 실행).
 func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 	sev := strings.ToLower(strings.TrimSpace(severity))
 	vc := strings.ToLower(strings.TrimSpace(vulnclass))
@@ -102,7 +102,7 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 	cmdExec := evCmdExecRE.MatchString(lower)
 	impact := impactRead || (writeTest && writeReadback) || permission || cmdExec
 
-	// 机验标记：validate_finding 输出的 PASS 标记（token 为 8 位 hex）。
+	// 기계 검증 마커: validate_finding이 출력하는 PASS 마커(token은 8자리 hex).
 	machineVerify := evMachineVerifyRE.MatchString(evidence)
 
 	mk := func(id, label string, ok bool, required bool, detail string) EvidenceCheck {
@@ -122,8 +122,8 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 		mk("permission", "권한 매트릭스/월권 대조", permission, strings.Contains(vc, "권한 초과") || strings.Contains(vc, "권한 없음") || strings.Contains(vc, "권한") || strings.Contains(vc, "idor"), "익명/일반 사용자/관리자 등 역할별로 동일 인터페이스의 응답 차이를 나열"),
 		mk("artifact", "증거 첨부 파일/해시", artifact, false, "대용량 데이터 세트/스크린샷은 save_evidence로 등록하고 sha256과 artifact id를 기록합니다"),
 		mk("traffic", "트래픽 증거 바인딩(baseline/proof)", traffic, false, "HTTP 취약점은 실제 트래픽인 baseline과 proof 두 개를 바인딩하도록 권장합니다"),
-		// 机验项（v0.4.92）：evidence 含 validate_finding 的 PASS 标记（validate:<token>:pass）。
-		// 非必过、只加分——validator 覆盖面有限（v1 仅 RCE/XSS/SSRF），不能当门槛。
+		// 기계 검증 항목(v0.4.92): evidence에 validate_finding의 PASS 마커(validate:<token>:pass)가 포함됨.
+		// 필수 통과가 아니라 가점만 — validator의 적용 범위가 제한적이므로(v1은 RCE/XSS/SSRF만) 기준으로 삼을 수 없습니다.
 		mk("machine_verify", "프로그래밍 방식 검증 표시(validate_finding PASS)", machineVerify, false, "validate_finding 도구로 프로그래밍 방식 검증을 실행하고, 출력된 validate:<token>:pass 마커를 evidence에 인용하세요"),
 	}
 
@@ -150,8 +150,8 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 		}
 		score = passed * 100 / len(checks)
 	}
-	// 必过项全过且总分不低于 55 才算 SRC-ready。低危也要有原始请求/响应、
-	// 复现步骤与目标地址；high/critical 另有身份、影响证明等必过项。
+	// 필수 항목이 모두 통과하고 총점이 55 이상이어야 SRC-ready입니다. 저위험이라도 원본 요청/응답,
+	// 재현 단계와 대상 주소; high/critical에는 신원, 영향 증명 등 필수 통과 항목이 추가로 있습니다.
 	srcReady := requiredCount > 0 && passedRequired == requiredCount && score >= 55
 	if !noMask {
 		suggestions = append(suggestions, "마스킹/비식별화된 필드를 원래 값으로 복원; 자사 SRC 제출에는 완전한 증거가 필요하며, 비식별화는 증거 불충분으로 판정됩니다.")
@@ -168,8 +168,8 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 	return EvidenceReview{Score: score, SRCReady: srcReady, Checks: checks, Missing: missing, Suggestions: suggestions}
 }
 
-// evidenceCheck 是给 agent 主动复核用的只读工具：可直接审查一段证据文本，
-// 也可传 finding_node_id 读取已登记漏洞节点的 payload（summary/evidence.poc）。
+// evidenceCheck는 agent가 직접 재검토할 때 쓰는 읽기 전용 도구입니다: 증거 텍스트 한 부분을 바로 검토할 수 있고,
+// finding_node_id를 전달해 등록된 취약점 노드의 payload(summary/evidence.poc)를 읽을 수도 있다.
 func (t *ToolSet) evidenceCheck() actool.CoreTool {
 	return readTool("evidence_check",
 		"취약점 증거가 피해 결론을 뒷받침하고 SRC 검수를 통과할 수 있는지 검토합니다(원본 요청/응답, 재현 명령, 신원, 데이터 양/민감 필드, 권한 또는 쓰기 테스트, 마스킹 여부, 첨부/트래픽 바인딩). 보고 전에 한 번 실행하고 missing에 따라 보완하세요. high/critical은 핵심 항목 누락 시 종료하지 않는 것이 좋습니다.",

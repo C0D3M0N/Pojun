@@ -28,9 +28,9 @@ func TestProxyEnvIncludesExplicitProxy(t *testing.T) {
 	}
 }
 
-// socks5 出口（透明代理转发模式）：HTTP(S)_PROXY 不写（curl 会把 socks 地址
-// 当 HTTP 代理用坏），ALL_PROXY 换成 socks5h://（域名交给代理远端解析，与本地
-// SOCKS5 服务器的 socks5h 语义一致），EGRESS_PROXY 保留原始值给工具显式传参。
+// socks5 아웃바운드(투명 프록시 포워딩 모드): HTTP(S)_PROXY를 작성하지 않음(curl이 socks 주소를
+// HTTP 프록시로 잘못 사용), ALL_PROXY를 socks5h://로 변경(도메인을 프록시 원격에서 해석하도록 맡기며, 로컬
+// SOCKS5 서버의 socks5h 의미와 일치), EGRESS_PROXY는 도구에 명시적 인자 전달을 위해 원래 값을 보존합니다.
 func TestProxyEnvSocks5OnlyWritesALLProxy(t *testing.T) {
 	env := proxyEnv("socks5://127.0.0.1:1080", "")
 	joined := strings.Join(env, "\n")
@@ -61,13 +61,13 @@ func TestMergeProxyEnvOverridesParent(t *testing.T) {
 	if !strings.Contains(joined, "PATH=/bin") || !strings.Contains(joined, "NO_PROXY=*") {
 		t.Fatalf("无关环境变量被误删：\n%s", joined)
 	}
-	// 未配置代理时保持原环境不变
+	// 프록시가 구성되지 않으면 원래 환경을 그대로 유지한다
 	if got := mergeProxyEnv(base, "", ""); strings.Join(got, "\n") != strings.Join(base, "\n") {
 		t.Fatalf("空代理不应改写父环境")
 	}
 }
 
-// 原生 http_request 必须经 ToolSet 的 egressProxy，而不是服务进程的环境变量。
+// 네이티브 http_request는 서비스 프로세스의 환경 변수가 아니라 반드시 ToolSet의 egressProxy를 거쳐야 한다.
 func TestHTTPRequestUsesEgressProxy(t *testing.T) {
 	var proxied int
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +97,7 @@ func TestHTTPRequestUsesEgressProxy(t *testing.T) {
 	}
 }
 
-// 后台作业必须继承任务出口代理（issue：job_start 只取 os.Environ）。
+// 백그라운드 작업은 반드시 작업 이그레스 프록시를 상속해야 합니다(issue: job_start는 os.Environ만 가져옴).
 func TestJobStartInheritsEgressProxy(t *testing.T) {
 	taskDir := filepath.Join(t.TempDir(), "tasks", "1")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
@@ -126,7 +126,7 @@ func TestJobStartInheritsEgressProxy(t *testing.T) {
 	if !strings.Contains(log, "http://127.0.0.1:18080|http://127.0.0.1:18080") {
 		t.Fatalf("作业未继承出口代理，日志：\n%s", log)
 	}
-	// 清理可能残留的进程
+	// 남아 있을 수 있는 프로세스 정리
 	if m, ok := readJobMeta(filepath.Join(taskDir, "shared", "jobs"), "proxyenv"); ok {
 		_ = jobKillGroup(m.PID)
 		jobWaitGone(m.PID, 2*time.Second)

@@ -2,15 +2,15 @@ package agent
 
 import "testing"
 
-// 未设置上下文窗口时必须按 1M 算，而不是 200K。
+// 컨텍스트 창이 설정되지 않았을 때는 200K가 아니라 1M로 계산해야 합니다.
 //
-// 回归背景：本平台常用的 minimax-m3.1-flash-free 原生上下文是 1M（模型自报
-// 1000000），而 profile 的 context_window_k 留空时代码按 200K（Claude 默认）
-// 算压缩阈值。于是压缩在远未到上限时就触发——压缩本身要额外调一次 LLM
-// （还要 32768 的输出预算），白白吃掉预算、拖慢流程。
+// 회귀 배경: 이 플랫폼에서 흔히 쓰는 minimax-m3.1-flash-free의 네이티브 컨텍스트는 1M(모델 자체 보고
+// 1000000), 반면 profile의 context_window_k가 비어 있으면 코드는 200K(Claude 기본값)로 처리합니다
+// 압축 임계값을 계산합니다. 그래서 압축이 상한에 훨씬 못 미쳐도 트리거됩니다—압축 자체가 LLM을 한 번 더 호출해야 합니다
+// (게다가 32768의 출력 예산까지), 예산만 소모하고 흐름을 늦춥니다.
 //
-// 阈值数学在 1M 下是安全的：effectiveWindow = 1M − 20K = 980K，buffer 50K，
-// 自动压缩阈值 930K（norma 的 buffer 分档支持 >= 800000 这一档）。
+// 임계값 계산은 1M에서 안전합니다: effectiveWindow = 1M − 20K = 980K, buffer 50K,
+// 자동 압축 임계값 930K(norma의 buffer 구간은 >= 800000 구간을 지원합니다).
 func TestDefaultContextWindowIs1Million(t *testing.T) {
 	if defaultWindowK != 1000 {
 		t.Errorf("默认上下文窗口 %dK，应为 1000K(1M)", defaultWindowK)
@@ -22,7 +22,7 @@ func TestDefaultContextWindowIs1Million(t *testing.T) {
 	}
 }
 
-// 显式配置的值优先，且被夹在 [32K, 1M] 之间。
+// 명시적으로 구성된 값이 우선하며, [32K, 1M] 사이로 클램프됩니다.
 func TestCompactionWindowClamps(t *testing.T) {
 	if got := (Config{ContextWindowK: 500}).CompactionWindow(); got != 500_000 {
 		t.Errorf("显式 500K 应生效,得到 %d", got)

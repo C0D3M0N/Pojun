@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// remoteAddrConn 包装 net.Conn，让 negotiateAuth 以为客户端来自指定地址。
+// remoteAddrConn은 net.Conn을 감싸 negotiateAuth가 클라이언트가 지정된 주소에서 온 것으로 믿게 한다.
 type remoteAddrConn struct {
 	net.Conn
 	remote net.Addr
@@ -214,12 +214,12 @@ func TestNegotiateAuth(t *testing.T) {
 	})
 }
 
-// TestSOCKS5ConnectRelay 端到端：真实监听 → 客户端握手+CONNECT（域名）→
-// Dial 收到原始域名（socks5h：本地不解析）→ 双向数据回显。
+// TestSOCKS5ConnectRelay 엔드투엔드: 실제 수신 대기 → 클라이언트 핸드셰이크+CONNECT(도메인) →
+// Dial은 원본 도메인을 수신(socks5h: 로컬에서 해석하지 않음) → 양방향 데이터 에코.
 func TestSOCKS5ConnectRelay(t *testing.T) {
 	t.Parallel()
 
-	// 假上游端：net.Pipe 的另一端做回显。
+	// 가짜 업스트림 측: net.Pipe 반대편에서 에코 처리.
 	var gotTarget string
 	echoReady := make(chan struct{})
 	dial := func(_ context.Context, target string) (net.Conn, error) {
@@ -271,7 +271,7 @@ func TestSOCKS5ConnectRelay(t *testing.T) {
 	if sel[1] != socks5AuthNone {
 		t.Fatalf("方法选择 = 0x%02x", sel[1])
 	}
-	// CONNECT example.com:80（域名——服务器不得本地解析）
+	// CONNECT example.com:80(도메인——서버는 로컬에서 해석하면 안 됨)
 	domain := "example.com"
 	req := []byte{socks5Version, socks5CmdConnect, 0x00, socks5AtypDomain, byte(len(domain))}
 	req = append(req, domain...)
@@ -302,7 +302,7 @@ func TestSOCKS5ConnectRelay(t *testing.T) {
 	}
 }
 
-// TestSOCKS5UDPAssociateRejected 端到端确认 UDP ASSOCIATE 回 0x07。
+// TestSOCKS5UDPAssociateRejected 엔드투엔드 확인: UDP ASSOCIATE가 0x07 반환.
 func TestSOCKS5UDPAssociateRejected(t *testing.T) {
 	t.Parallel()
 	srv, err := startSOCKS5(SOCKS5Config{Addr: "127.0.0.1:0", HandshakeTimeout: 5 * time.Second})

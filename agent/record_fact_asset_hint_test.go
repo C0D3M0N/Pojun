@@ -11,15 +11,15 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// record_fact 传了不存在的 asset id 时：事实必须写进去，且模型必须被告知
-// 那个 id 不存在。
+// record_fact에 존재하지 않는 asset id를 전달한 경우: 팩트는 반드시 기록되어야 하고 모델은 반드시 알림을 받아야 함
+// 해당 id는 존재하지 않습니다.
 //
-// 回归背景（2026-10-21 线上事故）：模型凭记忆编了个 asset id，record_fact
-// 直接撞 FK 约束报错，整条事实连同锚点一起回滚消失——planner 看不到这条事实，
-// 同一个方向被重新探测一遍。而模型也不知道自己的 id 是假的，下次继续用。
+// 회귀 배경(2026-10-21 프로덕션 장애): 모델이 기억으로 asset id를 지어냈고, record_fact
+// FK 제약에 직접 부딪혀 오류가 나면 해당 사실이 앵커와 함께 롤백되어 사라지므로 planner는 이 사실을 볼 수 없습니다,
+// 같은 방향이 다시 탐색됩니다. 그리고 모델은 자신의 id가 가짜인 줄도 모르고 다음에도 계속 사용합니다.
 //
-// 修复分两层：db 层跳过悬空锚点（保住事实），工具层把无效 id 报给模型
-// （让它改用 list_assets 查到的真 id）。
+// 수정은 두 계층으로 나뉩니다: db 계층은 dangling anchor를 건너뛰고(사실 보존), 도구 계층은 무효 id를 모델에 보고합니다
+// (list_assets에서 조회한 실제 id를 사용하도록 합니다).
 func TestRecordFactReportsMissingAssetIDs(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -63,7 +63,7 @@ func TestRecordFactReportsMissingAssetIDs(t *testing.T) {
 	}
 	text := res.Flatten()
 
-	// 事实必须真的落库。
+	// 사실은 반드시 실제로 DB에 저장되어야 합니다.
 	facts, err := store.ListByKind(db.KindFact, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestRecordFactReportsMissingAssetIDs(t *testing.T) {
 		t.Fatalf("facts persisted = %d, want 1", len(facts))
 	}
 
-	// 真实资产的锚点必须保留。
+	// 실제 자산의 앵커는 반드시 유지해야 합니다.
 	var anchored int
 	if err := d.QueryRow(`SELECT count(*) FROM exploration_anchors WHERE node_id=$1 AND asset_id=$2`, facts[0].ID, realID).Scan(&anchored); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestRecordFactReportsMissingAssetIDs(t *testing.T) {
 		t.Errorf("valid asset anchor = %d, want 1", anchored)
 	}
 
-	// 假 id 必须出现在返回里——模型要知道自己错在哪。
+	// 가짜 id는 반환 결과에 반드시 포함되어야 합니다—모델이 어디서 틀렸는지 알아야 하니까요.
 	if !strings.Contains(text, fmt.Sprint(missingID)) {
 		t.Errorf("tool result must mention the missing asset id %d; got: %s", missingID, text)
 	}
@@ -90,7 +90,7 @@ func TestRecordFactReportsMissingAssetIDs(t *testing.T) {
 	}
 }
 
-// 全部 asset id 都有效时，返回里不该有多余的告警——避免污染模型上下文。
+// 모든 asset id가 유효할 때 반환 결과에 불필요한 경고가 있어서는 안 됩니다——모델 컨텍스트를 오염시키지 않도록 해야 합니다.
 func TestRecordFactNoWarningWhenAssetsValid(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()

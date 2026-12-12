@@ -1,7 +1,7 @@
 package server
 
-// SSH 跳板 API（v0.7.1）：登记跳板、启动本地 SOCKS5、设为代理池出口。
-// 密码/私钥只进凭据保险库；接口只返回 credential_id。
+// SSH 점프 호스트 API(v0.7.1): 점프 호스트 등록, 로컬 SOCKS5 시작, 프록시 풀 출구로 설정.
+// 비밀번호/개인 키는 자격 증명 보관소에만 저장되고, 인터페이스는 credential_id만 반환합니다.
 
 import (
 	"context"
@@ -74,7 +74,7 @@ func (s *Server) createSSHProvider(w http.ResponseWriter, r *http.Request) {
 		Port         int    `json:"port"`
 		User         string `json:"user"`
 		AuthKind     string `json:"auth_kind"` // key|password
-		Secret       string `json:"secret"`    // 私钥或密码；为空时用 credential_id
+		Secret       string `json:"secret"`    // 개인 키 또는 비밀번호; 비어 있으면 credential_id 사용
 		CredentialID int64  `json:"credential_id"`
 	}
 	if err := decode(r, &req); err != nil {
@@ -161,7 +161,7 @@ func (s *Server) deleteSSHProvider(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// 清掉加密凭据与代理池里的死 socks 条目，避免孤儿与重启后复活（v0.7.6）。
+	// 암호화 자격 증명과 프록시 풀의 죽은 socks 항목을 제거하여 고아 항목과 재시작 후 부활을 방지합니다(v0.7.6).
 	if removed.CredentialID > 0 && s.vault != nil {
 		_ = s.vault.Delete(r.Context(), removed.CredentialID, "admin")
 	}
@@ -240,7 +240,7 @@ func (s *Server) stopSSHProvider(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"stopped": stopped})
 }
 
-// useSSHProvider 把跳板的本地 SOCKS5 加进代理池，并显式允许 socks5 上游。
+// useSSHProvider는 배스천 호스트의 로컬 SOCKS5를 프록시 풀에 추가하고 socks5 업스트림을 명시적으로 허용합니다.
 func (s *Server) useSSHProvider(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if id <= 0 || s.egress == nil {
@@ -271,8 +271,8 @@ func (s *Server) useSSHProvider(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// 只落库不热应用会让接口返回 ok 但运行中的 traffic/agent 仍用旧出口；
-	// 这里立即把新池推给 MITM 代理（v0.7.6）。
+	// DB에만 저장하고 핫 적용하지 않으면 인터페이스는 ok를 반환하지만 실행 중인 traffic/agent는 여전히 이전 출구를 사용한다;
+	// 여기서 새 풀을 즉시 MITM 프록시에 푸시합니다(v0.7.6).
 	if err := s.applyProxyPool(*st); err != nil {
 		writeErr(w, 500, "저장되었지만 핫 적용에 실패했습니다: "+err.Error())
 		return

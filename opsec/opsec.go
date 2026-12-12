@@ -1,13 +1,13 @@
-// Package opsec 提供执行器层的流量身份统一（OPSEC 第二批，移植自内部版
-// v0.10.13/15 的 identity_command/identity_env + v0.10.12 的 netegress env）。
+// Package opsec은 실행기 계층의 트래픽 아이덴티티 통합을 제공합니다(OPSEC 2차, 내부 버전에서 이식
+// v0.10.13/15의 identity_command/identity_env + v0.10.12의 netegress env).
 //
-// 与 v0.4.126 提示词层（ops_tails「工具特征统一」硬尾巴）的关系：提示词是
-// 引导，这里是兜底——模型忘带 UA 参数时，Bash 命令在执行前被重写补齐；
-// curl/sqlmap 走 CURL_HOME/SQLMAP_AGENT 环境兜底；原生 HTTP 走 transport 兜底。
-// 三层同一份 UA（DefaultUserAgent），任务内一致，跨任务不随机。
+// v0.4.126 프롬프트 계층(ops_tails ‘도구 특징 통일’ 하드 테일)과의 관계: 프롬프트는
+// 부트스트랩, 여기는 폴백입니다—모델이 UA 파라미터를 빠뜨리면 Bash 명령이 실행 전에 다시 작성되어 보완됩니다;
+// curl/sqlmap은 CURL_HOME/SQLMAP_AGENT 환경 변수 폴백을 사용하고, 네이티브 HTTP는 transport 폴백을 사용합니다.
+// 세 계층이 동일한 UA(DefaultUserAgent)를 사용하며, 작업 내에서는 일관되고 작업 간에는 무작위가 아니다.
 //
-// 回滚开关：POJUN_IDENTITY_INJECT=off 恢复命令原文；POJUN_CHILD_ENV_INHERIT_ALL=1
-// 恢复子进程继承平台凭据的旧行为。
+// 롤백 스위치: POJUN_IDENTITY_INJECT=off 원래 명령 복원; POJUN_CHILD_ENV_INHERIT_ALL=1
+// 하위 프로세스가 플랫폼 자격 증명을 상속하던 이전 동작을 복원합니다.
 package opsec
 
 import (
@@ -20,15 +20,14 @@ import (
 	"sync"
 )
 
-// DefaultUserAgent 是平台统一浏览器身份 UA（与 agent.DefaultTargetUserAgent 同值，
-// 测试钉住两处不漂移）。版本号刻意与提示词层模板同源，避免「UA 与 TLS/头集矛盾」。
+// DefaultUserAgent는 플랫폼 통합 브라우저 신원 UA(agent.DefaultTargetUserAgent와 같은 값,
+// 테스트가 두 곳을 고정해 드리프트를 방지). 버전 번호는 의도적으로 프롬프트 계층 템플릿과 같은 출처를 사용해 「UA와 TLS/헤더 집합의 모순」을 피합니다.
 const DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-// DefaultAcceptLanguage 与 UA 的地理画像一致（简化版不做出口 IP 地理对齐）。
+// DefaultAcceptLanguage는 UA의 지리적 프로필과 일치합니다(간소화 버전은 아웃바운드 IP 지리 정렬을 수행하지 않음).
 const DefaultAcceptLanguage = "en-US,en;q=0.9"
 
-// ── 扫描器 UA 命令注入 ──
-
+// ── 스캐너 UA 명령 주입 ──
 type identityCommandRule struct {
 	name    string
 	re      *regexp.Regexp
@@ -67,8 +66,8 @@ var identityCommandRules = []identityCommandRule{
 		re:      regexp.MustCompile(`(?i)(^|[;&|]\s*|\s)(sudo\s+)?arjun(\s|$)`),
 		uaCheck: regexp.MustCompile(`(?i)(user-agent"?\s*:)|random-agent`),
 		flags: func(ua string) []string {
-			// arjun 的 --headers 只接受 JSON（`{"User-Agent": "..."}`），
-			// "User-Agent: ..." 这种 curl 形式会被它判为非法参数直接退出。
+			// arjun의 --headers는 JSON만 받습니다(`{"User-Agent": "..."}`),
+			// "User-Agent: ..." 같은 curl 형식은 잘못된 인수로 판정되어 바로 종료됩니다.
 			return []string{"--headers", shellQuote(`{"User-Agent":"` + ua + `"}`)}
 		},
 	},
@@ -85,7 +84,7 @@ var identityCommandRules = []identityCommandRule{
 		re:      regexp.MustCompile(`(?i)(^|[;&|]\s*|\s)(sudo\s+)?nmap(\s|$)`),
 		uaCheck: regexp.MustCompile(`(?i)--script-args|http\.useragent`),
 		applies: func(cmd string) bool {
-			// 纯端口扫描没有 HTTP 面；只在要求 NSE/版本探测时注入。
+			// 순수 포트 스캔에는 HTTP 표면이 없다; NSE/버전 탐지가 요구될 때만 주입한다.
 			re := regexp.MustCompile(`(?i)(^|\s)(-sC|-sV|-A|--script)(\s|=|$)`)
 			return re.MatchString(cmd)
 		},
@@ -114,7 +113,7 @@ var identityCommandRules = []identityCommandRule{
 		re:      regexp.MustCompile(`(?i)(^|[;&|]\s*|\s)(sudo\s+)?dalfox(\s|$)`),
 		uaCheck: regexp.MustCompile(`(?i)--user-agent|(^|\s)-a(\s|=|$)`),
 		applies: func(cmd string) bool {
-			// `dalfox scan|file|pipe|url` 才是产生请求的子命令。
+			// `dalfox scan|file|pipe|url`이야말로 요청을 생성하는 하위 명령입니다.
 			return regexp.MustCompile(`(?i)(^|\s)(scan|file|pipe|url)(\s|$)`).MatchString(cmd)
 		},
 		flags: func(ua string) []string {
@@ -369,8 +368,7 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// ── curl / sqlmap 身份环境 ──
-
+// ── curl / sqlmap 신원 환경 ──
 var (
 	identityHomeMu sync.RWMutex
 	identityHome   string
@@ -444,7 +442,7 @@ func EnsureIdentityHome(dir string) error {
 	return nil
 }
 
-// ── 原生 HTTP 浏览器头兜底 ──
+// ── 네이티브 HTTP 브라우저 헤더 폴백 ──
 
 // BrowserHeaders returns the coherent browser identity as request headers.
 // Caller-provided headers always win; this only fills the gaps.
@@ -487,7 +485,7 @@ func (t *browserHeaderTransport) RoundTrip(req *http.Request) (*http.Response, e
 	return t.base.RoundTrip(r)
 }
 
-// ── 子进程凭据剥离（内部版 v0.10.12 netegress/env.go 移植）──
+// ── 자식 프로세스 자격 증명 제거(내부 버전 v0.10.12 netegress/env.go 이식)──
 
 // ChildEnvInheritAll restores the pre-strip child-environment behavior.
 // POJUN_CHILD_ENV_INHERIT_ALL=1; nothing else changes.
@@ -524,7 +522,7 @@ func SensitiveEnvKey(key string) bool {
 }
 
 // ScrubEnv returns "KEY=" entries for every sensitive key in env. The caller
-// appends them to an extra environment list (BashEnv、job_start、自定义工具):
+// appends them to an extra environment list (BashEnv, job_start, 사용자 정의 도구):
 // the extra list applies last, so an empty value shadows the inherited
 // credential while leaving proxy/CA handling untouched. Values are never
 // copied into the result — only the key name appears.

@@ -6,21 +6,21 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// GoalLine 是报告里的一个任务目标及其达成情况（v0.6.31）。
+// GoalLine은 보고서의 한 작업 목표와 그 달성 상황입니다(v0.6.31).
 //
-// 背景：任务可能只完成了部分目标，过去报告里只有原始 Goal 文本，读者看不出
-// 「哪些目标被证明达成、哪些没做」。现在 Markdown/docx 都列出逐条目标与状态，
-// 未全部达成时明确标注，避免交付材料看起来像「全部完成」。
+// 배경: 작업이 목표를 일부만 완료했을 수 있는데, 과거 보고서에는 원본 Goal 텍스트만 있어 독자가 알 수 없음
+// '어떤 목표가 달성되었고 어떤 것이 안 되었는지'. 이제 Markdown/docx 모두 항목별 목표와 상태를 나열하며,
+// 모두 달성되지 않은 경우 명확히 표시하여 인도 자료가 '전부 완료'처럼 보이지 않게 한다.
 type GoalLine struct {
 	Text     string
-	State    string // open | met（goal 节点的状态）
-	Criteria string // 可核验的验收标准（可能为空）
+	State    string // open | met(goal 노드의 상태)
+	Criteria string // 검증 가능한 인수 기준(비어 있을 수 있음)
 }
 
-// Met 表示该目标已由 prove_goal 逐条证明。
+// Met은 해당 목표가 prove_goal에 의해 항목별로 증명되었음을 의미.
 func (g GoalLine) Met() bool { return g.State == "met" }
 
-// GoalLines 把 goal 节点转成报告行；nil/空输入返回 nil（报告省略该节）。
+// GoalLines는 goal 노드를 보고서 행으로 변환합니다; nil/빈 입력은 nil을 반환합니다(보고서에서 해당 절 생략).
 func GoalLines(nodes []*db.Node) []GoalLine {
 	if len(nodes) == 0 {
 		return nil
@@ -43,7 +43,7 @@ func GoalLines(nodes []*db.Node) []GoalLine {
 	return out
 }
 
-// GoalTally 返回（已达成, 总数）。
+// GoalTally는 (달성됨, 총계)를 반환합니다.
 func GoalTally(goals []GoalLine) (met, total int) {
 	for _, g := range goals {
 		total++

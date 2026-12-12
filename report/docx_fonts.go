@@ -2,17 +2,17 @@ package report
 
 import "embed"
 
-// 公文三字体随二进制分发（go:embed）：导出 Word 时自动嵌进文档（odttf），
-// 接收方不装字体也能按 GB/T 9704 正确渲染。字体文件名用 ASCII——go:embed
-// 的中文路径在跨平台构建/git 检出时不可靠；TTF 内部 family 名（docx 里引用的）
+// 공문서 세 글꼴은 바이너리와 함께 배포되며(go:embed): Word로 내보낼 때 문서에 자동 임베드됩니다(odttf),
+// 수신자가 폰트를 설치하지 않아도 GB/T 9704에 따라 올바르게 렌더링된다. 폰트 파일명은 ASCII 사용 — go:embed
+// 의 중국어 경로는 크로스 플랫폼 빌드/git 체크아웃 시 신뢰할 수 없음; TTF 내부 family 이름(docx에서 참조됨)
 // 仍是 仿宋_GB2312 / 楷体_GB2312 / 方正小标宋_GBK（fc-scan 实测）。
-// 版权说明：三字体为用户提供的公文标准字体包，仅随本平台导出的报告分发。
+// 저작권 안내: 세 가지 글꼴은 사용자가 제공한 공문 표준 글꼴 패키지이며, 본 플랫폼에서 내보낸 보고서와 함께만 배포됩니다.
 //
 //go:embed fonts/fangsong_gb2312.ttf fonts/kaiti_gb2312.ttf fonts/fzxiaobiaosong_gbk.ttf
 var gongwenFontFS embed.FS
 
-// embedGongwenFonts 把公文三字体挂到文档上。单字体加载失败只跳过不报错——
-// 缺字体时退化为「引用字体名」（接收方装了字体仍正常），不能让整个导出失败。
+// embedGongwenFonts는 공문 세 글꼴을 문서에 연결한다. 단일 글꼴 로드 실패는 건너뛰기만 하고 오류를 내지 않는다—
+// 글꼴이 없으면 '참조 글꼴 이름'으로 폴백(수신자에 글꼴이 설치되어 있으면 여전히 정상), 전체 내보내기가 실패해서는 안 됨.
 func embedGongwenFonts(d *Docx) {
 	for _, e := range []struct{ name, file string }{
 		{"모방송_GB2312", "fonts/fangsong_gb2312.ttf"},

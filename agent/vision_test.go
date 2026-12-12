@@ -49,7 +49,7 @@ func toolResultImgMsg(n int) llm.Message {
 	}}}
 }
 
-// 不支持视觉：递归剥离（含 tool_result 内嵌），文本原样保留。
+// 비전은 지원하지 않음: 재귀적으로 제거(tool_result에 내장된 것 포함), 텍스트는 원본 그대로 유지합니다.
 func TestVisionGuardStripsWhenOff(t *testing.T) {
 	inner := &captureProvider{}
 	prov := VisionGuard(inner, false)
@@ -76,7 +76,7 @@ func TestVisionGuardStripsWhenOff(t *testing.T) {
 	}
 }
 
-// 支持视觉：保留最近 6 张（消息与块都从新往回数），更早的换占位。
+// 비전 지원: 최근 6장을 유지합니다(메시지와 블록 모두 최신부터 역순으로 계산). 더 이전 것은 플레이스홀더로 대체합니다.
 func TestVisionGuardCapsToNewest(t *testing.T) {
 	inner := &captureProvider{}
 	prov := VisionGuard(inner, true)
@@ -84,7 +84,7 @@ func TestVisionGuardCapsToNewest(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		msgs = append(msgs, imgMsg(llm.RoleUser, i))
 	}
-	msgs = append(msgs, toolResultImgMsg(9)) // 最新的一张在 tool_result 里
+	msgs = append(msgs, toolResultImgMsg(9)) // 가장 최신 한 장은 tool_result에 있습니다
 	_, _, _, err := prov.Complete(context.Background(), llm.CompletionRequest{Messages: msgs})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestVisionGuardCapsToNewest(t *testing.T) {
 		t.Fatalf("总共 6 张时不应触发上限，得 %d", got)
 	}
 
-	// 8 张 → 保留最新 6 张：最后 5 条各 1 张 + tool_result 1 张，较早 2 条被占位。
+	// 8장 → 최신 6장 유지: 마지막 5개 항목 각 1장 + tool_result 1장, 이전 2개 항목은 플레이스홀더로 대체됨.
 	var many []llm.Message
 	for i := 0; i < 7; i++ {
 		many = append(many, imgMsg(llm.RoleUser, i))
@@ -119,7 +119,7 @@ func TestVisionGuardCapsToNewest(t *testing.T) {
 	}
 }
 
-// 纯文本请求：原对象原样透传（热路径零分配），保证默认行为逐字节不变。
+// 일반 텍스트 요청: 원본 객체를 그대로 전달(핫 패스 무할당)해 기본 동작의 바이트 단위 동일성을 보장합니다.
 func TestVisionGuardTextOnlyPassthrough(t *testing.T) {
 	inner := &captureProvider{}
 	for _, on := range []bool{false, true} {
@@ -134,7 +134,7 @@ func TestVisionGuardTextOnlyPassthrough(t *testing.T) {
 	}
 }
 
-// 守卫幂等：同设置重复包装返回原对象；改设置才重建外层。
+// 가드 멱등성: 같은 설정으로 반복 래핑하면 원 객체를 반환하며, 설정을 바꿔야 외부를 재생성합니다.
 func TestVisionGuardIdempotent(t *testing.T) {
 	inner := &captureProvider{}
 	a := VisionGuard(inner, true)
@@ -153,8 +153,8 @@ func TestVisionGuardIdempotent(t *testing.T) {
 	}
 }
 
-// 真实 wire 守门：默认（Vision=false）时 OpenAI 请求体里不得出现任何图片字段，
-// 这是"旧配置行为逐字节不变"的最终证据；Vision=true 时才带上 image_url。
+// 실제 wire 가드: 기본값(Vision=false)일 때 OpenAI 요청 본문에 이미지 필드가 하나도 있어서는 안 됩니다,
+// 이것은 "구성 동작이 바이트 단위로 변하지 않음"에 대한 최종 증거입니다; Vision=true일 때만 image_url을 포함합니다.
 func TestNewProviderWireOmitsImagesWhenVisionOff(t *testing.T) {
 	var bodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -8,15 +8,15 @@ import (
 	"github.com/chu0119/pojun/agent"
 )
 
-// 线上实测的错误原文（三个路径都被它咬过）。
+// 실서비스에서 실측된 오류 원문(세 경로 모두 이 오류에 당한 적이 있습니다).
 const realThinkingReject = `openai: status 400: {"error":{"type":"server_error","message":"Upstream request failed: [bad_request_error] invalid params, model \"MiniMax-M3.1-Flash\" requires adaptive thinking; thinking.type=\"disabled\" (including reasoning.effort=none) is not allowed (2013)"}}`
 
-// 上游拒收 thinking 参数的错误必须被识别出来——这是自动降级的前提。
+// 업스트림이 thinking 파라미터를 거부하는 오류는 반드시 식별되어야 합니다——이것이 자동 다운그레이드의 전제입니다.
 func TestIsThinkingRejected(t *testing.T) {
 	if !isThinkingRejected(errors.New(realThinkingReject)) {
 		t.Fatal("实测的 thinking 拒绝错误没被识别出来")
 	}
-	// 变体：不同网关的措辞略有差异。
+	// 변형: 게이트웨이마다 표현이 약간 다릅니다.
 	for _, v := range []string{
 		`model "X" requires adaptive thinking`,
 		`thinking.type="disabled" is not allowed`,
@@ -29,8 +29,8 @@ func TestIsThinkingRejected(t *testing.T) {
 	}
 }
 
-// 别的错误不能被误判成 thinking 拒绝——误判会导致把正常的 thinking 参数
-// 摘掉，白白改变模型行为。
+// 다른 오류를 thinking 거부로 오판해서는 안 됩니다—오판하면 정상적인 thinking 파라미터를
+// 제거하면 괜히 모델 동작이 바뀐다.
 func TestIsThinkingRejectedRejectsOthers(t *testing.T) {
 	for _, v := range []string{
 		"",
@@ -38,7 +38,7 @@ func TestIsThinkingRejectedRejectsOthers(t *testing.T) {
 		"status 429: too many requests",
 		"status 500: internal server error",
 		"context deadline exceeded",
-		// 普通的 400（请求本身有问题），摘掉 thinking 也没用。
+		// 일반적인 400(요청 자체에 문제가 있음)은 thinking을 제거해도 소용없습니다.
 		`status 400: {"error":{"message":"max_tokens is too large"}}`,
 	} {
 		if isThinkingRejected(errors.New(v)) {
@@ -50,36 +50,36 @@ func TestIsThinkingRejectedRejectsOthers(t *testing.T) {
 	}
 }
 
-// 粗粒度匹配最常见的翻车方式：与 thinking 无关的 "disabled" 不能被误伤。
+// 거친 단위 매칭의 가장 흔한 실패 방식: thinking과 무관한 "disabled"가 잘못 걸리면 안 됩니다.
 func TestIsThinkingRejectedNotOverBroad(t *testing.T) {
 	if isThinkingRejected(errors.New("feature disabled by administrator")) {
 		t.Fatal("与 thinking 无关的 disabled 被误判")
 	}
 }
 
-// provider 是否会发 thinking 字段，看的是**配置**不是请求——
-// thinking 参数是在 provider 配置层注入的（llm.Config.ThinkingType）。
+// provider가 thinking 필드를 보내는지는 **설정**을 보는 것이지 요청이 아니다—
+// thinking 파라미터는 provider 구성 계층에서 주입됩니다(llm.Config.ThinkingType).
 //
-// 这一条是第一版实现的教训：改请求的 req.Thinking 恒为空（请求级开关默认不用），
-// 条件永远为假、降级从不触发。实测把 profile 的 thinking_type 设成 disabled 后，
-// 2013 错误如期出现 23 次，而降级日志 0 次。
+// 이 항목은 첫 버전 구현의 교훈입니다: 수정된 요청의 req.Thinking은 항상 비어 있음(요청 수준 스위치는 기본적으로 사용 안 함),
+// 조건이 항상 거짓이고, 다운그레이드는 절대 트리거되지 않음. 실제로 profile의 thinking_type을 disabled로 설정한 후,
+// 2013 오류는 예상대로 23회 발생했지만, 다운그레이드 로그는 0회였습니다.
 func TestProviderSendsThinkingReadsConfig(t *testing.T) {
-	// 没配 thinking_type → 不发该字段 → 降级没有意义。
+	// thinking_type을 설정하지 않음 → 해당 필드를 보내지 않음 → 다운그레이드가 의미 없음.
 	if providerSendsThinking(agent.Config{}) {
 		t.Fatal("未配 thinking_type 时不该认为会发 thinking")
 	}
-	// 配了 disabled → 会发 → 降级有意义。
+	// disabled 설정됨 → 발송됨 → 저하가 의미 있음.
 	if !providerSendsThinking(agent.Config{ThinkingType: "disabled"}) {
 		t.Fatal("配了 thinking_type=disabled 时应认为会发 thinking")
 	}
-	// SuppressThinking（降级用的 provider）→ 不发。
+	// SuppressThinking(다운그레이드용 provider) → 전송하지 않음.
 	if providerSendsThinking(agent.Config{ThinkingType: "disabled", SuppressThinking: true}) {
 		t.Fatal("SuppressThinking 时不该认为会发 thinking")
 	}
 }
 
-// 降级 provider 必须真的不发 thinking.type —— 这靠 agent.Config.NewProvider
-// 里的 SuppressThinking 分支实现。测不到网络层，就测配置到 llm.Config 的映射。
+// 다운그레이드 provider는 실제로 thinking.type을 보내지 않아야 합니다 — 이는 agent.Config.NewProvider에 달려 있습니다
+// 내부의 SuppressThinking 분기 구현. 네트워크 계층을 테스트할 수 없으면 설정에서 llm.Config로의 매핑을 테스트합니다.
 func TestSuppressThinkingDropsThinkingType(t *testing.T) {
 	cfg := agent.Config{
 		Format:       "openai",
@@ -95,11 +95,11 @@ func TestSuppressThinkingDropsThinkingType(t *testing.T) {
 	if prov == nil {
 		t.Fatal("NewProvider 返回了 nil provider")
 	}
-	// 关键行为在 llm.Config 内部，这里只能断言「不 panic + 返回有效 provider」。
-	// 真正的「不发送」由 llm 库保证（ThinkingType 为空 = 省略该字段）。
+	// 핵심 동작은 llm.Config 내부에 있으므로, 여기서는 「panic하지 않음 + 유효한 provider 반환」만 단언할 수 있습니다.
+	// 실제「전송하지 않음」은 llm 라이브러리가 보장합니다(ThinkingType이 비어 있음 = 해당 필드 생략).
 }
 
-// 降级时构造的配置必须是「同一个 provider，但不发 thinking」。
+// 폴백 시 생성되는 구성은 「같은 provider이지만 thinking을 보내지 않음」이어야 함.
 func TestDowngradedConfigKeepsEverythingElse(t *testing.T) {
 	base := agent.Config{
 		Format:          "openai",
@@ -141,7 +141,7 @@ func TestDowngradedConfigKeepsEverythingElse(t *testing.T) {
 	}
 }
 
-// 错误文本里出现 "disabled" 但不是 thinking 拒绝的情形不能被误伤。
+// 오류 텍스트에 "disabled"가 있지만 thinking 거부가 아닌 경우는 오탐하지 않아야 합니다.
 func TestIsThinkingRejectedIgnoresUnrelatedDisabled(t *testing.T) {
 	err := errors.New("tls handshake: protocol version disabled")
 	if isThinkingRejected(err) {

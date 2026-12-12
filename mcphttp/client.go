@@ -358,9 +358,9 @@ func mcpResultBlocks(tc *actool.ToolContext, content []mcpContentBlock, isError 
 		}
 		text.WriteString("]")
 	}
-	// 与内置/自定义工具一致：超长输出走 Capture——按会话 MaxOutputChars（默认
-	// 30000）截断，配了 ToolOutputDir 时全量溢写到磁盘只留 head + 指针，避免大
-	// MCP 结果整段灌爆上下文。图片是二进制，不走 Capture。
+	// 내장/사용자 정의 도구와 동일: 초장문 출력은 Capture로 처리——세션별 MaxOutputChars(기본값
+	// 30000)에서 잘리며, ToolOutputDir가 설정된 경우 전체를 디스크로 오버플로하고 head + 포인터만 남겨 큰
+	// MCP 결과 전체가 컨텍스트를 터뜨립니다. 이미지는 바이너리라 Capture를 거치지 않습니다.
 	blocks := make([]llm.ContentBlock, 0, len(images)+1)
 	blocks = append(blocks, llm.TextBlock(actool.Capture(tc, text.String())))
 	blocks = append(blocks, images...)

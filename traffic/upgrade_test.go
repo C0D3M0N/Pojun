@@ -41,7 +41,7 @@ func TestUpgradeFromOldInstall(t *testing.T) {
 	if _, err := old.Exec(ftsSchema); err != nil {
 		t.Fatal(err)
 	}
-	// 三条历史流量，含一条 legacy path<>'' 的行
+	// 과거 트래픽 3건, legacy path<>''인 행 하나 포함
 	for i, row := range [][]any{
 		{"1700000000-0001", "old.example.com", ""},
 		{"1700000000-0002", "old.example.com", ""},
@@ -67,14 +67,14 @@ VALUES(?,'GET /x','','HTTP 200','老数据正文')`, row[0]); err != nil {
 		t.Fatal(err)
 	}
 
-	// ---- 新版本接管
+	// ---- 새 버전 인수
 	tr, err := Open(dir, "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("新版本无法打开旧库: %v", err)
 	}
 	defer tr.Close()
 
-	// 1. 必须是同一个文件，不能悄悄开了个新空库
+	// 1. 반드시 같은 파일이어야 하며, 몰래 새 빈 DB를 열면 안 된다
 	if st2, err := os.Stat(path); err != nil || st2.Size() == 0 {
 		t.Fatalf("原索引文件异常: size=%v err=%v", st2, err)
 	}
@@ -86,12 +86,12 @@ VALUES(?,'GET /x','','HTTP 200','老数据正文')`, row[0]); err != nil {
 	}
 	t.Logf("旧库 %d 字节，新版本接管后仍是同一文件", stat.Size())
 
-	// 2. 历史数据全部可见
+	// 2. 모든 이력 데이터가 보임
 	n, err := tr.Count()
 	if err != nil || n != 3 {
 		t.Fatalf("Count=(%d,%v)，应为 (3,nil) —— 历史流量丢失", n, err)
 	}
-	// 3. 历史全文索引仍可搜
+	// 3. 히스토리 전체 텍스트 인덱스로 여전히 검색 가능
 	if tr.fts {
 		rows, err := tr.query("old.example.com", "", "secret-token", 0, 10)
 		if err != nil {
@@ -101,17 +101,17 @@ VALUES(?,'GET /x','','HTTP 200','老数据正文')`, row[0]); err != nil {
 			t.Fatalf("历史全文搜索命中 %d 条，应为 2", len(rows))
 		}
 	}
-	// 4. 历史正文仍可读
+	// 4. 이전 본문은 여전히 읽을 수 있습니다.
 	if _, resp, err := tr.Get("1700000000-0001"); err != nil {
 		t.Fatalf("读取历史正文失败: %v", err)
 	} else if resp == "" {
 		t.Fatal("历史响应为空")
 	}
-	// 5. 旧库不会被误判为已启用增量回收
+	// 5. 구 라이브러리가 증분 회수가 활성화된 것으로 잘못 판정되지 않음
 	if tr.incrementalVacuum {
 		t.Fatal("旧库被误判为已启用增量回收")
 	}
-	// 6. 删除仍然正常工作，且回收流程在旧库上能收敛
+	// 6. 삭제는 여전히 정상 동작하며, 회수 프로세스가 구 DB에서 수렴할 수 있음
 	deleted, err := tr.DeleteHostsExact([]string{"old.example.com"})
 	if err != nil || deleted != 2 {
 		t.Fatalf("DeleteHostsExact=(%d,%v)，应为 (2,nil)", deleted, err)
@@ -120,7 +120,7 @@ VALUES(?,'GET /x','','HTTP 200','老数据正文')`, row[0]); err != nil {
 	if n, err := tr.Count(); err != nil || n != 1 {
 		t.Fatalf("删除后 Count=(%d,%v)，应为 (1,nil)", n, err)
 	}
-	// 7. legacy path<>'' 的行没被牵连
+	// 7. legacy path<>''인 행은 영향을 받지 않았습니다
 	var legacyPath string
 	if err := tr.DB().QueryRow(`SELECT path FROM exchanges`).Scan(&legacyPath); err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestDowngradeToOldBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	old := openLegacyIndex(t, dir) // 旧版本二进制接管
+	old := openLegacyIndex(t, dir) // 구버전 바이너리 인수
 	defer old.Close()
 	var n int
 	if err := old.QueryRow(`SELECT COUNT(*) FROM exchanges`).Scan(&n); err != nil || n != 5 {

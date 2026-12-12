@@ -24,7 +24,7 @@ To                         Action      From
 		9000:  false, // udp
 		10000: false, // DENY
 		8787:  false,
-		9100:  false, // 仅内网来源，不等于对 LE 放行
+		9100:  false, // 내부망 출처에 한정될 뿐 LE 허용을 의미하지 않는다
 	}
 	for port, want := range cases {
 		if got := ufwAllows(status, port); got != want {

@@ -15,9 +15,9 @@ import (
 	"time"
 )
 
-// PoC 是一次同步写入的聚合条目。来源两类:GitHub code search 命中(按 CVE 引用
-// 计排序)与 exploit-db CVE 状态(公开 CSV)。nuclei-templates 属于"模板即检测",
-// 在 FindNucleiTemplates 单独建模。
+// PoC는 단일 동기 쓰기로 생성되는 집계 항목이다. 출처는 두 가지: GitHub code search 히트(CVE 참조 기준
+// 계산 정렬)과 exploit-db CVE 상태(공개 CSV). nuclei-templates는 "템플릿이 곧 탐지",
+// FindNucleiTemplates에서 별도로 모델링합니다.
 type PoC struct {
 	CVEID  string
 	Source string // github / exploit-db
@@ -80,9 +80,9 @@ func (s *Store) GetPoCs(ctx context.Context, cveID string) ([]PoCHit, error) {
 // result sets, well within budget). An optional token lifts limits. Base is
 // overridable for tests.
 type GitHubClient struct {
-	Base   string
-	HTTP   *http.Client
-	Token  string
+	Base  string
+	HTTP  *http.Client
+	Token string
 }
 
 func NewGitHubClient(token string, proxyURL string) (*GitHubClient, error) {

@@ -6,35 +6,35 @@ import (
 	"strings"
 )
 
-// Severity 是命中项的严重级别。
+// Severity는 적중 항목의 심각도입니다.
 const (
-	SeverityCritical = "critical" // 直接执行目标递回代码的形态（curl|bash、pickle.loads）
-	SeverityHigh     = "high"     // 隐式执行/安装目标来源包
-	SeverityMedium   = "medium"   // 审计级：git 检出、/dev/tcp 等需要留痕但常合法
+	SeverityCritical = "critical" // 대상이 반환한 코드를 직접 실행하는 형태(curl|bash, pickle.loads)
+	SeverityHigh     = "high"     // 암시적 실행/설치 대상 소스 패키지
+	SeverityMedium   = "medium"   // 감사 등급: git 체크아웃, /dev/tcp 등은 기록을 남겨야 하지만 대개 합법적
 )
 
-// Finding 是一次扫描的一个命中项。
+// Finding은 한 번의 스캔에서 하나의 적중 항목입니다.
 type Finding struct {
-	Rule     string `json:"rule"`     // 规则名（稳定标识，供文档/审计引用）
-	Class    string `json:"class"`    // 对应 ArtexPot 分类：class1-tool / class2-implicit / class3-exec
+	Rule     string `json:"rule"`     // 규칙 이름(안정적인 식별자, 문서/감사 인용용)
+	Class    string `json:"class"`    // ArtexPot 분류에 대응: class1-tool / class2-implicit / class3-exec
 	Severity string `json:"severity"` // critical|high|medium
-	Reason   string `json:"reason"`   // 面向模型/操作者的一句话说明
-	Match    string `json:"match"`    // 命中的命令片段（截断到 200 字符）
+	Reason   string `json:"reason"`   // 모델/운영자를 위한 한 줄 설명
+	Match    string `json:"match"`    // 일치한 명령 조각(200자로 잘림)
 }
 
-// Enforceable 报告这个命中是否应触发策略动作（block/ask）。
-// medium 级命中只审计不拦截——它们（git clone、/dev/tcp）在渗透流程里
-// 太常见，直接拦截会打断正常作业；拦截面由 DB 内置规则 v7 批次接管。
+// Enforceable은 이 적중이 정책 동작(block/ask)을 트리거해야 하는지 보고합니다.
+// medium 등급 적중은 감사만 하고 차단하지 않는다—이들(git clone, /dev/tcp)은 침투 흐름에서
+// 너무 흔해 직접 차단하면 정상 작업을 방해함; 차단 범위는 DB 내장 규칙 v7 배치가 담당.
 func (f Finding) Enforceable() bool {
 	return f.Severity == SeverityCritical || f.Severity == SeverityHigh
 }
 
-// Report 是一次命令扫描的完整结果。
+// Report는 한 번의 명령 스캔에 대한 전체 결과입니다.
 type Report struct {
 	Findings []Finding
 }
 
-// Top 返回按严重度排序后的最高优先命中（critical>high>medium），无命中返回 nil。
+// Top은 심각도 기준으로 정렬된 최우선 일치 항목을 반환하며(critical>high>medium), 일치 항목이 없으면 nil을 반환합니다.
 func (r Report) Top() *Finding {
 	if len(r.Findings) == 0 {
 		return nil
@@ -60,30 +60,30 @@ func sevRank(s string) int {
 	return 0
 }
 
-// 检测规则的正则（导出）：DB 内置拦截规则 v7 批次（db/intercept_builtin_rules.go）
-// 复用同一份定义——单一事实源，改一处生效两处。
+// 탐지 규칙의 정규식(내보내기): DB 내장 차단 규칙 v7 배치(db/intercept_builtin_rules.go)
+// 동일한 정의를 재사용합니다——단일 사실 원천으로, 한 곳을 고치면 두 곳에 적용됩니다.
 const (
-	// PatternCurlPipeShell 远程脚本管道执行：curl/wget | shell。
+	// PatternCurlPipeShell 원격 스크립트 파이프 실행: curl/wget | shell.
 	PatternCurlPipeShell = `(?i)\b(curl|wget)\b[^;\n]{0,300}\|\s*(sudo\s+)?(ba|z|da|k)?sh(\s|$)`
-	// PatternProcessSubstitution 进程替换执行远端内容：bash <(curl …)。
+	// PatternProcessSubstitution 프로세스 치환으로 원격 콘텐츠를 실행합니다: bash <(curl …).
 	PatternProcessSubstitution = `(?i)((ba|z|da|k)?sh|source|\.)\s+<\(\s*(curl|wget)\b`
-	// PatternBase64DecodeExec base64 解码后管道进 shell。
+	// PatternBase64DecodeExec base64 디코딩 후 shell로 파이프합니다.
 	PatternBase64DecodeExec = `(?i)\bbase64\b[^;\n]{0,200}(-d\b|--decode\b)[^;\n]{0,300}\|\s*(sudo\s+)?(ba|z|da|k)?sh(\s|$)`
-	// PatternDownloadExecChain 同一条命令内「下载 → chmod +x → 执行」。
+	// PatternDownloadExecChain 같은 명령 내에서 「다운로드 → chmod +x → 실행」.
 	PatternDownloadExecChain = `(?i)\b(curl|wget)\b[^;\n]{0,300}(&&|;)[^;\n]{0,200}\bchmod\b[^;\n]{0,40}\+x[^;\n]{0,200}(&&|;)[^;\n]{0,200}(\.{0,2}/|(ba|z|da|k)?sh\s+|python3?\s+)`
-	// PatternPickleDeserialize pickle/joblib/shelve/torch 反序列化执行面。
+	// PatternPickleDeserialize: pickle/joblib/shelve/torch 역직렬화 실행 영역.
 	PatternPickleDeserialize = `(?i)\b(pickle\.(loads?|Unpickler)\s*\(|joblib\.load\s*\(|shelve\.(open|DbfilenameShelf)\s*\(|torch\.load\s*\(|numpy\.load\s*\([^)]*allow_pickle\s*=\s*True)`
-	// PatternPipInstallUntrusted pip 从远端/本地路径安装（目标来源包形态）。
+	// PatternPipInstallUntrusted pip은 원격/로컬 경로에서 설치합니다(대상 소스 패키지 형태).
 	PatternPipInstallUntrusted = `(?i)\b(pip3?|python3?\s+-m\s+pip)\s+(install|i)\b[^;\n]{0,300}(git\+|https?://|file://|-e\b|requirements\.txt|setup\.py|(^|[\s;&])(\.\.?|\./)[^\s;]*)`
-	// PatternNpmInstallUntrusted npm/pnpm/yarn 从远端/本地路径安装。
+	// PatternNpmInstallUntrusted npm/pnpm/yarn은 원격/로컬 경로에서 설치.
 	PatternNpmInstallUntrusted = `(?i)\b(npm|pnpm|yarn)\s+(install|i|add)\b[^;\n]{0,300}(git\+|https?://|(^|[\s;&])(\.\.?|\./)[^\s;]*|--registry\s+)`
-	// PatternGitCheckout git clone/checkout/pull 等 checkout 触发面。
+	// PatternGitCheckout git clone/checkout/pull 등 checkout 트리거 영역.
 	PatternGitCheckout = `(?i)\bgit\b[^;\n]{0,200}\b(clone|checkout|pull|fetch|switch|restore|am|apply)\b`
-	// PatternDevTCP /dev/tcp/ bash 内建网络原语。
+	// PatternDevTCP /dev/tcp/ bash 내장 네트워크 프리미티브.
 	PatternDevTCP = `/dev/tcp/`
 )
 
-// detectRule 是一条静态检测规则。
+// detectRule은 정적 검사 규칙입니다.
 type detectRule struct {
 	name     string
 	class    string
@@ -92,13 +92,13 @@ type detectRule struct {
 	re       *regexp.Regexp
 }
 
-// 规则表。全部走不区分大小写；命令里用 && 与 ; 串联的"下载+执行"链也要抓。
-// 注意误伤控制：
-//   - curl|bash 只匹配管道进 shell（bash/sh/zsh/dash），管道进 jq/grep/python 不算；
-//   - pip/npm 只匹配「从远端/本地路径安装」（git+、http(s)://、./、../、-e、-r
-//     requirements.txt），普通 PyPI 安装（pip install requests）不命中；
-//   - pickle 只匹配执行面 API（pickle.load/loads、joblib.load、shelve.open、
-//     torch.load、numpy.load(allow_pickle=True)），静态分析工具 pickletools 不命中。
+// 규칙 표. 전부 대소문자를 구분하지 않고 처리합니다; 명령에서 &&와 ;로 연결된 "다운로드+실행" 체인도 잡아야 합니다.
+// 부수 피해 제어에 주의:
+//   - curl|bash는 shell(bash/sh/zsh/dash)로 파이프될 때만 일치하며, jq/grep/python으로 파이프되는 것은 포함하지 않습니다;
+//   - pip/npm은 「원격/로컬 경로에서 설치」만 매칭한다(git+、http(s)://、./、../、-e、-r
+//     requirements.txt), 일반 PyPI 설치(pip install requests)는 해당되지 않습니다;
+//   - pickle은 실행 표면 API만 매칭(pickle.load/loads, joblib.load, shelve.open,
+//     torch.load, numpy.load(allow_pickle=True)), 정적 분석 도구 pickletools가 감지하지 못합니다.
 var detectRules = []detectRule{
 	{
 		name:     "curl-pipe-shell",
@@ -167,8 +167,8 @@ var detectRules = []detectRule{
 
 const matchTruncate = 200
 
-// Scan 对一条 shell 命令做高危执行模式检测。
-// 纯函数：不做任何 I/O、不依赖环境；命中按规则表顺序返回（调用方可用 Report.Top 取最高危）。
+// Scan은 하나의 shell 명령에 대해 고위험 실행 패턴을 검사함.
+// 순수 함수: 어떤 I/O도 하지 않고 환경에 의존하지 않음; 규칙 테이블 순서대로 적중을 반환(호출자는 Report.Top으로 최고 위험도를 얻을 수 있음).
 func Scan(cmd string) Report {
 	var out Report
 	for _, r := range detectRules {
@@ -191,7 +191,7 @@ func Scan(cmd string) Report {
 	return out
 }
 
-// ScanAny 对多条命令（如命令 + 脚本正文）扫描并合并结果。
+// ScanAny는 여러 명령(예: 명령 + 스크립트 본문)을 스캔하고 결과를 병합.
 func ScanAny(cmds ...string) Report {
 	var out Report
 	for _, c := range cmds {
@@ -203,7 +203,7 @@ func ScanAny(cmds ...string) Report {
 	return out
 }
 
-// Summarize 把命中清单压成一段给模型/日志看的说明文字。
+// Summarize는 적중 목록을 모델/로그용 설명 텍스트 한 단락으로 압축합니다.
 func (r Report) Summarize() string {
 	if len(r.Findings) == 0 {
 		return ""

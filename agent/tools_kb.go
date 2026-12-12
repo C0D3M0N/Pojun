@@ -1,14 +1,14 @@
 package agent
 
-// 知识库工具：kb_search / kb_get / kb_mark_used。
+// 지식 베이스 도구: kb_search / kb_get / kb_mark_used.
 //
-// 与 vulnintel 工具同一形态——库是全局共享的，走包级注入（server 启动时
-// SetKBStore 一次）；nil = 工具不可用，返回可读的空结果/错误而不是 panic
-// （工具表允许把任意 domain 工具绑到没有任务上下文的 agent 上）。
+// vulnintel 도구와 같은 형태 — 라이브러리는 전역 공유되며, 패키지 수준 주입을 사용합니다(server 시작 시
+// SetKBStore 한 번); nil = 도구 사용 불가, panic 대신 읽을 수 있는 빈 결과/오류 반환
+// (도구 표는 임의의 domain 도구를 작업 컨텍스트가 없는 agent에 바인딩하는 것을 허용한다).
 //
-// kb_* 的输出不在 trustedToolOutputs 白名单里：知识条目是历史实战沉淀，
-// 其中的命令/正文仍按「目标/外部数据」处理，由统一的不可信边界包裹。这正是
-// 「知识是平台数据，但命令必须按目标环境验证」的落地方式。
+// kb_* 출력은 trustedToolOutputs 화이트리스트에 없습니다: 지식 항목은 과거 실전에서 축적된 것이며,
+// 그 안의 명령/본문은 여전히 '대상/외부 데이터'로 처리되며, 통일된 신뢰할 수 없는 경계로 감싸집니다. 바로 이것이
+// 「지식은 플랫폼 데이터이지만 명령은 대상 환경에서 검증해야 한다」를 구현하는 방식.
 
 import (
 	"context"
@@ -23,7 +23,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// KBStore 是知识库的最小接口（由 *db.KBStore 实现）。抽成接口便于测试替身。
+// KBStore는 지식 저장소의 최소 인터페이스입니다(*db.KBStore가 구현). 인터페이스로 분리하면 테스트 대역을 쓰기 쉽습니다.
 type KBStore interface {
 	Search(q db.KBSearchQuery) ([]*db.KBSearchHit, error)
 	Get(id int64) (*db.KBEntry, error)
@@ -37,8 +37,8 @@ func SetKBStore(s KBStore) { kbStore = s }
 
 const kbUnavailable = "지식 베이스가 활성화되지 않음: 서버에서 지식 베이스 저장소를 초기화하지 않았습니다"
 
-// kbSearch 检索知识库。只回摘要（title/description/tags），正文用 kb_get 取，
-// 避免一次检索就把上下文撑满。
+// kbSearch는 지식 베이스를 검색합니다. 요약(title/description/tags)만 반환하고, 본문은 kb_get으로 가져오며,
+// 한 번의 검색으로 컨텍스트가 가득 차는 것을 피합니다.
 func (t *ToolSet) kbSearch() actool.CoreTool {
 	return readTool(
 		"kb_search",
@@ -60,7 +60,7 @@ func (t *ToolSet) kbSearch() actool.CoreTool {
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if kbStore == nil {
-				// 明确空结果，而不是让模型以为「查了但没有」或自己编造。
+				// 빈 결과를 명확히 표시하여 모델이 '조회했지만 없음'으로 오해하거나 임의로 만들어내지 않도록 한다.
 				return jsonResult(map[string]any{
 					"count":   0,
 					"enabled": false,
@@ -86,8 +86,8 @@ func (t *ToolSet) kbSearch() actool.CoreTool {
 				len(a.VulnClasses) == 0 && len(a.CVEIDs) == 0 {
 				return actool.Errorf("q 또는 tags/products/vuln_classes/cve_ids 중 최소 하나를 제공해야 합니다"), nil
 			}
-			// 检索日志要能归因到具体任务/agent。优先用 ToolSet 注入的 worker/taskID，
-			// 测试或非任务会话再回退到 RunInfo；两者都缺时由 store 落 "unknown"。
+			// 검색 로그는 특정 작업/agent에 귀속될 수 있어야 함. ToolSet이 주입한 worker/taskID를 우선 사용,
+			// 테스트 또는 비작업 세션은 RunInfo로 다시 폴백합니다; 둘 다 없으면 store가 "unknown"을 기록합니다.
 			ri := RunInfoFrom(ctx)
 			taskID := t.taskID
 			if taskID == 0 {
@@ -151,7 +151,7 @@ func (t *ToolSet) kbSearch() actool.CoreTool {
 	)
 }
 
-// kbGet 取一条知识的全文（含 commands）。
+// kbGet는 지식 한 건의 전체 텍스트를 가져옵니다(commands 포함).
 func (t *ToolSet) kbGet() actool.CoreTool {
 	return readTool(
 		"kb_get",
@@ -199,7 +199,7 @@ func (t *ToolSet) kbGet() actool.CoreTool {
 	)
 }
 
-// kbMarkUsed 给一条知识记一次采纳（影响排序与质量判断）。
+// kbMarkUsed는 지식 항목 하나에 채택 1회를 기록(정렬 및 품질 판단에 영향).
 func (t *ToolSet) kbMarkUsed() actool.CoreTool {
 	return writeTool(
 		"kb_mark_used",
@@ -228,8 +228,8 @@ func (t *ToolSet) kbMarkUsed() actool.CoreTool {
 	)
 }
 
-// kbToolError 把 DB 错误转成脱敏的工具回执：驱动/表结构细节只进服务端日志，
-// 不进入模型上下文或前端响应。
+// kbToolError는 DB 오류를 민감 정보가 제거된 도구 응답으로 변환합니다: 드라이버/테이블 구조 세부 정보는 서버 로그에만 남고,
+// 모델 컨텍스트나 프런트엔드 응답에 포함되지 않습니다.
 func kbToolError(action string, err error) (actool.Result, error) {
 	switch {
 	case errors.Is(err, db.ErrKBEntryNotFound):

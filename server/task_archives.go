@@ -142,7 +142,7 @@ func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 		return pgdb.ErrTaskArchiveNotFound
 	}
 	_ = s.m.pg.UpdateTaskArchiveProgress(job.ID, "stage_files", 10)
-	// 归档会把任务目录 rename 走，先收掉还在跑的后台作业。
+	// 아카이빙은 작업 디렉터리를 rename으로 옮기므로, 먼저 아직 실행 중인 백그라운드 작업을 정리한다.
 	if n := agent.KillJobsForTaskDir(filepath.Join(s.m.dir, "tasks", taskID)); n > 0 {
 		log.Printf("[archive] task %s 아카이브 전 백그라운드 작업 %d개 정리", taskID, n)
 	}

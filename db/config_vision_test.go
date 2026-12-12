@@ -2,9 +2,9 @@ package db
 
 import "testing"
 
-// 视觉三态与探测缓存要能整条链路往返：profileCols（列表）/ profileColsKey（单行）
-// 两套列清单都不能错位；普通保存写 vision_mode、但不许碰探测列（否则一次编辑
-// 就把有效缓存清空，下一次保存又要白烧一次图片请求）。
+// 시각적 3상태와 프로브 캐시가 전체 체인에서 왕복 가능해야 합니다: profileCols(목록) / profileColsKey(단일 행)
+// 두 세트의 컬럼 목록 모두 어긋나면 안 됩니다; 일반 저장은 vision_mode를 쓰지만 탐지 컬럼은 건드리면 안 됩니다(그렇지 않으면 한 번의 편집
+// 유효 캐시를 비우므로, 다음 저장 시 이미지 요청을 또 한 번 낭비하게 됩니다).
 func TestProfileVisionRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -70,8 +70,8 @@ func TestProfileVisionRoundTrip(t *testing.T) {
 	}
 }
 
-// 非法的三态/探测值必须在写库前就拒绝，别把 DB CHECK 的 500 甩给调用方。
-// 合法值由数据库 CHECK 兜底（这里只验证应用层的探测写入约束）。
+// 잘못된 3상태/탐지 값은 DB에 쓰기 전에 거부해야 하며, DB CHECK의 500을 호출자에게 넘기지 말 것.
+// 유효한 값은 데이터베이스 CHECK가 최종 보장(여기서는 애플리케이션 계층의 프로브 쓰기 제약만 검증).
 func TestSetVisionProbeRejectsUnknownValue(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {

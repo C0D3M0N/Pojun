@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 全生命周期：起监听 → 回连（发送 banner）→ 会话捕获 → 停止。
+// 전체 수명 주기: 리스닝 시작 → 역연결(banner 전송) → 세션 캡처 → 중지.
 func TestListenerCatchAndCapture(t *testing.T) {
 	m := NewManager()
 	if _, err := m.Start("probe", 0); err == nil {
@@ -17,7 +17,7 @@ func TestListenerCatchAndCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 回连方：连上并发送 banner，保持连接。
+	// 콜백 측: 연결 후 banner 전송, 연결 유지.
 	c, err := net.Dial("tcp", "127.0.0.1:18443")
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestListenerCatchAndCapture(t *testing.T) {
 		t.Fatal("连接仍打开时 Open 应为 true")
 	}
 
-	// 同名重复启动应拒绝。
+	// 동일 이름으로 중복 시작은 거부해야 합니다.
 	if _, err := m.Start("test1", 18446); err == nil {
 		t.Fatal("同名监听器应被拒绝")
 	}
@@ -66,7 +66,7 @@ func TestListenerCatchAndCapture(t *testing.T) {
 	}
 }
 
-// 校验：名字/端口越界拒绝。
+// 검증: 이름/포트가 범위를 벗어나면 거부합니다.
 func TestListenerValidation(t *testing.T) {
 	m := NewManager()
 	if _, err := m.Start("", 12345); err == nil {

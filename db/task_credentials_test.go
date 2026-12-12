@@ -85,7 +85,7 @@ func TestTaskAuthConfigUnmarshalSecrets(t *testing.T) {
 	if cfg.Token != "tok" || !cfg.HasToken {
 		t.Fatalf("token not decoded: %+v", cfg)
 	}
-	// 响应侧仍然不包含秘密。
+	// 응답 측에는 여전히 비밀이 포함되지 않습니다.
 	raw, _ := json.Marshal(&cfg)
 	if strings.Contains(string(raw), `"token":"tok"`) {
 		t.Fatalf("response leaked token: %s", raw)

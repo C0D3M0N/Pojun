@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 内置工具新增参数必须能补进已有行（SeedTool 只插不改）；补种只加缺失字段，不动用户编辑。
+// 내장 도구의 신규 매개변수는 기존 행에 보충될 수 있어야 한다(SeedTool은 삽입만 하고 수정하지 않음); 재시드는 누락 필드만 추가하고 사용자 편집은 건드리지 않는다.
 func TestMergeToolSchemaProperty(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -35,7 +35,7 @@ func TestMergeToolSchemaProperty(t *testing.T) {
 	if desc != "new desc" {
 		t.Fatalf("补种发生时应更新为代码默认描述：%q", desc)
 	}
-	// 幂等：再调一次不应报错，也不重复。
+	// 멱등: 다시 호출해도 오류가 나거나 중복되면 안 됩니다.
 	if err := d.MergeToolSchemaProperty(key, "superseded_by", props, "new desc"); err != nil {
 		t.Fatal(err)
 	}

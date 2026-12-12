@@ -12,16 +12,16 @@ import (
 	"github.com/chu0119/pojun/eval"
 )
 
-// runBench 是 P1-4 评测 harness 的离线入口。
+// runBench는 P1-4 평가 harness의 오프라인 진입점이다.
 //
 //	pojun-maint bench score --config ... --scenario dvwa-sqli-xss --task 18 [--out run.json]
 //	pojun-maint bench validate [--scenario <dir>|builtin-id]
 //	pojun-maint bench compare --a run-a.json --b run-b.json [--out diff.json] [--markdown diff.md]
 //	pojun-maint bench retrieval --config ... [--golden golden.jsonl] [--out metrics.json] [--build-golden]
 //
-// score 只读任务数据：不重跑 agent、不改 DB、不发网络请求。
-// retrieval 只读知识库：默认跑 eval.BuiltinGoldenQueries()（3 个随包 kb-pack 的
-// 小样本），不访问外网；--build-golden 用库内 approved 标题生成自检基线。
+// score는 작업 데이터만 읽습니다: agent를 다시 실행하지 않고, DB를 변경하지 않으며, 네트워크 요청을 보내지 않습니다.
+// retrieval은 지식 베이스만 읽습니다: 기본적으로 eval.BuiltinGoldenQueries()를 실행합니다(패키지에 포함된 3개 kb-pack의
+// 소규모 샘플), 외부 네트워크에 접근하지 않습니다; --build-golden은 저장소 내 approved 제목으로 자체 점검 기준선을 생성합니다.
 func runBench(args []string) {
 	if len(args) == 0 {
 		benchUsage()
@@ -115,7 +115,7 @@ func runBench(args []string) {
 			fmt.Printf("%s에 기록했습니다\n", *mdPath)
 		}
 		if cmp.Regressed {
-			os.Exit(1) // 回归时给 CI/脚本一个非零退出码
+			os.Exit(1) // 회귀 시 CI/스크립트에 0이 아닌 종료 코드를 제공합니다
 		}
 
 	case "retrieval":
@@ -176,9 +176,9 @@ func runBench(args []string) {
 	}
 }
 
-// resolveScenario 支持三种写法：manifest 文件路径、内置场景 ID、以及（仅
-// validate 用的）目录。内置场景通过 go:embed 随二进制分发，部署机上不需要
-// 额外上传 eval/scenarios。
+// resolveScenario는 세 가지 표기법을 지원합니다: manifest 파일 경로, 내장 시나리오 ID, 그리고 (단
+// validate에 사용되는) 디렉터리. 내장 시나리오는 go:embed를 통해 바이너리와 함께 배포되므로 배포 머신에서는 필요 없다
+// eval/scenarios를 추가 업로드합니다.
 func resolveScenario(arg string) (*eval.Scenario, error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {

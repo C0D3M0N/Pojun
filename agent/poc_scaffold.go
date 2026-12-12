@@ -1,19 +1,19 @@
 package agent
 
-// PoC 脚手架（v0.7.0）：poc_scaffold。
+// PoC 스캐폴드(v0.7.0): poc_scaffold.
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 客户反馈的核心是「到瓶颈就放弃，不会自己产出新的 PoC」。现场事实也印证：
-// worker 会写零散 curl，但**不会把一次验证沉淀成可重复执行的利用脚本**——
-// 换个参数就要重写一遍，失败一次就判死。
+// 고객 피드백의 핵심은 「병목에 도달하면 포기하고 스스로 새로운 PoC를 만들어내지 못한다」이다. 현장 사실도 이를 뒷받침한다:
+// worker는 산발적인 curl을 작성하지만, **한 번의 검증을 반복 실행 가능한 익스플로잇 스크립트로 정리하지는 않습니다**—
+// 파라미터 하나 바꾸면 전부 다시 작성해야 하고, 한 번 실패하면 죽은 것으로 판정.
 //
-// 本工具按漏洞类别直接生成一个**可运行**的 Python 骨架：基线对照、载荷列表、
-// 命中判据、多线程/多身份模板都已写好，模型只需按目标实际情况改 URL/参数/
-// 载荷，然后 run_script 执行。它把「构造 PoC」从每次从零开始，变成改一个模板。
+// 이 도구는 취약점 유형별로 **실행 가능한** Python 골격을 바로 생성합니다: 기준선 대조, 페이로드 목록,
+// 적중 판정 기준, 멀티스레드/멀티 아이덴티티 템플릿은 이미 작성되어 있으므로, 모델은 대상의 실제 상황에 맞게 URL/파라미터/
+// 페이로드, 그다음 run_script로 실행합니다. 이는 'PoC 구성'을 매번 처음부터 하는 대신 템플릿 하나를 수정하는 일로 바꿉니다.
 //
-// 骨架遵循授权测试边界：只发送请求、只回读响应，不做破坏性写操作；命中判据
-// 一律是「响应差异/已知标记」，避免误报。
+// 골격은 승인 테스트 경계를 따름: 요청만 전송, 응답만 재판독, 파괴적 쓰기 작업 안 함; 적중 판정 기준
+// 모두 '응답 차이/알려진 마커'로 처리해 오탐을 피합니다.
 
 import (
 	"context"
@@ -239,8 +239,8 @@ else:
 `,
 }
 
-// defaultScriptName 返回「<class>-<6 位随机段>.py」——不用时间戳：跨任务的
-// 时间戳命名模式可被外部关联（OPSEC P0-4，MITRE T1036 的对面）。
+// defaultScriptName은 「<class>-<6자리 랜덤 세그먼트>.py」를 반환합니다——타임스탬프를 사용하지 않음: 작업 간의
+// 타임스탬프 명명 패턴은 외부에서 연관될 수 있습니다(OPSEC P0-4, MITRE T1036의 반대편).
 func defaultScriptName(class string) string {
 	return fmt.Sprintf("%s-%06x.py", class, rand.Uint32()&0xffffff)
 }
@@ -250,7 +250,7 @@ func (t *ToolSet) pocScaffold() actool.CoreTool {
 	for k := range pocTemplates {
 		classes = append(classes, k)
 	}
-	sort.Strings(classes) // 错误提示里顺序稳定，便于模型/人对照
+	sort.Strings(classes) // 오류 메시지의 순서가 안정적이어서 모델/사람이 대조하기 쉽습니다.
 	return readTool(
 		"poc_scaffold",
 		"취약점 유형별로 【실행 가능한 Python 익스플로잇/검증 스켈레톤】을 생성해 작업 공유 디렉터리(shared/scripts)에 배치합니다,"+
@@ -290,8 +290,8 @@ func (t *ToolSet) pocScaffold() actool.CoreTool {
 			}
 			name := sanitizeScriptName(a.Name)
 			if name == "" {
-				// 默认文件名用随机段而不是时间戳：跨任务的时间戳模式可被外部
-				// 关联（OPSEC P0-4）。class 前缀保留，脚本目录里仍按类可辨。
+				// 기본 파일명은 타임스탬프 대신 무작위 세그먼트 사용: 작업 간 타임스탬프 패턴은 외부에서
+				// 연관(OPSEC P0-4). class 접두사는 유지되어 스크립트 디렉터리에서도 클래스별로 구분 가능합니다.
 				name = defaultScriptName(class)
 			} else if !strings.HasSuffix(strings.ToLower(name), ".py") {
 				name += ".py"
@@ -319,7 +319,7 @@ func (t *ToolSet) pocScaffold() actool.CoreTool {
 	)
 }
 
-// pyQuote 把字符串安全嵌入 Python 单引号字面量（用于默认值）。
+// pyQuote는 문자열을 Python 작은따옴표 리터럴에 안전하게 삽입합니다(기본값에 사용).
 func pyQuote(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `'`, `\'`)

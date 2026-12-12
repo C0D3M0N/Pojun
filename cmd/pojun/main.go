@@ -98,14 +98,14 @@ func run() int {
 		addr    = flag.String("addr", defaultListenAddr, "HTTP listen address (default loopback; use 0.0.0.0:8787 to expose)")
 		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory for SQLite stores (default: data/ next to the executable)")
 		proxy   = flag.String("proxy", "127.0.0.1:8788", "traffic recording proxy address (empty to disable)")
-		// -tls 是恢复用逃生阀：override 本次进程的证书模式但不写库。
-		// 反代/容器升级后被 301 打断且进不了设置页时，用 -tls=off 临时恢复明文。
+		// -tls는 복구용 탈출 밸브다: 이번 프로세스의 인증서 모드를 override하지만 DB에 쓰지는 않는다.
+		// 리버스 프록시/컨테이너 업그레이드 후 301로 중단되어 설정 페이지에 들어갈 수 없으면 -tls=off로 임시로 평문을 복구하세요.
 		tlsMode = flag.String("tls", "auto", "certificate mode override for this run: auto|off|selfsigned|import|acme (auto = persisted settings)")
 	)
 	flag.Parse()
 
-	// 非回环绑定时喊一声：默认是回环，改成 0.0.0.0/:PORT 属于显式选择，
-	// 但开机后日志里必须留下暴露面的痕迹。
+	// 루프백이 아닌 바인딩 시 알립니다: 기본은 루프백이고, 0.0.0.0/:PORT로 변경하는 것은 명시적 선택입니다,
+	// 하지만 부팅 후 로그에는 반드시 노출 면의 흔적을 남겨야 한다.
 	warnIfExposed(*addr)
 
 	// hand the build version to the server package so GET /api/health can report it
@@ -116,9 +116,9 @@ func run() int {
 	// page can show a live log stream. Do this first, to catch startup logs too.
 	server.StartLogCapture()
 
-	// 资源自适应：启动早期只做只读容量探测（CPU/内存/负载/cgroup/磁盘），装上的
-	// 是中性计划——不改 worker/作业/扫描/Go 运行时。设置页开启后 server 会按库
-	// 里的设置重新推导并应用；探测失败只降级对应维度，不阻断启动。
+	// 리소스 적응: 시작 초기에는 읽기 전용 용량 탐지(CPU/메모리/부하/cgroup/디스크)만 수행하고, 설치된
+	// 중립적인 계획입니다—worker/작업/스캔/Go 런타임을 변경하지 않습니다. 설정 페이지에서 켜면 server는 DB에 따라
+	// 안의 설정을 다시 도출해 적용한다; 프로브 실패는 해당 차원만 강등하고 시작을 막지 않는다.
 	resource.Init(*dataDir)
 	c, _, _ := resource.Snapshot()
 	log.Printf("[resource] 용량: CPU=%.2f 코어 메모리=%dMB 사용 가능=%dMB 디스크 잔여=%dMB 부하=%.2f cgroup_v2=%v 컨테이너=%v",
@@ -154,7 +154,7 @@ func run() int {
 	ctx, shutdown := shutdownContext(sigCtx)
 	defer shutdown(agent.AbortShutdown)
 
-	// MITM 代理日志与主日志分离（CONNECT ERROR 不再刷屏 journal）。
+	// MITM 프록시 로그를 메인 로그와 분리합니다(CONNECT ERROR가 더 이상 journal을 도배하지 않음).
 	traffic.SetupProxyLog(*dataDir)
 	mgr, err := server.NewManager(*dataDir, *proxy)
 	if err != nil {
@@ -176,15 +176,15 @@ func run() int {
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
 	defer srv.Close()
 
-	// 命令行恢复开关：只覆盖本次进程的内存设置，不写库。
+	// 명령줄 복원 스위치: 이번 프로세스의 메모리 설정만 덮어쓰고 DB에는 쓰지 않는다.
 	if m := strings.ToLower(strings.TrimSpace(*tlsMode)); m != "" && m != "auto" {
 		if err := srv.OverrideTLSMode(m); err != nil {
 			log.Fatalf("tls override %q: %v", m, err)
 		}
 	}
 
-	// 监听地址：设置页保存过 tls_https_addr 就用它，否则用 -addr（默认回环）。
-	// TLS 开启时同一个端口既收 TLS 也收明文 HTTP（远程 301，本机回环直通），不占用 80。
+	// 수신 주소: 설정 페이지에서 tls_https_addr를 저장한 적이 있으면 그것을 사용하고, 그렇지 않으면 -addr을 사용합니다(기본 루프백).
+	// TLS가 켜져 있으면 동일 포트에서 TLS와 평문 HTTP를 모두 수신합니다(원격 301, 로컬 루프백 직통). 80을 점유하지 않습니다.
 	listenAddr := srv.TLSEffectiveAddr(*addr)
 	printBanner(listenAddr)
 	srv.EnsureTLS(ctx)
@@ -208,8 +208,8 @@ func run() int {
 	startedTLS := false
 	if tm != nil && tlsModeValue != tlsmgr.ModeOff {
 		if _, err := tm.GetCertificate(nil); err != nil {
-			// 证书不可用（例如导入文件被删）时宁可明文启动也不让面板打不开；
-			// 状态页会显示 last_error，修好后点“重启”即可切回 HTTPS。
+			// 인증서를 사용할 수 없을 때(예: 가져온 파일이 삭제됨)는 패널이 열리지 않게 하기보다 평문으로 시작합니다;
+			// 상태 페이지에 last_error가 표시되며, 수정 후 “재시작”을 누르면 HTTPS로 다시 전환할 수 있습니다.
 			log.Printf("[tls] 인증서를 사용할 수 없어 평문 HTTP로 폴백: %v", err)
 		} else {
 			httpSrv.Handler = tlsmgr.RedirectHandler(srv.Handler(), listenAddr, tlsRedirectHosts(tm)...)
@@ -233,7 +233,7 @@ func run() int {
 			}
 			srv.SetTLSRuntime(listenAddr)
 			tm.StartRenewLoop(ctx, func() (tlsmgr.Settings, bool) {
-				return srv.TLSSettings(), true // 自签 SAN 刷新与 ACME 续期都走这条循环
+				return srv.TLSSettings(), true // 자체 서명 SAN 갱신과 ACME 갱신은 모두 이 루프를 거칩니다
 			})
 			log.Printf("POJUN %s backend listening on %s (HTTPS+HTTP 동일 포트, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
 			go func() { serveErr(httpSrv.Serve(sniff)) }()
@@ -242,8 +242,8 @@ func run() int {
 	}
 
 	if !startedTLS {
-		// TLS 配置了但证书不可用：不要在保存端口上静默起明文，
-		// 回退到启动参数端口（默认 8787），状态页会显示 tls_active=false。
+		// TLS는 설정됐지만 인증서를 사용할 수 없음: 저장된 포트에서 조용히 평문으로 시작하지 마세요,
+		// 시작 인수 포트(기본값 8787)로 폴백하며, 상태 페이지에는 tls_active=false가 표시됩니다.
 		if tm != nil && tlsModeValue != tlsmgr.ModeOff && *addr != "" && *addr != listenAddr {
 			log.Printf("[tls] 인증서를 사용할 수 없어 시작 인수 %s로 평문 폴백합니다(%s에서 평문으로 서비스를 제공하지 않도록)", *addr, listenAddr)
 			listenAddr = *addr
@@ -280,8 +280,8 @@ func run() int {
 	return code
 }
 
-// tlsRedirectHosts 收集允许 301 跳转的主机名：ACME 标识、自签额外 SAN 与当前
-// 证书 SAN。白名单之外的外部 Host 会被拒绝，避免开放重定向。
+// tlsRedirectHosts는 301 리다이렉트가 허용된 호스트 이름을 수집합니다: ACME 식별자, 자체 서명 추가 SAN 및 현재
+// 인증서 SAN. 화이트리스트 밖의 외부 Host는 거부되어 오픈 리디렉션을 방지합니다.
 func tlsRedirectHosts(tm *tlsmgr.Manager) []string {
 	if tm == nil {
 		return nil
@@ -295,8 +295,8 @@ func tlsRedirectHosts(tm *tlsmgr.Manager) []string {
 	return out
 }
 
-// listenTCP 先试主地址；失败且 fallback 不同则回退到 -addr。
-// 这样设置页保存了被占用端口时不会把整个面板挡在系统启动之外。
+// listenTCP는 먼저 기본 주소를 시도한다; 실패하고 fallback이 다르면 -addr로 폴백한다.
+// 이렇게 하면 설정 페이지에 점유된 포트가 저장되어도 전체 패널이 시스템 시작에서 차단되지 않습니다.
 func listenTCP(primary, fallback string) (net.Listener, string, error) {
 	ln, err := net.Listen("tcp", primary)
 	if err == nil {

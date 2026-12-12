@@ -9,8 +9,8 @@ import (
 	"github.com/chu0119/pojun/traffic"
 )
 
-// diagQuery 执行一条只读查询并把结果转成 []map[string]any（列名 → 值）。
-// 统一把 []byte 转 string、time.Time 转 RFC3339，避免 JSON 里出现 base64。
+// diagQuery는 읽기 전용 쿼리 하나를 실행하고 결과를 []map[string]any(컬럼명 → 값)로 변환합니다.
+// []byte를 string으로, time.Time을 RFC3339로 일괄 변환하여 JSON에 base64가 나타나지 않게 합니다.
 func diagQuery(pg *db.DB, q string, args ...any) ([]map[string]any, error) {
 	rows, err := pg.Query(q, args...)
 	if err != nil {
@@ -49,15 +49,15 @@ func diagQuery(pg *db.DB, q string, args ...any) ([]map[string]any, error) {
 	return out, rows.Err()
 }
 
-// diagSettings 复制 settingsPayload。v0.8：诊断包不再做代理 URL 掩码/日志脱敏，
-// 导出即全量（用户明确要求全量诊断）；认证/凭据加密仍由平台安全底座保证。
+// diagSettings는 settingsPayload를 복사한다. v0.8: 진단 패키지는 더 이상 프록시 URL 마스킹/로그 마스킹을 하지 않으며,
+// 내보내면 전체(사용자가 전체 진단을 명시적으로 요구); 인증/자격 증명 암호화는 여전히 플랫폼 보안 기반이 보장.
 func (s *Server) diagSettings() map[string]any {
 	raw := s.settingsPayload()
 	out := make(map[string]any, len(raw)+1)
 	for k, v := range raw {
 		out[k] = v
 	}
-	// 代理 URL 可能带 user:pass；诊断包会被用户转发给开发，平台自身凭据必须掩码。
+	// 프록시 URL에는 user:pass가 포함될 수 있으며, 진단 패키지는 사용자가 개발자에게 전달하므로 플랫폼 자체 자격 증명은 반드시 마스킹해야 합니다.
 	for _, k := range []string{"global_proxy", "web_search_proxy", "install_proxy", "update_proxy", "update_proxy_effective"} {
 		if v, ok := out[k].(string); ok && v != "" {
 			out[k] = maskProxyURL(v)
@@ -67,7 +67,7 @@ func (s *Server) diagSettings() map[string]any {
 	return out
 }
 
-// diagMeta 返回进程与数据库规模的运行指标。
+// diagMeta는 프로세스 및 데이터베이스 규모의 런타임 지표를 반환합니다.
 func diagMeta(pg *db.DB) map[string]any {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
@@ -92,7 +92,7 @@ func diagMeta(pg *db.DB) map[string]any {
 	return out
 }
 
-// diagIntegrity 对关键表做行数统计 + schema 列探测，区分“表空”与“查询/迁移坏了”。
+// diagIntegrity는 핵심 테이블의 행 수 집계 + schema 컬럼 탐지를 수행하여 "테이블 비어 있음"과 "쿼리/마이그레이션 손상"을 구분합니다.
 func diagIntegrity(pg *db.DB) (map[string]any, error) {
 	out := map[string]any{}
 	counts, err := diagQuery(pg, `
@@ -132,7 +132,7 @@ func diagIntegrity(pg *db.DB) (map[string]any, error) {
 	return out, nil
 }
 
-// diagFindingsDebug 直接回答“漏洞到底有没有入库”。
+// diagFindingsDebug는 '취약점이 실제로 DB에 들어갔는지'를 바로 답합니다.
 func diagFindingsDebug(pg *db.DB) (map[string]any, error) {
 	rows, err := diagQuery(pg, `
 		SELECT
@@ -154,7 +154,7 @@ func diagFindingsDebug(pg *db.DB) (map[string]any, error) {
 	return rows[0], nil
 }
 
-// diagTasks 返回任务全字段 + 目标/意图/漏洞计数（不再只给 4 列）。
+// diagTasks는 작업의 전체 필드 + 대상/의도/취약점 개수를 반환합니다(더 이상 4개 열만 주지 않음).
 func diagTasks(pg *db.DB) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT t.id::text AS id, t.name, t.description, t.goal, t.status, t.paused, t.queued,
@@ -174,7 +174,7 @@ func diagTasks(pg *db.DB) ([]map[string]any, error) {
 		 WHERE t.deleted_at IS NULL ORDER BY t.id DESC LIMIT 200`)
 }
 
-// diagGoals 返回目标明细（含 criteria/状态/证明边数）。
+// diagGoals는 목표 상세(criteria/상태/증명 간선 수 포함)를 반환합니다.
 func diagGoals(pg *db.DB) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT n.id::text AS id, t.id::text AS task_id,
@@ -188,7 +188,7 @@ func diagGoals(pg *db.DB) ([]map[string]any, error) {
 		 ORDER BY n.id DESC LIMIT 500`)
 }
 
-// diagIntents 返回意图明细：状态、owner、blocked_reason、stop_reason、写回/工具计数。
+// diagIntents는 intent 상세 정보를 반환합니다: 상태, owner, blocked_reason, stop_reason, write-back/도구 카운트.
 func diagIntents(pg *db.DB, limit int, since time.Time) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT n.id::text AS id, t.id::text AS task_id, n.state, n.priority, n.owner,
@@ -207,7 +207,7 @@ func diagIntents(pg *db.DB, limit int, since time.Time) ([]map[string]any, error
 		 ORDER BY n.id DESC LIMIT $2`, since, limit)
 }
 
-// diagFindings 返回漏洞元数据（修正 BIGINT::text），不含证据/报告正文。
+// diagFindings는 취약점 메타데이터를 반환합니다(BIGINT::text 수정), 증거/보고서 본문은 포함하지 않습니다.
 func diagFindings(pg *db.DB, limit int, since time.Time) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT f.id::text AS id, COALESCE(f.task_id::text,'') AS task_id,
@@ -223,7 +223,7 @@ func diagFindings(pg *db.DB, limit int, since time.Time) ([]map[string]any, erro
 		 ORDER BY f.id DESC LIMIT $2`, since, limit)
 }
 
-// diagFacts 返回事实摘要（可按窗口放大）。
+// diagFacts는 사실 요약을 반환(창에 따라 확대 가능).
 func diagFacts(pg *db.DB, limit int, since time.Time) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT n.id::text AS id, t.id::text AS task_id, n.exploration_id::text AS exploration_id,
@@ -234,7 +234,7 @@ func diagFacts(pg *db.DB, limit int, since time.Time) ([]map[string]any, error) 
 		 ORDER BY n.id DESC LIMIT $2`, since, limit)
 }
 
-// diagActivity 返回工具/模型活动摘要（不含 detail 正文）。
+// diagActivity는 도구/모델 활동 요약을 반환한다(detail 본문 제외).
 func diagActivity(pg *db.DB, limit int, since time.Time) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT a.id::text AS id, t.id::text AS task_id, coalesce(a.worker,'') AS worker,
@@ -245,7 +245,7 @@ func diagActivity(pg *db.DB, limit int, since time.Time) ([]map[string]any, erro
 		 WHERE a.created_at >= $1 ORDER BY a.id DESC LIMIT $2`, since, limit)
 }
 
-// diagTimeline 合并自主推进事件、意图终态、任务终态与工具错误，按时间倒序。
+// diagTimeline은 자율 진행 이벤트, 의도 종료 상태, 태스크 종료 상태, 도구 오류를 병합하고 시간 역순으로 정렬합니다.
 func diagTimeline(pg *db.DB, limit int, since time.Time) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT * FROM (
@@ -265,7 +265,7 @@ func diagTimeline(pg *db.DB, limit int, since time.Time) ([]map[string]any, erro
 		) x ORDER BY created_at DESC LIMIT $2`, since, limit)
 }
 
-// diagLLMUsage 按 任务×角色×模型×profile×status 聚合，并给意图级 top 与熔断状态。
+// diagLLMUsage는 작업×역할×모델×profile×status로 집계하고, 의도 수준 top과 서킷 브레이커 상태를 제공합니다.
 func diagLLMUsage(pg *db.DB, since time.Time) (map[string]any, error) {
 	rows, err := diagQuery(pg, `
 		SELECT coalesce(task_id,'') AS task_id, coalesce(worker,'') AS role,
@@ -300,7 +300,7 @@ func diagLLMUsage(pg *db.DB, since time.Time) (map[string]any, error) {
 	return out, nil
 }
 
-// diagLogs 分层导出日志：错误簇（去重）+ warn/info 按 tag 采样 + 级别计数。
+// diagLogs는 로그를 계층적으로 내보낸다: 오류 클러스터(중복 제거) + warn/info는 tag별 샘플링 + 레벨 카운트.
 func diagLogs(pg *db.DB, since time.Time, detail bool) (map[string]any, error) {
 	errLimit := 100
 	sampleWarn, sampleInfo := 10, 5
@@ -352,7 +352,7 @@ func diagLogs(pg *db.DB, since time.Time, detail bool) (map[string]any, error) {
 	return out, nil
 }
 
-// diagProxyPool 返回代理池运行态（v0.8：诊断包导出明文 URL，不掩码）+ 出口失败归因。
+// diagProxyPool은 프록시 풀 런타임 상태(v0.8: 진단 패키지가 평문 URL을 내보내며 마스킹하지 않음) + 출구 실패 원인 분석을 반환합니다.
 func (s *Server) diagProxyPool() map[string]any {
 	out := map[string]any{}
 	if s == nil || s.m == nil || s.m.traffic == nil {
@@ -371,7 +371,7 @@ func (s *Server) diagProxyPool() map[string]any {
 	out["global_proxy_set"] = s.m.GlobalProxy() != ""
 	out["capturing"] = s.m.TrafficEnabled()
 	out["usable"] = s.m.traffic.ProxyPoolAvailable()
-	// 条目 URL 同样掩码 user:pass（诊断包可能被转发；平台自身凭据不导出）。
+	// 항목 URL도 user:pass를 마스킹합니다(진단 패키지가 전달될 수 있음; 플랫폼 자체 자격 증명은 내보내지 않음).
 	masked := make([]traffic.PoolEntry, len(st.Entries))
 	copy(masked, st.Entries)
 	for i := range masked {
@@ -381,14 +381,14 @@ func (s *Server) diagProxyPool() map[string]any {
 	return out
 }
 
-// diagToolUsage 返回工具调用统计（可按窗口）。
+// diagToolUsage는 도구 호출 통계를 반환합니다(윈도우 기준 가능).
 func diagToolUsage(pg *db.DB, since time.Time) ([]map[string]any, error) {
 	return diagQuery(pg, `
 		SELECT tool_key AS tool, coalesce(agent_key,'') AS agent, count(*) AS count
 		  FROM tool_usage WHERE ts >= $1 GROUP BY 1,2 ORDER BY count(*) DESC LIMIT 200`, since)
 }
 
-// diagLLMNote 是给 manifest 的一句提示：flash 档做深挖会显著降低判断力。
+// diagLLMNote는 manifest에 대한 한 줄 힌트입니다: flash 등급에서 심층 분석을 하면 판단력이 크게 떨어집니다.
 func diagLLMNote(usage map[string]any) string {
 	rows, _ := usage["by_role_model"].([]map[string]any)
 	for _, r := range rows {

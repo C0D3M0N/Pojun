@@ -6,14 +6,14 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// 工具的 JSON Schema 不允许出现空的必填字段名。
+// 도구의 JSON Schema에서는 빈 필수 필드 이름을 허용하지 않습니다.
 //
-// 坑：`obj(props, required...)` 的第二个参数是「必填字段名」列表，传
-// `obj(props, "")` 会产生 `{"required": [""]}`——模型被要求必须传一个名为空
-// 字符串的字段，参数校验会永远失败，工具等于废了。
+// 함정: `obj(props, required...)`의 두 번째 인자는 '필수 필드 이름' 목록이며, 전달
+// `obj(props, "")`는 `{"required": [""]}`를 생성합니다——모델은 이름이 빈 값을 반드시 전달하도록 요구받습니다
+// 문자열 필드라 매개변수 검증이 항상 실패해 도구가 사실상 무용지물이 됩니다.
 //
-// 这类错只有真跑一次模型才暴露（模型传不出空字符串的字段名），所以在这里
-// 直接扫全部工具的 schema。
+// 이런 오류는 실제로 모델을 한 번 실행해야만 드러난다(모델은 빈 문자열 필드명을 전달할 수 없다), 그래서 여기서
+// 모든 도구의 schema를 직접 스캔합니다.
 func TestNoToolHasEmptyRequiredFieldName(t *testing.T) {
 	ts := NewToolSet(nil, "")
 
@@ -29,7 +29,7 @@ func TestNoToolHasEmptyRequiredFieldName(t *testing.T) {
 		}
 		list, ok := raw.([]string)
 		if !ok {
-			// required 可能是 []any（从 map[string]any 组装时）——逐个断言。
+			// required는 []any일 수 있습니다(map[string]any에서 조립할 때) — 하나씩 단언합니다.
 			if anys, ok2 := raw.([]any); ok2 {
 				for _, v := range anys {
 					if s, ok3 := v.(string); ok3 && s == "" {
@@ -59,9 +59,9 @@ func TestNoToolHasEmptyRequiredFieldName(t *testing.T) {
 	}
 }
 
-// 漏洞情报的工具必须挂在 worker/planner/mainagent 三个角色上——
-// worker 扫到资产要用、planner 排 todolist 要用、用户在环路上问「最近出了
-// 什么高危」也要用。
+// 취약점 인텔리전스 도구는 반드시 worker/planner/mainagent 세 역할에 연결되어야 함——
+// worker가 자산을 스캔할 때 사용해야 하고, planner가 todolist를 배치할 때 사용해야 하며, 사용자가 루프에서 '최근에 발생한
+// 무엇이 고위험인지」도 사용해야 한다.
 func TestRecentCriticalToolIsBoundToAllThreeRoles(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	has := func(tools []actool.CoreTool) bool {

@@ -35,15 +35,15 @@ func TestRedactMCPErrorNilSafe(t *testing.T) {
 	if got := redactMCPError(nil, nil); got != "" {
 		t.Errorf("nil error should produce empty message: %q", got)
 	}
-	// 没有 env 也不能 panic。
+	// env가 없어도 panic하면 안 됩니다.
 	if got := redactMCPError(&db.MCPServer{}, errors.New("boom")); got != "boom" {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestMCPHealthTimeoutBound(t *testing.T) {
-	// 启动自检不能无限等一个挂死的 stdio MCP；npx 冷启动实测常需 30–90s，
-	// 上限放宽到 90s（v0.9.90），超过仍需回到有界超时。
+	// 시작 자체 점검은 멈춘 stdio MCP를 무한정 기다릴 수 없습니다; npx 콜드 스타트는 실측상 보통 30–90s 걸립니다,
+	// 상한을 90s(v0.9.90)로 완화하며, 초과 시 여전히 유계 타임아웃으로 돌아가야 합니다.
 	if mcpHealthCheckTimeout <= 0 || mcpHealthCheckTimeout > 90*time.Second {
 		t.Fatalf("mcpHealthCheckTimeout = %v", mcpHealthCheckTimeout)
 	}

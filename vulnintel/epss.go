@@ -1,16 +1,16 @@
 package vulnintel
 
-// EPSS（FIRST Exploit Prediction Scoring System）每日评分同步。
+// EPSS(FIRST Exploit Prediction Scoring System) 일일 점수 동기화.
 //
-// 数据形态（官方每日 CSV，当前以 .csv.gz 发布）：
+// 데이터 형태(공식 일일 CSV, 현재 .csv.gz로 배포):
 //
 //	#model_version:v2025.03.14,score_date:2026-11-23T00:00:00Z
 //	cve,epss,percentile
 //	CVE-2021-44228,0.99999,1.00000
 //
-// 只做元数据：EPSS 是「未来 30 天被利用的概率」，不含任何利用代码。同步只更新
-// 已存在的 CVE——没有 CPE 的 stub 行对 search_vulns 没价值，硬插 30 万条只会让
-// 表膨胀。同步失败/缺分不影响 NVD/KEV 主流程（独立预算，见 sync.go）。
+// 메타데이터만 수행: EPSS는 「향후 30일 내 악용될 확률」이며, 어떤 악용 코드도 포함하지 않습니다. 동기화는 업데이트만 합니다.
+// 이미 존재하는 CVE——CPE가 없는 stub 행은 search_vulns에 가치가 없고, 30만 건을 억지로 삽입하면 오히려
+// 테이블 팽창. 동기화 실패/점수 누락은 NVD/KEV 주 흐름에 영향을 주지 않습니다(독립 예산, sync.go 참고).
 
 import (
 	"bufio"
@@ -29,10 +29,10 @@ import (
 	"time"
 )
 
-// defaultEPSSURL 是 FIRST 官方的每日评分地址（gz 形态，约 2.8MB）。
+// defaultEPSSURL은 FIRST 공식 일일 점수 주소입니다(gz 형식, 약 2.8MB).
 const defaultEPSSURL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 
-// EPSSScore 是 CSV 里的一行评分。
+// EPSSScore는 CSV의 한 행 점수입니다.
 type EPSSScore struct {
 	CVE        string
 	Score      float64
@@ -40,11 +40,11 @@ type EPSSScore struct {
 	Date       time.Time
 }
 
-// ParseEPSS 解析官方 CSV（兼容 gzip magic 与 # 注释行）。date 从注释里的
-// score_date 提取，缺失时为零值（写库时保留原有 epss_date）。
+// ParseEPSS는 공식 CSV를 파싱합니다(gzip magic 및 # 주석 줄 호환). date는 주석의 ...에서
+// score_date 추출, 없을 때는 제로 값(쓰기 시 기존 epss_date 유지).
 func ParseEPSS(r io.Reader) ([]EPSSScore, error) {
-	// 生产路径调用方已解压（syncEPSS 直接给 gzip.Reader）；测试/手工调试可能传
-	// 原始 *os.File，这里按 magic 记号兜底解压，避免把 gzip 二进制当 CSV 读。
+	// 프로덕션 경로 호출자는 이미 압축 해제됨(syncEPSS는 gzip.Reader를 직접 전달); 테스트/수동 디버깅은 전달할 수 있음
+	// 원시 *os.File, 여기서는 magic 표식에 따라 폴백 압축 해제하여 gzip 바이너리를 CSV로 읽지 않도록 합니다.
 	if f, ok := r.(*os.File); ok {
 		var magic [2]byte
 		if _, err := io.ReadFull(f, magic[:]); err == nil {
@@ -80,7 +80,7 @@ func ParseEPSS(r io.Reader) ([]EPSSScore, error) {
 		}
 		first := strings.TrimSpace(rec[0])
 		if strings.HasPrefix(first, "#") {
-			// 注释行里的逗号会被 CSV 拆成多列，拼回去再按 key:value 解析。
+			// 주석 줄의 쉼표는 CSV에서 여러 열로 분리되므로, 다시 합친 뒤 key:value로 파싱합니다.
 			if d := epssDateFromComment(strings.Join(rec, ",")); !d.IsZero() {
 				scoreDate = d
 			}
@@ -104,8 +104,8 @@ func ParseEPSS(r io.Reader) ([]EPSSScore, error) {
 		if err1 != nil || err2 != nil {
 			continue
 		}
-		// NaN/±Inf 能通过 ParseFloat，但 JSON 无法编码它们：批量 upsert 会整批
-		// 失败并丢掉该批之后的所有行（一条坏数据拖垮整份 feed）。在这里跳过。
+		// NaN/±Inf는 ParseFloat를 통과하지만 JSON으로 인코딩할 수 없음: 배치 upsert는 전체 배치가
+		// 실패하고 해당 배치 이후의 모든 행을 버립니다(잘못된 데이터 하나가 전체 feed를 망가뜨림). 여기서 건너뜁니다.
 		if math.IsNaN(score) || math.IsInf(score, 0) || math.IsNaN(pct) || math.IsInf(pct, 0) {
 			continue
 		}
@@ -130,10 +130,10 @@ func epssDateFromComment(s string) time.Time {
 	return time.Time{}
 }
 
-// UpsertEPSS 分批更新已有 CVE 的 EPSS 字段，返回实际更新行数。
+// UpsertEPSS는 기존 CVE의 EPSS 필드를 배치로 업데이트하고 실제 업데이트된 행 수를 반환합니다.
 //
-// 返回 count 是「实际命中的行数」而非「提交的行数」：CSV 里有 30 万条，库里
-// 只有同步到的那部分 CVE——覆盖率靠这个数字判断，虚报会让状态页失真。
+// 반환되는 count는 '실제 적중한 행 수'이지 '제출한 행 수'가 아니다: CSV에 30만 건이 있고, DB에는
+// 동기화된 CVE 중 해당 부분만——커버리지율은 이 숫자로 판단하며, 허위 보고는 상태 페이지를 왜곡합니다.
 func (s *Store) UpsertEPSS(ctx context.Context, scores []EPSSScore) (int64, error) {
 	const batch = 5000
 	var updated int64
@@ -171,8 +171,8 @@ func (s *Store) upsertEPSSBatch(ctx context.Context, scores []EPSSScore) (int64,
 	if err != nil {
 		return 0, err
 	}
-	// 一条语句更新整批：41 万条 EPSS 若逐条 Exec 会产生同量往返与 WAL，
-	// 这里用 json_to_recordset 让 PG 自己 join。空日期保留原有 epss_date。
+	// 한 문장으로 전체 배치 업데이트: 41만 건의 EPSS를 한 건씩 Exec하면 같은 수의 왕복과 WAL이 발생함,
+	// 여기서 json_to_recordset로 PG가 직접 join하게 한다. 빈 날짜는 기존 epss_date를 유지한다.
 	res, err := s.db.ExecContext(ctx, `UPDATE vuln_cves v
 		SET epss=s.epss, epss_percentile=s.pct,
 		    epss_date=COALESCE(s.dt, v.epss_date)
@@ -185,11 +185,11 @@ func (s *Store) upsertEPSSBatch(ctx context.Context, scores []EPSSScore) (int64,
 	return n, nil
 }
 
-// syncEPSS 拉取每日 CSV 并更新已有 CVE 的 EPSS 字段。
+// syncEPSS는 매일 CSV를 가져와 기존 CVE의 EPSS 필드를 업데이트합니다.
 //
-// 失败语义：任何一步出错都写 last_error 并把错误返回（不伪成功）；只有「解析出
-// 记录且至少更新到 0 行」才算完成——后者是正常现象（库还没同步到那些 CVE），
-// 但如果是 0 条解析记录则明确记错，避免状态页显示「同步成功」却全无数据。
+// 실패 의미론: 어느 단계든 오류가 나면 last_error를 쓰고 오류를 반환합니다(거짓 성공 없음); 오직 '파싱해 낸
+// 기록하고 최소 0행까지 업데이트」해야 완료로 간주한다——후자는 정상 현상이다(라이브러리가 아직 해당 CVE에 동기화되지 않음),
+// 다만 파싱 레코드가 0건이면 분명히 오류로 기록해, 상태 페이지가 「동기화 성공」을 표시하면서 데이터가 전혀 없는 일을 피한다.
 func syncEPSS(ctx context.Context, st *Store, cfg Config) error {
 	u := strings.TrimSpace(cfg.EPSSURL)
 	if u == "" {
@@ -253,8 +253,8 @@ func syncEPSS(ctx context.Context, st *Store, cfg Config) error {
 	return err
 }
 
-// maybeGunzip 按 magic 判断响应体是否 gzip。官方地址是 .gz，但镜像/代理可能
-// 直接回明文 CSV；两种都接受，避免「地址换了格式就整轮失败」。
+// maybeGunzip은 magic으로 응답 본문이 gzip인지 판단한다. 공식 주소는 .gz이지만 미러/프록시는
+// 평문 CSV로 바로 응답; 두 가지 모두 허용하여 「주소 형식이 바뀌었다고 전체 라운드가 실패」하는 것을 피한다.
 func maybeGunzip(r io.Reader) (io.Reader, error) {
 	br := bufio.NewReader(r)
 	magic, err := br.Peek(2)

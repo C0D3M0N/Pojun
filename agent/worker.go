@@ -38,18 +38,18 @@ import (
 // independent of the traffic-recording MITM proxy — set it when the search endpoint
 // is only reachable via a VPN/SOCKS proxy. Empty = direct.
 //
-// 注意 deepseek 后端与其它三个的性质不同：DeepSeek 没有可直接调用的搜索接口，
-// 搜索只存在于其 Anthropic 兼容 messages 接口内部(web_search_20250305 server
-// tool)，因此每次搜索会消耗一次模型调用，且搜索请求由 DeepSeek 服务端发出——
-// 不经过本机 Proxy，也不会进流量留痕。
+// deepseek 백엔드는 다른 세 개와 성질이 다릅니다: DeepSeek에는 직접 호출할 수 있는 검색 인터페이스가 없습니다,
+// 검색은 Anthropic 호환 messages 인터페이스 내부에만 존재한다(web_search_20250305 server
+// tool), 따라서 검색할 때마다 모델 호출을 한 번 소모하며, 검색 요청은 DeepSeek 서버 측에서 발행됩니다—
+// 로컬 Proxy를 거치지 않으며 트래픽 흔적에도 남지 않습니다.
 type WebSearchOpts struct {
 	Enabled   bool
 	Backend   string
 	BraveKey  string
 	TavilyKey string
 	Proxy     string
-	// DeepSeek* 来自当前激活的 LLM 配置(仅 anthropic 格式的 DeepSeek 官方端点)，
-	// 不单独配置，随 LLM 配置切换而变。
+	// DeepSeek*는 현재 활성화된 LLM 구성(anthropic 형식의 DeepSeek 공식 엔드포인트만)에서 가져옵니다,
+	// 별도로 설정하지 않으며, LLM 설정 전환에 따라 바뀝니다.
 	DeepSeekBaseURL string
 	DeepSeekAPIKey  string
 	DeepSeekModel   string
@@ -57,9 +57,9 @@ type WebSearchOpts struct {
 
 type Worker struct {
 	findingRecorder FindingRecorder
-	// artifactRecorder 由 host 注入：证据附件（截图/样本/日志）落盘登记。
+	// artifactRecorder는 host가 주입: 증거 첨부 파일(스크린샷/샘플/로그)을 디스크에 저장·등록한다.
 	artifactRecorder ArtifactRecorder
-	// 授权边界守卫开关（v0.4.63）：装配时从设置读取，传到 ToolSet。
+	// 권한 경계 가드 스위치(v0.4.63): 조립 시 설정에서 읽어 ToolSet으로 전달.
 	scopeGuard           bool
 	scopeInheritWrites   bool
 	crossTaskNotifyDedup bool
@@ -80,10 +80,10 @@ type Worker struct {
 	// extraTools are host-provided tools (e.g. traffic query, oast) appended to
 	// the worker's graph write-back tools.
 	extraTools []actool.CoreTool
-	// taskAuthBlock 是任务级登录凭据的渲染块（v0.4.8，由 host 在装配时设置）。
-	// 非空则注入 system prompt：worker 先登录、再在会话内测试。
+	// taskAuthBlock은 작업 수준 로그인 자격 증명의 렌더링 블록입니다(v0.4.8, host가 조립 시 설정).
+	// 비어 있지 않으면 system prompt에 주입: worker가 먼저 로그인한 후 세션 내에서 테스트.
 	taskAuthBlock string
-	// taskCredResolver 解析任务级命名凭据池（#24）；nil=仅支持旧单账号/资产凭据。
+	// taskCredResolver는 작업 수준의 명명된 자격 증명 풀을 해석합니다(#24). nil=기존 단일 계정/자산 자격 증명만 지원.
 	taskCredResolver TaskCredentialResolver
 	// injectConstraints resolves whether this task's operation constraints get
 	// injected into the worker system prompt. Read per run so the settings toggle
@@ -104,7 +104,7 @@ type Worker struct {
 	// run like nonStreamingFn so a profile/failover change takes effect without
 	// rebuilding the agent. nil = no vision.
 	visionFn func() bool
-	// programProfile 是任务级 SRC/众测 profile（v0.4.112）；nil=不渲染，零行为变化。
+	// programProfile은 작업 수준 SRC/크라우드테스트 profile(v0.4.112); nil=렌더링 안 함, 동작 변화 없음.
 	programProfile *db.ProgramProfile
 	// profilePrompt resolves the LLM-profile-scoped overlay for this run (nil =
 	// none). Wired by the task bundle; read per run.
@@ -178,13 +178,13 @@ func (w *Worker) SetRunTimeout(run time.Duration) {
 	w.runTimeout = run
 }
 
-// SetTaskAuthBlock 设置任务级登录凭据渲染块（host 装配时调用；空串=不注入）。
+// SetTaskAuthBlock은 작업 수준 로그인 자격 증명 렌더링 블록을 설정합니다（host 조립 시 호출; 빈 문자열=주입 안 함）。
 func (w *Worker) SetTaskAuthBlock(block string) { w.taskAuthBlock = block }
 
-// SetTaskCredentialResolver 注入任务级多角色凭据解析器（#24）。
+// SetTaskCredentialResolver는 작업 단위 다중 역할 자격 증명 리졸버를 주입합니다(#24).
 func (w *Worker) SetTaskCredentialResolver(r TaskCredentialResolver) { w.taskCredResolver = r }
 
-// SetArtifactRecorder 注入证据附件存储（host 实现）。
+// SetArtifactRecorder는 증거 첨부 저장소를 주입(host 구현).
 func (w *Worker) SetArtifactRecorder(r ArtifactRecorder) { w.artifactRecorder = r }
 
 // settleWrapUpPrompt is injected by the SDK settlement phase when a worker hits its
@@ -239,9 +239,9 @@ func (w *Worker) SetWebSearch(o WebSearchOpts) { w.webSearch = o }
 // GIT_SSL_CAINFO→git, NODE_EXTRA_CA_CERTS→node; NODE_USE_ENV_PROXY makes Node 24+
 // honor the proxy vars. ALL_PROXY is set too so a socks5 egress proxy (which curl
 // only reads from ALL_PROXY, not HTTP(S)_PROXY) works in the capture-off path.
-// socks5 出口（透明代理转发模式）时：HTTP(S)_PROXY 不写——curl 会把 socks 地址
-// 当 HTTP 代理用坏；ALL_PROXY 换成 socks5h:// 让 curl 把域名交给代理远端解析
-// （与本地 SOCKS5 服务器的 socks5h 语义一致，DNS 泄漏面归零）。
+// socks5 이그레스(투명 프록시 전달 모드)일 때: HTTP(S)_PROXY를 기록하지 않습니다——curl이 socks 주소를
+// HTTP 프록시로 쓰면 깨짐; ALL_PROXY를 socks5h://로 바꾸면 curl이 도메인을 프록시 원격에서 해석하게 됨
+// (로컬 SOCKS5 서버의 socks5h 의미와 일치하며, DNS 유출 범위는 0이 된다).
 // Empty proxyAddr → nil (direct, unchanged env).
 func proxyEnv(proxyAddr, caCert string) []string {
 	if proxyAddr == "" {
@@ -256,8 +256,8 @@ func proxyEnv(proxyAddr, caCert string) []string {
 	env := []string{
 		"ALL_PROXY=" + allProxy, "all_proxy=" + allProxy, // socks5 egress: curl reads only this
 		"NODE_USE_ENV_PROXY=1", // Node 24+: honor HTTP(S)_PROXY in built-in fetch/http
-		// EGRESS_PROXY 给脚本/工具显式传参用（sqlmap --proxy、ffuf -proxy、
-		// nuclei -proxy 等对 env 支持不稳的工具直接从环境变量取）。
+		// EGRESS_PROXY는 스크립트/도구에 매개변수를 명시적으로 전달할 때 사용합니다(sqlmap --proxy, ffuf -proxy,
+		// nuclei -proxy 등 env 지원이 불안정한 도구는 환경 변수에서 직접 읽는다).
 		"EGRESS_PROXY=" + proxyAddr,
 	}
 	if !socks {
@@ -279,10 +279,10 @@ func proxyEnv(proxyAddr, caCert string) []string {
 	return env
 }
 
-// bashChildEnv 是 Bash/会话子进程的完整环境叠加层：出口代理与 CA（proxyEnv）
-// + 平台凭据空值遮蔽（ScrubEnv：第三方 PoC/脚本顺手 `env` 外带的面，内部版
-// v0.10.12 移植）+ curl/sqlmap 身份环境（CURL_HOME/SQLMAP_AGENT，执行器层 UA 兜底）。
-// 叠加顺序：身份条目最后写，保证不被遮蔽。
+// bashChildEnv는 Bash/세션 하위 프로세스의 전체 환경 오버레이입니다: 출구 프록시와 CA(proxyEnv)
+// + 플랫폼 자격 증명 빈 값 가리기(ScrubEnv: 서드파티 PoC/스크립트가 `env`로 쉽게 빼가는 부분, 내부 버전
+// v0.10.12 이식) + curl/sqlmap 아이덴티티 환경(CURL_HOME/SQLMAP_AGENT, 실행기 계층 UA 폴백).
+// 중첩 순서: 아이덴티티 항목은 마지막에 기록하여 가려지지 않도록 보장한다.
 func bashChildEnv(proxyAddr, caCert string) []string {
 	env := proxyEnv(proxyAddr, caCert)
 	env = append(env, opsec.ScrubEnv(os.Environ())...)
@@ -290,9 +290,9 @@ func bashChildEnv(proxyAddr, caCert string) []string {
 	return env
 }
 
-// proxyEnvKeys 是 proxyEnv 会写出的全部键。mergeProxyEnv 需要先剔除父进程里
-// 同名变量：POSIX 下重复环境变量以第一条为准，直接 append 可能让子进程仍读到
-// 宿主/服务进程的旧代理值。
+// proxyEnvKeys는 proxyEnv가 기록하게 될 모든 키입니다. mergeProxyEnv는 먼저 부모 프로세스에서
+// 동명 변수: POSIX에서 중복 환경 변수는 첫 항목이 우선이므로 직접 append하면 하위 프로세스가 여전히 읽을 수 있다
+// 호스트/서비스 프로세스의 이전 프록시 값.
 var proxyEnvKeys = []string{
 	"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
 	"ALL_PROXY", "all_proxy", "NODE_USE_ENV_PROXY",
@@ -301,8 +301,8 @@ var proxyEnvKeys = []string{
 	"EGRESS_PROXY", "EGRESS_PROXY_CA",
 }
 
-// mergeProxyEnv 用平台出口代理覆盖 base（通常是 os.Environ()）。proxyAddr 为空
-// 时原样返回 base —— 保持「未配置代理 = 直连、不动父进程环境」的旧语义。
+// mergeProxyEnv는 플랫폼 이그레스 프록시로 base(보통 os.Environ())를 덮어씁니다. proxyAddr이 비어 있으면
+// 때 base를 그대로 반환 — '프록시 미설정 = 직접 연결, 부모 프로세스 환경 불변'의 기존 의미 유지.
 func mergeProxyEnv(base []string, proxyAddr, caCert string) []string {
 	if proxyAddr == "" {
 		return base
@@ -320,9 +320,9 @@ func mergeProxyEnv(base []string, proxyAddr, caCert string) []string {
 	}
 	extra := proxyEnv(proxyAddr, caCert)
 	if runtime.GOOS == "windows" {
-		// Windows 环境变量名大小写不敏感，exec 会按名去重；同时塞入
-		// HTTP_PROXY 与 http_proxy 时只有最后一个存活。统一保留大写版本
-		// （Git Bash/MSYS 会映射，Python/Node 也是大小写不敏感读取）。
+		// Windows 환경 변수 이름은 대소문자를 구분하지 않으며, exec는 이름 기준으로 중복 제거합니다; 동시에 삽입
+		// HTTP_PROXY와 http_proxy가 함께 있으면 마지막 하나만 살아남습니다. 대문자 버전으로 통일해 유지합니다
+		// (Git Bash/MSYS는 매핑하고, Python/Node도 대소문자 구분 없이 읽는다).
 		keep := extra[:0]
 		for _, kv := range extra {
 			if i := strings.IndexByte(kv, '='); i > 0 {
@@ -338,10 +338,10 @@ func mergeProxyEnv(base []string, proxyAddr, caCert string) []string {
 	return append(out, extra...)
 }
 
-// workerDefaultTmpl is the built-in EDITABLE body (段 [A]) of the worker system
-// prompt, seeded into agent_prompts. The trafficTool block and the 中间产物输出规约
+// workerDefaultTmpl is the built-in EDITABLE body (섹션 [A]) of the worker system
+// prompt, seeded into agent_prompts. The trafficTool block and the 중간 산출물 출력 규약
 // are NOT here — they are code-owned and appended by workerSystem after rendering
-// (段 [B]/[C]), so editing the DB body can never drop them.
+// (섹션 [B]/[C]), so editing the DB body can never drop them.
 const workerDefaultTmpl = `당신은 네트워크 보안 플랫폼의 승인된 침투 테스트 시스템의 "실행자"(work agent)입니다. 【하나의 의도】(한 문장 탐색 방향)를 받았으며, 유일한 책임: **이 하나의 의도를 완료하고, 발견을 지식 그래프에 기록한 뒤, 멈추고 반환한다.**
 
 **작업 절차(먼저 생각하고 나서 실행, 다섯 단계)**:
@@ -379,7 +379,7 @@ const workerDefaultTmpl = `당신은 네트워크 보안 플랫폼의 승인된 
 
 본 의도를 완료한 뒤 한 문장으로 무엇을 했고 어떤 사실을 기록했는지 요약하며, 5단계의 가설 판정에 답한다.`
 
-// workerTrafficBlock is 段 [B]: the traffic-tool note, code-injected only when
+// workerTrafficBlock은 [B] 섹션입니다: the traffic-tool note, code-injected only when
 // traffic capture (recording) is on — i.e. the traffic_* tools actually exist.
 // Gated on recording, NOT on the egress proxy: a global proxy with capture off
 // routes traffic but records nothing, so the tools would not be there. Not stored,
@@ -391,14 +391,14 @@ func workerTrafficBlock(recording bool) string {
 	return "\n\n**트래픽 도구**:\n- traffic_search / traffic_get / traffic_blob: 응답을 다시 확인하고 이미 방문한 리소스를 찾으세요. **먼저 트래픽을 조회하고, 동일 URL을 curl로 반복 요청하지 마세요**. traffic_search는 **반드시 host를 지정해야 하며**, 기본적으로 3개의 매우 가벼운 인덱스(id/method/url/status/resp_len, 응답 내용 없음)만 반환합니다. 더 필요하면 limit를 명시적으로 늘리세요. body_contains로 요청/응답 본문에서 전체 텍스트 검색을 할 수 있습니다(최소 3자, 부분 문자열과 중국어 지원, 예: 비밀번호/키/오류/내부망 주소 찾기). 특정 원문을 보려면 traffic_get(id)을 사용하세요. 매우 큰 본문은 @blob sha256:<hash>로 표시되며, traffic_blob(hash)로 구간별로 전체 텍스트를 가져오세요."
 }
 
-// artifactSpec is 段 [C]: the code-owned, non-editable tail appended to every
+// artifactSpec은 [C] 섹션입니다: the code-owned, non-editable tail appended to every
 // pentest agent's prompt — intermediate artifacts must land in the shared work
 // dir, never /tmp. Guaranteed present regardless of how the DB body is edited.
 func artifactSpec(dir string) string {
 	return "\n\n**중간 산출물 출력 규약**: 스크립트, payload, 캡처한 응답 본문, 임시 데이터 등 모든 중간 산출물은 **일괄적으로 본 작업 작업 디렉터리에 기록하십시오 " + dir + "**（상대 경로를 여기에 작성하거나 해당 절대 경로를 사용할 수 있습니다）——**/tmp를 쓰지 말고 다른 절대 경로도 사용하지 마세요**."
 }
 
-// workerArtifactSpec is the worker's 段 [C]: its per-intent run dir is pre-created
+// workerArtifactSpec is the worker's 섹션 [C]: its per-intent run dir is pre-created
 // by the engine (ensureRunDir), so it just writes relative paths there — no manual
 // mkdir, no cross-worker name collisions.
 func workerArtifactSpec(runDir string) string {
@@ -422,8 +422,8 @@ func ensureRunDir(base string, taskID, intentID int64) string {
 // cmdOutDir is the SDK large-tool-output spill dir under an agent's run dir.
 func cmdOutDir(dir string) string { return filepath.Join(dir, "cmd-output") }
 
-// workerEgressBlock 是代码owned的出口护栏提示：Bash/原生工具已注入代理环境，
-// 但 sqlmap/ffuf/nuclei 等对 env 支持不稳，必须显式从 EGRESS_PROXY 取地址。
+// workerEgressBlock은 코드 소유의 이그레스 가드레일 힌트입니다: Bash/네이티브 도구에는 이미 프록시 환경이 주입되었으며,
+// 하지만 sqlmap/ffuf/nuclei 등은 env 지원이 불안정하므로 EGRESS_PROXY에서 주소를 명시적으로 가져와야 합니다.
 func workerEgressBlock(proxyAddr string) string {
 	if strings.TrimSpace(proxyAddr) == "" {
 		return ""
@@ -474,8 +474,8 @@ func intentAssetIDs(intent *db.Node) []int64 {
 }
 
 func renderIntentTask(intent *db.Node) string {
-	// hypothesis/success_criteria 结构化渲染（v0.3.95 B3）：planner 写了就带出，
-	// worker 的「复述假设→判成没成」作业程序直接以此为锚。
+	// hypothesis/success_criteria 구조화 렌더링(v0.3.95 B3): planner가 작성하면 함께 출력하며,
+	// worker의 「가정 복창→성공 여부 판정」 작업 절차는 이것을 직접 앵커로 삼습니다.
 	extra := ""
 	var p struct {
 		Hypothesis      string `json:"hypothesis"`
@@ -492,15 +492,15 @@ func renderIntentTask(intent *db.Node) string {
 	return fmt.Sprintf("\n\n【네가 부여받은 의도(이번 유일한 작업: 이것만 수행, 사실만 생성, 완료 즉시 중지)】:\n%s%s\n의도 id: %d(record_fact / report_finding에 기록할 때 전달) %s", string(intent.Payload), extra, intent.ID, premiseCheckHint)
 }
 
-// premiseCheckHint 是「前提核对」硬提醒：意图是 planning 时的快照，排队期间目标
-// 可能已被证伪（任务实测：一条意图在死目标上跑了 3 小时）。开跑前先用最新事实核对，
-// 失效就写一条 fact 收场，别硬跑。
+// premiseCheckHint는 「전제 확인」 강한 알림입니다: 의도는 planning 시점의 스냅샷이며, 대기 중 목표
+// 반증됐을 수 있음(작업 실측: 한 의도가 죽은 대상에서 3시간 동안 실행됨). 시작 전 최신 사실로 먼저 대조,
+// 실패하면 fact 한 줄 쓰고 끝내, 무리하게 돌리지 마.
 const premiseCheckHint = "\n\n【실행 전 전제 확인 (중요)】: 실행 전에 list_facts / graph_overview로 이 인텐트의 가정과 목표가 여전히 성립하는지 확인하세요." +
 	"최신 사실이 이미 명확히 부정한다면(대상이 죽은 대상임이 입증됨, 실제 진입점이 다른 곳에 있음, 해당 방향이 결론으로 배제됨), 무리하게 실행하지 마십시오:" +
 	"record_fact로 「의도 전제 무효: 사유 + 근거 fact id」를 기록한 후 종료하고, 방향을 플래너에게 돌려 재배정하게 하세요."
 
-// resumeBrief 续跑摘要（v0.3.95 B9）：上次状态 + 收场原因 + 图上已挂产出。
-// 数据全部来自探索图（intent 节点自身 + FactsYielded 血缘），不依赖引擎传值。
+// resumeBrief 재개 요약(v0.3.95 B9): 마지막 상태 + 종료 사유 + 그래프에 이미 연결된 산출물.
+// 데이터는 전부 탐색 그래프(intent 노드 자체 + FactsYielded 계보)에서 오며, 엔진 전달값에 의존하지 않는다.
 func resumeBrief(ts *db.ExplorationStore, intent *db.Node) string {
 	if ts == nil || intent == nil {
 		return "계속 실행하세요."
@@ -536,9 +536,9 @@ func resumeBrief(ts *db.ExplorationStore, intent *db.Node) string {
 	return b.String()
 }
 
-// workerToolOutputChars 是 worker 单次工具回显的上限（字符）。超长输出由 SDK
-// tool.Capture 落盘到 cmd-output/ 并在回显尾部给绝对路径指针。12000 ≈ 3k token，
-// 足够一次 sqlmap/nuclei 的关键段落；需要全文时模型按指针自行 grep/sed。
+// workerToolOutputChars는 worker 단일 도구 출력의 상한(문자)입니다. 초과 출력은 SDK에서
+// tool.Capture가 cmd-output/에 저장하고 출력 끝에 절대 경로 포인터를 제공. 12000 ≈ 3k token,
+// sqlmap/nuclei 한 번에 충분한 핵심 구간; 전문이 필요하면 모델이 포인터대로 직접 grep/sed.
 const workerToolOutputChars = 12000
 
 // renderWorkerGraphOverview folds the global situational snapshot into the worker's
@@ -547,12 +547,12 @@ const workerToolOutputChars = 12000
 // purpose is letting the worker read context (existing facts/assets/hints)
 // so it avoids redundant work and doesn't re-derive what others already found.
 func renderWorkerGraphOverview(data map[string]any) string {
-	// data 来自 workerOverviewData（瘦身版），本就不含 coverage/规划专用字段；
-	// delete 兜底：若有调用方误传 planner 全量快照，也不把覆盖度灌给 worker。
+	// data는 workerOverviewData(슬림 버전)에서 오며, 원래 coverage/계획 전용 필드를 포함하지 않음;
+	// delete 폴백: 호출자가 planner 전체 스냅샷을 잘못 전달하더라도 coverage를 worker에 주입하지 않습니다.
 	delete(data, "coverage")
-	// v0.4.105 上下文分层：worker 启动消息也只带 Index + 小窗口（最新 8 条事实/
-	// 漏洞），完整历史按 id 用 node_detail/list_facts 取。worker 的职责是单条
-	// 意图，不需要为全图历史付每轮固定前缀。
+	// v0.4.105 컨텍스트 계층화: worker 시작 메시지도 Index + 작은 창(최신 8개 사실/
+	// 취약점), 전체 이력은 id별로 node_detail/list_facts를 사용해 가져옵니다. worker의 역할은 단일
+	// 의도이며, 전체 그래프 이력을 위해 매 라운드 고정 프리픽스를 지불할 필요가 없음.
 	idx := renderBlackboardIndex(data)
 	lean := map[string]any{}
 	if task := mapValue(data["task"]); task != nil {
@@ -561,7 +561,7 @@ func renderWorkerGraphOverview(data map[string]any) string {
 			"goal":        clipText(textValue(task["goal"]), 800),
 		}
 	}
-	// goals/hints 已完整进入 Index（hints 永不折叠），这里不再重复同一份 JSON。
+	// goals/hints는 이미 Index에 완전히 들어갔으며(hints는 절대 접히지 않음), 여기서 같은 JSON을 다시 반복하지 않습니다.
 	if v, ok := data["finding_list"]; ok {
 		lean["finding_list"] = capSliceMaps(v, 8)
 	}
@@ -594,8 +594,8 @@ func renderWorkerGraphOverview(data map[string]any) string {
 // max_turns) and a per-kind breakdown of what was written back (so an intent that
 // explored but persisted nothing isn't mistaken for done, and the engine can log
 // facts/assets/findings separately instead of lumping them under "facts").
-// workCancel（可选变参）：本 run 的 context 取消器。idle-stop 提示后仍无写回
-// 时用它真正收场（见 agent/idlestop.go）；不传则退化为只 block 不终止。
+// workCancel(선택적 가변 인자): 이 run의 context 취소기. idle-stop 알림 후에도 여전히 쓰기 반영 없음
+// 이때 이를 사용해 실제로 종료합니다(agent/idlestop.go 참조). 전달하지 않으면 block만 하고 종료하지 않는 동작으로 퇴화합니다.
 func (w *Worker) Execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), workCancel ...func(error)) (harness.TerminalReason, WriteCounts, error) {
 	return w.execute(ctx, name, taskID, as, ts, intent, hooks, emit, enr, notifyFinding, "", "", firstCancel(workCancel))
 }
@@ -608,7 +608,7 @@ func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int
 	return w.execute(ctx, name, taskID, as, ts, intent, hooks, emit, enr, notifyFinding, strings.TrimSpace(requestID), strings.TrimSpace(message), firstCancel(workCancel))
 }
 
-// firstCancel 取变参里第一个非 nil 的取消器。
+// firstCancel은 가변 인자에서 첫 번째 non-nil 취소기를 가져옵니다.
 func firstCancel(cs []func(error)) func(error) {
 	for _, c := range cs {
 		if c != nil {
@@ -626,12 +626,12 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	)
 	defer span.End()
 	tsx := NewToolSet(ts, name)
-	tsx.SetEgressProxy(w.proxyAddr, w.proxyCACert) // 原生 http_request/session_login 与 Bash 同源出口
+	tsx.SetEgressProxy(w.proxyAddr, w.proxyCACert) // 네이티브 http_request/session_login은 Bash와 동일한 출구를 공유합니다
 	tsx.SetTaskCredentialResolver(w.taskCredResolver)
 	tsx.SetScopeFlags(w.scopeGuard, w.scopeInheritWrites, w.crossTaskNotifyDedup)
 	tsx.SetFindingRecorder(w.findingRecorder)
 	tsx.SetTaskID(taskID)
-	tsx.SetVision(w.vision()) // view_image 的闸门与视觉提示跟随当前生效 profile
+	tsx.SetVision(w.vision()) // view_image의 게이트와 시각적 힌트는 현재 적용 중인 profile을 따릅니다
 	tsx.SetProgramProfile(w.programProfile)
 	coverageEnabled := as == nil || as.CoverageEnabled(taskID)
 	tsx.SetCoverageEnabled(coverageEnabled)
@@ -640,51 +640,51 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	}
 	tsx.SetOwnerNode(intent.ID)         // assets this worker discovers anchor to its intent → visible to the task
 	tsx.SetEnrich(enr)                  // async DNS/HTTP auto-completion for assets this worker writes
-	tsx.SetNotifyFinding(notifyFinding) // report_finding 落库时当场唤醒 planner，带上「哪个意图+finding」
+	tsx.SetNotifyFinding(notifyFinding) // report_finding이 DB에 저장될 때 즉시 planner를 깨우며, "어떤 의도+finding"을 함께 전달합니다
 	// base = built-in worker tools ∪ host tools (traffic) ∪ default tools (incl. Bash);
 	// then augment with the agent's visible skills/MCP. During the SDK settlement
 	// phase, Bash is hidden via Settlement.DisabledTools (no local gating needed).
 	base := append(tsx.WorkerTools(), w.extraTools...)
-	// worker 刻意不给 MultiEdit/Glob/Grep：文件精改用 Edit、检索走 Bash(grep/find)，
-	// 收敛工具面、减少低价值调用。其余 SDK 默认工具(Read/Write/Edit/LS/Bash/Sleep)照常。
+	// worker는 의도적으로 MultiEdit/Glob/Grep을 제공하지 않음: 파일 정밀 수정은 Edit, 검색은 Bash(grep/find),
+	// 도구 표면을 축소하고 저가치 호출을 줄입니다. 나머지 SDK 기본 도구(Read/Write/Edit/LS/Bash/Sleep)는 그대로입니다.
 	base = append(base, defaultToolsExcept("MultiEdit", "Glob", "Grep")...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID, Kind: KindWorker})
 	ctx = WithToolQuery(ctx, intentToolQuery(intent))
 	tools, def, cleanup := AugmentTools(ctx, "worker", base)
 	defer cleanup()
 
-	// 意图是 worker 的【唯一职责、贯穿整个 run 的不变量】→ 连同启动指令、意图锚定的目标资产
-	// 原始数据一起放进 system prompt：system 每次 run 都重新拼一遍、绝不会被 compaction 压掉，
-	// 长 run 里意图永远在场，续跑时也不依赖 transcript 历史是否留住那条首消息。代价是 system
-	// 混入 per-intent 易变数据、失去跨意图缓存复用；这是刻意的取舍（意图丢失比省 token 严重得多）。
-	// 与 planner「态势块放 user turn」分叉是有意的：planner 本身是产意图的那个、没有单一 mandate，
-	// worker 有。仅【全局态势 overview】留在启动 user 消息里——它可降级、容忍 stale，压掉无碍。
-	// 本次意图的专属工作目录 <workDir>/tasks/<taskID>/i<intentID>，引擎侧先建好。
+	// 의도는 worker의 【유일한 책임이자 전체 run을 관통하는 불변식】→ 시작 지시와 의도가 고정한 대상 자산과 함께
+	// 원본 데이터를 system prompt에 함께 넣음: system은 매 run마다 다시 조립되며 compaction으로 절대 압축되지 않음,
+	// 긴 run에서도 의도는 항상 존재하며, 재개 시에도 transcript 이력이 그 첫 메시지를 보존했는지에 의존하지 않는다. 대가는 system
+	// per-intent 가변 데이터가 섞여 인텐트 간 캐시 재사용을 잃습니다; 의도된 트레이드오프입니다(인텐트 유실이 token 절약보다 훨씬 심각합니다).
+	// planner의 「상황 블록을 user turn에 배치」와 갈라지는 것은 의도적이다: planner 자체가 의도를 생성하는 쪽이고 단일 mandate가 없기 때문이다,
+	// worker에는 있음. 오직 【전역 상황 overview】만 시작 user 메시지에 남김—이는 저하 가능하고 stale을 허용하므로 압축해도 무방.
+	// 이번 의도의 전용 작업 디렉터리 <workDir>/tasks/<taskID>/i<intentID>는 엔진 측에서 먼저 만들어 둡니다.
 	runDir := ensureRunDir(w.workDir, taskID, intent.ID)
-	tsx.SetRunDir(runDir)                       // save_evidence 的相对路径基准
-	tsx.SetArtifactRecorder(w.artifactRecorder) // 证据附件落盘登记
+	tsx.SetRunDir(runDir)                       // save_evidence의 상대 경로 기준
+	tsx.SetArtifactRecorder(w.artifactRecorder) // 증거 첨부 파일 디스크 저장 등록
 	// The run-wide intent is not the current tool action. Do not forward it or
 	// inherit a parent run's background into the action reviewer.
 	ctx = intercept.WithReviewContext(ctx, runDir, intercept.ReviewBackground{})
-	// v0.4.27：worker 用瘦身版态势（workerOverviewData）——规划专用字段（冷图折叠、
-	// 血缘、意图 token 台账、coverage、related_tasks 等）不进 worker 视图，省掉每次
-	// 启动的重建计算与注入前缀。worker 只需要「别人发现了什么」做去重与联想。
+	// v0.4.27: worker는 슬림 버전 상황 정보(workerOverviewData)를 사용 — 계획 전용 필드(콜드 그래프 접기,
+	// 혈통, 의도 token 대장, coverage, related_tasks 등)은 worker 뷰에 들어가지 않아 매번 생략한다
+	// 시작 시 재구성 계산과 주입 접두사. worker는 '다른 사람이 무엇을 발견했는지'만 필요로 하여 중복 제거와 연상에 사용합니다.
 	overview := renderWorkerGraphOverview(tsx.workerOverviewData())
 	sysBody := workerSystemWith(w.proxyAddr, w.proxyCACert, w.workDir, runDir, w.promptOverlay())
 	if w.vision() {
-		sysBody += visionGuidance // 模型能看图才谈截图/view_image，否则只会误导
+		sysBody += visionGuidance // 모델이 이미지를 볼 수 있어야 스크린샷/view_image를 논하며, 그렇지 않으면 오히려 오도할 뿐이다
 	}
 	if w.wantConstraints() {
-		sysBody += constraintBlock(ts) // 操作约束(若有)注入系统提示,worker 执行时严格遵守
+		sysBody += constraintBlock(ts) // 작업 제약(있는 경우)은 시스템 프롬프트에 주입하며, worker는 실행 시 엄격히 준수합니다
 	}
 	sysBody += ProgramProfileBlock(w.programProfile)
 	if w.taskAuthBlock != "" {
-		sysBody += w.taskAuthBlock // 任务级登录凭据（v0.4.8）：先登录再测
+		sysBody += w.taskAuthBlock // 작업 수준 로그인 자격 증명(v0.4.8): 먼저 로그인한 후 테스트
 	}
-	sysBody += artifactGuidance // 证据附件（v0.5.0）：截图/样本存档纪律
-	sysBody += sqlmapGuidance   // SQL 注入专项：sqlmap 实测 + 可复测命令（v0.4.12）
-	// 意图块 → 意图锚定资产块 → 相关既有事实 → 启动指令，依次追加到 system 尾部
-	//（与 constraintBlock 同一套追加法）。
+	sysBody += artifactGuidance // 증거 첨부(v0.5.0): 스크린샷/샘플 보관 규율
+	sysBody += sqlmapGuidance   // SQL 인젝션 특집: sqlmap 실측 + 재검증 가능한 명령(v0.4.12)
+	// 의도 블록 → 의도 고정 자산 블록 → 관련 기존 사실 → 시작 지시를 순서대로 system 끝에 추가
+	//(constraintBlock과 동일한 추가 방식).
 	sysBody += renderIntentTask(intent)
 	ids := intentAssetIDs(intent)
 	if as != nil {
@@ -693,10 +693,10 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 				if b, err := json.Marshal(assets); err == nil {
 					sysBody += "\n\n이 의도의 asset_ids에 대응하는 대상 자산:\n" + string(b)
 				}
-				// 意图明确针对的这些资产 → 自动纳入任务测试范围（与 insertAssets 同一套
-				// 保守粒度）。upsertTaskScope 的 ON CONFLICT DO NOTHING + uq_task_scope
-				// 唯一索引保证不会重复添加；重跑/重试同样是幂等 no-op。
-				// 资产覆盖度功能关闭时不再累积测试范围(分母)。
+				// 의도가 명확히 겨냥한 이 자산들 → 작업 테스트 범위에 자동 포함(insertAssets와 동일한 세트
+				// 보수적 세분화). upsertTaskScope의 ON CONFLICT DO NOTHING + uq_task_scope
+				// 유니크 인덱스가 중복 추가를 방지합니다; 재실행/재시도 역시 멱등 no-op입니다.
+				// 자산 커버리지 기능이 꺼져 있으면 더 이상 테스트 범위(분모)를 누적하지 않습니다.
 				if coverageEnabled {
 					for _, a := range assets {
 						_ = as.AddAutoScope(taskID, a.Type, a.Domain, a.URL, a.IP)
@@ -705,21 +705,21 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			}
 		}
 	}
-	// 记忆：目标资产上已登记的事实摘要。worker 拿到它能避免重复探测同一资产，
-	// 也能站在已有结论上继续推进（此前它只看得到资产本身，看不到别人测出了什么）。
+	// 메모리: 대상 자산에 이미 등록된 사실 요약. worker가 이를 받으면 동일 자산을 중복 탐지하는 것을 피할 수 있습니다,
+	// 이미 나온 결론 위에서 계속 진행할 수도 있습니다(이전에는 자산 자체만 볼 수 있었고 다른 사람이 무엇을 찾아냈는지는 볼 수 없었습니다).
 	if b := priorFactsBlock(ts, ids, 8); b != "" {
 		sysBody += b
 	}
-	// 终态经验（v0.4.100）：同维度/同资产上已经失败或零产出的方向，引擎在终态
-	// 自动沉淀；worker 开局先看，避免重复同一种打法。
+	// 최종 상태 경험(v0.4.100): 같은 차원/같은 자산에서 이미 실패했거나 산출물이 없는 방향은 엔진이 최종 상태에서
+	// 자동 축적됨; worker가 시작할 때 먼저 확인하여 같은 수법의 중복을 피함.
 	sysBody += recentLessonsBlock(ts, intent, 3)
-	// P2-1 工具路由：同维度历史工具错误率，提示 worker 别重复高错误率打法。
+	// P2-1 도구 라우팅: 동일 차원의 과거 도구 오류율, worker에게 높은 오류율 전술을 반복하지 말라고 힌트.
 	sysBody += toolRoutingBlock(ts, intent, 5)
-	// 自主推进：本意图必须被证实/证伪，不得空转收场。
+	// 자율 진행: 이 의도는 반드시 입증/반증되어야 하며, 공회전으로 끝나서는 안 됩니다.
 	sysBody += autopilotTail(ctx, autopilotWorkerGuidance)
 	sysBody += "\n\n위 의도를 지금 실행하세요: 오직 그것만 수행하고, 사실·assets·finding만 생성하며, 완료 즉시 중지하세요."
 	system, boundary := deferredSystem(sysBody, def)
-	// 任务级 deadline(经 ctx 注入)夹逼本 run 的墙钟预算 + 决定收尾词(见 taskclock.go)。
+	// 작업 수준 deadline(ctx로 주입됨)이 이 run의 벽시계 예산을 제한하고 + 마무리 문구를 결정한다(taskclock.go 참조).
 	tc := taskClockFrom(ctx)
 	maxDur, clamped := clampMaxDuration(tc.DeadlineUnix, w.runTimeout)
 	settle := wrapupSettlement("worker", settlementDisabledTools())
@@ -734,13 +734,13 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		// WebFetch 走记录代理，其 HTTP 与 curl 一样被留痕；载入代理 CA 让经 MITM
-		// 重签的 HTTPS 证书能【正常校验通过】（而非关掉校验）。proxy 空则直连。
+		// WebFetch는 기록 프록시를 경유하며, 해당 HTTP는 curl과 마찬가지로 기록됨; 프록시 CA를 로드해 MITM을 거치게 함
+		// 재서명된 HTTPS 인증서가 [정상 검증 통과]해야 합니다(검증을 끄는 것이 아님). proxy가 비어 있으면 직접 연결합니다.
 		EnableWebFetch: true,
 		WebFetchProxy:  w.proxyAddr,
 		WebFetchCACert: w.proxyCACert,
-		// 联网搜索(可选)。ddgs 无需 key；brave-free 需 BraveKey；tavily 需 TavilyKey。
-		// WebSearchProxy 是独立的出口代理(http/https/socks5)，与记录流量的 MITM 代理无关；空则直连。
+		// 웹 검색(선택). ddgs는 key가 필요 없고, brave-free는 BraveKey가 필요하며, tavily는 TavilyKey가 필요합니다.
+		// WebSearchProxy는 별도의 출구 프록시(http/https/socks5)이며, 트래픽을 기록하는 MITM 프록시와는 무관합니다. 비어 있으면 직접 연결합니다.
 		EnableWebSearch:       w.webSearch.Enabled,
 		WebSearchBackend:      w.webSearch.Backend,
 		BraveSearchAPIKey:     w.webSearch.BraveKey,
@@ -749,37 +749,37 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		DeepSeekSearchAPIKey:  w.webSearch.DeepSeekAPIKey,
 		DeepSeekSearchModel:   w.webSearch.DeepSeekModel,
 		WebSearchProxy:        w.webSearch.Proxy,
-		// Bash 子命令的 HTTP 默认走记录代理 + 信任其 CA（工具无需 -x/-k）。
+		// Bash 하위 명령의 HTTP는 기본적으로 기록 프록시를 거치고 해당 CA를 신뢰합니다(도구에 -x/-k 불필요).
 		BashEnv:    bashChildEnv(w.proxyAddr, w.proxyCACert),
 		WorkingDir: runDir,
 		MaxTurns:   w.maxTurns, // 0 = unlimited (configurable in agent management)
-		// 墙钟预算,轮边界判,不打断半路;0 = 不限。有任务级 deadline 时夹逼到 min(自身预算,
-		// 距 deadline 剩余),让本 run 在任务到点时自然进收尾(见 taskclock.go)。
+		// 월 클록 예산, 라운드 경계에서 판정, 도중에 중단하지 않음; 0 = 제한 없음. 작업 수준 deadline이 있으면 min(자체 예산,
+		// deadline까지 남은 시간), 이 run이 작업 시간이 되면 자연스럽게 마무리 단계로 들어가도록 합니다(taskclock.go 참조).
 		MaxDuration: maxDur,
-		// 命中预算(轮次 OR 时长)→ SDK 跑一轮收尾(隐藏 Bash),把已识别的写回,避免烂尾。
-		// clamped(被任务 deadline 夹逼)时用 PromptByReason:因超时=任务到点→任务超时词,
-		// 因步数=夹逼窗口内步数先耗尽→回落 per-run 词。非 clamped 维持纯 per-run。
+		// 예산 도달(라운드 OR 시간) → SDK가 마무리 라운드를 한 번 실행(숨겨진 Bash), 이미 식별된 내용을 기록해 미완으로 끝나지 않게 합니다.
+		// clamped(작업 deadline에 의해 제한됨)일 때는 PromptByReason을 사용합니다: 시간 초과=작업 시한 도달→작업 시간 초과 문구,
+		// 스텝 수=클램프 창 내 스텝 수가 먼저 소진→ per-run 단어로 폴백. non-clamped는 순수 per-run 유지.
 		Settlement: settle,
 		// large tool output spills to cmd-output/ with a head + pointer (SDK tool.Capture);
-		// full output preserved on disk. 单次上限收到 12000 字符（v0.4.29，同行对比 P0b）：
-		// 任务 5 实测 Bash 6833 次、单意图均 300 万 input——单条 30k(≈7.5k token) 的
-		// 工具回显是主要放大源；12000 仍容纳一次 sqlmap/httpx 的关键输出，超长部分
-		// SDK 自动落盘并在回显里给绝对路径指针，模型需要时自行 grep/sed 回读。
+		// full output preserved on disk. 1회 상한은 12000자로 제한(v0.4.29, 동종 비교 P0b):
+		// 작업 5에서 Bash 6833회, 단일 의도당 평균 300만 input을 실측—단일 항목 30k(≈7.5k token)의
+		// 도구 출력이 주요 증폭원; 12000이면 sqlmap/httpx의 핵심 출력 한 번은 여전히 담을 수 있고, 초과분은
+		// SDK가 자동으로 디스크에 저장하고 출력에 절대 경로 포인터를 제공하면, 모델은 필요할 때 직접 grep/sed로 다시 읽습니다.
 		ToolOutputDir:      cmdOutDir(runDir),
 		MaxToolOutputChars: workerToolOutputChars,
 		Compaction:         compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
-		Todos:              actool.NewTodoStore(),                  // 会话级临时待办（TodoWrite），纯规划用，退出即丢
-		NonStreaming:       w.nonStreaming(),                       // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:          w.maxTokens(),                          // 0 = 不发上限,由服务端默认值决定
+		Todos:              actool.NewTodoStore(),                  // 세션 수준 임시 할 일(TodoWrite), 계획 전용, 종료 시 소실
+		NonStreaming:       w.nonStreaming(),                       // 해당 profile이 비스트리밍을 선택하면 Provider.Complete로 처리합니다.
+		MaxTokens:          w.maxTokens(),                          // 0 = 상한 미전송, 서버 기본값으로 결정
 	}
 	if hooks != nil { // typed-nil guard: only set when concrete (avoids harness panic)
-		// 工具调用可观测：worker 的工具调用此前完全不可观测——journal 里只有 planner
-		// 心跳，worker 死活要靠翻 transcripts/*.jsonl 的 mtime 才确认得到。日志层套在
-		// 拦截链外侧（先记后转发），纯旁路不影响 steer/拦截决策。
+		// 도구 호출 가시성: worker의 도구 호출은 이전까지 전혀 관측할 수 없었고, journal에는 planner만
+		// 하트비트, worker 생사는 transcripts/*.jsonl의 mtime을 뒤져야만 확인 가능. 로그 계층은 덮어씌워져
+		// 인터셉트 체인 외부(먼저 기록 후 전달), 순수 바이패스는 steer/인터셉트 결정에 영향을 주지 않는다.
 		//
-		// 最外层再套一层 idleStop：连续多轮无写回就要求收场。判据是产出率而不是
-		// 时长——持续产出的 worker 不会被它打断（深度探索不受影响），空转的会被收。
-		// 详见 agent/idlestop.go 的注释。
+		// 가장 바깥에 idleStop을 한 겹 더 씌운다: 연속 여러 라운드 동안 쓰기 반환이 없으면 마무리를 요구한다. 판단 기준은 산출률이지, 그 외가 아니다.
+		// 시간 제한 — 계속 산출하는 worker는 중단되지 않으며(심층 탐색 영향 없음), 유휴 상태인 worker는 회수됩니다.
+		// 자세한 내용은 agent/idlestop.go의 주석을 참고하세요.
 		logged := wrapToolLog(hooks, KindWorker, fmt.Sprintf("%s · #%d", name, intent.ID))
 		opts.Hooks = wrapIdleStop(logged, tsx.Writes, func(reason string) {
 			logIdleStop(name, taskID, intent.ID, reason)
@@ -800,15 +800,15 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			emit(r)
 		}
 	}
-	// 意图 / 启动指令 / 意图锚定资产已随 system prompt 下发（见上方 sysBody 组装）。
-	// 这条启动 user 消息只承载【全局态势 overview】——可降级的了解大局信息，压掉无碍。
-	// overview 罕见地 marshal 失败为空时，回退一句启动词，避免首轮出现空 user 消息。
+	// 의도 / 시작 지시 / 의도 앵커 자산은 system prompt와 함께 전달되었습니다(위의 sysBody 조립 참조).
+	// 이 시작 user 메시지는 【전역 상황 overview】만 담습니다——저하 가능한 큰 그림 정보라 생략해도 무방합니다.
+	// overview가 드물게 marshal 실패로 비면 시작 문구로 대체해 첫 턴에 빈 user 메시지가 생기지 않게 합니다.
 	input := overview
 	if strings.TrimSpace(input) == "" {
 		input = "system에서 받은 의도 실행을 시작합니다: 그것만 수행하고 사실, assets, finding만 생성하며 끝나면 중지합니다."
 	}
 
-	// 实验功能:开启后由 noa 接管上下文压缩(归档集中在 <workDir>/noa/<SessionID> 下,持久)。
+	// 실험 기능: 활성화하면 noa가 컨텍스트 압축을 담당합니다(아카이브는 <workDir>/noa/<SessionID> 아래에 집중되며 영구적).
 	noaSession := WorkerSessionID(ts.ID(), intent.ID)
 	enableNoa(&opts, w.noaEnabledFn, w.workDir, noaSession, noaWarn(noaSession))
 	ctx = attachSideCapture(ctx, &opts)
@@ -825,8 +825,8 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		alreadyRecorded = requestID != "" && hasWorkerChatMessage(s.Messages(), requestID)
 		if len(s.Messages()) > 0 && message == "" {
 			seedUnlockFromHistory(s.Messages(), def.UnlockSkill)
-			// 续跑摘要（v0.3.95 B9）：上次跑到哪、为什么停、图上已有什么——不注入
-			// 的话模型要自己翻历史重建方向感；零写回的续跑被强制先反思。
+			// 재개 요약(v0.3.95 B9): 지난번 어디까지 실행했는지, 왜 멈췄는지, 그래프에 이미 무엇이 있는지 — 주입하지 않음
+			// 그렇다면 모델이 직접 이력을 뒤져 방향 감각을 재구성해야 함; 쓰기 없는 재개 실행은 강제로 먼저 성찰하게 됨.
 			input = resumeBrief(ts, intent) + "\n계속 실행하고, 먼저 위의 결론이 여전히 유효한지 확인한 다음 이어서 진행하십시오."
 		} else if len(s.Messages()) > 0 {
 			seedUnlockFromHistory(s.Messages(), def.UnlockSkill)
@@ -854,12 +854,12 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	return reason, tsx.Writes(), err
 }
 
-// priorFactsBlock 汇总本意图目标资产上已登记的事实（最近 limit 条），作为工作记忆
-// 注入 worker 上下文。只取 fact（探索结论）；intent 是别人的派单、finding 有专用
-// 查询工具，都不在这里重复。
+// priorFactsBlock은 이 인텐트 대상 자산에 등록된 사실(최근 limit개)을 요약하여 작업 기억으로 사용합니다
+// worker 컨텍스트에 주입합니다. fact(탐색 결론)만 사용합니다; intent는 다른 사람의 배정이고, finding은 전용
+// 조회 도구는 여기서 다시 언급하지 않음.
 //
-// 目的：worker 此前只拿到资产本身，看不到"这块资产上已经测出了什么"，容易重复探测
-// 同一个端点、也无法在前人结论上继续推进。
+// 목적: worker가 이전에는 자산 자체만 받았고 '이 자산에서 이미 무엇이 테스트되었는지'를 볼 수 없어 중복 탐지하기 쉬웠습니다
+// 같은 엔드포인트이며, 선행 결론 위에서 계속 나아갈 수도 없음.
 func priorFactsBlock(ts *db.ExplorationStore, assetIDs []int64, limit int) string {
 	if ts == nil || len(assetIDs) == 0 || limit <= 0 {
 		return ""
@@ -905,8 +905,8 @@ func priorFactsBlock(ts *db.ExplorationStore, assetIDs []int64, limit int) strin
 	return b.String()
 }
 
-// sqlmapGuidance 是 SQL 注入类的专项取证纪律（v0.4.12）：这类漏洞提交时必须
-// 带可一键复测的 sqlmap 命令——复测方会直接复制执行，不能只给结论。
+// sqlmapGuidance는 SQL 인젝션 유형의 전용 포렌식 규율(v0.4.12)입니다: 이런 취약점을 제출할 때 반드시
+// 한 번에 재테스트 가능한 sqlmap 명령 포함——재테스트 담당자는 그대로 복사해 실행하므로 결론만 제시하면 안 됩니다.
 const sqlmapGuidance = `
 
 ━━ SQL 인젝션: 반드시 sqlmap으로 실측하고, 성공한 명령을 증거에 기록 ━━
@@ -919,14 +919,14 @@ const sqlmapGuidance = `
 - 읽기 전용 경계: 기본적으로 인젝션 탐지와 데이터 읽기만 사용(--dump는 테이블/컬럼 한정, 먼저 --count/--schema); --os-shell / --sql-shell / --file-write / --os-pwn 등의 쓰기 작업은 작업에서 명시적으로 요구하고 승인된 경우가 아니면 사용하지 마세요.
 - sqlmap이 작동하지 않을 때(네트워크/프록시/차단)는 동등한 수동 payload로 재현하고 sqlmap 시도 및 실패 이유를 명시하세요; **sqlmap 출력을 날조하는 것은 금지**.`
 
-// SetScopeFlags（v0.4.63）：授权边界守卫与跨任务去重开关。
+// SetScopeFlags(v0.4.63): 권한 경계 가드와 작업 간 중복 제거 스위치.
 func (w *Worker) SetScopeFlags(scopeGuard, scopeInheritWrites, crossTaskNotifyDedup bool) {
 	w.scopeGuard = scopeGuard
 	w.scopeInheritWrites = scopeInheritWrites
 	w.crossTaskNotifyDedup = crossTaskNotifyDedup
 }
 
-// SetProgramProfile 注入任务级 SRC/众测 profile（v0.4.112）；nil=不渲染。
+// SetProgramProfile이 작업 수준 SRC/크라우드테스트 profile을 주입(v0.4.112); nil=렌더링 안 함.
 func (w *Worker) SetProgramProfile(profile *db.ProgramProfile) { w.programProfile = profile }
 
 // SetProfilePromptResolver wires the per-run LLM-profile overlay. nil = no

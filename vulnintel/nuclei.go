@@ -1,12 +1,12 @@
 package vulnintel
 
-// nuclei-templates 模板树管理与扫描工具支撑:
-// - EnsureTemplates:模板树不存在则 git clone --depth 1,存在则 git pull(fast-forward)
-// - 模板树目录默认 <data>/nuclei-templates,由 server 传入
-// - FindNucleiTemplates(见 poc.go)按 CVE 找模板相对路径
+// nuclei-templates 템플릿 트리 관리 및 스캔 도구 지원:
+// - EnsureTemplates: 템플릿 트리가 없으면 git clone --depth 1, 있으면 git pull(fast-forward)
+// - 템플릿 트리 디렉터리 기본값은 <data>/nuclei-templates이며, server에서 전달됩니다
+// - FindNucleiTemplates(poc.go 참조)는 CVE로 템플릿 상대 경로를 찾음
 //
-// 刻意不引 go-git:git 命令行可用性在运行镜像里有保证(Dockerfile 装 git),
-// 且 --depth 1 的浅克隆用命令行最直接。
+// 의도적으로 go-git을 쓰지 않습니다: 실행 이미지에서 git CLI 사용 가능성이 보장됩니다(Dockerfile에서 git 설치).
+// 또한 --depth 1 얕은 클론은 명령줄로 하는 게 가장 직접적이다.
 
 import (
 	"context"
@@ -22,7 +22,7 @@ import (
 	"github.com/chu0119/pojun/honeyguard"
 )
 
-// TemplatesDir 是模板树位置(默认可执行文件旁 nuclei-templates/)。
+// TemplatesDir는 템플릿 트리 위치입니다(기본값은 실행 파일 옆 nuclei-templates/).
 func TemplatesDir(dataDir string) string {
 	return filepath.Join(dataDir, "nuclei-templates")
 }
@@ -31,23 +31,23 @@ func TemplatesDir(dataDir string) string {
 // error but callers log it — scan_with_nuclei degrades to "templates
 // unavailable" messaging rather than failing the sync.
 //
-// proxy 是可选出网代理(http/https/socks5，空=直连)。模板树在 github.com，
-// 国内/校园网直连必然超时——不传代理时这里只能报 clone failed，所以调用方要用
-// 平台配置的「装机代理/全局代理」喂进来，跟拉更新走同一条出口。
+// proxy는 선택적 아웃바운드 프록시(http/https/socks5, 비어 있음=직접 연결)이다. 템플릿 트리는 github.com에 있으며,
+// 국내/캠퍼스망 직접 연결은 반드시 타임아웃됩니다——프록시를 전달하지 않으면 여기서는 clone failed만 보고할 수 있으므로 호출자는 이를 사용해야 합니다
+// 플랫폼에 설정된 「설치 에이전트/전역 프록시」가 입력되며, 업데이트 가져오기와 같은 출구를 사용합니다.
 //
-// 自愈语义（v0.3.96）：clone/pull 失败时清理半成品目录——git 中断残留的 .git
-// 空壳会让目录「存在但没有模板」，状态页永远显示 0 个模板且无法自愈（Kali 实测）。
-// 成功后校验 yaml 模板数 >0，空树同样按失败清理，下一轮重clone。
+// 자동 복구 시맨틱(v0.3.96): clone/pull 실패 시 미완성 디렉터리를 정리합니다. git 중단으로 남은 .git
+// 빈 껍데기 때문에 디렉터리가 '존재하지만 템플릿 없음'이 되고, 상태 페이지는 계속 템플릿 0개를 표시하며 자가 복구되지 않습니다(Kali 실측).
+// 성공 후 yaml 템플릿 수 >0을 검증하고, 빈 트리도 실패로 정리하며 다음 라운드에 다시 clone한다.
 func EnsureTemplates(ctx context.Context, dir, proxy string) error {
-	// git 消毒（issue #118，ArtexPot Class 1）：仓库 config 可声明 filter/ext/
-	// fsmonitor/hooks 等外部程序在 checkout 时执行。模板树是固定官方源，但仍
-	// 做全套消毒——关掉 repo config 执行面，防御供应链投毒与配置注入。
+	// git 새니타이징(issue #118, ArtexPot Class 1): 저장소 config에서 filter/ext/를 선언할 수 있습니다.
+	// fsmonitor/hooks 등 외부 프로그램은 checkout 시 실행됩니다. 템플릿 트리는 고정 공식 소스이지만, 여전히
+	// 전체 소독 수행 — repo config 실행 표면을 끄고, 공급망 오염과 구성 주입을 방어합니다.
 	env := append(os.Environ(), honeyguard.GitSafeEnv(false)...)
 	env = append(env, "GIT_HTTP_LOW_SPEED_LIMIT=1000", "GIT_HTTP_LOW_SPEED_TIME=30")
 	cfg := honeyguard.GitSafeConfigFlags()
 	if proxy != "" {
-		// git 认的是 http_proxy/https_proxy（大小写都设一份，不同版本读的不一样），
-		// socks5 代理只有 ALL_PROXY 走得通。
+		// git이 인식하는 것은 http_proxy/https_proxy입니다(대소문자 모두 설정해야 하며, 버전마다 읽는 값이 다릅니다),
+		// socks5 프록시는 ALL_PROXY만 통합니다.
 		env = append(env,
 			"http_proxy="+proxy, "https_proxy="+proxy, "HTTP_PROXY="+proxy, "HTTPS_PROXY="+proxy,
 			"ALL_PROXY="+proxy, "all_proxy="+proxy)
@@ -60,9 +60,9 @@ func EnsureTemplates(ctx context.Context, dir, proxy string) error {
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			// 拉取失败分两类：网络/超时（目录留着下次再 pull）；仓库本身损坏
-			// （pull 反复失败永远修不好，删掉重 clone 才是自愈）。这里保守处理：
-			// 只有目录里一个 yaml 都没有时才视为损坏并清理。
+			// 가져오기 실패는 두 가지입니다: 네트워크/시간 초과(디렉터리는 남겨 두고 다음에 다시 pull); 저장소 자체 손상
+			// (pull이 반복 실패하면 영원히 고칠 수 없고, 삭제 후 다시 clone해야 자가 복구됩니다). 여기서는 보수적으로 처리합니다:
+			// 디렉터리에 yaml이 하나도 없을 때만 손상으로 간주하여 정리합니다.
 			if CountTemplates(dir) == 0 {
 				os.RemoveAll(dir)
 				return fmt.Errorf("nuclei templates pull 실패 및 디렉터리에 템플릿 없음(잔여물 정리 완료, 다음 라운드에 재clone 대기): %v: %s",
@@ -82,16 +82,16 @@ func EnsureTemplates(ctx context.Context, dir, proxy string) error {
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		// clone 失败必留半成品（.git 或部分工作树）——不清理的话下一轮看到 .git
-		// 就走 pull 分支，对着残缺仓库 pull，永远修不好（Kali 实测挂了 14 小时）。
+		// clone이 실패하면 반드시 반쯤 완성된 결과(.git 또는 일부 작업 트리)가 남습니다. 정리하지 않으면 다음 라운드에서 .git을 보게 됩니다
+		// pull 분기로 가서 불완전한 저장소에 pull하면 절대 고칠 수 없습니다(Kali 실측 14시간 동안 멈춤).
 		os.RemoveAll(dir)
 		return fmt.Errorf("nuclei templates clone(잔여물 정리 완료, 다음 라운드 재시도): %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return verifyTemplates(dir)
 }
 
-// verifyTemplates 克隆/拉取成功后的内容校验：模板树一个 yaml 都没有 = 无效
-// （网络代理返回了错误页、磁盘满等场景产出过空工作树），按失败清理。
+// verifyTemplates 클론/풀 성공 후 콘텐츠 검증: 템플릿 트리에 yaml이 하나도 없음 = 무효
+// (네트워크 프록시가 오류 페이지를 반환했거나 디스크가 가득 찬 등의 상황에서 빈 작업 트리가 생성된 경우), 실패로 정리합니다.
 func verifyTemplates(dir string) error {
 	if n := CountTemplates(dir); n == 0 {
 		os.RemoveAll(dir)
@@ -100,13 +100,13 @@ func verifyTemplates(dir string) error {
 	return nil
 }
 
-// CountTemplates 递归统计目录下的 .yaml 模板文件数（.yaml，不含 .yml——
-// nuclei-templates 仓库全部用 .yaml）。
+// CountTemplates는 디렉터리 아래의 .yaml 템플릿 파일 수를 재귀적으로 집계합니다(.yaml, .yml은 포함하지 않음——
+// nuclei-templates 저장소는 모두 .yaml을 사용합니다）。
 func CountTemplates(dir string) int {
 	n := 0
 	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil // 不可读的子树跳过，不中断统计
+			return nil // 읽을 수 없는 하위 트리는 건너뛰고 통계를 중단하지 않는다
 		}
 		if !d.IsDir() && strings.EqualFold(filepath.Ext(path), ".yaml") {
 			n++
@@ -128,16 +128,16 @@ type ScanArgs struct {
 	CVEID        string        // optional: restrict to templates mentioning this CVE
 	Severity     string        // optional: comma list critical,high,medium,low
 	TimeoutTotal time.Duration // whole-run ceiling (default 10m, cap 30m)
-	// Proxy 是出口代理 URL（可空）。空=直连，命令里不出现 -proxy——
-	// nuclei 的 -proxy 是 string[]，空条目会让代理解析失败。
+	// Proxy는 출구 프록시 URL이다(비어 있을 수 있음). 비어 있음=직접 연결, 명령에 -proxy가 나타나지 않는다——
+	// nuclei의 -proxy는 string[]이며, 빈 항목은 프록시 파싱을 실패시킴.
 	Proxy string
-	// RateLimit 是每秒请求上限（nuclei -rate-limit）。0 = 不添加该参数，
-	// 命令与升级前完全一致；资源自适应开启且容量偏小时由 agent 层缩放后传入。
+	// RateLimit은 초당 요청 상한입니다(nuclei -rate-limit). 0 = 이 매개변수를 추가하지 않음,
+	// 명령은 업그레이드 전과 완전히 동일하다; 리소스 적응이 켜져 있고 용량이 다소 작을 때는 agent 계층에서 스케일링한 뒤 전달된다.
 	RateLimit int
 }
 
-// EffectiveTimeout 归一化整轮超时：<=0 用 10m，>30m 钳到 30m。
-// BuildNucleiCmd 与 agent 侧的 GNU timeout 包裹共用这一套规则，避免两处钳制漂移。
+// EffectiveTimeout은 전체 라운드 타임아웃을 정규화합니다: <=0이면 10m, >30m이면 30m으로 클램프합니다.
+// BuildNucleiCmd와 agent 측 GNU timeout 래퍼가 이 규칙 세트를 공유하여 두 곳의 클램핑이 어긋나는 것을 방지합니다.
 func EffectiveTimeout(d time.Duration) time.Duration {
 	if d <= 0 {
 		return 10 * time.Minute
@@ -148,14 +148,14 @@ func EffectiveTimeout(d time.Duration) time.Duration {
 	return d
 }
 
-// normalizeNucleiProxy 把 ToolSet 的出口代理归一化成 nuclei -proxy 接受的形式。
-// 规则与 agent 侧 buildHTTPClient 一致：只有缺 scheme 时才补 http://，绝不无条件拼
-// （生产值经 traffic.ProxyAddr 恒带 http://，无条件拼会得到 http://http://…）。
-// 空/纯空白=直连，调用方不发射 -proxy。逗号一律拒绝：-proxy 是 string[]，逗号会被当成
-// 多代理分隔符，带逗号口令的 URL 会被静默拆坏（-silent 下等同“无命中”）。这里不做
-// 百分号编码——编码后的 userinfo 代理端未必认，宁可显式报错。
-// 端口必填：nuclei v3.11.1 启动时按 Hostname():Port() 做 TCP 探活，缺端口直接在
-// Logger.Fatal，工具层提前报错才能给出可读原因。
+// normalizeNucleiProxy는 ToolSet의 출구 프록시를 nuclei -proxy가 받아들이는 형식으로 정규화합니다.
+// 규칙은 agent 측 buildHTTPClient와 동일: scheme이 없을 때만 http://를 보충하고, 절대 무조건 붙이지 않는다
+// (프로덕션 값은 traffic.ProxyAddr를 거치면 항상 http://가 붙어, 무조건 이어 붙이면 http://http://…가 됩니다).
+// 비어 있음/순수 공백=직접 연결, 호출자는 -proxy를 전송하지 않습니다. 쉼표는 전부 거부합니다: -proxy는 string[]이며, 쉼표는 다음과 같이 취급됩니다
+// 다중 프록시 구분자, 쉼표가 포함된 암호가 있는 URL은 조용히 쪼개져 깨집니다(-silent에서는 '적중 없음'과 동일). 여기서는 처리하지 않습니다.
+// 퍼센트 인코딩——인코딩된 userinfo를 프록시가 인식하지 못할 수 있으므로 차라리 명시적으로 오류를 내는 편이 낫습니다.
+// 포트는 필수입니다: nuclei v3.11.1은 시작 시 Hostname():Port()로 TCP 활성 확인을 수행하며, 포트가 없으면 바로
+// Logger.Fatal, 도구 계층에서 미리 오류를 내야 읽을 수 있는 이유를 제공할 수 있습니다.
 func normalizeNucleiProxy(raw string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
@@ -208,9 +208,9 @@ func BuildNucleiCmd(ctx context.Context, templatesDir string, a ScanArgs) (*exec
 		"-no-color",
 		"-disable-update-check",
 	}
-	// 出口代理：Traffic 捕获 / 全局代理 / 严格出口哨兵都经 ToolSet.egressProxy 流进来。
-	// 必须在这里发射：scan_with_nuclei 只组命令，nuclei 由 Bash 执行，
-	// “nuclei 对 env 支持不稳”这条约束光靠提示词无法强制。
+	// 출구 프록시: Traffic 캡처 / 전역 프록시 / 엄격한 출구 센티널 모두 ToolSet.egressProxy를 통해 유입된다.
+	// 반드시 여기서 내보내야 합니다: scan_with_nuclei는 명령만 조립하고, nuclei는 Bash가 실행합니다,
+	// "nuclei는 env 지원이 불안정하다"는 제약은 프롬프트만으로 강제할 수 없습니다.
 	if prox, perr := normalizeNucleiProxy(a.Proxy); perr != nil {
 		cancel()
 		return nil, nil, perr
@@ -230,8 +230,8 @@ func BuildNucleiCmd(ctx context.Context, templatesDir string, a ScanArgs) (*exec
 	if sev := strings.TrimSpace(a.Severity); sev != "" {
 		args = append(args, "-severity", sev)
 	}
-	// 资源自适应：容量小的机器/容器按比例降速，避免扫描器把 CPU/带宽打满。
-	// 0 = 不写该参数（升级前的默认命令）。
+	// 리소스 적응: 용량이 작은 머신/컨테이너는 비례적으로 속도를 낮춰 스캐너가 CPU/대역폭을 모두 소진하지 않도록 합니다.
+	// 0 = 해당 매개변수를 생략함(업그레이드 전 기본 명령).
 	if a.RateLimit > 0 {
 		args = append(args, "-rate-limit", strconv.Itoa(a.RateLimit))
 	}

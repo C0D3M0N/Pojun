@@ -13,39 +13,39 @@ import (
 	"github.com/chu0119/pojun/intercept"
 )
 
-// API 契约枚举工具：从目标暴露的 OpenAPI/Swagger/Postman 契约文件里读出
-// **接口清单**（路径、方法、参数、是否需要鉴权）。
+// API 계약 열거 도구: 대상이 노출한 OpenAPI/Swagger/Postman 계약 파일에서 읽어낸다
+// **인터페이스 목록**(경로, 메서드, 매개변수, 인증 필요 여부).
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 我们现在发现接口靠两条路：
-//   - 爬虫（katana）——猜路径，漏掉前端没链到的接口；
-//   - 前端 JS 静态/运行时分析（api-recon skill）——准，但依赖前端代码可读，
-//     且只看得到「前端调了哪些」，看不到「后端支持哪些」。
+// 우리는 이제 두 경로로 인터페이스를 발견한다:
+//   - 크롤러(katana) — 경로를 추측해 프런트엔드에서 링크되지 않은 API를 놓침;
+//   - 프런트엔드 JS 정적/런타임 분석(api-recon skill) — 정확하지만 프런트엔드 코드 가독성에 의존,
+//     또한 「프런트엔드가 무엇을 호출했는지」만 보이고 「백엔드가 무엇을 지원하는지」는 볼 수 없다.
 //
-// **契约文件是第三路，而且往往最准**：它直接回答「有哪些接口、哪些参数、
-// 哪些方法、哪些要鉴权」。Strix（开源同类）就走这条路——直读
+// **계약 파일은 세 번째 경로이며 대개 가장 정확합니다**: '어떤 인터페이스와 어떤 파라미터가 있는지'를 직접 답합니다.
+// 어떤 메서드, 어떤 인증이 필요한지». Strix(오픈소스 동종)도 이 경로를 갑니다—직접 읽기
 // OpenAPI/Swagger/Postman。
 //
-// 常见情形：目标有 `/swagger-ui/`、`/api-docs`、`/openapi.json`、
-// `/v2/api-docs`（Swagger 2.0）、`/v3/api-docs`（OpenAPI 3）等。路径是
-// **约定俗成**的，扫这几个就能覆盖大部分。
+// 흔한 경우: 대상에 `/swagger-ui/`, `/api-docs`, `/openapi.json`,
+// `/v2/api-docs`(Swagger 2.0), `/v3/api-docs`(OpenAPI 3) 등. 경로는
+// **관례적으로** 이 몇 개를 스캔하면 대부분을 커버할 수 있습니다.
 //
-// ## 为什么解析在脚本里做
+// ## 파싱을 스크립트에서 수행하는 이유
 //
-// 契约文件动辄几千行。原始内容进模型上下文既费 token 又容易看漏——
-// 「漏掉一个带鉴权的接口」正好是越权挖掘最容易丢的地方。
-// 解析后的清单是**结构化的、可枚举的**，这才是模型需要的。
+// 계약 파일은 흔히 수천 줄입니다. 원본 내용을 모델 컨텍스트에 넣으면 token이 많이 들고 놓치기 쉽습니다—
+// '인증이 필요한 인터페이스 하나를 놓치는 것'이 바로 권한 상승 탐색에서 가장 쉽게 빠뜨리는 부분입니다.
+// 파싱된 목록은 **구조화되고 열거 가능하며**, 이것이 바로 모델에 필요한 것.
 //
-// 但解析是纯本地计算（下载走 Bash → 走记录代理与审批管控；解析在本地跑）。
-// 与 diff_responses 同一模式：脚本写在本次 run 的工作目录，命令交给 Bash。
+// 하지만 파싱은 순수 로컬 연산입니다(다운로드는 Bash → 기록 프록시와 승인 관리를 거치고, 파싱은 로컬에서 실행).
+// diff_responses와 동일한 패턴: 스크립트는 이번 run의 작업 디렉터리에 작성하고, 명령은 Bash에 맡긴다.
 //
-// ## 边界
+// ## 경계
 //
-// 只做**读契约**（GET 契约文件）。不 fuzz、不改包、不发业务请求。
-// 拿到清单后要不要打、怎么打，是后续的挖掘动作（vuln-hunting 的事）。
+// **읽기 계약**만 수행합니다(GET 계약 파일). fuzz하지 않고, 패킷을 변경하지 않으며, 비즈니스 요청을 보내지 않습니다.
+// 목록을 얻은 뒤 공격할지, 어떻게 공격할지는 후속 탐색 작업(vuln-hunting)의 몫입니다.
 
-// apiContractTool 组装 API 契约枚举工具。
+// apiContractTool은 API 계약 열거 도구를 조립합니다.
 func (t *ToolSet) apiContractTool() actool.CoreTool {
 	return readTool(
 		"api_contract",
@@ -85,7 +85,7 @@ func (t *ToolSet) apiContractTool() actool.CoreTool {
 			}
 			base = strings.TrimRight(base, "/")
 
-			// 解析脚本要落在本次 run 的工作目录（平台规约：中间产物不落 /tmp）。
+			// 파싱 스크립트는 이번 run의 작업 디렉터리에 두어야 한다(플랫폼 규약: 중간 산출물은 /tmp에 두지 않음).
 			workDir := intercept.ReviewWorkingDirectory(ctx)
 			if workDir == "" {
 				return actool.Errorf("이번 run에 작업 디렉터리가 바인딩되지 않아 계약 파싱 스크립트를 작성할 수 없습니다—" +
@@ -113,14 +113,14 @@ func (t *ToolSet) apiContractTool() actool.CoreTool {
 	)
 }
 
-// contractPaths 是常见的 API 契约文件路径。
+// contractPaths는 일반적인 API 계약 파일 경로입니다.
 //
-// 覆盖三大家族：
+// 세 주요 계열을 포함합니다:
 //   - OpenAPI 3：/openapi.json、/openapi.yaml、/v3/api-docs
 //   - Swagger 2：/swagger.json、/v2/api-docs、/api-docs、/api/swagger.json
 //   - Postman：/postman_collection.json
 //
-// 顺序有意义：先探 JSON（好解析），后探 YAML。
+// 순서가 중요합니다: JSON(파싱하기 쉬움)을 먼저 탐색하고 YAML을 나중에 탐색합니다.
 var contractPaths = []string{
 	"/openapi.json",
 	"/v3/api-docs",
@@ -134,7 +134,7 @@ var contractPaths = []string{
 	"/postman_collection.json",
 }
 
-// resolveContractPaths 处理自定义路径参数；为空时用默认清单。
+// resolveContractPaths는 사용자 지정 경로 매개변수를 처리합니다. 비어 있으면 기본 목록을 사용합니다.
 func resolveContractPaths(custom string) []string {
 	parts := strings.Split(custom, ",")
 	out := make([]string, 0, len(parts))
@@ -154,13 +154,13 @@ func resolveContractPaths(custom string) []string {
 	return out
 }
 
-// buildContractCmd 生成「探测 + 下载 + 解析」的命令。
+// buildContractCmd는 '프로브 + 다운로드 + 파싱' 명령을 생성합니다.
 //
-// 流程：逐个路径 curl 探测（只看 200）→ 第一个命中的下载下来 → 交给解析脚本。
-// 契约文件落在工作目录（不是 /tmp——平台规约）。
+// 흐름: 경로별로 curl로 탐색(200만 확인) → 첫 번째로 맞은 것을 다운로드 → 파싱 스크립트에 전달.
+// 계약 파일은 작업 디렉터리에 둡니다(/tmp 아님 — 플랫폼 규약).
 //
-// ua 非空时只给探测用的 curl 追加 -A（不是 -H：-A 语义最窄，且没有 @file 读取）。
-// uaArg 只能作为 Sprintf 的参数，不能拼进格式串——UA 里的 % 会被二次解释。
+// ua가 비어 있지 않을 때는 탐지용 curl에만 -A를 추가합니다(-H가 아님: -A가 의미가 가장 좁고 @file 읽기가 없습니다).
+// uaArg는 Sprintf의 인자로만 사용할 수 있고, 형식 문자열에 이어 붙이면 안 됩니다——UA의 %가 다시 해석됩니다.
 func buildContractCmd(base string, paths []string, scriptPath, workDir, ua string) string {
 	quoted := make([]string, 0, len(paths))
 	for _, p := range paths {
@@ -171,19 +171,19 @@ func buildContractCmd(base string, paths []string, scriptPath, workDir, ua strin
 		uaArg = " -A " + quoteShell(ua)
 	}
 	contractFile := filepath.Join(workDir, "api_contract.json")
-	// 第一步：逐个探测，命中就下载到工作目录并停。
+	// 첫 단계: 하나씩 탐지하고, 적중하면 작업 디렉터리에 다운로드한 뒤 중지합니다.
 	probe := fmt.Sprintf(
 		"for u in %s; do code=$(curl -sS%s -o %s -w '%%{http_code}' --max-time 20 \"$u\"); "+
 			"if [ \"$code\" = \"200\" ]; then echo \"CONTRACT $u\"; break; fi; done",
 		strings.Join(quoted, " "), uaArg, quoteShell(contractFile))
-	// 第二步：交给解析脚本。
+	// 두 번째 단계: 파싱 스크립트에 넘깁니다.
 	return probe + " ; " + fmt.Sprintf("python3 %s %s", quoteShell(scriptPath), quoteShell(contractFile))
 }
 
-// contractScriptName 是契约解析脚本的文件名。
+// contractScriptName은 계약 파싱 스크립트의 파일 이름이다.
 const contractScriptName = "api_contract.py"
 
-// WriteContractScript 把契约解析脚本写到工作目录，返回脚本路径。
+// WriteContractScript는 계약 파싱 스크립트를 작업 디렉터리에 기록하고 스크립트 경로를 반환합니다.
 func WriteContractScript(dir string) (string, error) {
 	path := filepath.Join(dir, contractScriptName)
 	if err := os.WriteFile(path, []byte(contractScriptSource), 0o644); err != nil {
@@ -192,21 +192,21 @@ func WriteContractScript(dir string) (string, error) {
 	return path, nil
 }
 
-// contractScriptSource 是契约解析脚本的源码（纯标准库，无第三方依赖）。
+// contractScriptSource는 계약 파싱 스크립트의 소스 코드입니다(순수 표준 라이브러리, 서드파티 의존성 없음).
 //
-// 输出结构：
+// 출력 구조:
 //
 //	{
-//	  "contract": "https://t/openapi.json",   // 命中的契约文件（没找到则空）
+//	  "contract": "https://t/openapi.json",   // 일치한 계약 파일(없으면 비어 있음)
 //	  "found": true/false,
-//	  "api_count": 12,                          // 接口总数
+//	  "api_count": 12,                          // 인터페이스 총수
 //	  "endpoints": [ {path, method, summary, auth_required, params:[{name,in,required}]} ],
-//	  "auth_endpoints": [ ... ],                // 需要鉴权的那批（越权挖掘先看这批）
-//	  "auth_schemes": ["bearer","apiKey"],     // 契约里声明的鉴权方式
+//	  "auth_endpoints": [ ... ],                // 인증이 필요한 항목들(권한 우회 탐색 시 이 항목들을 먼저 봄)
+//	  "auth_schemes": ["bearer","apiKey"],     // 계약에 선언된 인증 방식
 //	}
 //
-// 为什么把「需要鉴权的接口」单列：越权/未授权挖掘的入口就是这批接口。
-// 混在几百个接口里，模型大概率只看前几个。
+// ‘인증이 필요한 인터페이스’를 따로 나열하는 이유: 권한 초과/미인가 탐색의 진입점이 바로 이 인터페이스들이다.
+// 수백 개 인터페이스에 섞여 있으면 모델은 아마 앞의 몇 개만 봅니다.
 const contractScriptSource = `#!/usr/bin/env python3
 """API 계약 파싱 (api_contract 도구의 실행 측).
 

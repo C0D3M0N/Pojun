@@ -95,7 +95,7 @@ func TestProveGoalCapabilityGate(t *testing.T) {
 	}
 }
 
-// 「确认是否存在」类目标用否定性 fact 证明是合法的，不能被能力门槛误伤。
+// 「존재 여부 확인」 유형 목표는 부정적 fact로 증명해도 합법이며, 능력 임계값에 잘못 걸러져서는 안 됩니다.
 func TestProveGoalNegativeGoalAllowsFact(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {

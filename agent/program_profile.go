@@ -1,17 +1,17 @@
 package agent
 
-// SRC/众测 program profile 的运行时支持（v0.4.112）。
+// SRC/크라우드테스트 program profile의 런타임 지원(v0.4.112).
 //
-// profile 是任务级元数据：平台/handle、公开 scope/excluded、允许的扫描器、
-// 目标 RPS、dry-run/allow_race。它不是授权范围的替代品（真实范围仍由
-// task_scope/task_constraints 决定），只做三件事：
-//   1. 把 program 约束渲染进 planner/worker/mainagent 的 system prompt；
-//   2. 给原生 HTTP 工具（http_request/session_login）注入 X-Bug-Bounty；
-//   3. 对原生 HTTP 工具按 RPS 做进程内令牌桶限速；dry-run 拒绝 http_request 的
-//      状态变更方法（session_login 仍允许，否则无法验证登录态）。
+// profile은 작업 수준 메타데이터입니다: 플랫폼/handle, 공개 scope/excluded, 허용된 스캐너,
+// 목표 RPS, dry-run/allow_race. 이는 권한 부여 범위를 대체하지 않습니다(실제 범위는 여전히
+// task_scope/task_constraints가 결정하며), 세 가지만 합니다:
+//   1. program 제약을 planner/worker/mainagent의 system prompt에 렌더링;
+//   2. 네이티브 HTTP 도구(http_request/session_login)에 X-Bug-Bounty를 주입한다;
+//   3. 네이티브 HTTP 도구에는 RPS 기준 프로세스 내 토큰 버킷 속도 제한을 적용하고, dry-run은 http_request의
+//      상태 변경 메서드(session_login은 계속 허용, 아니면 로그인 상태를 검증할 수 없음).
 //
-// Bash/MCP 不在这层硬限速/硬拦截范围内：它们没有统一的请求入口，做成只覆盖
-// 一半的“硬边界”会误导人。提示词会明确说明这一点，避免宣称不存在的保证。
+// Bash/MCP는 이 계층의 강제 속도 제한/강제 차단 범위에 들지 않는다: 통일된 요청 진입점이 없어, 오직 커버만 하도록 만든다
+// ‘하드 경계’의 절반은 오해를 부릅니다. 프롬프트가 이를 명확히 설명해 존재하지 않는 보장을 주장하지 않도록 합니다.
 
 import (
 	"context"
@@ -23,8 +23,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// ProgramProfileBlock 渲染 program profile 提示块；空 profile 返回空串，
-// 保证未配置 profile 的任务提示词逐字不变。
+// ProgramProfileBlock은 program profile 프롬프트 블록을 렌더링한다; 빈 profile은 빈 문자열을 반환하고,
+// profile이 구성되지 않은 작업 프롬프트가 글자 하나 바뀌지 않도록 보장.
 func ProgramProfileBlock(p *db.ProgramProfile) string {
 	if p == nil || p.IsZero() {
 		return ""
@@ -101,7 +101,7 @@ func ProgramProfileBlock(p *db.ProgramProfile) string {
 	return b.String()
 }
 
-// ---- 原生 HTTP 出口硬边界（P2-4 第一批） ----
+// ---- 네이티브 HTTP 이그레스 하드 경계(P2-4 첫 배치) ----
 
 // hostMatchesPattern matches an exact host or a leading "*." wildcard. Host is
 // already lowercased and port-stripped by the caller.
@@ -157,7 +157,7 @@ func inTimeWindow(now time.Time, start, end string) bool {
 	st, err1 := time.Parse("15:04", start)
 	et, err2 := time.Parse("15:04", end)
 	if err1 != nil || err2 != nil {
-		return true // 校验层已拒绝非法值；宁放行不误杀
+		return true // 검증 계층이 이미 잘못된 값을 거부했습니다. 잘못 차단하기보다 통과시키는 쪽입니다.
 	}
 	cur := now.Hour()*60 + now.Minute()
 	s := st.Hour()*60 + st.Minute()
@@ -202,7 +202,7 @@ func acquireProgramSlot(ctx context.Context, taskID int64, max int) (func(), err
 	}
 }
 
-// ---- 进程内 RPS 令牌桶 ----
+// ---- 프로세스 내 RPS 토큰 버킷 ----
 
 type programBucket struct {
 	mu     sync.Mutex
@@ -282,7 +282,7 @@ func waitProgramRPS(ctx context.Context, taskID int64) error {
 	}
 }
 
-// isSafeHTTPMethod 用于 dry-run：只有这些方法不改变目标状态。
+// isSafeHTTPMethod는 dry-run용입니다: 이 메서드들만 대상 상태를 바꾸지 않습니다.
 func isSafeHTTPMethod(method string) bool {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
 	case "", "GET", "HEAD", "OPTIONS", "TRACE":

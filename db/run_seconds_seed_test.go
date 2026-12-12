@@ -4,25 +4,25 @@ import (
 	"testing"
 )
 
-// agent 的单次 run 墙钟预算的**种子默认**必须是 1200s（20 分钟）。
+// agent의 단일 run wall-clock 예산의 **시드 기본값**은 반드시 1200s(20분)여야 합니다.
 //
-// 为什么锁死这个值（2026-10-21 修正）：
+// 이 값을 고정한 이유(2026-10-21 수정):
 //
-// 上游 POJUN-upstream 的种子默认就是 1200s，它靠「短 run → exhausted →
-// 规划者看 trace 判进度 → 续派或换打法」形成小步快跑的闭环。
+// 업스트림 POJUN-upstream의 시드는 기본이 1200s이며, 짧은 run → exhausted →
+// 기획자가 trace를 보고 진행 상황을 판단 → 추가 파견하거나 전술을 바꿈」으로 작은 단계로 빠르게 반복하는 폐루프를 형성합니다.
 //
-// 我们在 2026-10-20 把它迁到 3600s，理由是「89 个意图 exhausted vs 8 个
-// done → 给太紧」。那个归因是错的：exhausted 不是失败信号，是「这一小步没
-// 做完」的信号。拉长到 3600s 反而把闭环拆了——run 拖到 1 小时，撞的几乎
-// 都是硬上限，规划者看到的一律是「运行超时」→ 续派同一条链 → 实测 4.1 小时
-// 机时零事实产出。
+// 우리는 2026-10-20에 이를 3600s로 이전했으며, 이유는 「89개 의도 exhausted vs 8개
+// done → 너무 타이트함'. 그 원인 귀속은 틀렸습니다: exhausted는 실패 신호가 아니라 '이 작은 단계가
+// 「완료」 신호. 3600s로 늘리면 오히려 폐루프가 깨짐—run이 1시간으로 늘어나면 부딪히는 거의
+// 모두 하드 상한이며, 기획자가 보는 것은 전부 '실행 시간 초과' → 같은 체인 계속 할당 → 실측 4.1시간
+// 기계 시간 대비 사실 산출은 0이다.
 //
-// 另一个当时的干扰因素（上下文窗口 200K → 1M）已单独修掉。两个变量混在
-// 一起归因到一个，是这次走弯路的根源。这个测试防止它第三次被改。
+// 당시의 또 다른 교란 요인(컨텍스트 창 200K → 1M)은 별도로 수정했다. 두 변수가 섞여
+// 여러 개를 하나로 함께 귀인한 것이 이번 우회의 근원입니다. 이 테스트는 그것이 세 번째로 변경되는 걸 막습니다.
 func TestBuiltinAgentsUseSeedRunSeconds(t *testing.T) {
-	// 内置 agent 都不显式指定 run_seconds（nil → 走种子默认）。
-	// pentest 是唯一的例外：它显式设 0 = 不限时（一人走完整条渗透链，
-	// 不该被单次 run 的墙钟掐断）。
+	// 내장 agent는 모두 run_seconds를 명시적으로 지정하지 않습니다(nil → 시드 기본값 사용).
+	// pentest는 유일한 예외입니다. 명시적으로 0 = 시간 제한 없음(한 사람이 전체 침투 체인을 수행,
+	// 단일 run의 벽시계 시간에 끊기지 않아야 합니다).
 	for _, a := range builtinAgents {
 		if a.key == "pentest" {
 			if a.runSeconds == nil {
@@ -39,11 +39,11 @@ func TestBuiltinAgentsUseSeedRunSeconds(t *testing.T) {
 	}
 }
 
-// 迁移方向必须是 3600→1200（把 run 拉短），不是反过来。
+// 마이그레이션 방향은 반드시 3600→1200(run을 짧게)이어야 하며, 반대가 아닙니다.
 //
-// 这条锁的是【方向】——之前那个 1200→3600 的迁移就是走弯路的根源，而它是一次
-// 性迁移：跑过就没了，事后无从验证方向对错。把改写逻辑抽成 applyAgentRunSeconds
-// 才能在单测里直接验证。
+// 이 항목이 고정하는 것은 【방향】입니다. 이전의 1200→3600 마이그레이션이 바로 우회로의 근원이었고, 그것은 한 번의
+// 일회성 마이그레이션: 실행하면 사라져서 사후에 방향의 정오를 검증할 수 없다. 재작성 로직을 applyAgentRunSeconds로 추출한다
+// 그래야 단위 테스트에서 직접 검증할 수 있습니다.
 func TestApplyAgentRunSecondsDirection(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -51,7 +51,7 @@ func TestApplyAgentRunSecondsDirection(t *testing.T) {
 	}
 	defer d.Close()
 
-	// key 必须匹配 CHECK (key ~ '^[a-z][a-z0-9_]*$')。
+	// key는 CHECK (key ~ '^[a-z][a-z0-9_]*$')와 일치해야 한다.
 	const key = "runsec_migrate_test"
 	if _, err := d.Exec(`DELETE FROM agents WHERE key=$1`, key); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ VALUES ($1,'t','t','assistant',false,true,3600)`, key); err != nil {
 	}
 	t.Cleanup(func() { d.Exec(`DELETE FROM agents WHERE key=$1`, key) })
 
-	// 迁移的方向：3600 → 1200。
+	// 마이그레이션 방향: 3600 → 1200.
 	if err := d.applyAgentRunSeconds(3600, 1200); err != nil {
 		t.Fatalf("applyAgentRunSeconds: %v", err)
 	}
@@ -76,7 +76,7 @@ VALUES ($1,'t','t','assistant',false,true,3600)`, key); err != nil {
 	}
 }
 
-// 只改「仍是旧值」的行：用户自己调过的实例保持不变。
+// 「여전히 이전 값」인 행만 변경: 사용자가 직접 조정한 인스턴스는 그대로 유지.
 func TestApplyAgentRunSecondsOnlyTouchesMatchingRows(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -88,8 +88,8 @@ func TestApplyAgentRunSecondsOnlyTouchesMatchingRows(t *testing.T) {
 		key  string
 		secs int
 	}{
-		{"runsec_keep_a", 900},  // 用户自调 → 不动
-		{"runsec_move_b", 3600}, // 旧默认值 → 改成 1200
+		{"runsec_keep_a", 900},  // 사용자 자체 조정 → 변경 없음
+		{"runsec_move_b", 3600}, // 기존 기본값 → 1200으로 변경
 	}
 	for _, r := range rows {
 		if _, err := d.Exec(`DELETE FROM agents WHERE key=$1`, r.key); err != nil {

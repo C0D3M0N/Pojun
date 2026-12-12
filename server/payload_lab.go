@@ -15,11 +15,11 @@ import (
 	"github.com/chu0119/pojun/payload"
 )
 
-// Payload Lab：模板/编码/哈希/自检。只生成文件，不执行、不自动投递；
-// 操作者自行在隔离环境验证。产物落在 <data>/payloads/<YYYYMMDD>/<sha>.<ext>。
+// Payload Lab: 템플릿/인코딩/해시/자체 검사. 파일만 생성하며 실행하거나 자동 전송하지 않습니다;
+// 운영자가 격리 환경에서 직접 검증한다. 산출물은 <data>/payloads/<YYYYMMDD>/<sha>.<ext>에 위치한다.
 //
-// 自检闸门：Scan 不干净（high 级发现：平台标识/私钥）时拒绝落盘——
-// 生成物与明文都会被扫（防 base64/hex 藏内容）。
+// 자체 점검 게이트: Scan이 깨끗하지 않으면(high 등급 발견: 플랫폼 식별자/개인 키) 저장 거부—
+// 생성물과 평문 모두 스캔됩니다(base64/hex로 내용을 숨기는 것 방지).
 
 func (s *Server) buildPayload(ctx context.Context, taskID int64, in payload.BuildInput, actor string) (*payload.BuildResult, *db.PayloadBuild, error) {
 	res, err := payload.Build(in)
@@ -103,7 +103,7 @@ func (s *Server) payloadLabDownload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "빌드 기록이 없습니다")
 		return
 	}
-	// Path 是平台写入的相对路径；复核仍在 data/payloads 下，防穿越。
+	// Path는 플랫폼이 기록한 상대 경로입니다; 재검사는 여전히 data/payloads 아래에서 수행되어 경로 탈출을 방지합니다.
 	clean := filepath.Clean(filepath.FromSlash(b.Path))
 	full := filepath.Join(s.dataDir, clean)
 	rel, err := filepath.Rel(filepath.Join(s.dataDir, "payloads"), full)

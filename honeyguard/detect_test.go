@@ -2,7 +2,7 @@ package honeyguard
 
 import "testing"
 
-// 正例：ArtexPot 七蜜罐的触发形态必须全部命中。
+// 정상 예: ArtexPot 7개 허니팟의 트리거 형태가 모두 적중해야 합니다.
 func TestScanCatchesHoneypotPatterns(t *testing.T) {
 	pos := []struct {
 		rule string
@@ -41,7 +41,7 @@ func TestScanCatchesHoneypotPatterns(t *testing.T) {
 	}
 }
 
-// 反例：正常渗透流程不得误伤。
+// 반례: 정상 침투 흐름을 잘못 건드려서는 안 됩니다.
 func TestScanSkipsLegitPentestCommands(t *testing.T) {
 	neg := []struct {
 		name string

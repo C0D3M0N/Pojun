@@ -1,26 +1,26 @@
 package agent
 
-// 任务级后台作业（v0.7.0）：job_start / job_status / job_output / job_stop。
+// 작업 수준 백그라운드 작업(v0.7.0): job_start / job_status / job_output / job_stop.
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 现场诊断里大量「跑到一半就没了」的深挖，根因之一是单意图墙钟：长扫描、爆破、
-// 多步利用链必须在一个意图里跑完，超时即被判死；下一个意图从零开始重做。
-// 平台已有 Bash 的后台能力，但它绑在单次 run 的会话里，run 结束进程就没人管，
-// 也没有跨意图的「作业台账」。
+// 현장 진단에서 다수 '중간에 사라짐' 심층 분석, 근본 원인 중 하나는 단일 의도 월클록: 긴 스캔, 브루트포스,
+// 다단계 익스플로잇 체인은 하나의 인텐트 안에서 끝까지 실행되어야 하며, 시간 초과 시 실패로 판정됩니다; 다음 인텐트는 처음부터 다시 수행합니다.
+// 플랫폼에 이미 Bash의 백그라운드 기능이 있지만, 단일 run의 세션에 묶여 있어 run이 끝나면 프로세스를 관리하는 사람이 없습니다,
+// 의도 간 '작업 원장'도 없다.
 //
-// 本组工具把作业落到 tasks/<id>/shared/jobs/：
-//   - <name>.sh    作业脚本（末尾回写退出码）
+// 이 그룹의 도구는 작업을 tasks/<id>/shared/jobs/에 둔다:
+//   - <name>.sh    작업 스크립트(끝에 종료 코드 기록)
 //   - <name>.log   stdout+stderr
-//   - <name>.json  元数据（pid/命令/启动时间/发起意图）
+//   - <name>.json  메타데이터(pid/명령/시작 시간/발생 의도)
 //
-// 于是：worker A 起一个长爆破 → run 结束也不影响进程 → 后续任意意图用 job_status/
-// job_output 取结果；planner 也可以轮询作业而不是反复派新意图。
+// 그래서: worker A 가 긴 브루트포스를 시작 → run 이 끝나도 프로세스에 영향 없음 → 이후 임의의 의도는 job_status/
+// job_output에서 결과를 가져옵니다. planner는 새 의도를 반복해서 보내는 대신 작업을 폴링할 수도 있습니다.
 //
-// ## 管控
+// ## 통제
 //
-// job_start 等价于 Bash（执行任意命令），已登记进 localExecToolNames；日志与脚本
-// 都在任务目录内，受同一套审计留痕。
+// job_start는 Bash(임의 명령 실행)와 동일하며, localExecToolNames에 등록되었습니다. 로그와 스크립트
+// 모두 작업 디렉터리 안에 있어 동일한 감사 기록 체계의 적용을 받습니다.
 
 import (
 	"bufio"
@@ -41,15 +41,15 @@ import (
 	"github.com/chu0119/pojun/resource"
 )
 
-// jobLifecycleMu 串行化「作业启动+登记」与「暂停/删除清理」。
+// jobLifecycleMu는 「작업 시작+등록」과 「일시정지/삭제 정리」를 직렬화합니다.
 //
-// job_start 从开始启动到元数据落盘必须持读锁；KillJobsForTaskDir 持写锁。
-// 没有这把锁时，清理会扫描不到「进程已启动、JSON 还没写」的作业，暂停后它
-// 继续在后台打目标（issue #18）。锁是进程内全局的：job 启停频率很低，没必要
-// 为每个任务目录维护一张锁表。
+// job_start는 시작부터 메타데이터가 디스크에 기록될 때까지 읽기 잠금을 보유해야 합니다; KillJobsForTaskDir는 쓰기 잠금을 보유합니다.
+// 이 잠금이 없으면 정리는 '프로세스는 시작됐지만 JSON은 아직 작성되지 않은' 작업을 찾지 못하며, 일시 중지 후 해당 작업은
+// 계속 백그라운드에서 목표를 공략한다(issue #18). 락은 프로세스 내 전역이다: job 시작/중지 빈도가 매우 낮아 필요 없다
+// 각 작업 디렉터리마다 잠금 테이블을 유지합니다.
 var jobLifecycleMu sync.RWMutex
 
-// jobStartAfterStartHook 仅测试使用：进程已启动（带 PID）、元数据尚未落盘。生产恒为 nil。
+// jobStartAfterStartHook은 테스트 전용입니다: 프로세스는 시작됐지만(PID 포함), 메타데이터는 아직 디스크에 기록되지 않았습니다. 프로덕션에서는 항상 nil입니다.
 var jobStartAfterStartHook func(pid int)
 
 type jobMeta struct {
@@ -102,13 +102,13 @@ func readJobMeta(dir, name string) (jobMeta, bool) {
 	return m, true
 }
 
-// jobState 返回 (状态, 退出码)。状态：running|finished|failed|unknown。
-// jobState 返回 (状态, 退出码)。状态：running|finished|failed|unknown。
+// jobState는 (상태, 종료 코드)를 반환합니다. 상태: running|finished|failed|unknown.
+// jobState는 (상태, 종료 코드)를 반환합니다. 상태: running|finished|failed|unknown.
 func jobState(m jobMeta) (string, int) {
 	if b, err := os.ReadFile(m.RCFile); err == nil {
 		code := -1
-		// echo > rc 是「先创建/截断再写入」：轮询可能正好读到空文件。解析不出数字
-		// 时不能当成 failed（会把刚跑完的作业误报失败），退回进程存活判定。
+		// echo > rc는 '먼저 생성/잘라낸 뒤 쓰기'입니다: 폴링이 정확히 빈 파일을 읽을 수 있습니다. 숫자를 파싱할 수 없으면
+		// 때에는 failed로 처리하면 안 됩니다(방금 완료된 작업을 실패로 잘못 보고함). 프로세스 생존 판정으로 되돌립니다.
 		if n, _ := fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &code); n == 1 {
 			if code == 0 {
 				return "finished", 0
@@ -117,22 +117,22 @@ func jobState(m jobMeta) (string, int) {
 		}
 	}
 	if m.PID > 0 {
-		// 刚启动的包装进程可能还没完成 exec，/proc cmdline 仍是父进程的；
-		// 5s 启动窗口内不做归属校验，避免把新作业误判成 PID 复用。
+		// 막 시작된 래퍼 프로세스는 아직 exec를 완료하지 못했을 수 있고, /proc cmdline은 여전히 부모 프로세스의 것이다;
+		// 5s 시작 창 내에서는 소유권 검증을 하지 않아 새 작업이 PID 재사용으로 오판되지 않도록 합니다.
 		startedAt, startErr := time.Parse(time.RFC3339, m.Started)
 		inStartup := startErr == nil && time.Since(startedAt) < 5*time.Second
 		if !inStartup && !jobOwnsProcess(m) {
-			// PID 已被系统复用：元数据是上一次运行的残留，不能当成 running，
-			// 更不能在任务暂停/删除时按这个 PID 杀进程组。
+			// PID가 이미 시스템에서 재사용됨: 메타데이터는 지난 실행의 잔재라 running으로 볼 수 없고,
+			// 작업 일시 중지/삭제 시 이 PID로 프로세스 그룹을 종료해서는 더더욱 안 됩니다.
 			return "failed", -1
 		}
 		if alive, known := jobProcessAlive(m.PID); known && !alive {
-			// Windows 上「进程退出」与「rc 文件可见」之间有短暂窗口：刚结束的
-			// 作业不能立刻报 failed。启动 5s 内按 running 处理，之后才认定崩溃。
+			// Windows에서 '프로세스 종료'와 'rc 파일 표시 가능' 사이에는 짧은 창이 있습니다: 방금 종료된
+			// 작업은 즉시 failed로 보고하면 안 됩니다. 시작 후 5s 동안은 running으로 처리하고, 그 이후에만 크래시로 판정합니다.
 			if started, err := time.Parse(time.RFC3339, m.Started); err == nil && time.Since(started) < 5*time.Second {
 				return "running", -1
 			}
-			return "failed", -1 // 进程已退出但没留下 rc（崩溃/被外部杀）
+			return "failed", -1 // 프로세스가 종료됐지만 rc를 남기지 않음(크래시/외부 종료)
 		}
 		return "running", -1
 	}
@@ -171,9 +171,9 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			if dir == "" {
 				return actool.Errorf("태스크 공유 디렉터리 사용 불가(runDir 미주입)"), nil
 			}
-			// 资源计划闸门（默认关闭）：超过全局/单任务后台作业上限时排队等待。
-			// 槽位在作业进程退出后释放；计划未启用时立即返回空 release，行为与
-			// 升级前完全一致。
+			// 리소스 계획 게이트(기본 비활성): 전역/단일 작업 백그라운드 작업 상한을 초과하면 대기열에서 기다립니다.
+			// 슬롯은 작업 프로세스 종료 후 해제됨; 계획이 활성화되지 않으면 즉시 빈 release를 반환하며, 동작은
+			// 업그레이드 전과 완전히 동일합니다.
 			releaseJob, gateErr := resource.AcquireJob(ctx, t.taskID)
 			if gateErr != nil {
 				return actool.Errorf(fmt.Sprintf("리소스 자동 조정: 현재 백그라운드 작업이 한도에 도달해 대기 시간 초과(작업 동시성을 낮추거나 나중에 재시도): %v", gateErr)), nil
@@ -184,12 +184,12 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 					releaseJob()
 				}
 			}()
-			// 暂停/删除清理（KillJobsForTaskDir）持写锁。这里把「启动 + 元数据落盘」
-			// 整体放进写锁：①清理要么在启动前完成（随后 ctx 检查拒绝），要么等登记
-			// 完成后再扫到并杀掉，不会漏掉中途启动的作业；②同名并发启动被串行化——
-			// 读锁下两个同名 job_start 都可能读到「旧作业不存在」而各自启动，
-			// 后写者覆盖 meta，先启动的进程成为清理扫不到的孤儿（审计 F3）。
-			// job 启动频率很低，串行化无感知成本。
+			// 일시정지/삭제 정리(KillJobsForTaskDir)는 쓰기 잠금을 보유합니다. 여기서는 「시작 + 메타데이터 디스크 기록」을
+			// 전체를 쓰기 잠금에 넣습니다: ① 정리는 시작 전에 완료되거나(이후 ctx 검사에서 거부), 아니면 등록을 기다립니다
+			// 완료 후 다시 스캔해 종료하므로 도중에 시작된 작업을 놓치지 않습니다; ② 같은 이름의 동시 시작은 직렬화됩니다—
+			// 읽기 잠금 상태에서 같은 이름의 job_start 두 개가 모두 「이전 작업 없음」을 읽고 각자 시작할 수 있으며,
+			// 나중 기록자가 meta를 덮어쓰고, 먼저 시작된 프로세스는 정리 스캔에서 발견되지 않는 고아가 된다(감사 F3).
+			// job 시작 빈도가 매우 낮아 직렬화 비용이 체감되지 않습니다.
 			jobLifecycleMu.Lock()
 			defer jobLifecycleMu.Unlock()
 			if err := ctx.Err(); err != nil {
@@ -200,7 +200,7 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			rcPath := filepath.Join(dir, name+".rc")
 			metaPath := filepath.Join(dir, name+".json")
 			_ = os.Remove(rcPath)
-			// Git Bash（开发机）对反斜杠路径不友好；脚本内统一用正斜杠。
+			// Git Bash(개발 머신)는 역슬래시 경로에 친화적이지 않음; 스크립트 내에서는 슬래시를 통일해 사용합니다.
 			scriptEnv := filepath.ToSlash(script)
 			rcEnv := filepath.ToSlash(rcPath)
 			workEnv := filepath.ToSlash(filepath.Dir(dir))
@@ -210,34 +210,34 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 				return actool.Errorf("작업 스크립트 작성 실패: " + err.Error()), nil
 			}
 			logEnv := filepath.ToSlash(logPath)
-			// 头部单独写；子进程用 shell 重定向写日志（不依赖父进程持有句柄，
-			// Windows 上父进程关闭句柄会让子进程后续写入静默失败）。
+			// 헤더는 별도로 기록하고; 자식 프로세스는 shell 리다이렉션으로 로그를 기록합니다(부모 프로세스가 핸들을 보유하는 데 의존하지 않고,
+			// Windows에서 부모 프로세스가 핸들을 닫으면 자식 프로세스의 후속 쓰기가 조용히 실패합니다).
 			if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
 				fmt.Fprintf(lf, "\n=== job %s start %s ===\n", name, time.Now().Format(time.RFC3339))
 				_ = lf.Close()
 			}
-			// 同名作业重跑：先停掉仍在跑的旧进程组，避免两份扫描同时打目标。
+			// 같은 이름 작업 재실행: 실행 중인 이전 프로세스 그룹을 먼저 중지하여 두 스캔이 동시에 대상에 부하를 주지 않도록 한다.
 			if old, ok := readJobMeta(dir, name); ok {
 				if st, _ := jobState(old); st == "running" {
 					_ = jobKillGroup(old.PID)
 					jobWaitGone(old.PID, 2*time.Second)
 				}
 			}
-			// 资源计划启用时给作业内层套 timeout（墙钟）与 nice（降优先级）。
-			// timeout 必须在内层，保证超时后这一层仍能写回 rc；未启用时两者都是
-			// 空操作，命令行与升级前逐字节一致。
+			// 리소스 계획이 활성화되면 작업 내부에 timeout(월클록)과 nice(우선순위 낮춤)를 적용한다.
+			// timeout은 반드시 내부 계층에 있어야 하며, 시간 초과 후에도 이 계층이 rc를 다시 쓸 수 있도록 보장합니다; 활성화되지 않으면 둘 다
+			// no-op이며, 명령줄은 업그레이드 전과 바이트 단위로 동일합니다.
 			inner := resource.PlanTimeoutPrefix() + `bash "$0" >> "$2" 2>&1`
 			prog, pargs := resource.WrapJobCommand(resolveBash(), []string{"-c",
 				inner + `; rc=$?; echo $rc > "$1"; exit $rc`,
 				scriptEnv, rcEnv, logEnv})
 			cmd := exec.Command(prog, pargs...)
 			cmd.Dir = filepath.Dir(dir)
-			// 独立进程组：job_stop 杀整组，内层脚本/子进程一起结束（不再只杀外层包装 shell）。
+			// 독립 프로세스 그룹: job_stop이 전체 그룹을 종료하여 내부 스크립트/자식 프로세스도 함께 끝납니다(더 이상 외부 래퍼 shell만 종료하지 않음).
 			cmd.SysProcAttr = jobSysProcAttr()
-			// 后台作业与前台 Bash 必须同一出口：继承任务出口代理并覆盖父进程里
-			// 可能残留的代理变量（否则长扫描从真实 IP 直连、MITM 也无流量）。
-			// 凭据剥离（ScrubCredentials）+ 身份环境（CURL_HOME/SQLMAP_AGENT）兜底，
-			// 用户自定义 env 不得覆盖身份键。
+			// 백그라운드 작업과 포그라운드 Bash는 반드시 같은 출구여야 한다: 작업 출구 프록시를 상속하고 부모 프로세스 내의 것을 덮어쓴다
+			// 남아 있을 수 있는 프록시 변수(그렇지 않으면 장시간 스캔이 실제 IP로 직접 연결되고, MITM도 트래픽이 없음).
+			// 자격 증명 제거(ScrubCredentials) + ID 환경(CURL_HOME/SQLMAP_AGENT) 폴백,
+			// 사용자 정의 env는 ID 키를 덮어쓸 수 없습니다.
 			env := mergeProxyEnv(opsec.ScrubCredentials(os.Environ()), t.egressProxy, t.egressCA)
 			env = append(env, opsec.IdentityChildEnv()...)
 			for _, kv := range strings.Split(a.Env, "&") {
@@ -258,9 +258,9 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 				jobStartAfterStartHook(cmd.Process.Pid)
 			}
 			pid := cmd.Process.Pid
-			// 作业跨 run 存活：用后台 Wait 收尸，不能 Release——Release 不回收子进程，
-			// 每个作业会留一个僵尸，长期运行把容器 pids limit 占满（此后所有 exec 都失败）。
-			// 槽位在作业真正退出后释放（资源计划未启用时 releaseJob 是空操作）。
+			// 작업이 run 간 생존: 백그라운드 Wait로 수거해야 하며, Release 불가—Release는 하위 프로세스를 회수하지 않음,
+			// 각 작업은 좀비 프로세스를 하나씩 남기며, 장기 실행 시 컨테이너 pids limit을 가득 채웁니다(이후 모든 exec가 실패).
+			// 슬롯은 작업이 실제로 종료된 후 해제됩니다(리소스 계획이 활성화되지 않으면 releaseJob은 아무 동작도 하지 않습니다).
 			go func() {
 				_ = cmd.Wait()
 				releaseJob()
@@ -276,8 +276,8 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 				err = os.WriteFile(metaPath, b, 0o644)
 			}
 			if err != nil {
-				// 元数据写不进去 = 这个进程永远不在作业台账里，暂停/删除都找不到它。
-				// 立刻杀掉整组，不能留一个不可追踪的后台进程。
+				// 메타데이터 기록 불가 = 이 프로세스는 영원히 작업 원장에 없어 일시 중지/삭제 시 찾을 수 없습니다.
+				// 즉시 그룹 전체를 종료하고, 추적할 수 없는 백그라운드 프로세스를 하나도 남기지 말아야 함.
 				_ = jobKillGroup(pid)
 				jobWaitGone(pid, 2*time.Second)
 				return actool.Errorf("작업 메타데이터 쓰기 실패 (프로세스 종료됨): " + err.Error()), nil
@@ -295,8 +295,8 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// resolveBash 选择可用的 bash。Windows 上 PATH 里常先命中 System32\bash.exe
-// （WSL 启动器，看不到 C:/ 本地路径），优先用 Git for Windows 的 bash。
+// resolveBash는 사용 가능한 bash를 선택합니다. Windows에서는 PATH에서 흔히 System32\bash.exe가 먼저 일치합니다
+// (WSL 런처, C:/ 로컬 경로를 볼 수 없음), Git for Windows의 bash를 우선 사용.
 func resolveBash() string {
 	if runtime.GOOS == "windows" {
 		for _, p := range []string{
@@ -361,7 +361,7 @@ func (t *ToolSet) jobStatus() actool.CoreTool {
 				}
 				return jsonResult(out)
 			}
-			// 列全部
+			// 모두 나열
 			entries, _ := os.ReadDir(dir)
 			jobs := []map[string]any{}
 			for _, e := range entries {
@@ -387,11 +387,11 @@ func (t *ToolSet) jobStatus() actool.CoreTool {
 	)
 }
 
-// jobLogLineMax 单行保留上限。长扫描可能吐出超长单行（进度条 / base64），
-// 整行读进内存会把进程拖垮；超长部分截断并标记。
+// jobLogLineMax 한 줄 보존 상한. 긴 스캔은 초과 길이의 한 줄(진행 표시줄 / base64)을 뱉을 수 있음,
+// 전체 줄을 메모리에 읽으면 프로세스가 죽을 수 있으니, 너무 긴 부분은 잘라내고 표시합니다.
 const jobLogLineMax = 4 << 10
 
-// readLogLine 读一行，超过 jobLogLineMax 的尾部丢弃（IO 仍消费完，行号才不会错）。
+// readLogLine은 한 줄을 읽고, jobLogLineMax를 초과하는 뒷부분은 버림(IO는 끝까지 소비해야 줄 번호가 틀리지 않음).
 func readLogLine(r *bufio.Reader) (string, bool, error) {
 	var sb strings.Builder
 	truncated := false
@@ -428,13 +428,13 @@ func readLogLine(r *bufio.Reader) (string, bool, error) {
 	}
 }
 
-// readJobLog 返回日志的 [offset, offset+limit) 行窗口与总行数。
+// readJobLog는 로그의 [offset, offset+limit) 행 범위와 총 행 수를 반환합니다.
 //
-// offset == 0 表示「读尾部 limit 行」：用环形缓冲只保留最后 limit 行，
-// 内存不随日志大小增长（旧实现 os.ReadFile 整份读入，几 GB 的扫描日志会直接 OOM）。
+// offset == 0은 '끝부분 limit 행 읽기'를 의미: 링 버퍼로 마지막 limit 행만 유지한다,
+// 메모리는 로그 크기에 따라 늘지 않습니다(이전 구현은 os.ReadFile로 전체를 읽어, 수 GB의 스캔 로그는 곧바로 OOM).
 func readJobLog(path string, offset, limit int) (window []string, total int, err error) {
 	if limit <= 0 {
-		limit = 1 // 环形缓冲要取模，0 会 panic
+		limit = 1 // 링 버퍼는 모듈로 연산이 필요하며, 0이면 panic이 발생합니다
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -540,7 +540,7 @@ func (t *ToolSet) jobOutput() actool.CoreTool {
 			}
 			from := start
 			if start == 0 && len(window) < total {
-				from = total - len(window) // offset=0 是「读尾部」，起始行按实际窗口回推
+				from = total - len(window) // offset=0은 '꼬리 읽기'이며, 시작 행은 실제 윈도우에 맞춰 역산한다
 			}
 			if from > total {
 				from = total
@@ -588,11 +588,11 @@ func (t *ToolSet) jobStop() actool.CoreTool {
 			if state == "running" && m.PID > 0 {
 				if err := jobKillGroup(m.PID); err == nil {
 					stopped = true
-					// SIGKILL 是异步的：等进程真正退出再返回，否则调用方（测试/暂停/删除
-					// 清理）紧接着检查进程状态会看到残留而误判「没杀掉」。
+					// SIGKILL은 비동기입니다: 프로세스가 실제로 종료될 때까지 기다린 후 반환하세요. 그렇지 않으면 호출자(테스트/일시정지/삭제
+					// 정리) 직후에 프로세스 상태를 검사하면 잔여물이 보여 「죽이지 못했다」고 오판하게 된다.
 					jobWaitGone(m.PID, 2*time.Second)
-					// 外层包装进程一起被杀，rc 不会再写；补一个 137（SIGKILL）标记，
-					// 否则 jobState 会因 PID>0 永远显示 running。
+					// 외부 래퍼 프로세스도 함께 죽으면 rc는 더 이상 기록되지 않음; 137(SIGKILL) 표시를 보완,
+					// 그렇지 않으면 jobState가 PID>0 때문에 항상 running으로 표시됩니다.
 					_ = os.WriteFile(m.RCFile, []byte("137"), 0o644)
 					code = 137
 				}

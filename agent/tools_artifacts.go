@@ -10,25 +10,25 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// ArtifactRecorder 由 host（server）实现：校验路径边界与限额、复制到任务附件
-// 目录并落库。agent 只负责"把工作目录里的文件交出去"，不直接写附件库。
+// ArtifactRecorder는 host(server)가 구현합니다: 경로 경계와 한도를 검증하고 작업 첨부로 복사
+// 디렉터리 및 DB 저장. agent는 "작업 디렉터리 안의 파일을 넘기는" 일만 맡고, 첨부 저장소에 직접 쓰지 않는다.
 type ArtifactRecorder interface {
 	RecordArtifact(taskID, findingID int64, runDir, relPath, name, kind, sourceURL, note string) (*db.TaskArtifact, error)
 }
 
-// ListTaskArtifacts 是 host 注入的附件列表读取（agent 工具用）。nil = 不可用。
+// ListTaskArtifacts는 host가 주입한 첨부 목록 읽기입니다(agent 도구용). nil = 사용 불가.
 var ListTaskArtifacts func(taskID string) ([]db.TaskArtifact, error)
 
-// TaskArtifactQuota 是 host 注入的配额读取（#50）：list_artifacts 输出里带回
-// 已用/上限，让模型在 save_evidence 触顶前知道剩余空间、触顶后能如实上报。
+// TaskArtifactQuota는 host가 주입한 할당량 읽기(#50): list_artifacts 출력에 함께 반환
+// 사용량/상한, 모델이 save_evidence가 한도에 도달하기 전에 남은 공간을 알고, 도달 후에는 사실대로 보고할 수 있게 한다.
 var TaskArtifactQuota func(taskID string) (count int, bytes int64, maxCount int, maxBytes int64)
 
-// FindingTaskID 由 host 注入：按漏洞 ID 反查所属任务（v0.4.20）。
-// reporter 的 chat 工具集没有任务上下文，靠模型传 finding_id 定位任务。
+// FindingTaskID는 host에 의해 주입됨: 취약점 ID로 소속 작업을 역조회(v0.4.20).
+// reporter의 chat 도구 집합에는 작업 컨텍스트가 없어, 모델이 finding_id를 전달해 작업을 찾습니다.
 var FindingTaskID func(findingID int64) (string, error)
 
-// artifactGuidance 注入 worker system prompt：截图与证据存档的时机纪律
-// （v0.5.0）。报告要"有照片"，前提是 worker 在正确时刻截图并登记。
+// artifactGuidance는 worker system prompt에 주입: 스크린샷과 증거 보관의 시점 규율
+// (v0.5.0). 보고서가 "사진이 있다"고 하려면 worker가 정확한 시점에 스크린샷을 찍어 등록해야 합니다.
 const artifactGuidance = `
 
 ━━ 증거 첨부(스크린샷 / 데이터 샘플 / 로그)━━
@@ -66,7 +66,7 @@ magick wm_a.jpg wm_b.jpg +append montage.png
    - **모호하게/마스킹하지 말 것**(v0.4.34): 신분증, 얼굴, 휴대폰 번호, 자격 증명 등 민감 정보는 공식 검증 취약점 진위성의 핵심이므로 일괄 원본 그대로 등록; 오직 샘플 파일 자체가 너무 클 때만 원래 해상도로 압축(내용 변경 없음).
 3. 등록 시 source_url(bucket의 객체 URL)과 finding_id를 포함; note에 샘플 수를 명확히. 보고서에서는 ![설명](artifact:<id>)로 참조, 캡션에 bucket/파일과 "샘플 N장"을 명확히.`
 
-// saveEvidence 把工作目录里的文件登记为任务附件。
+// saveEvidence는 작업 디렉터리의 파일을 작업 첨부 파일로 등록합니다.
 func (t *ToolSet) saveEvidence() actool.CoreTool {
 	return writeTool("save_evidence",
 		"작업 디렉터리의 증거 파일을 작업 첨부로 등록합니다(스크린샷 / 데이터 샘플 / 로그 / HTML / JSON). 보고서와 함께 증거 패키지로 내보냅니다. 증거는 원본 그대로 보존하고 평문으로 유지합니다(마스킹/비식별화 없음, 제1자가 공식 검증을 위해 제출). 대용량 데이터셋은 전체를 등록할 수 있습니다(첨부 최대 300개/500MB). 같은 파일을 중복 등록하면 중복 제거됩니다.",
@@ -106,8 +106,8 @@ func (t *ToolSet) saveEvidence() actool.CoreTool {
 		})
 }
 
-// listArtifacts 列出本任务已登记的证据附件（worker 核对、reporter 引用用）。
-// reporter 没有任务上下文，可传 finding_id 让工具反查所属任务（v0.4.20）。
+// listArtifacts는 이 작업에 등록된 증거 첨부 파일을 나열합니다(worker 확인 및 reporter 인용용).
+// reporter에는 작업 컨텍스트가 없으므로 finding_id를 전달해 도구가 해당 작업을 역조회하게 할 수 있습니다(v0.4.20).
 func (t *ToolSet) listArtifacts() actool.CoreTool {
 	return readTool("list_artifacts",
 		"이 작업에 등록된 증거 첨부 파일(id/이름/유형/크기/설명/출처)을 나열하고, 할당량(사용량/상한)을 함께 표시합니다. save_evidence가 한도에 도달한 후에는 반복해서 재시도하지 마십시오——할당량 상황을 운영자에게 알리고, 운영자가 작업 페이지에서 이전 첨부 파일을 삭제하거나 시스템 설정의 artifact_max_count를 높이도록 하십시오. 보고서를 작성할 때는 ![그림 설명](artifact:<id>)를 사용하여 이미지를 보고서에 삽입하십시오. reporter는 finding_id를 전달하여 해당 취약점이 속한 작업의 첨부 파일을 찾을 수 있습니다.",

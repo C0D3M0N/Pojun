@@ -402,8 +402,8 @@ FROM task_llm_profiles WHERE task_id=$1 ORDER BY position`, taskID)
 // ReplaceTaskLLMProfiles atomically replaces and resets the explicit task chain.
 // activeProfileID=0 selects the first entry. An empty list restores the existing
 // agent-binding/global fallback behavior.
-// 终态(done/failed/timeout)任务同样允许改链:任务结束后主 Agent 对话仍会走这条链,
-// 链上模型不可用时必须能换,否则已完成任务就再也没法交互了。
+// 종료 상태(done/failed/timeout) 작업도 체인 변경을 허용합니다: 작업 종료 후에도 메인 Agent 대화는 이 체인을 계속 사용합니다,
+// 체인 모델을 쓸 수 없을 때는 반드시 교체할 수 있어야 하며, 그렇지 않으면 완료된 작업과 더 이상 상호작용할 수 없습니다.
 func (d *DB) ReplaceTaskLLMProfiles(taskID int64, profileIDs []int64, activeProfileID int64) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -566,29 +566,29 @@ WHERE id=$2 AND exploration_id=$3 AND kind='intent'`, reason, id, s.expID)
 	return err
 }
 
-// Intent 终态原因码。写进 blocked_reason，用来回答「这个意图为什么停了」。
+// Intent 종료 상태 이유 코드. blocked_reason에 기록되어 '이 Intent가 왜 멈췄는지'에 답합니다.
 //
-// 之前只有 llm_quota_exhausted 一个码，而且只有那条路径会写——exhausted
-// (撞步数上限/超时) 与 blocked (执行出错) 的原因**完全没落库**，于是
-// 「一堆子任务异常中断」在界面上看不到任何解释。exhausted 的 72 条与
-// blocked 的 40 条都只能看到一个空状态。
+// 이전에는 llm_quota_exhausted 코드 하나뿐이었고, 그 경로만 기록했습니다—exhausted
+// (단계 수 상한 도달/타임아웃)과 blocked(실행 오류)의 원인이 **전혀 DB에 기록되지 않아**,
+// 「여러 하위 작업이 비정상 중단됨」에 대한 설명이 UI에서 전혀 보이지 않습니다. exhausted의 72개와
+// blocked인 40건은 모두 빈 상태만 보입니다.
 const (
-	// IntentStopMaxTurns 撞步数上限：方向可能对，只是没做完（规划者据此换角度重试）。
+	// IntentStopMaxTurns가 단계 수 상한에 도달: 방향은 맞을 수 있으나 끝내지 못함(기획자는 이를 근거로 관점을 바꿔 재시도).
 	IntentStopMaxTurns = "max_turns"
-	// IntentStopTimeout 运行超时。
+	// IntentStopTimeout 실행 시간 초과.
 	IntentStopTimeout = "timeout"
-	// IntentStopError 执行出错（模型/网络/工具报错）。
+	// IntentStopError 실행 오류(모델/네트워크/도구 오류).
 	IntentStopError = "error"
-	// IntentStopTaskTimeout 任务级超时收尾时被取消。
+	// IntentStopTaskTimeout은 작업 수준 타임아웃 마무리 시 취소된다.
 	IntentStopTaskTimeout = "task_timeout"
-	// IntentStopTaskDone 任务已完成，本意图被取消（结果已无意义）。
+	// IntentStopTaskDone 작업이 완료되어 이 인텐트가 취소되었습니다(결과는 무의미).
 	IntentStopTaskDone = "task_done"
-	// IntentStopKilled 被规划者终止。
+	// IntentStopKilled는 플래너에 의해 종료됨.
 	IntentStopKilled = "killed"
-	// IntentStopShutdown 服务停止/任务范围取消，意图已放回 open（恢复后重跑）。
+	// IntentStopShutdown 서비스 중지/작업 범위 취소, 의도는 open으로 되돌려졌습니다(복구 후 재실행).
 	IntentStopShutdown = "server_shutdown"
-	// IntentStopIdleStop 无增量自动收场：连续多轮零写回，提示后仍无产出。
-	// 与 timeout/max_turns 区分——这是「方向探到边界」的信号，规划者据此换角度。
+	// IntentStopIdleStop 증분 없는 자동 종료: 연속 여러 라운드 동안 쓰기 반환 0, 알림 후에도 산출물 없음.
+	// timeout/max_turns와 구분—'방향이 경계에 닿음' 신호로, 플래너가 이를 보고 관점을 바꿉니다.
 	IntentStopIdleStop = "idle_stop"
 )
 

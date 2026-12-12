@@ -7,23 +7,23 @@ import (
 	"time"
 )
 
-// 规则级 timeout 覆盖（修 P0：timeout_enabled/seconds/action 曾是死字段）。
+// 규칙 수준 timeout 재정의(P0 수정: timeout_enabled/seconds/action은 죽은 필드였음).
 //
-// 背景：规则的 timeout_* 三个字段只在 CRUD（db/intercept.go、server/intercept.go）
-// 里存取，裁决路径 intercept.judge() 完全没读——它只读全局 settings
-// (llm_judge_timeout_seconds / llm_judge_fail_action)。于是界面上每条规则显示
-// 「超时 60s / 超时后 deny」，实际生效的却是「全局 180s / 失败转 ask」。
-// 用户看到的和实际做的不一致，比没这个字段更糟。
+// 배경: 규칙의 timeout_* 세 필드는 CRUD(db/intercept.go, server/intercept.go)에서만
+// 여기에 저장/조회되며, 판정 경로 intercept.judge()는 전혀 읽지 않습니다—오직 전역 settings만 읽습니다
+// (llm_judge_timeout_seconds / llm_judge_fail_action). 그래서 인터페이스에는 각 규칙이 표시됩니다
+// 「타임아웃 60s / 타임아웃 후 deny」인데, 실제 적용은 「전역 180s / 실패 시 ask 전환」입니다.
+// 사용자가 보는 것과 실제 수행이 불일치하는 것은 이 필드가 없는 것보다 더 나쁘다.
 //
-// 语义（本文件锁定）：
-//   - 规则 timeout_enabled=false → 用全局 llm_judge_timeout_seconds + 全局
+// 의미(이 파일에서 고정):
+//   - 규칙 timeout_enabled=false → 전역 llm_judge_timeout_seconds + 전역
 //     llm_judge_fail_action。
-//   - 规则 timeout_enabled=true  → 用规则自己的 timeout_seconds + timeout_action。
-//     这是规则作者的显式声明，优先于全局。
+//   - 규칙 timeout_enabled=true → 규칙 자체의 timeout_seconds + timeout_action을 사용합니다.
+//     이는 규칙 작성자의 명시적 선언으로, 전역 설정보다 우선합니다.
 //
-// 这两组测试是「死字段」的回归基线：改回读全局就会红。
+// 이 두 테스트 그룹은 「죽은 필드」의 회귀 기준선이다: 다시 전역 읽기로 바꾸면 빨간불이 된다.
 
-// judgeRuleWithTimeout 走「规则命中 judge」路径，携带规则级 timeout 覆盖。
+// judgeRuleWithTimeout은 '규칙 적중 judge' 경로를 사용하며, 규칙 수준 timeout 오버라이드를 포함합니다.
 func judgeRuleWithTimeout(t *testing.T, rt RuleTimeout, reviewer Reviewer) (Decision, bool) {
 	t.Helper()
 	ic := New(nil)
@@ -33,13 +33,13 @@ func judgeRuleWithTimeout(t *testing.T, rt RuleTimeout, reviewer Reviewer) (Deci
 	return ic.JudgeRuleWithTimeout(context.Background(), "Bash", json.RawMessage(`{"command":"rm -rf /tmp/x"}`), rt)
 }
 
-// 规则显式声明了 timeout（enabled=true）时，裁决墙钟上限必须用规则自己的值，
-// 而不是全局的 180s。
+// 규칙이 timeout(enabled=true)을 명시적으로 선언한 경우, 판정 월클록 상한은 규칙 자체의 값을 사용해야 합니다,
+// 전역 180s가 아니라.
 func TestRuleTimeoutOverridesGlobalJudgeTimeout(t *testing.T) {
 	var seen time.Duration
 	ic := New(nil)
 	ic.SetReviewer(func(ctx context.Context, profileID int64, prompt string, input ReviewInput) (Decision, error) {
-		// 记下 ctx 剩余的截止时间，反推实际生效的墙钟上限。
+		// ctx에 남은 데드라인을 기록해 실제 적용되는 월클록 상한을 역산한다.
 		deadline, ok := ctx.Deadline()
 		if !ok {
 			t.Error("裁决 context 没有 deadline——超时上限没生效")
@@ -58,13 +58,13 @@ func TestRuleTimeoutOverridesGlobalJudgeTimeout(t *testing.T) {
 	if dec.Action != "allow" {
 		t.Fatalf("裁决动作=%q want allow", dec.Action)
 	}
-	// 允许 2s 的调度误差（context 建立与取样之间有开销）。
+	// 2s의 스케줄링 오차 허용(context 생성과 샘플링 사이에 오버헤드가 있음).
 	if seen < 28*time.Second || seen > 32*time.Second {
 		t.Errorf("规则级超时未生效：实际墙钟上限 %v，期望约 30s", seen)
 	}
 }
 
-// 规则 timeout_enabled=false 时必须用全局配置（规则没说话就听全局的）。
+// 규칙 timeout_enabled=false일 때는 반드시 전역 설정을 사용해야 한다(규칙이 말이 없으면 전역을 따른다).
 func TestRuleTimeoutDisabledFallsBackToGlobal(t *testing.T) {
 	var seen time.Duration
 	ic := New(nil)
@@ -78,7 +78,7 @@ func TestRuleTimeoutDisabledFallsBackToGlobal(t *testing.T) {
 		return Decision{Action: "allow"}, nil
 	})
 
-	// 规则没开 timeout（enabled=false）→ 走全局默认 180s。
+	// 규칙에서 timeout이 켜져 있지 않음(enabled=false) → 전역 기본값 180s 사용.
 	_, ok := ic.JudgeRuleWithTimeout(context.Background(), "Bash",
 		json.RawMessage(`{"command":"rm -rf /tmp/x"}`),
 		RuleTimeout{Enabled: false, Seconds: 30, Action: "deny"})
@@ -90,10 +90,10 @@ func TestRuleTimeoutDisabledFallsBackToGlobal(t *testing.T) {
 	}
 }
 
-// 规则级 timeout_action 决定「模型裁决失败/超时」后的动作。
-// 硬 deny 类规则必须「超时即 deny」——不能因为模型抖动就放过 mkfs。
+// 규칙 수준 timeout_action은 '모델 판정 실패/시간 초과' 후 동작을 결정합니다.
+// 하드 deny 유형 규칙은 반드시 「타임아웃 시 deny」여야 합니다—모델이 흔들린다고 해서 mkfs를 통과시켜서는 안 됩니다.
 func TestRuleTimeoutActionGovernsJudgeFailure(t *testing.T) {
-	// 模型不可用（reviewer 返回错误）→ 走「失败/超时后的动作」。
+	// 모델을 사용할 수 없음(reviewer가 오류 반환) → '실패/타임아웃 후 동작'을 수행합니다.
 	ic := New(nil)
 	ic.SetReviewer(func(ctx context.Context, profileID int64, prompt string, input ReviewInput) (Decision, error) {
 		return Decision{}, context.DeadlineExceeded
@@ -110,7 +110,7 @@ func TestRuleTimeoutActionGovernsJudgeFailure(t *testing.T) {
 	}
 }
 
-// 规则级 timeout_action=allow 时，模型失败就放行。
+// 규칙 수준 timeout_action=allow일 때 모델이 실패하면 통과시킵니다.
 func TestRuleTimeoutActionAllowGovernsJudgeFailure(t *testing.T) {
 	ic := New(nil)
 	ic.SetReviewer(func(ctx context.Context, profileID int64, prompt string, input ReviewInput) (Decision, error) {
@@ -128,7 +128,7 @@ func TestRuleTimeoutActionAllowGovernsJudgeFailure(t *testing.T) {
 	}
 }
 
-// 规则级 timeout 覆盖不能污染全局配置：下一次不带覆盖的裁决必须仍用全局值。
+// 규칙 수준 timeout 재정의가 전역 설정을 오염시켜서는 안 됩니다: 다음번 재정의 없는 판정은 여전히 전역 값을 사용해야 합니다.
 func TestRuleTimeoutOverrideDoesNotLeakToGlobal(t *testing.T) {
 	ic := New(nil)
 	var seen time.Duration
@@ -138,13 +138,13 @@ func TestRuleTimeoutOverrideDoesNotLeakToGlobal(t *testing.T) {
 		return Decision{Action: "allow"}, nil
 	})
 
-	// 先来一次带规则覆盖的（30s）。
+	// 먼저 규칙 오버라이드가 포함된 것을 한 번 실행합니다(30s).
 	if _, ok := ic.JudgeRuleWithTimeout(context.Background(), "Bash",
 		json.RawMessage(`{"command":"x"}`),
 		RuleTimeout{Enabled: true, Seconds: 30, Action: "deny"}); !ok {
 		t.Fatal("第一次裁决未生效")
 	}
-	// 再来一次不带覆盖的——必须回到全局 180s，不能被上一次的 30s 污染。
+	// 다시 한 번, 덮어쓰기 없이 — 반드시 전역 180s로 돌아가야 하며, 이전 30s의 영향을 받으면 안 됩니다.
 	if _, ok := ic.JudgeRuleWithTimeout(context.Background(), "Bash",
 		json.RawMessage(`{"command":"y"}`),
 		RuleTimeout{Enabled: false}); !ok {
@@ -155,12 +155,12 @@ func TestRuleTimeoutOverrideDoesNotLeakToGlobal(t *testing.T) {
 	}
 }
 
-// 兜底裁决（无规则命中）不受任何规则级覆盖影响——它没有规则可依据，
-// 只能听全局的。
+// 폴백 판정(규칙 매칭 없음)은 어떤 규칙 수준 오버라이드에도 영향받지 않음——근거로 삼을 규칙이 없으므로,
+// 전역만 들을 수 있습니다.
 //
-// 注意：全局 judge 开关默认是关的，此时兜底根本不裁决（这是既有行为，
-// 不是本次改动引入的）。所以这里断言的是「不裁决」而不是「用了哪个超时」——
-// 真要断言超时值需要一个开了开关的数据库实例，那属于 db 包的测试。
+// 참고: 전역 judge 스위치는 기본적으로 꺼져 있으며, 이때 폴백은 전혀 판정하지 않습니다(이는 기존 동작이며,
+// 이번 변경에서 도입된 것이 아닙니다). 그래서 여기서 단언하는 것은 '어떤 타임아웃을 사용했는지'가 아니라 '판정하지 않음'입니다——
+// 정말로 타임아웃 값을 단언하려면 스위치를 켠 데이터베이스 인스턴스가 필요하며, 그건 db 패키지의 테스트에 속합니다.
 func TestFallbackJudgeUsesGlobalTimeout(t *testing.T) {
 	ic := New(nil)
 	called := false

@@ -1,14 +1,14 @@
 package egress
 
-// DNS 强制远端解析转发器：本地 UDP DNS 监听（iptables 把 53/udp REDIRECT 进来，
-// 或手工把系统解析器指过来），把收到的 DNS 查询经上游代理链用 TCP DNS
-// （RFC 1035 §4.2.2：两字节长度前缀 + 报文）转发到远端解析服务器，响应原样
-// 送回。
+// DNS 강제 원격 리졸브 포워더: 로컬 UDP DNS 리슨(iptables가 53/udp를 REDIRECT로 넘김,
+// 또는 수동으로 시스템 리졸버를 이쪽으로 지정), 수신한 DNS 쿼리를 업스트림 프록시 체인을 통해 TCP DNS로
+// (RFC 1035 §4.2.2: 2바이트 길이 프리픽스 + 메시지)를 원격 해석 서버로 전달하고, 응답은 그대로
+// 반송합니다.
 //
-// 为什么走 TCP：SOCKS5 链是面向流的，DNS 默认的 UDP 查询无法直接经它转发；
-// TCP DNS 是标准协议（所有权威/递归解析器都支持），报文语义与 UDP 完全一致，
-// 因此转发器不解析 DNS 内容、只做 UDP↔TCP 的搬运。查询的解析发生在远端——
-// 本地系统解析器泄漏面归零（配合 53/udp REDIRECT 与 socks5h 链）。
+// 왜 TCP를 사용하는가: SOCKS5 체인은 스트림 지향이므로 DNS 기본 UDP 쿼리는 이를 통해 직접 전달할 수 없습니다;
+// TCP DNS는 표준 프로토콜(모든 권한/재귀 리졸버가 지원)이며, 메시지 의미는 UDP와 완전히 동일하고,
+// 따라서 포워더는 DNS 내용을 해석하지 않고 UDP↔TCP 전송만 수행합니다. 쿼리 해석은 원격에서 발생합니다——
+// 로컬 시스템 리졸버의 누출 면을 0으로 만듭니다(53/udp REDIRECT 및 socks5h 체인 연동).
 
 import (
 	"context"
@@ -21,29 +21,29 @@ import (
 	"time"
 )
 
-// DNS 转发默认参数。
+// DNS 전달 기본 매개변수.
 const (
 	defaultDNSForwardAddr   = "127.0.0.1:1053"
 	defaultDNSRemoteServer  = "1.1.1.1:53"
 	defaultDNSTimeout       = 10 * time.Second
 	defaultDNSMaxConcurrent = 64
-	// maxUDPDNSResponse 是 UDP 应答的封装上限（EDNS 常规 1232）；超过则置 TC 位
-	// 截断，客户端按协议回退 TCP 重查（仍然走链）。
+	// maxUDPDNSResponse는 UDP 응답의 캡슐화 상한(EDNS 일반 1232)입니다. 초과하면 TC 비트를 설정합니다
+	// 잘리면 클라이언트는 프로토콜에 따라 TCP로 폴백하여 다시 조회합니다(여전히 체인을 경유).
 	maxUDPDNSResponse = 1232
 )
 
-// dnsForwardConfig 配置 DNS 转发器。
+// dnsForwardConfig는 DNS 포워더를 구성합니다.
 type dnsForwardConfig struct {
-	// Addr 是 UDP 监听地址（默认 127.0.0.1:1053）。
+	// Addr은 UDP 수신 대기 주소입니다(기본값 127.0.0.1:1053).
 	Addr string
-	// Remote 是远端 DNS 服务器 host:port（默认 1.1.1.1:53；也支持域名，
-	// 经链拨号时以 ATYP=0x03 交给上游解析）。
+	// Remote는 원격 DNS 서버 host:port입니다(기본값 1.1.1.1:53; 도메인도 지원합니다,
+	// 체인 다이얼 시 ATYP=0x03으로 업스트림에 넘겨 해석).
 	Remote string
-	// Dial 经上游代理链打开 TCP 连接（与 SOCKS5/透明 TCP 共用同一条链）。
+	// Dial은 업스트림 프록시 체인을 통해 TCP 연결을 연다(SOCKS5/투명 TCP와 같은 체인 공유).
 	Dial func(ctx context.Context, target string) (net.Conn, error)
-	// Timeout 是单查询预算（默认 10s）。
+	// Timeout은 단일 쿼리 예산(기본 10s)입니다.
 	Timeout time.Duration
-	// MaxConcurrent 限制同时进行的远端查询（默认 64）。
+	// MaxConcurrent는 동시 원격 쿼리 수를 제한합니다(기본값 64).
 	MaxConcurrent int
 }
 
@@ -72,7 +72,7 @@ type dnsForwarder struct {
 	wg   sync.WaitGroup
 }
 
-// startDNSForwarder 绑定并启动 UDP DNS 转发器。
+// startDNSForwarder는 UDP DNS 포워더를 바인딩하고 시작한다.
 func startDNSForwarder(cfg dnsForwardConfig) (*dnsForwarder, error) {
 	cfg = cfg.withDefaults()
 	if cfg.Dial == nil {
@@ -152,13 +152,13 @@ func (f *dnsForwarder) serve() {
 	}
 }
 
-// handleQuery 只应答标准查询（QR=0）；应答报文直接丢弃（不做转发反射面）。
+// handleQuery는 표준 쿼리(QR=0)에만 응답합니다; 응답 패킷은 바로 버립니다(포워딩 반사면 없음).
 func (f *dnsForwarder) handleQuery(query []byte, from *net.UDPAddr) {
 	if len(query) < 12 {
-		return // 报文过短，不是合法 DNS 头
+		return // 패킷이 너무 짧아 유효한 DNS 헤더가 아닙니다.
 	}
 	if query[2]&0x80 != 0 {
-		return // QR=1：这是应答，不是查询
+		return // QR=1: 이것은 응답이며 조회가 아닙니다
 	}
 	select {
 	case f.sem <- struct{}{}:
@@ -166,7 +166,7 @@ func (f *dnsForwarder) handleQuery(query []byte, from *net.UDPAddr) {
 	case <-f.stop:
 		return
 	default:
-		return // 并发打满：丢查询，客户端按超时重试
+		return // 동시성 한계 도달: 쿼리 유실, 클라이언트는 타임아웃에 따라 재시도
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), f.cfg.Timeout)
@@ -179,7 +179,7 @@ func (f *dnsForwarder) handleQuery(query []byte, from *net.UDPAddr) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(f.cfg.Timeout))
 
-	// TCP DNS 帧：2 字节长度前缀 + 报文。
+	// TCP DNS 프레임: 2바이트 길이 접두사 + 메시지.
 	frame := make([]byte, 2+len(query))
 	frame[0] = byte(len(query) >> 8)
 	frame[1] = byte(len(query))
@@ -200,7 +200,7 @@ func (f *dnsForwarder) handleQuery(query []byte, from *net.UDPAddr) {
 		return
 	}
 
-	// UDP 封装上限：超出则按协议置 TC 位截断，客户端回退 TCP 重查（仍走链）。
+	// UDP 캡슐화 상한: 초과하면 프로토콜에 따라 TC 비트를 설정해 잘라내고, 클라이언트는 TCP로 폴백해 다시 조회합니다(여전히 체인을 경유).
 	if len(resp) > maxUDPDNSResponse {
 		resp = resp[:maxUDPDNSResponse]
 		resp[2] |= 0x02 // TC bit
@@ -208,7 +208,7 @@ func (f *dnsForwarder) handleQuery(query []byte, from *net.UDPAddr) {
 	_, _ = f.conn.WriteToUDP(resp, from)
 }
 
-// readFull 是 io.ReadFull 的极简内联（避免引入 io 只为两处读取）。
+// readFull은 io.ReadFull의 아주 간단한 인라인 구현(두 군데 읽기만 위해 io를 가져오지 않도록).
 func readFull(conn net.Conn, buf []byte) (int, error) {
 	total := 0
 	for total < len(buf) {

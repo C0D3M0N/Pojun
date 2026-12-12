@@ -13,18 +13,18 @@ import (
 	"github.com/chu0119/pojun/mcphttp"
 )
 
-// 资产同步（ScopeSentry 数据源）。
+// 자산 동기화(ScopeSentry 데이터 소스).
 //
-// ScopeSentry 是一个 ASM 资产测绘平台，通过其 MCP 接口按【项目】/【任务】两个维度
-// 拉取子域名、Web 应用、服务等资产，映射为 POJUN 的公司 + 资产模型。数据源本身是
-// 一个名为 "ScopeSentry" 的 http 传输 MCP 行（url + X-API-Key 头保存在 mcp_servers）。
+// ScopeSentry는 ASM 자산 매핑 플랫폼이며, MCP 인터페이스를 통해 【프로젝트】/【작업】 두 차원으로
+// 서브도메인, Web 애플리케이션, 서비스 등 자산을 가져와 POJUN의 회사 + 자산 모델로 매핑합니다. 데이터 소스 자체는
+// "ScopeSentry"라는 이름의 http 전송 MCP 행(url + X-API-Key 헤더는 mcp_servers에 저장).
 //
-// 与 agent 工具层不同，这里用 mcphttp.Client.Call 直接调用 MCP 工具、拿原始 JSON，
-// 不触发 AskUser 权限弹窗（后台批量同步）。
+// agent 도구 계층과 달리 여기서는 mcphttp.Client.Call로 MCP 도구를 직접 호출해 원시 JSON을 받습니다,
+// AskUser 권한 팝업을 트리거하지 않습니다(백그라운드 일괄 동기화).
 
 const (
 	scopeSentryMCPName = "ScopeSentry"
-	syncMaxPerType     = 5000 // 单目标单类型的入库保护上限
+	syncMaxPerType     = 5000 // 단일 대상·단일 유형의 인입 보호 상한
 	syncDefaultPage    = 100
 )
 

@@ -16,7 +16,7 @@ type LLMProfile struct {
 	Name          string  `json:"name"`
 	Format        string  `json:"format"`
 	BaseURL       string  `json:"base_url,omitempty"`
-	Proxy         string  `json:"proxy,omitempty"` // LLM 出站代理(http/https/socks5);空=用环境变量
+	Proxy         string  `json:"proxy,omitempty"` // LLM 아웃바운드 프록시(http/https/socks5); 비어 있음=환경 변수 사용
 	Model         string  `json:"model"`
 	APIKey        string  `json:"-"` // never serialized to UI
 	APIKeyHint    string  `json:"api_key_hint,omitempty"`
@@ -25,11 +25,11 @@ type LLMProfile struct {
 	// ContextWindowK is the model's context window in K tokens, used to size
 	// compaction thresholds. 0 = use a 200K default; capped at 1000 (1M).
 	ContextWindowK int `json:"context_window_k"`
-	// ThinkingType 独立控制思考「开关」(thinking.type):"" = 不发送(默认);
-	// "disabled" = 显式关闭; "enabled" = 开启. 与 ReasoningEffort 解耦.
+	// ThinkingType은 사고 '스위치'(thinking.type):"" = 전송 안 함(기본값);
+	// "disabled" = 명시적 비활성화; "enabled" = 활성화. ReasoningEffort와 분리됨.
 	ThinkingType string `json:"thinking_type"`
-	// ReasoningEffort 独立控制思考「强度」:"" = 不发送(默认);
-	// "low"/"medium"/"high"/"xhigh"/"max" = 对应强度. 见 agent.Config.NewProvider.
+	// ReasoningEffort는 사고 「강도」를 독립적으로 제어합니다: "" = 전송 안 함(기본값);
+	// "low"/"medium"/"high"/"xhigh"/"max" = 해당 강도. agent.Config.NewProvider 참고.
 	ReasoningEffort string `json:"reasoning_effort"`
 	IsDefault       bool   `json:"is_default"`
 	// Priority orders the failover chain: higher goes first. The ACTIVE profile
@@ -67,23 +67,23 @@ type LLMProfile struct {
 	// "" = leave the SDK/Go default untouched (historical behaviour). Maps to
 	// agent.Config.UserAgent.
 	UserAgent string `json:"user_agent"`
-	// PresetID 记录该配置来自哪个厂商预设（llmpresets.ID）。仅作展示与向导
-	// 关联用途，不参与 provider 构建；'' = 手动配置或旧数据（v0.4.91 前均有值）。
+	// PresetID는 해당 구성이 어느 공급업체 프리셋(llmpresets.ID)에서 왔는지 기록합니다. 표시와 마법사용으로만 사용
+	// 연관 용도이며 provider 빌드에는 참여하지 않음; '' = 수동 설정 또는 이전 데이터(v0.4.91 이전에는 모두 값이 있음).
 	PresetID string `json:"preset_id"`
-	// Prompt 是本配置的独立附加提示词（纯文本）。'' = 未配置。该字段**不在**
-	// profileCols/profileColsKey 中——提示词正文可能很长，故障转移链读取
-	// （PoolProfiles）不该背负它；读写走 ProfilePrompt/ProfilePrompts/SetProfilePrompt。
+	// Prompt는 이 구성의 독립 추가 프롬프트(순수 텍스트)입니다. '' = 미구성. 이 필드는 **없습니다**
+	// profileCols/profileColsKey에서 — 프롬프트 본문이 매우 길 수 있으므로 장애 조치 체인이 읽습니다
+	// (PoolProfiles)가 그것을 떠맡으면 안 됩니다; 읽기/쓰기는 ProfilePrompt/ProfilePrompts/SetProfilePrompt를 사용합니다.
 	Prompt string `json:"prompt"`
-	// PromptMode 决定附加位置：''（未配置）| prepend | append | replace。
+	// PromptMode는 추가 위치를 결정합니다: ''(미설정) | prepend | append | replace.
 	PromptMode string `json:"prompt_mode"`
-	// PromptApplyInherited=true 时，本配置作为任务链/全局默认被选中也注入提示词。
-	// false（默认）只认 agents.llm_profile_id 显式绑定；会话 pin 始终视为显式。
+	// PromptApplyInherited=true일 때 이 구성이 작업 체인/전역 기본값으로 선택된 경우에도 프롬프트에 주입됩니다.
+	// false(기본값)는 agents.llm_profile_id의 명시적 바인딩만 인정하며, 세션 pin은 항상 명시적으로 간주합니다.
 	PromptApplyInherited bool `json:"prompt_apply_inherited"`
-	// EffortOverrides 是只读的反向引用（哪些 Agent 覆盖了本配置的强度），由列表
-	// 处理器一次查询后附加；不在 profileCols 中，也不参与保存。
+	// EffortOverrides는 읽기 전용 역참조(어떤 Agent가 이 구성의 강도를 덮어썼는지)이며, 목록에 의해
+	// 핸들러는 한 번의 조회 후에 추가된다; profileCols에 없고 저장에도 참여하지 않는다.
 	EffortOverrides []AgentEffortRef `json:"-"`
-	// PromptOverrides 是只读的反向引用（哪些 Agent 覆盖/关闭了本配置的默认
-	// 提示词），同样由列表处理器附加，不参与保存。
+	// PromptOverrides는 읽기 전용 역참조입니다(어떤 Agent가 이 구성의 기본값을 재정의/비활성화했는지
+	// 프롬프트) 역시 목록 처리기가 추가하며 저장에는 포함되지 않습니다.
 	PromptOverrides []AgentPromptRef `json:"-"`
 	// Retry overrides this profile's share of the retry ladder. Zero value =
 	// inherit the global policy (LLMRetryPolicy), so an untouched profile behaves
@@ -107,7 +107,7 @@ type LLMProfile struct {
 }
 
 // RetryOverride is one profile's optional override of the three retry layers
-// that are per-endpoint: 建连(connect) / 空响应(empty) / 同 provider 安全窗口
+// that are per-endpoint: 연결(connect) / 빈 응답(empty) / 동일 provider 보안 윈도
 // (stream). Each rule's zero value means "inherit the global policy"; see
 // RetryRule for the -1 / 0 / >0 semantics.
 type RetryOverride struct {
@@ -602,21 +602,21 @@ type Agent struct {
 	Role             string `json:"role"`
 	Builtin          bool   `json:"builtin"`
 	Enabled          bool   `json:"enabled"`
-	LLMProfileID     *int64 `json:"llm_profile_id"`    // 绑定的 LLM 配置;nil=跟随任务/会话 pin,再回退全局激活
-	MaxTurns         int    `json:"max_turns"`         // 单次运行最大轮次;0=不限制
-	RunSecs          int    `json:"run_seconds"`       // worker 单次运行墙钟上限(秒);0=不限制
-	WebSearch        bool   `json:"web_search"`        // 是否启用网络搜索(受系统全局开关门控)
-	InteractiveShell bool   `json:"interactive_shell"` // 是否启用交互式 shell(持久 PTY 会话工具族)
-	LocalExec        bool   `json:"local_exec"`        // 是否可在本机执行命令/写文件(Bash/Write/Edit)；false=只能经工具操作平台
-	WrapupPrompt     string `json:"wrapup_prompt"`     // 收尾提示词(超时/步数耗尽时的 settlement 提示);空=用代码内置默认
-	WrapupMaxTurns   int    `json:"wrapup_max_turns"`  // 收尾阶段自身的轮数预算;0=用代码内置默认(按 agent)
-	// 任务级超时收尾词(与 per-run 两套;仅 worker/planner 用);空/0=用代码内置默认。
+	LLMProfileID     *int64 `json:"llm_profile_id"`    // 바인딩된 LLM 설정; nil=작업/세션 pin을 따르고, 이후 전역 활성으로 폴백
+	MaxTurns         int    `json:"max_turns"`         // 단일 실행 최대 라운드 수;0=제한 없음
+	RunSecs          int    `json:"run_seconds"`       // worker 1회 실행의 실제 시간 상한(초); 0=무제한
+	WebSearch        bool   `json:"web_search"`        // 웹 검색 사용 여부(시스템 전역 스위치로 제어됨)
+	InteractiveShell bool   `json:"interactive_shell"` // 대화형 shell 사용 여부(영구 PTY 세션 도구군)
+	LocalExec        bool   `json:"local_exec"`        // 로컬에서 명령 실행/파일 쓰기 가능 여부(Bash/Write/Edit); false=도구 조작 플랫폼을 통해서만 가능
+	WrapupPrompt     string `json:"wrapup_prompt"`     // 마무리 프롬프트(타임아웃/스텝 소진 시 settlement 프롬프트); 비어 있음=코드 내장 기본값 사용
+	WrapupMaxTurns   int    `json:"wrapup_max_turns"`  // 마무리 단계 자체의 라운드 예산; 0=코드 내장 기본값 사용(agent 기준)
+	// 작업 수준 타임아웃 마무리 단어(per-run과 두 세트; worker/planner에서만 사용); 비어 있음/0=코드 내장 기본값 사용.
 	TaskTimeoutWrapupPrompt   string `json:"task_timeout_wrapup_prompt"`
 	TaskTimeoutWrapupMaxTurns int    `json:"task_timeout_wrapup_max_turns"`
-	// P3 触发后处理策略(仅自定义 agent 有意义):
-	// TriggerRunMode  serial|parallel — 串行排队 / 每次触发各自并发一个会话
-	// TriggerMergeMode by_task|all|none — 仅 serial 用:同任务合并 / 全部合并 / 不合并
-	// TriggerMaxParallel — 仅 parallel 用的每 agent 并发上限;0=不限
+	// P3 트리거 후 처리 정책(사용자 지정 agent에만 의미 있음):
+	// TriggerRunMode  serial|parallel — 직렬 대기 / 각 트리거마다 세션 하나를 동시에 실행
+	// TriggerMergeMode by_task|all|none — serial 전용: 같은 작업 병합 / 전체 병합 / 병합 안 함
+	// TriggerMaxParallel — parallel에서만 쓰는 에이전트별 동시성 상한; 0=무제한
 	TriggerRunMode     string `json:"trigger_run_mode"`
 	TriggerMergeMode   string `json:"trigger_merge_mode"`
 	TriggerMaxParallel int    `json:"trigger_max_parallel"`
@@ -626,7 +626,7 @@ const agentCols = `id,key,name,COALESCE(description,''),role,builtin,enabled,COA
 
 func scanAgent(sc interface{ Scan(...any) error }) (*Agent, error) {
 	var a Agent
-	var prof sql.NullInt64 // llm_profile_id 可空:未绑定时为 NULL
+	var prof sql.NullInt64 // llm_profile_id는 null 허용: 미바인딩 시 NULL
 	err := sc.Scan(&a.ID, &a.Key, &a.Name, &a.Description, &a.Role, &a.Builtin, &a.Enabled, &a.MaxTurns, &a.RunSecs, &a.WebSearch, &a.InteractiveShell, &a.LocalExec, &a.WrapupPrompt, &a.WrapupMaxTurns, &a.TaskTimeoutWrapupPrompt, &a.TaskTimeoutWrapupMaxTurns, &a.TriggerRunMode, &a.TriggerMergeMode, &a.TriggerMaxParallel, &prof)
 	if err == nil && prof.Valid {
 		v := prof.Int64
@@ -666,7 +666,7 @@ func (d *DB) GetAgentByKey(key string) (*Agent, error) {
 // AgentBindingCounts returns per-agent binding counts in a few grouped queries
 // (NO N+1): visible MCP servers and skills keyed by agent id, and bound tools
 // keyed by agent key (tools.agents is a JSONB array of agent keys). Missing keys
-// mean zero. Used to show "MCP N · Skill N · 工具 N" on the agent cards.
+// mean zero. 에이전트 카드에 "MCP N · Skill N · 도구 N"을 표시하는 데 사용됩니다.
 func (d *DB) AgentBindingCounts() (mcp map[int64]int, skill map[int64]int, tools map[string]int, err error) {
 	mcp, skill, tools = map[int64]int{}, map[int64]int{}, map[string]int{}
 	byID := func(q string, into map[int64]int) error {
@@ -801,7 +801,7 @@ func (d *DB) SetAgentWebSearch(key string, on bool) error {
 }
 
 // SetAgentInteractiveShell toggles whether an agent gets the interactive shell
-// (持久 PTY 会话) tool family + Bash 提示词联动(见 docs/交互式shell设计.md §14.2).
+// (영구 PTY 세션) tool family + Bash 프롬프트 연동(docs/대화형 shell 설계.md §14.2).
 func (d *DB) SetAgentInteractiveShell(key string, on bool) error {
 	_, err := d.Exec(`UPDATE agents SET interactive_shell=$1 WHERE key=$2`, on, key)
 	return err
@@ -809,7 +809,7 @@ func (d *DB) SetAgentInteractiveShell(key string, on bool) error {
 
 // SetAgentLocalExec toggles whether an agent may execute commands / write files on
 // this host (Bash / Write / Edit / interactive PTY tool family). Off = the agent
-// can still read and use platform tools (spawn_task 等), but must dispatch real
+// can still read and use platform tools (spawn_task 등), but must dispatch real
 // work to a task instead of doing it in-process. Enforced in server ToolResolve.
 func (d *DB) SetAgentLocalExec(key string, on bool) error {
 	_, err := d.Exec(`UPDATE agents SET local_exec=$1 WHERE key=$2`, on, key)
@@ -847,9 +847,9 @@ func (d *DB) SetAgentRunSeconds(key string, runSecs int) error {
 	return err
 }
 
-// SetAgentTriggerBehavior stores an agent's P3 trigger post-processing策略:
-// runMode(serial|parallel) / mergeMode(by_task|all|none) / maxParallel(parallel 用,0=不限)。
-// 枚举做白名单校验,非法值回落默认,避免脏数据把调度 pump 带偏。
+// SetAgentTriggerBehavior stores an agent's P3 trigger post-processing 정책:
+// runMode(serial|parallel) / mergeMode(by_task|all|none) / maxParallel(parallel용, 0=무제한).
+// 열거형은 화이트리스트로 검증하고, 잘못된 값은 기본값으로 폴백하여 더티 데이터가 스케줄 pump를 흔들지 않게 합니다.
 func (d *DB) SetAgentTriggerBehavior(key, runMode, mergeMode string, maxParallel int) error {
 	switch runMode {
 	case "serial", "parallel":
@@ -907,7 +907,7 @@ func (d *DB) CurrentPrompt(agentID int64) (string, error) {
 // version ONLY when it has none yet (current_prompt_id IS NULL). Mirrors
 // SeedTool's first-insert-only philosophy: a user's edited prompt is never
 // clobbered on restart. Idempotent — a no-op once any version exists.
-// SeedPromptIfEmpty 只在 agent 还没有当前提示词时写入内置默认。
+// SeedPromptIfEmpty는 agent에 아직 현재 프롬프트가 없을 때만 내장 기본값을 기록합니다.
 func (d *DB) SeedPromptIfEmpty(agentID int64, tmpl string) error {
 	var cur sql.NullInt64
 	if err := d.QueryRow(`SELECT current_prompt_id FROM agents WHERE id=$1`, agentID).Scan(&cur); err != nil {
@@ -920,15 +920,15 @@ func (d *DB) SeedPromptIfEmpty(agentID int64, tmpl string) error {
 	return err
 }
 
-// SeedPromptVersioned 播种/升级内置提示词，并返回是否发生了升级。
+// SeedPromptVersioned는 내장 프롬프트를 시딩/업그레이드하고, 업그레이드 발생 여부를 반환합니다.
 //
-// 与 SeedPromptIfEmpty 的区别：后者只填空白，导致**代码里的提示词改进永远到不了
-// 已部署的实例**。这里按 updated_by 判断归属：
-//   - 当前版本 updated_by='system'（代码播种，含"恢复默认"）→ 内容与代码默认不一致时
-//     追加一个新版本，让改进随升级下发；旧版本留在 history 里，可回溯。
-//   - 其它任何来源（'ui' 等）= 用户自己编辑过 → **绝不覆盖**。
+// SeedPromptIfEmpty와의 차이: 후자는 빈칸만 채우므로 **코드의 프롬프트 개선은 영원히 도달하지 못함
+// 배포된 인스턴스**. 여기서는 updated_by로 소유권을 판단합니다:
+//   - 현재 버전 updated_by='system'(코드 시딩, "기본값 복원" 포함) → 내용이 코드 기본값과 불일치할 때
+//     새 버전을 추가하여 개선 사항이 업그레이드와 함께 배포되게 합니다. 이전 버전은 history에 남겨 추적할 수 있습니다.
+//   - 그 밖의 모든 출처('ui' 등) = 사용자가 직접 편집함 → **절대 덮어쓰지 않음**.
 //
-// 依赖 updated_by 而不是内容比对，是因为内容比对无法区分"旧内置默认"与"用户手改"。
+// updated_by에 의존하고 내용 비교를 하지 않는 이유는, 내용 비교로는 '이전 내장 기본값'과 '사용자 수정'을 구분할 수 없기 때문이다.
 func (d *DB) SeedPromptVersioned(agentID int64, tmpl string) (bool, error) {
 	var cur sql.NullInt64
 	if err := d.QueryRow(`SELECT current_prompt_id FROM agents WHERE id=$1`, agentID).Scan(&cur); err != nil {
@@ -944,7 +944,7 @@ func (d *DB) SeedPromptVersioned(agentID int64, tmpl string) (bool, error) {
 		Scan(&text, &by); err != nil {
 		return false, err
 	}
-	// 用户编辑过的一律不动。
+	// 사용자가 편집한 것은 일절 건드리지 않습니다.
 	if !by.Valid || by.String != "system" {
 		return false, nil
 	}
@@ -958,7 +958,7 @@ func (d *DB) SeedPromptVersioned(agentID int64, tmpl string) (bool, error) {
 }
 
 // ResetPromptToDefault appends the code-default template as a new version and
-// points current at it — the explicit "恢复为内置默认" action.
+// points current at it — the explicit "내장 기본값으로 복원" action.
 func (d *DB) ResetPromptToDefault(agentID int64, tmpl string) (int, error) {
 	return d.SavePrompt(agentID, tmpl, "내장 기본값으로 복원", "system")
 }
@@ -1022,15 +1022,15 @@ type MCPServer struct {
 	Enabled   bool            `json:"enabled"`
 	Insecure  bool            `json:"insecure"`        // http: skip TLS cert verification (self-signed servers, issue #108)
 	Tools     []string        `json:"tools,omitempty"` // cached tool names (mcp_tools_cache)
-	// 健康检查（v0.4.107）：启动或手动 refresh 时连接 + tools/list 的结果。
-	// LastOK=nil 表示从未检查；LastError 已脱敏、单行、≤500 字。
+	// 상태 확인(v0.4.107): 시작 또는 수동 refresh 시 연결 + tools/list 결과.
+	// LastOK=nil은 검사한 적이 없음을 의미; LastError는 마스킹되었고 단일 행, ≤500자.
 	LastCheckAt   *time.Time `json:"last_check_at,omitempty"`
 	LastOK        *bool      `json:"last_ok,omitempty"`
 	LastError     string     `json:"last_error,omitempty"`
 	LastLatencyMS int        `json:"last_latency_ms,omitempty"`
 	ToolCount     int        `json:"tool_count"`
-	// 工具描述指纹（v0.9.86）：sha256(排序后的 name+description)；变化=升级或
-	// rug-pull，只告警不自动禁用。ToolsSuspicious 是命中注入话术的工具数。
+	// 도구 설명 지문(v0.9.86): sha256(정렬된 name+description); 변경=업그레이드 또는
+	// rug-pull, 경고만 하고 자동으로 비활성화하지 않는다. ToolsSuspicious는 주입 화법이 적중한 도구 수이다.
 	ToolsHash       string     `json:"tools_hash,omitempty"`
 	ToolsHashAt     *time.Time `json:"tools_hash_at,omitempty"`
 	ToolsChanged    bool       `json:"tools_changed"`

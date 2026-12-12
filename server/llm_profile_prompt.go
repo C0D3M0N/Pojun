@@ -10,8 +10,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 独立提示词上限。上限只在这里定义一处；保存校验、报错文案与两个接口的
-// prompt_max_runes 字段都从它派生，前端不再写死数字。
+// 독립 프롬프트 상한. 상한은 여기 한 곳에서만 정의; 저장 검증, 오류 메시지 및 두 인터페이스의
+// prompt_max_runes 필드는 모두 여기서 파생되며, 프런트엔드는 더 이상 숫자를 하드코딩하지 않음.
 const maxProfilePromptRunes = 65535
 
 func validProfilePromptMode(m string) bool {

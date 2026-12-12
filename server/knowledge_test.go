@@ -28,7 +28,7 @@ func kbTestServer(t *testing.T) (*Server, *db.DB) {
 
 func TestKBRetrievalStatsDaysBinding(t *testing.T) {
 	s, pg := kbTestServer(t)
-	// 先保证至少有一条日志，且 days 走文本绑定路径（历史 500 回归）。
+	// 먼저 로그가 최소 하나 있도록 보장하고, days는 텍스트 바인딩 경로를 사용해야 합니다(과거 500 회귀).
 	entry, err := pg.KB().Create(db.KBEntryInput{
 		Title:  "KBServer stats " + strconv.FormatInt(time.Now().UnixNano(), 10),
 		Detail: "适用：API 测试。验证：返回 200。误报：无。",
@@ -80,7 +80,7 @@ func TestKBListStatsAndFacetsAPI(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = pg.KB().Delete(entry.ID) })
 
-	// 列表：q/status/product 过滤。
+	// 목록: q/status/product 필터.
 	req := httptest.NewRequest(http.MethodGet,
 		"/api/knowledge?q=API&status=approved&product="+product+"&page=1&page_size=10", nil)
 	rec := httptest.NewRecorder()
@@ -99,14 +99,14 @@ func TestKBListStatsAndFacetsAPI(t *testing.T) {
 		t.Fatalf("列表未返回条目: %+v", list)
 	}
 
-	// 统计。
+	// 통계.
 	rec = httptest.NewRecorder()
 	s.kbStats(rec, httptest.NewRequest(http.MethodGet, "/api/knowledge/stats", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("stats status=%d", rec.Code)
 	}
 
-	// facets：product 必须出现在计数里。
+	// facets: product가 반드시 카운트에 포함되어야 합니다.
 	rec = httptest.NewRecorder()
 	s.kbFacets(rec, httptest.NewRequest(http.MethodGet, "/api/knowledge/facets?status=approved", nil))
 	if rec.Code != http.StatusOK {
@@ -128,7 +128,7 @@ func TestKBListStatsAndFacetsAPI(t *testing.T) {
 		t.Fatalf("facets 未返回产品 %s: %+v", product, facets.Facets["products"])
 	}
 
-	// PATCH 状态（管理页采纳动作）。
+	// PATCH 상태(관리 페이지 채택 동작).
 	body, _ := json.Marshal(map[string]any{"status": db.KBStatusDraft})
 	req = httptest.NewRequest(http.MethodPatch, "/api/knowledge/"+strconv.FormatInt(entry.ID, 10), bytes.NewReader(body))
 	req.SetPathValue("id", strconv.FormatInt(entry.ID, 10))

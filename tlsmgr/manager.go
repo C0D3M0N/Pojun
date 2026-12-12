@@ -107,8 +107,8 @@ type Manager struct {
 	nextRun  time.Time
 	acmeStop context.CancelFunc
 	renewMu  sync.Mutex
-	// installMu 串行化 Import/GenerateSelfSigned/ACME 的证书写入，避免 key/cert
-	// 交叉写与 .bak 回滚互相覆盖；caMu 单独保护本地 CA 的首次创建。
+	// installMu는 Import/GenerateSelfSigned/ACME의 인증서 쓰기를 직렬화해 key/cert
+	// 교차 쓰기와 .bak 롤백이 서로 덮어씀; caMu는 로컬 CA의 최초 생성을 별도로 보호.
 	installMu sync.Mutex
 	caMu      sync.Mutex
 
@@ -185,9 +185,9 @@ func (m *Manager) ApplySettings(s Settings) error {
 	if _, _, err := splitHostPort(s.HTTPSAddr); err != nil {
 		return fmt.Errorf("HTTPS 수신 주소가 잘못됨: %w", err)
 	}
-	// TLS-ALPN-01 由 lego 自己独占 443 起挑战监听；面板若也监听 443，重启后
-	// 每次续期都会 bind 失败（6 小时一轮，静默消耗重试）。保存时就拒绝，
-	// 让用户改用 HTTP-01 或把面板换到其它端口。
+	// TLS-ALPN-01은 lego가 443을 단독으로 점유해 챌린지 수신을 시작합니다. 패널이 443도 수신하면 재시작 후
+	// 갱신할 때마다 bind가 실패합니다(6시간 주기로 조용히 재시도를 소모). 저장할 때 거부하므로,
+	// 사용자가 HTTP-01로 전환하거나 패널을 다른 포트로 옮기게 하세요.
 	if s.Mode == ModeACME && strings.EqualFold(strings.TrimSpace(s.ACME.Challenge), "tls-alpn-01") {
 		if _, port, err := splitHostPort(s.HTTPSAddr); err == nil {
 			if n, convErr := strconv.Atoi(port); convErr == nil && n == 443 {
@@ -195,8 +195,8 @@ func (m *Manager) ApplySettings(s Settings) error {
 			}
 		}
 	}
-	// ACME 允许先保存空配置（页面切到 ACME 但还没填标识），此时不申请、
-	// 用自签兜底；真正申请时 IssueACME 会完整校验。
+	// ACME는 빈 구성 저장을 먼저 허용합니다(페이지를 ACME로 전환했지만 식별자를 아직 입력하지 않은 경우). 이때 신청하지 않으며,
+	// 자체 서명으로 폴백; 실제 신청 시 IssueACME가 전체 검증한다.
 	if s.Mode == ModeACME && len(s.ACME.Identifiers) > 0 {
 		if err := validateACME(s.ACME); err != nil {
 			return err
@@ -247,8 +247,8 @@ func (m *Manager) Load() error {
 		}
 	}
 	if source == "file" && strings.Contains(strings.ToLower(leaf.Issuer.String()), "let's encrypt") {
-		// meta.json 丢失/从备份恢复时，用签发者推断 ACME 来源，避免每次重启
-		// 都重新下单消耗 Let's Encrypt 限额。
+		// meta.json이 유실되거나 백업에서 복원될 때 발급자로 ACME 출처를 추론해 매번 재시작하는 것을 피합니다
+		// 모두 재주문하면 Let's Encrypt 한도를 소모합니다.
 		source = "acme"
 	}
 	info := certInfoFromLeaf(leaf, source)
@@ -287,9 +287,9 @@ func (m *Manager) Ensure(ctx context.Context) error {
 		}
 		return nil
 	case ModeACME:
-		// 已有 ACME 证书且不在续期窗口：直接起服务。自签/导入证书只是兜底，
-		// 不能被当成“ACME 已完成”——否则切换模式或上次申请失败后，重启永远
-		// 不会再发 ACME 请求。
+		// ACME 인증서가 있고 갱신 기간이 아니면 서비스를 바로 시작합니다. 자체 서명/가져온 인증서는 최후 수단일 뿐,
+		// "ACME 완료"로 간주해서는 안 됩니다—그렇지 않으면 모드를 전환하거나 지난 신청이 실패한 뒤 재시작이 영원히
+		// 더 이상 ACME 요청을 보내지 않습니다.
 		_ = m.Load()
 		now := time.Now()
 		info := m.CertInfo()
@@ -297,7 +297,7 @@ func (m *Manager) Ensure(ctx context.Context) error {
 		if plan == acmeStartNone {
 			return nil
 		}
-		// 没有证书或已过期时先自签，保证面板能起来；随后仍按 plan 发 ACME。
+		// 인증서가 없거나 만료된 경우 먼저 자체 서명하여 패널이 뜨도록 보장하고, 이후에도 plan에 따라 ACME를 발급합니다.
 		if info == nil || info.NotAfter.Before(now) {
 			if err := m.EnsureSelfSigned(s.SelfSignedSANs); err != nil {
 				return err
@@ -322,8 +322,8 @@ func (m *Manager) Ensure(ctx context.Context) error {
 	}
 }
 
-// acmeStartAction 是启动时对 ACME 的处理：none=已有有效 ACME 证书；
-// issue=需要新申请（无证书/自签/导入/过期）；renew=续期现有 ACME 证书。
+// acmeStartAction은 시작 시 ACME 처리 방식입니다: none=유효한 ACME 인증서가 이미 있음;
+// issue=새 신청 필요(인증서 없음/자체 서명/가져오기/만료); renew=기존 ACME 인증서 갱신.
 type acmeStartAction int
 
 const (
@@ -332,7 +332,7 @@ const (
 	acmeStartRenew
 )
 
-// planACMEStart 只看证书来源、标识集合与剩余寿命，不发网络请求，便于单测。
+// planACMEStart는 인증서 출처, 식별자 집합, 남은 수명만 확인하고 네트워크 요청을 보내지 않아 단위 테스트에 용이합니다.
 func planACMEStart(info *CertInfo, ids []string, staging bool, now time.Time) acmeStartAction {
 	if info == nil || info.Source != "acme" {
 		return acmeStartIssue
@@ -349,13 +349,13 @@ func planACMEStart(info *CertInfo, ids []string, staging bool, now time.Time) ac
 	return acmeStartNone
 }
 
-// acmeRenewDue 按“剩余寿命 ≤ 寿命一半”判定续期（LE 与设计文档口径）：90 天
-// 证书第 45 天续、6 天 IP 证书第 3 天续。旧实现只在最后 24 小时才续，6 小时
-// 一轮最多 4 次机会，任一失败就直接过期；HSTS 已下发时浏览器无法回退。
-// 同时保留 24h 内的“迫切”判定，避免证书寿命异常时不续。
+// acmeRenewDue는 “남은 수명 ≤ 수명의 절반”으로 갱신을 판정한다(LE 및 설계 문서 기준): 90일
+// 인증서는 45일째 갱신, 6일 IP 인증서는 3일째 갱신. 기존 구현은 마지막 24시간에만 갱신했고, 6시간
+// 한 라운드에 최대 4번의 기회가 있으며, 하나라도 실패하면 바로 만료됩니다; HSTS가 이미 전송된 경우 브라우저는 되돌릴 수 없습니다.
+// 동시에 24h 이내의 '긴급' 판정을 유지하여 인증서 수명 이상 시 갱신하지 않는 상황을 방지합니다.
 //
-// NotBefore 缺失（旧 meta/零值）时按 LE 常规 90 天估计——直接算 NotAfter-零值
-// 会得到几千年寿命，续期永远不触发。
+// NotBefore가 없으면(구 meta/0값) LE 일반 90일로 추정 — NotAfter-0값을 직접 계산
+// 수천 년 수명을 얻게 되어, 갱신이 영원히 트리거되지 않습니다.
 func acmeRenewDue(info *CertInfo, now time.Time) bool {
 	if info == nil {
 		return false
@@ -368,8 +368,8 @@ func acmeRenewDue(info *CertInfo, now time.Time) bool {
 	return left <= lifetime/2 || left <= 24*time.Hour
 }
 
-// certMatchesIdentifiers 判断证书 SAN 与本次 ACME 标识是否完全一致。
-// Renew 会从证书 SAN 重新推导域名；集合不一致时继续 Renew 会申请旧/多余标识。
+// certMatchesIdentifiers는 인증서 SAN과 이번 ACME 식별자가 완전히 일치하는지 판단합니다.
+// Renew는 인증서 SAN에서 도메인을 다시 도출합니다. 집합이 일치하지 않는데 Renew를 계속하면 이전/불필요한 식별자를 신청하게 됩니다.
 func certMatchesIdentifiers(info *CertInfo, ids []string) bool {
 	if info == nil {
 		return false
@@ -399,7 +399,7 @@ func certMatchesIdentifiers(info *CertInfo, ids []string) bool {
 	return true
 }
 
-// shouldRenewACME 决定能否走 lego 的 Renew；自签/导入证书或标识变更必须重新 Obtain。
+// shouldRenewACME는 lego의 Renew를 사용할 수 있는지 결정합니다. 자체 서명/가져온 인증서 또는 식별자 변경 시에는 반드시 Obtain을 다시 수행해야 합니다.
 func shouldRenewACME(info *CertInfo, ids []string, staging bool) bool {
 	return info != nil && info.Source == "acme" && certMatchesIdentifiers(info, ids) && certMatchesStaging(info, staging)
 }
@@ -490,14 +490,14 @@ func (m *Manager) StartRenewLoop(ctx context.Context, settingsFn func() (Setting
 				}
 				switch s.Mode {
 				case ModeSelfSigned:
-					// 覆盖主机名/网卡 IP 变化；未到轮换期且 SAN 未变时是 no-op。
+					// 호스트 이름/네트워크 인터페이스 IP 변경을 처리합니다; 갱신 주기가 아니고 SAN이 그대로면 no-op입니다.
 					if err := m.EnsureSelfSigned(s.SelfSignedSANs); err != nil {
 						m.setLastErr("자체 서명 인증서 검사 실패: " + err.Error())
 					}
 				case ModeACME:
-					// 首次申请失败后如果停在自签兜底，RenewDue 对 397 天
-					// 自签永远为 false；这里按来源/标识/寿命统一决定 issue/renew，
-					// 让 6 小时循环继续重试。
+					// 최초 신청 실패 후 자체 서명 폴백에 머무르면, RenewDue는 397일에 대해
+					// 자체 서명은 항상 false이며, 여기서는 출처/식별자/수명에 따라 issue/renew를 통합 결정한다,
+					// 6시간 루프가 계속 재시도하도록 합니다.
 					plan := planACMEStart(m.CertInfo(), s.ACME.Identifiers, s.ACME.Staging, time.Now())
 					if plan == acmeStartNone {
 						continue
@@ -517,8 +517,8 @@ func (m *Manager) StartRenewLoop(ctx context.Context, settingsFn func() (Setting
 	}()
 }
 
-// SetLastError 供启动流程记录“证书准备失败”的真实原因（重启后状态页可见）。
-// 与内部 setLastErr 同源：内存 + meta 持久化。
+// SetLastError는 시작 흐름이 '인증서 준비 실패'의 실제 원인을 기록하도록 함(재시작 후 상태 페이지에서 확인 가능).
+// 내부 setLastErr와 동일한 소스: 메모리 + meta 영속화.
 func (m *Manager) SetLastError(msg string) { m.setLastErr(msg) }
 
 func (m *Manager) setLastErr(msg string) {
@@ -529,9 +529,9 @@ func (m *Manager) setLastErr(msg string) {
 		source = m.info.Source
 	}
 	m.mu.Unlock()
-	// 持久化上次错误，重启后状态页还能看到失败原因（meta 只含诊断信息）。
-	// 还没有任何证书时也要落盘：首次申请就失败（端口占用/校验失败）是最需要
-	// 重启后仍能看到原因的场景；"none" 只是占位，后续 installPair 会改写。
+	// 마지막 오류를 영속화하여 재시작 후에도 상태 페이지에서 실패 원인을 볼 수 있습니다(meta에는 진단 정보만 포함).
+	// 아직 인증서가 없어도 디스크에 기록해야 합니다: 최초 신청 실패(포트 점유/검증 실패)가 가장 필요한
+	// 재시작 후에도 원인을 확인할 수 있는 상황; "none"은 단순한 자리 표시자이며, 이후 installPair가 덮어씀.
 	if source == "" {
 		source = "none"
 	}
@@ -598,8 +598,8 @@ type meta struct {
 	LastError string    `json:"last_error,omitempty"`
 }
 
-// loadMetaLastErr 在还没有证书（cert.pem 不存在，Load 提前返回）时也能把
-// 上次失败原因带回 Status，避免用户重启后只看到“无错误”。
+// loadMetaLastErr는 아직 인증서가 없을 때(cert.pem이 없어 Load가 조기 반환됨)에도 ...를
+// 지난 실패 원인을 Status에 함께 반환해, 사용자가 재시작 후 “오류 없음”만 보는 일을 방지합니다.
 func (m *Manager) loadMetaLastErr() {
 	m.mu.RLock()
 	existing := m.lastErr

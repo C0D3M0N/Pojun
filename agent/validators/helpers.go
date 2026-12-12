@@ -5,13 +5,13 @@ import (
 	"strings"
 )
 
-// stringsContains 是 strings.Contains 的包内别名（各 runner 共用）。
+// stringsContains는 strings.Contains의 패키지 내 별칭입니다(각 runner가 공유).
 func stringsContains(body, sub string) bool { return strings.Contains(body, sub) }
 
-// containsToken 判断响应是否包含探针 token（大小写敏感，token 本身即随机串）。
+// containsToken은 응답에 프로브 token이 포함되는지 판단한다(대소문자 구분, token 자체가 무작위 문자열).
 func containsToken(body, token string) bool { return strings.Contains(body, token) }
 
-// verdictText 按 Hit 选择成对结论（hit=命中文案 / miss=未命中文案）。
+// verdictText는 Hit에 따라 짝을 이룬 판정을 선택합니다(hit=적중 문구 / miss=미적중 문구).
 func verdictText(hit bool, hitText, missText string) string {
 	if hit {
 		return hitText
@@ -19,15 +19,15 @@ func verdictText(hit bool, hitText, missText string) string {
 	return missText
 }
 
-// strictCSP 判断 CSP 响应头是否属于「会阻断内联脚本执行」的严格策略——
-// 反射确认但 CSP 严格时，XSS verdict 降为 warn（执行被拦截的可能性高）。
+// strictCSP는 CSP 응답 헤더가 '인라인 스크립트 실행을 차단하는' 엄격한 정책인지 판단합니다—
+// 반사 확인됐지만 CSP가 엄격하면 XSS verdict를 warn으로 낮춤(실행이 차단될 가능성 높음).
 func strictCSP(csp string) bool {
 	if csp == "" {
 		return false
 	}
 	l := strings.ToLower(csp)
 	if strings.Contains(l, "script-src") || strings.Contains(l, "default-src") {
-		// 允许 unsafe-inline / 通配源的策略不算严格
+		// unsafe-inline / 와일드카드 소스를 허용하는 정책은 엄격하지 않다
 		if strings.Contains(l, "unsafe-inline") || strings.Contains(l, "'*'") {
 			return false
 		}
@@ -36,5 +36,5 @@ func strictCSP(csp string) bool {
 	return false
 }
 
-// itoa 是 strconv.Itoa 的包内别名（rce runner 时延命令拼装用）。
+// itoa는 strconv.Itoa의 패키지 내 별칭입니다(rce runner 지연 명령 조립용).
 func itoa(n int) string { return strconv.Itoa(n) }

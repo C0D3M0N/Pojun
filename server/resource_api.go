@@ -18,11 +18,11 @@ import (
 	"github.com/chu0119/pojun/resource"
 )
 
-// 资源自适应：容量探测、计划推导与设置读写。
+// 리소스 적응: 용량 탐지, 계획 도출 및 설정 읽기/쓰기.
 //
-// 公开版的默认值与内部版不同：auto_tune 默认 false。未开启时不会改 worker、
-// 不会限制后台作业、不会缩放扫描、不会碰 Go 运行时，升级前后行为一致。
-// 用户显式开启或在设置页填写手工覆盖后，计划才生效。
+// 공개판의 기본값은 내부판과 다르다: auto_tune 기본 false. 켜지 않으면 worker를 바꾸지 않고,
+// 백그라운드 작업을 제한하지 않고, 스캔을 확장/축소하지 않으며, Go 런타임을 건드리지 않아 업그레이드 전후 동작이 일관됩니다.
+// 사용자가 명시적으로 켜거나 설정 페이지에서 수동 재정의를 입력한 후에만 계획이 적용됩니다.
 const (
 	settingResourceAutoTune  = "resource_auto_tune"
 	settingResourceMode      = "resource_mode"
@@ -80,7 +80,7 @@ func (s *Server) loadResourceSettings() resourceSettings {
 	return rs
 }
 
-// settingIntFromPG 读取整数设置；不存在/非法返回 ok=false。
+// settingIntFromPG는 정수 설정을 읽고, 없거나 유효하지 않으면 ok=false를 반환합니다.
 func settingIntFromPG(pg *db.DB, key string) (int, bool) {
 	raw, ok, err := pg.GetSetting(key)
 	if err != nil || !ok {
@@ -93,7 +93,7 @@ func settingIntFromPG(pg *db.DB, key string) (int, bool) {
 	return n, true
 }
 
-// applyResourcePlan 重新探测并把计划落到运行时（Go 堆/P 数、worker、作业闸门）。
+// applyResourcePlan은 다시 탐지하고 계획을 런타임(Go 힙/P 수, worker, 작업 게이트)에 적용합니다.
 func (s *Server) applyResourcePlan() (resource.Capacity, resource.Plan, resourceSettings) {
 	rs := s.loadResourceSettings()
 	dataDir := ""
@@ -120,15 +120,15 @@ func (s *Server) applyResourcePlan() (resource.Capacity, resource.Plan, resource
 	return c, p, rs
 }
 
-// captureBaseRuntime 记下进程启动时的 Go 运行时参数。关闭资源自适应时恢复这两
-// 个值，而不是假设「默认值 = 不限/NumCPU」——用户可能显式设了 GOMEMLIMIT，Go
-// 1.25+ 也可能已按 cgroup 配额算好了 GOMAXPROCS。
+// captureBaseRuntime은 프로세스 시작 시의 Go 런타임 인자를 기록한다. 리소스 자동 적응을 끄면 이 두 가지를 복원한다.
+// 값이며, '기본값 = 무제한/NumCPU'라고 가정하지 않습니다—사용자가 GOMEMLIMIT를 명시적으로 설정했을 수 있고, Go
+// 1.25+에서는 cgroup 할당량에 따라 GOMAXPROCS가 이미 계산되었을 수도 있습니다.
 func (s *Server) captureBaseRuntime() {
 	s.baseGOMAXPROCS = runtime.GOMAXPROCS(0)
 	s.baseMemLimit = debug.SetMemoryLimit(-1)
 }
 
-// applyGoRuntime 只在计划生效时设置 Go 堆上限与 P 数；关闭时恢复进程启动值。
+// applyGoRuntime는 계획이 적용될 때만 Go 힙 상한과 P 수를 설정하며, 비활성화하면 프로세스 시작 값으로 복원합니다.
 func (s *Server) applyGoRuntime(p resource.Plan) {
 	if p.Enabled {
 		if p.GoMemLimitMB > 0 {
@@ -190,7 +190,7 @@ func (s *Server) resourceGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
-	// GET 时做一次轻量刷新（内存/负载会变），但不重建计划。
+	// GET 시 가벼운 새로고침을 한 번 수행(메모리/부하 변동)하지만 계획은 재구성하지 않습니다.
 	c := resource.Detect(s.m.dir)
 	resource.SetCapacity(c)
 	writeJSON(w, http.StatusOK, s.resourceStatus())
@@ -222,8 +222,8 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "요청 본문이 유효한 JSON이 아닙니다: "+err.Error())
 		return
 	}
-	// 先整体校验再落库：部分字段非法时不能留下「auto_tune 已改、manual 没改」
-	// 的半写状态。
+	// 먼저 전체 검증 후 저장: 일부 필드가 유효하지 않으면 'auto_tune 변경됨, manual 미변경'을 남겨서는 안 됩니다.
+	// 의 반쯤 기록된 상태.
 	mode := ""
 	if body.Mode != nil {
 		mode = strings.TrimSpace(*body.Mode)
@@ -302,8 +302,8 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(w, "api", err)
 			return
 		}
-		// worker 覆盖同时写穿常规设置：老库常已有显式 workers，只改计划不改这条
-		// 会看起来“没生效”。这是用户显式填写覆盖触发的，不是自动改写。
+		// worker 오버라이드는 일반 설정에도 동시에 기록됩니다: 기존 DB에는 보통 명시적 workers가 이미 있으므로 계획만 변경하고 이 항목은 변경하지 않습니다.
+		// “적용되지 않은” 것처럼 보인다. 이는 사용자가 명시적으로 입력해 덮어쓴 데서 비롯된 것이지 자동 재작성이 아니다.
 		if body.Manual.Workers != nil {
 			if err := s.m.SetWorkers(*body.Manual.Workers); err != nil {
 				writeErr(w, http.StatusBadRequest, err.Error())
@@ -315,8 +315,8 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.resourceStatus())
 }
 
-// validateResourceManual 对手工覆盖做显式范围校验。留空（字段省略）表示跟随
-// 自动计划；显式给 0/负数视为非法而不是“取消覆盖”，避免前端误清空。
+// validateResourceManual 은 수동 재정의에 대해 명시적 범위 검증을 수행합니다. 비워 두면(필드 생략) 따라감을 의미합니다.
+// 자동 계획; 명시적으로 0/음수를 주면 "덮어쓰기 취소"가 아니라 잘못된 값으로 간주하여 프런트엔드가 실수로 비우는 것을 방지.
 func validateResourceManual(m resource.Manual) error {
 	check := func(name string, v *int, lo, hi int) error {
 		if v == nil {
@@ -360,8 +360,8 @@ func validateResourceManual(m resource.Manual) error {
 	return nil
 }
 
-// resourceLoop 每小时重算一次：容器/虚机扩容、systemd 限额调整后不必重启服务。
-// 只重算计划，不写系统配置；失败也不影响主流程。
+// resourceLoop는 매시간 다시 계산한다: 컨테이너/VM 확장, systemd 한도 조정 후 서비스를 재시작할 필요가 없다.
+// 계획만 다시 계산하고 시스템 설정은 쓰지 않습니다; 실패해도 메인 흐름에 영향을 주지 않습니다.
 func (s *Server) resourceLoop(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()

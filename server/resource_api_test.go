@@ -34,7 +34,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		}
 		old[k] = saved{v, ok}
 	}
-	// 恢复必须先于 m.Close（defer LIFO），所以包在同一个 defer 里。
+	// 복원은 m.Close보다 먼저 실행되어야 하므로(defer LIFO), 같은 defer 안에 묶습니다.
 	defer func() {
 		for k, s := range old {
 			if s.ok {
@@ -46,7 +46,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		resource.SetPlan(resource.NeutralPlan())
 		m.Close()
 	}()
-	// 清空资源设置与 workers，模拟「从未配置过」的新库。
+	// 리소스 설정과 workers를 비워 '한 번도 구성한 적 없는' 새 라이브러리를 시뮬레이션합니다.
 	for _, k := range keys {
 		if _, err := m.pg.Exec(`DELETE FROM settings WHERE key=$1`, k); err != nil {
 			t.Fatalf("delete %s: %v", k, err)
@@ -57,8 +57,8 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := newTestServer(t, ctx, m, td, td, td)
 	defer s.Close()
-	defer cancel() // 停掉 server 的常驻 goroutine（资源每小时重算等）
-	// 测试结束后恢复进程级 Go 运行时（GOMAXPROCS/内存上限），避免影响同包其他测试。
+	defer cancel() // server의 상주 goroutine을 중지합니다(리소스 매시간 재계산 등)
+	// 테스트 종료 후 프로세스 수준 Go 런타임(GOMAXPROCS/메모리 상한)을 복원해 같은 패키지의 다른 테스트에 영향을 주지 않도록 합니다.
 	defer s.applyGoRuntime(resource.NeutralPlan())
 	h := s.Handler()
 	tok, err := signJWT(s.currentJWTKey())
@@ -90,7 +90,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		return p
 	}
 
-	// 1) 默认：自动调优关闭、计划未生效、有效 workers 仍是 3。
+	// 1) 기본값: 자동 튜닝 꺼짐, 계획 미적용, 유효 workers는 여전히 3입니다.
 	code, out := do("GET", "/api/resource", nil)
 	if code != 200 {
 		t.Fatalf("GET /api/resource = %d (%v)", code, out)
@@ -111,7 +111,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("Manager.Workers() = %d, want 3", m.Workers())
 	}
 
-	// 2) 开启自动调优：新库（无 workers 记录）由计划推导 worker。
+	// 2) 자동 튜닝 활성화: 새 라이브러리(workers 기록 없음)는 계획에서 worker를 도출합니다.
 	code, out = do("PUT", "/api/resource", map[string]any{"auto_tune": true, "mode": "auto"})
 	if code != 200 {
 		t.Fatalf("PUT enable = %d (%v)", code, out)
@@ -131,7 +131,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("new library should follow plan workers %d, got %d", derived, m.Workers())
 	}
 
-	// 3) 存量显式 workers 不得被自动计划覆盖。
+	// 3) 기존 명시적 workers는 자동 계획에 의해 덮어써지면 안 됩니다.
 	if err := m.pg.SetSetting(settingWorkers, "7"); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("explicit workers=7 was overridden to %d", m.Workers())
 	}
 
-	// 4) 手工覆盖：worker 写穿到常规设置，作业上限进入计划。
+	// 4) 수동 재정의: worker가 일반 설정에 write-through하며, 작업 상한이 계획에 포함됩니다.
 	code, out = do("PUT", "/api/resource", map[string]any{
 		"manual": map[string]any{"workers": 2, "max_jobs": 3, "scanner_scale": 0.5},
 	})
@@ -161,7 +161,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("scanner scale not applied: %v", resource.ScannerScaleNow())
 	}
 
-	// 5) 清空手工覆盖：计划回到自动推导，但已写穿的 workers 仍是显式配置。
+	// 5) 수동 재정의 비우기: 계획은 자동 추론으로 돌아가지만, 이미 write-through된 workers는 여전히 명시적 설정입니다.
 	code, out = do("PUT", "/api/resource", map[string]any{"manual": map[string]any{}})
 	if code != 200 {
 		t.Fatalf("PUT clear manual = %d (%v)", code, out)
@@ -173,7 +173,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("clearing manual must not silently rewrite explicit workers=2, got %d", m.Workers())
 	}
 
-	// 6) 校验：阈值/模式/覆盖项越界都返回 400，且不落库。
+	// 6) 검증: 임계값/모드/재정의 항목이 범위를 벗어나면 모두 400을 반환하고 저장하지 않습니다.
 	code, _ = do("PUT", "/api/resource", map[string]any{"threshold_high": 96})
 	if code != http.StatusBadRequest {
 		t.Fatalf("high=96 should be 400, got %d", code)
@@ -197,7 +197,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 	if got := s.loadResourceSettings().High; got != defaultResourceHigh {
 		t.Fatalf("invalid PUT changed threshold_high to %d", got)
 	}
-	// 部分字段非法时整单不落库：auto_tune 不能被顺手改掉。
+	// 일부 필드가 유효하지 않으면 전체 건을 DB에 저장하지 않습니다: auto_tune이 덩달아 변경되어서는 안 됩니다.
 	if code, _ = do("PUT", "/api/resource", map[string]any{"auto_tune": false}); code != 200 {
 		t.Fatalf("reset auto_tune = %d", code)
 	}
@@ -212,7 +212,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("invalid PUT must not persist auto_tune, got %v", got)
 	}
 
-	// 7) 关闭自动调优但保留手工覆盖：计划仍按 manual 生效（作业闸门可单独启用）。
+	// 7) 자동 튜닝은 끄고 수동 재정의는 유지: 계획은 여전히 manual로 적용됩니다 (작업 게이트는 별도 활성화 가능).
 	code, out = do("PUT", "/api/resource", map[string]any{
 		"auto_tune": false, "manual": map[string]any{"max_jobs": 5, "job_max_per_task": 2},
 	})
@@ -227,7 +227,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("manual max_jobs should enable job gate")
 	}
 
-	// 8) 全部关闭：计划中性，作业闸门关闭，扫描不缩放。
+	// 8) 전부 닫힘: 계획 중립, 작업 게이트 닫힘, 스캔 미확장.
 	code, out = do("PUT", "/api/resource", map[string]any{
 		"auto_tune": false, "mode": "auto", "manual": map[string]any{},
 	})
@@ -242,7 +242,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 		t.Fatalf("reset must disable gate and scale")
 	}
 
-	// 9) retune 往返。
+	// 9) retune 왕복.
 	if code, out = do("POST", "/api/resource/retune", map[string]any{}); code != 200 {
 		t.Fatalf("POST retune = %d (%v)", code, out)
 	}

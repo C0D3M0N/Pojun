@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// tool_scope 的归一化：去空白、去重保序、拒绝空项与超限。
-// 静默丢弃非法项会让作者以为规则限定了工具，因此一律报错。
+// tool_scope 정규화: 공백 제거, 순서 유지 중복 제거, 빈 항목 및 초과 항목 거부.
+// 잘못된 항목을 조용히 버리면 작성자가 규칙이 도구를 제한했다고 오해하므로 항상 오류를 냅니다.
 func TestNormalizeInterceptToolScope(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -46,15 +46,15 @@ func TestNormalizeInterceptToolScope(t *testing.T) {
 	}
 }
 
-// buildInterceptRuleInput 的 presence 语义：没传 ≠ 传空数组。
-// 前者保留库中值（ToolScopeSet=false），后者明确清空。
+// buildInterceptRuleInput의 presence 의미: 전달 안 함 ≠ 빈 배열 전달.
+// 전자는 DB 값(ToolScopeSet=false)을 유지하고, 후자는 명시적으로 비운다.
 func TestBuildInterceptRuleInputToolScopePresence(t *testing.T) {
 	base := interceptRuleReq{
 		Name: "r", MatchTarget: "tool_input", MatchType: "string",
 		Pattern: "example-dump", Action: "deny",
 	}
 
-	// 未传 → 不修改。
+	// 미전달 → 변경 없음.
 	in, err := buildInterceptRuleInput(base)
 	if err != nil {
 		t.Fatalf("未传 tool_scope 不应报错：%v", err)
@@ -63,7 +63,7 @@ func TestBuildInterceptRuleInputToolScopePresence(t *testing.T) {
 		t.Fatal("未传时不应置位 ToolScopeSet")
 	}
 
-	// 显式空数组 → 清空（Set=true，scope 为空）。
+	// 명시적 빈 배열 → 비우기(Set=true, scope 비어 있음).
 	empty := []string{}
 	req := base
 	req.ToolScope = &empty
@@ -75,7 +75,7 @@ func TestBuildInterceptRuleInputToolScopePresence(t *testing.T) {
 		t.Fatalf("空数组应置位并清空，实际 set=%v scope=%v", in.ToolScopeSet, in.ToolScope)
 	}
 
-	// 合法列表 → 置位并归一化。
+	// 허용 목록 → 플래그 설정 및 정규화.
 	list := []string{" Bash ", "Bash"}
 	req = base
 	req.ToolScope = &list
@@ -88,8 +88,8 @@ func TestBuildInterceptRuleInputToolScopePresence(t *testing.T) {
 	}
 }
 
-// match_target=tool_name 的规则按工具名匹配，再限定工具列表会让「作用于谁」出现
-// 两个真相，必须拒绝。
+// match_target=tool_name 규칙은 도구 이름으로 매칭되며, 도구 목록을 다시 제한하면 「누구에게 작용하는지」가 나타납니다.
+// 두 가지 진실은 반드시 거부해야 합니다.
 func TestBuildInterceptRuleInputRejectsScopeOnToolNameTarget(t *testing.T) {
 	scope := []string{"Bash"}
 	req := interceptRuleReq{
@@ -100,7 +100,7 @@ func TestBuildInterceptRuleInputRejectsScopeOnToolNameTarget(t *testing.T) {
 		t.Fatal("tool_name 目标携带非空 tool_scope 应报错")
 	}
 
-	// 空数组是允许的（等价于不限），避免把「清空范围」也拒掉。
+	// 빈 배열은 허용됩니다(제한 없음과 동일). '범위 비우기'도 거부하지 않도록 합니다.
 	empty := []string{}
 	req.ToolScope = &empty
 	if _, err := buildInterceptRuleInput(req); err != nil {

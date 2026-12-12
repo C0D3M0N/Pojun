@@ -1,17 +1,17 @@
-// Package listener implements TCP callback receivers (回连接收器) for red team
+// Package listener는 레드팀을 위한 TCP 콜백 수신기(콜백 수신기)를 구현합니다
 // operations: catch reverse-shell callbacks and OOB connections while the agent
 // does other work, and record every session as evidence.
 //
-// 设计边界（刻意不做）：
-//   - 不做交互式 shell 管理器（那是 C2 框架的事，Sliver/Mythic 是集成对象不是
-//     竞争对象）。监听器负责「接住连接 + 留证据」；交互式操作由 agent 用 Bash
-//     里的 nc/socat 自行完成。
-//   - 捕获有上限（每会话 64KB 预览），防止目标把监听器当数据泵灌爆内存。
-//   - 端口白名单默认 1024-65535（绑低端口需要 root，服务用户没有；真要 80/443
-//     走 hostd 或端口转发）。
+// 설계 경계(의도적으로 하지 않음):
+//   - 대화형 셸 관리자는 만들지 않습니다 (그건 C2 프레임워크의 일이며, Sliver/Mythic은 통합 대상이지
+//     경쟁 대상). 리스너는 '연결을 받아내고 + 증거를 남기는' 역할; 대화형 작업은 agent가 Bash로
+//     내부의 nc/socat가 직접 완료합니다.
+//   - 캡처에는 상한이 있음(세션당 64KB 미리보기), 대상이 리스너를 데이터 펌프로 사용해 메모리를 고갈시키는 것을 방지.
+//   - 포트 허용 목록 기본값 1024-65535(낮은 포트 바인딩에는 root 필요, 서비스 사용자에는 없음; 정말 80/443
+//     hostd 또는 포트 포워딩을 경유).
 //
-// 并发模型：每个 listener 一个 accept goroutine + 每连接一个读 goroutine；
-// Manager.mu 保护 listeners map。Stop 优雅关闭（关 accept、关全部连接）。
+// 동시성 모델: listener마다 accept goroutine 하나 + 연결마다 읽기 goroutine 하나;
+// Manager.mu는 listeners map을 보호합니다. Stop은 정상 종료합니다(accept 닫기, 모든 연결 닫기).
 package listener
 
 import (
@@ -24,32 +24,32 @@ import (
 )
 
 const (
-	// MaxCapturePerSession 是单个会话捕获的字节上限（防灌爆）。
+	// MaxCapturePerSession은 단일 세션에서 캡처하는 바이트 상한(폭주 방지)이다.
 	MaxCapturePerSession = 64 * 1024
-	// MaxSessionsPerListener 是每个监听器保留的会话上限。监听器按设计对公网开放，
-	// 不限量的话一个扫描器就能把会话列表和 goroutine 堆到内存耗尽。
+	// MaxSessionsPerListener는 각 리스너가 보존하는 세션 상한입니다. 리스너는 설계상 공인 인터넷에 공개되며,
+	// 제한이 없으면 스캐너 하나만으로 세션 목록과 goroutine을 메모리 고갈까지 쌓을 수 있다.
 	MaxSessionsPerListener = 2000
-	// MinPort/MaxPort 是允许绑定的端口范围。
+	// MinPort/MaxPort는 바인딩이 허용되는 포트 범위입니다.
 	MinPort = 1024
 	MaxPort = 65535
 )
 
-// Session 是一次回连的记录。
+// Session은 한 번의 재연결 기록입니다.
 type Session struct {
 	ID          string    `json:"id"`
 	Remote      string    `json:"remote"`
 	ConnectedAt time.Time `json:"connected_at"`
 	LastActive  time.Time `json:"last_active"`
 	BytesIn     int64     `json:"bytes_in"`
-	// Preview 是捕获的前 MaxCapturePerSession 字节（UTF-8 容错解码）。
-	// 反弹 shell 的初始输出、OOB 请求行、banner 都在这里。
+	// Preview는 캡처된 앞부분 MaxCapturePerSession 바이트(UTF-8 내결함성 디코딩)입니다.
+	// 리버스 shell의 초기 출력, OOB 요청 라인, banner가 모두 여기에 있습니다.
 	Preview string `json:"preview"`
 	Open    bool   `json:"open"`
 
-	conn net.Conn // 会话超限被淘汰时用它断开，让读 goroutine 自然退出
+	conn net.Conn // 세션 초과로 제거될 때 이를 사용해 연결을 끊어 읽기 goroutine이 자연스럽게 종료되도록 합니다
 }
 
-// Listener 是一个运行中的回连接收器。
+// Listener는 실행 중인 콜백 수신기입니다.
 type Listener struct {
 	Name      string     `json:"name"`
 	Port      int        `json:"port"`
@@ -62,8 +62,8 @@ type Listener struct {
 	stop context.CancelFunc
 }
 
-// appendSession 记录新连接；会话数达到上限时先淘汰最老的已关闭会话，
-// 若全都还开着则淘汰最老的一条并断开它，保证会话列表有界。
+// appendSession은 새 연결을 기록하고, 세션 수가 상한에 도달하면 가장 오래된 종료된 세션부터 제거합니다,
+// 모두 열려 있으면 가장 오래된 항목을 제거하고 연결을 끊어 세션 목록이 유한하게 유지되도록 합니다.
 func (l *Listener) appendSession(s *Session) {
 	var evicted *Session
 	l.mu.Lock()
@@ -85,7 +85,7 @@ func (l *Listener) appendSession(s *Session) {
 	}
 }
 
-// Snapshot 返回会话列表的拷贝（按连接时间倒序，最新的在前）。
+// Snapshot은 세션 목록의 복사본을 반환합니다(연결 시간 내림차순, 최신이 앞).
 func (l *Listener) Snapshot() []Session {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -96,18 +96,18 @@ func (l *Listener) Snapshot() []Session {
 	return out
 }
 
-// Manager 管理全部监听器（进程级单例，由 server 持有）。
+// Manager는 모든 리스너를 관리합니다(프로세스 수준 싱글턴, server가 보유).
 type Manager struct {
 	mu        sync.Mutex
 	listeners map[string]*Listener
 }
 
-// NewManager 构造。
+// NewManager 생성자.
 func NewManager() *Manager {
 	return &Manager{listeners: map[string]*Listener{}}
 }
 
-// validateName 校验监听器名（防路径类注入，只是个键）。
+// validateName은 리스너 이름을 검증합니다(경로 유형 주입 방지, 단지 키일 뿐).
 func validateName(name string) error {
 	if name == "" || len(name) > 64 {
 		return fmt.Errorf("이름은 1-64자여야 합니다")
@@ -122,7 +122,7 @@ func validateName(name string) error {
 	return nil
 }
 
-// Start 起一个监听器。端口必须在 MinPort-MaxPort；同名已存在则报错。
+// Start는 리스너를 시작합니다. 포트는 반드시 MinPort-MaxPort 범위여야 하며, 같은 이름이 이미 있으면 오류를 보고합니다.
 func (m *Manager) Start(name string, port int) (*Listener, error) {
 	if err := validateName(name); err != nil {
 		return nil, err
@@ -135,7 +135,7 @@ func (m *Manager) Start(name string, port int) (*Listener, error) {
 	if _, ok := m.listeners[name]; ok {
 		return nil, fmt.Errorf("리스너 %q이(가) 이미 존재합니다", name)
 	}
-	// 不同监听器抢同一端口在 net.Listen 处自然失败，无需额外查重。
+	// 서로 다른 리스너가 같은 포트를 두고 경쟁하면 net.Listen에서 자연스럽게 실패하므로 별도 중복 검사가 필요 없다.
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return nil, fmt.Errorf(":%d 바인딩 실패: %w", port, err)
@@ -147,12 +147,12 @@ func (m *Manager) Start(name string, port int) (*Listener, error) {
 	return l, nil
 }
 
-// acceptLoop 接受回连，每个连接一个读 goroutine。
+// acceptLoop는 역방향 연결을 수락하며, 각 연결마다 읽기 goroutine이 하나씩 있습니다.
 func (l *Listener) acceptLoop() {
 	for {
 		conn, err := l.ln.Accept()
 		if err != nil {
-			return // 监听器已关闭
+			return // 리스너가 닫혔습니다
 		}
 		if l.ctx.Err() != nil {
 			_ = conn.Close()
@@ -162,8 +162,8 @@ func (l *Listener) acceptLoop() {
 	}
 }
 
-// handleConn 捕获一个会话：远端地址、时间、有界预览。连接保持打开（回连的
-// shell/banner 通常保持连接），远端关闭或监听器停止时收尾。
+// handleConn이 세션 하나를 캡처한다: 원격 주소, 시간, 제한된 미리보기. 연결은 열린 상태로 유지된다(재연결되는
+// shell/banner는 보통 연결을 유지), 원격이 닫히거나 리스너가 중지되면 마무리한다.
 func (l *Listener) handleConn(conn net.Conn) {
 	s := &Session{
 		ID:          fmt.Sprintf("%d", time.Now().UnixNano()),
@@ -174,7 +174,7 @@ func (l *Listener) handleConn(conn net.Conn) {
 	}
 	l.appendSession(s)
 	defer func() {
-		// 字段写入必须与 Snapshot 的读取同锁，否则悬空读（-race 会报）。
+		// 필드 쓰기는 Snapshot 읽기와 같은 잠금을 사용해야 하며, 그렇지 않으면 dangling read가 발생합니다(-race에서 보고됨).
 		l.mu.Lock()
 		s.Open = false
 		l.mu.Unlock()
@@ -198,21 +198,21 @@ func (l *Listener) handleConn(conn net.Conn) {
 					take = MaxCapturePerSession - captured
 				}
 				s.Preview += string(buf[:take])
-				// 丢弃非可打印垃圾的粗处理交给序列化端（JSON 会转义），这里不洗。
+				// 비인쇄 쓰레기를 버리는 대략적 처리는 직렬화 측에 맡긴다(JSON이 이스케이프함). 여기서는 정제하지 않는다.
 				captured += take
 			}
 			l.mu.Unlock()
 		}
 		if err != nil {
 			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				continue // 读超时不是关闭：回连 shell 可能长时间静默
+				continue // 읽기 타임아웃은 종료가 아님: 역연결 shell은 장시간 조용할 수 있음
 			}
-			return // 远端关闭
+			return // 원격 종료
 		}
 	}
 }
 
-// Stop 停一个监听器并返回它的最终会话快照。
+// Stop은 리스너 하나를 중지하고 최종 세션 스냅샷을 반환합니다.
 func (m *Manager) Stop(name string) ([]Session, error) {
 	m.mu.Lock()
 	l, ok := m.listeners[name]
@@ -224,12 +224,12 @@ func (m *Manager) Stop(name string) ([]Session, error) {
 	m.mu.Unlock()
 	l.stop()
 	_ = l.ln.Close()
-	// 给读 goroutine 一点时间收尾标记 Open=false。
+	// 읽기 goroutine이 마무리하고 Open=false를 표시할 시간을 조금 줍니다.
 	time.Sleep(200 * time.Millisecond)
 	return l.Snapshot(), nil
 }
 
-// Get 返回一个监听器的会话快照。
+// Get은 리스너의 세션 스냅샷을 반환합니다.
 func (m *Manager) Get(name string) ([]Session, bool) {
 	m.mu.Lock()
 	l, ok := m.listeners[name]
@@ -240,7 +240,7 @@ func (m *Manager) Get(name string) ([]Session, bool) {
 	return l.Snapshot(), true
 }
 
-// List 返回全部运行中的监听器（按名字排序）。
+// List는 실행 중인 모든 리스너를 이름순으로 반환합니다.
 func (m *Manager) List() []*Listener {
 	m.mu.Lock()
 	defer m.mu.Unlock()

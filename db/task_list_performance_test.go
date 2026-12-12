@@ -116,8 +116,8 @@ VALUES ($1,'goal','{}','met'), ($1,'goal','{}','open')`, task.ExplorationID); er
 	}
 }
 
-// 详情接口原来不填聚合字段：列表显示 2 个漏洞，点进详情全是 0。
-// TaskListMetrics 必须与 TaskListMetricsAll 同源同口径。
+// 상세 API는 원래 집계 필드를 채우지 않았음: 목록에는 취약점 2개가 표시되지만 상세로 들어가면 전부 0.
+// TaskListMetrics는 TaskListMetricsAll과 동일 소스·동일 기준이어야 합니다.
 func TestTaskListMetricsSingleTask(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {

@@ -12,10 +12,10 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 规划纠偏（S2 下放自内部版 tools_plan.go）：任务绑定会话的只读+控制面工具集。
-// 读态势（graph/facts/findings/traces）+ 调整既有计划（优先级/暂停恢复/纠偏终止）
-// + 提交新方向提案（hint，规划者仍是唯一意图写者）。刻意不含 add_intent /
-// spawn_task / set_goals / 写回工具。
+// 계획 교정(S2, 내부 버전 tools_plan.go에서 이관): 작업 바인딩 세션의 읽기 전용+컨트롤 플레인 도구 세트.
+// 상황 읽기(graph/facts/findings/traces) + 기존 계획 조정(우선순위/일시정지·재개/교정·종료)
+// + 새 방향 제안 제출(hint, 플래너가 여전히 유일한 의도 작성자). 의도적으로 add_intent /는 포함하지 않음
+// spawn_task / set_goals / 쓰기 저장 도구.
 
 // planChangeActivity records a plan-review control action on the task timeline.
 // It uses the ordinary activity stream (single source of truth for the session
@@ -231,11 +231,11 @@ func (t *ToolSet) proposeIntentTool() actool.CoreTool {
 		})
 }
 
-// PlanReviewTools is the task-bound “规划纠偏” conversation tool set: read the
+// PlanReviewTools는 작업에 바인딩된 “계획 교정” 대화 도구 세트입니다: read the
 // whole situation, then adjust existing work (priority/pause/steer/kill) or ask
 // the planner for a new direction. It deliberately contains NO add_intent,
-// spawn_task, set_goals, or write-back tools. （公开版无 opsec_status / coverage_status
-// 工具，态势读取以 graph_overview + list_assets + list_untested_assets 覆盖。）
+// spawn_task, set_goals 또는 write-back 도구. (공개 버전에는 opsec_status / coverage_status 없음
+// 도구, 상황 조회는 graph_overview + list_assets + list_untested_assets로 커버합니다.)
 func (t *ToolSet) PlanReviewTools() []actool.CoreTool {
 	return []actool.CoreTool{
 		t.graphOverview(), t.listFacts(), t.listFindings(), t.nodeDetail(),
@@ -277,7 +277,7 @@ const planReviewDefaultTmpl = `당신은 권한 부여된 침투 테스트 작�
 func planReviewSystem(agentKey, goal, dataDir, workDir string) string {
 	vars := chatVars{DataDir: dataDir, Now: nowStr()}
 	out := renderSystem(agentKey, planReviewDefaultTmpl, vars)
-	// {{.Goal}} 不在 chatVars 目录里（未知变量回退默认正文），手动替换任务目标。
+	// {{.Goal}}이 chatVars 디렉터리에 없습니다(알 수 없는 변수는 기본 본문으로 대체), 작업 목표를 수동으로 교체하세요.
 	out = strings.ReplaceAll(out, "{{.Goal}}", goal)
 	out += chatWorkDirSpec(workDir)
 	out += engagementFraming

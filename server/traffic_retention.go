@@ -177,7 +177,7 @@ func (s *Server) runTrafficRetentionHandler(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	// 缺省仍是 dry-run：真正的删除必须由 UI/调用方显式选择。
+	// 기본값은 여전히 dry-run입니다: 실제 삭제는 UI/호출자가 명시적으로 선택해야 합니다.
 	dryRun := true
 	if req.DryRun != nil {
 		dryRun = *req.DryRun

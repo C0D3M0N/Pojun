@@ -6,16 +6,16 @@ import (
 	"github.com/chu0119/pojun/intercept"
 )
 
-// 自主推进（Autopilot）的提示词尾巴。
+// 자율 진행(Autopilot) 프롬프트의 끝부분.
 //
-// 与 kb/domain 的尾巴同一套机制：**代码拼接、永远在场**，不受 UI 改提示词影响。
-// 只在任务开启自主推进时追加（见 planner.go / worker.go 的 ctx resolver 调用），
-// 普通任务完全看不到这些约束，行为保持原样。
+// kb/domain의 꼬리와 같은 메커니즘: **코드 이어붙이기, 항상 존재**, UI에서 프롬프트를 바꿔도 영향받지 않는다.
+// 작업이 자율 진행을 켰을 때만 추가됩니다(planner.go / worker.go의 ctx resolver 호출 참고),
+// 일반 작업은 이 제약을 전혀 볼 수 없고 동작은 그대로 유지.
 //
-// 写作口径：
-//   - 只表达「必须继续推进、目标未达成不算完」，不重复知识库/黑灰产尾巴已有的内容；
-//   - 必须让位给终局收尾指令：任务真到 deadline/预算上限时，收尾词优先，
-//     否则模型会在收尾轮里继续硬推，和 wrapup 打架。
+// 작성 기준:
+//   - 「계속 진행해야 하며 목표 미달성은 끝이 아니다」만 표현하고, 지식 베이스/회색·검은 시장 꼬리에 이미 있는 내용은 반복하지 않습니다;
+//   - 최종 마무리 지시에 자리를 양보해야 합니다: 작업이 실제로 deadline/예산 상한에 도달하면 마무리 단어가 우선합니다,
+//     그렇지 않으면 모델이 마무리 라운드에서 계속 밀어붙여 wrapup과 충돌합니다.
 
 const autopilotPlannerGuidance = `
 【자율 추진 모드(본 작업에서 활성화됨, 이하 제약은 위의 일반적인 마무리 습관보다 우선한다)】
@@ -38,9 +38,9 @@ const autopilotWorkerGuidance = `
 - 최종 마무리 지시 우선: '작업 시간 초과/예산 상한' 마무리 문구를 받으면 그 문구대로 실행하고 새 전장을 열지 말 것.
 `
 
-// autopilotTail 在任务开启自主推进时返回提示词尾巴，否则空串。
-// 走 ctx resolver（intercept.WithAutopilot 注入），与审批放行共用同一个开关：
-// 运行中关闭开关，下一次规划/执行就回到普通模式。
+// autopilotTail은 작업이 자율 추진을 시작하면 프롬프트 꼬리를 반환하고, 그렇지 않으면 빈 문자열을 반환한다.
+// ctx resolver를 사용하며(intercept.WithAutopilot 주입), 승인 허용과 동일한 스위치를 공유합니다:
+// 실행 중에 스위치를 끄면 다음 계획/실행부터 일반 모드로 돌아간다.
 func autopilotTail(ctx context.Context, tail string) string {
 	if ap := intercept.AutopilotFromContext(ctx); ap != nil && ap() {
 		return tail

@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// fakeTCPDNS 是假远端 DNS 服务器：收 TCP DNS 帧（2 字节长度前缀 + 报文），
-// 记录查询，按配置回响应（默认回显查询并置 QR 位）。
+// fakeTCPDNS는 가짜 원격 DNS 서버입니다: TCP DNS 프레임(2바이트 길이 접두사 + 패킷)을 수신하고,
+// 쿼리를 기록하고 구성에 따라 응답합니다(기본적으로 쿼리를 에코하고 QR 비트를 설정).
 type fakeTCPDNS struct {
 	ln        net.Listener
 	queries   chan []byte
@@ -60,12 +60,12 @@ func (f *fakeTCPDNS) serve() {
 	}
 }
 
-// buildDNSQuery 构造一个最小 DNS 查询（头 12 字节 + 1 问题：example.com A）。
+// buildDNSQuery는 최소 DNS 쿼리를 구성합니다(헤더 12바이트 + 질문 1개: example.com A).
 func buildDNSQuery(id uint16) []byte {
 	q := make([]byte, 12)
 	binary.BigEndian.PutUint16(q[0:2], id)
 	binary.BigEndian.PutUint16(q[4:6], 1) // QDCOUNT=1
-	// 问题：example.com A IN
+	// 문제: example.com A IN
 	label := func(out []byte, s string) []byte {
 		start := 0
 		for i := 0; i < len(s); i++ {
@@ -85,7 +85,7 @@ func buildDNSQuery(id uint16) []byte {
 	return q
 }
 
-// echoResponder 回显查询并把 QR 位置 1（合法的最小应答形态，测试只看搬运）。
+// echoResponder는 쿼리를 에코하고 QR 위치 1로 설정함(합법적인 최소 응답 형태, 테스트는 전달만 확인).
 func echoResponder(query []byte) []byte {
 	resp := append([]byte(nil), query...)
 	resp[2] |= 0x80
@@ -111,8 +111,8 @@ func startTestDNSForwarder(t *testing.T, remote string) *dnsForwarder {
 	return f
 }
 
-// TestDNSForwardUDPToTCP 验证：UDP 查询被完整搬运到 TCP DNS 远端，应答回显
-// 到客户端且 ID 一致。
+// TestDNSForwardUDPToTCP 검증: UDP 쿼리가 TCP DNS 원격지로 완전히 전달되고, 응답이 에코됨
+// 클라이언트까지 도달하며 ID가 일치합니다.
 func TestDNSForwardUDPToTCP(t *testing.T) {
 	t.Parallel()
 	fake := newFakeTCPDNS(t, echoResponder)
@@ -154,7 +154,7 @@ func TestDNSForwardUDPToTCP(t *testing.T) {
 	}
 }
 
-// TestDNSForwardDropsResponses 只应答查询（QR=0）；QR=1 的报文直接丢弃。
+// TestDNSForwardDropsResponses는 쿼리에만 응답하고(QR=0); QR=1인 패킷은 그대로 버립니다.
 func TestDNSForwardDropsResponses(t *testing.T) {
 	t.Parallel()
 	fake := newFakeTCPDNS(t, echoResponder)
@@ -168,7 +168,7 @@ func TestDNSForwardDropsResponses(t *testing.T) {
 	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
 
 	response := buildDNSQuery(0x1234)
-	response[2] |= 0x80 // QR=1：这是应答
+	response[2] |= 0x80 // QR=1: 이것은 응답입니다
 	if _, err := client.Write(response); err != nil {
 		t.Fatal(err)
 	}
@@ -184,8 +184,8 @@ func TestDNSForwardDropsResponses(t *testing.T) {
 	}
 }
 
-// TestDNSForwardTruncatesOversizedResponse 响应超过 UDP 封装上限时截断并置
-// TC 位（客户端按协议回退 TCP 重查）。
+// TestDNSForwardTruncatesOversizedResponse는 응답이 UDP 캡슐화 상한을 넘으면 잘라내고 설정합니다
+// TC 비트(클라이언트는 프로토콜에 따라 TCP로 폴백해 재조회).
 func TestDNSForwardTruncatesOversizedResponse(t *testing.T) {
 	t.Parallel()
 	responder := func(query []byte) []byte {

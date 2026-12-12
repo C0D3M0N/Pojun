@@ -7,20 +7,20 @@ import (
 	"time"
 )
 
-// 目标拆解必须自带墙钟：任务未配 timeout_seconds 时 execContextFor 无
-// deadline，上游挂起曾让任务永久卡在 created（2026-10-30 Kali 实测）。
-// 本测试用超短 override 验证：拆解 ctx 到点后 DeadlineExceeded 向上可见，
-// startTaskEngine 据此走「拆解无产出」回退而不是无限等。
+// 목표 분해에는 반드시 wall clock이 포함되어야 합니다: 작업에 timeout_seconds가 설정되지 않으면 execContextFor에는 없습니다
+// deadline, 업스트림 정지로 작업이 created에 영구히 걸린 사례가 있습니다(2026-10-30 Kali 실측).
+// 이 테스트는 초단축 override로 검증합니다: ctx 분해가 완료된 후 DeadlineExceeded가 위로 전파되는지,
+// startTaskEngine은 이에 따라 「분해 무산출」 폴백으로 가며 무한 대기하지 않습니다.
 func TestGoalsDecomposeTimeoutConstant(t *testing.T) {
 	if goalsDecomposeTimeout != 5*time.Minute {
 		t.Fatalf("goalsDecomposeTimeout=%v，应为 5 分钟（正常拆解 30s~2min，留足冗余）",
 			goalsDecomposeTimeout)
 	}
-	// 语义自检：DeadlineExceeded 可以从带超时的 ctx 上被 errors.Is 识别——
-	// startTaskEngine 的回退判定依赖这个行为。
-	// 注意不能写「sleep 2ms 后断言」：CI 高负载下 1ms 定时器的触发可能晚于
-	// 2ms（v0.3.94 CI 实测翻车），改为有界轮询——deadline 到点即过，100ms
-	// 仍未到才算失败（正常机器 <1ms）。
+	// 의미 자체 점검: DeadlineExceeded는 타임아웃이 있는 ctx에서 errors.Is로 식별될 수 있다——
+	// startTaskEngine의 폴백 판정은 이 동작에 의존합니다.
+	// 주의: 'sleep 2ms 후 단언'이라고 쓰면 안 됩니다. CI 고부하에서는 1ms 타이머의 발동이 ...보다 늦을 수 있습니다
+	// 2ms(v0.3.94 CI 실측 실패), 유한 폴링으로 변경——deadline 도달 시 바로 통과, 100ms
+	// 여전히 도달하지 않아야 실패로 간주(정상 머신 <1ms).
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Millisecond)
 	defer cancel()
 	deadline := time.Now().Add(100 * time.Millisecond)

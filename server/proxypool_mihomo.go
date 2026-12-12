@@ -1,10 +1,10 @@
 package server
 
-// 代理池 → mihomo 内核 API：状态、安装、启动、停止。
+// 프록시 풀 → mihomo 커널 API: 상태, 설치, 시작, 중지.
 //
-// 前端从 /api/proxypool/subscription/fetch 拿到 Clash YAML 后，可直接把 YAML
-// POST 到 /api/proxypool/mihomo/start；服务端启动 mihomo 并把 mixed-port 作为
-// 普通 HTTP 上游加入代理池。停止时只移除本内核对应的条目，不动用户手工条目。
+// 프런트엔드는 /api/proxypool/subscription/fetch에서 Clash YAML을 받은 뒤 YAML을 바로
+// POST /api/proxypool/mihomo/start; 서버는 mihomo를 시작하고 mixed-port를 ...로 사용
+// 일반 HTTP 업스트림을 프록시 풀에 추가합니다. 중지 시 이 커널에 해당하는 항목만 제거하고 사용자 수동 항목은 건드리지 않습니다.
 
 import (
 	"context"
@@ -20,8 +20,8 @@ import (
 
 const settingProxyMihomoPath = "proxypool_mihomo_path"
 
-// settingMihomoMirrors 是安装加速镜像前缀列表（逗号/换行分隔，{url} 占位符可选）。
-// 默认走 mihomo.DefaultMirrors；镜像下载必须与 GitHub API 的 digest 对上。
+// settingMihomoMirrors는 설치 가속 미러 접두사 목록입니다(쉼표/줄바꿈 구분, {url} 자리표시자 선택 사항).
+// 기본적으로 mihomo.DefaultMirrors를 사용한다; 미러 다운로드는 GitHub API의 digest와 일치해야 한다.
 const settingMihomoMirrors = "proxypool_mihomo_mirrors"
 
 func (s *Server) proxyPoolMihomoStatus(w http.ResponseWriter, r *http.Request) {
@@ -44,9 +44,9 @@ func (s *Server) proxyPoolMihomoStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// proxyPoolMihomoConfig 把上次成功启动的配置当作订阅回退返回：机场订阅源
-// 暂时不可达时，节点管理页仍能基于上次应用的出口策略继续调整。
-// 响应只走已鉴权路由，与 subscription/fetch 的 clash_yaml 同级。
+// proxyPoolMihomoConfig는 마지막으로 성공적으로 시작된 구성을 구독 폴백으로 반환합니다: 공항 구독 소스
+// 일시적으로 접근 불가할 때 노드 관리 페이지는 마지막으로 적용된 출구 정책을 기반으로 계속 조정할 수 있다.
+// 응답은 인증된 라우트로만 전달되며, subscription/fetch의 clash_yaml와 동일 레벨입니다.
 func (s *Server) proxyPoolMihomoConfig(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
 		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
@@ -78,10 +78,10 @@ func (s *Server) proxyPoolMihomoInstall(w http.ResponseWriter, r *http.Request) 
 	}
 	var req struct {
 		Proxy  string `json:"proxy"`
-		URL    string `json:"url"`    // 可选：自定义安装包 URL（内网镜像/文件服务）
-		SHA256 string `json:"sha256"` // 可选：自定义来源的强校验
-		Path   string `json:"path"`   // 可选：服务器本地安装包路径（离线安装）
-		Source string `json:"source"` // 保留字段（默认已是官方+镜像链路）
+		URL    string `json:"url"`    // 선택 사항: 사용자 지정 설치 패키지 URL(내부망 미러/파일 서비스)
+		SHA256 string `json:"sha256"` // 선택: 사용자 지정 소스의 강력한 검증
+		Path   string `json:"path"`   // 선택 사항: 서버 로컬 설치 패키지 경로(오프라인 설치)
+		Source string `json:"source"` // 예약 필드(기본값은 이미 공식+미러 체인)
 	}
 	_ = decode(r, &req)
 	proxy := strings.TrimSpace(req.Proxy)
@@ -90,19 +90,19 @@ func (s *Server) proxyPoolMihomoInstall(w http.ResponseWriter, r *http.Request) 
 	}
 	var res mihomo.InstallResult
 	var err error
-	// 安装可能持续几十分钟（慢链路续传）：不要绑在请求 ctx 上，页面刷新/代理超时
-	// 不应该把下载打断。超时由 mihomo 包内部的整体预算控制。
+	// 설치는 수십 분 지속될 수 있습니다(느린 링크 이어받기): 요청 ctx에 묶지 말 것, 페이지 새로고침/프록시 타임아웃
+	// 다운로드를 중단해서는 안 됩니다. 타임아웃은 mihomo 패키지 내부의 전체 예산으로 제어됩니다.
 	installCtx, cancelInstall := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
 	defer cancelInstall()
 	switch {
 	case strings.TrimSpace(req.Path) != "":
-		// 离线：运维把安装包拷到服务器后，从本地文件安装（不依赖外网）。
+		// 오프라인: 운영자가 설치 패키지를 서버에 복사한 뒤 로컬 파일에서 설치합니다(외부 네트워크 불필요).
 		res, err = s.m.mihomo.InstallFromFile(req.Path)
 	case strings.TrimSpace(req.URL) != "":
-		// 镜像：任意 http(s) 地址（.gz/.zip/裸二进制），可带 sha256 强校验。
+		// 미러: 임의의 http(s) 주소(.gz/.zip/순수 바이너리), sha256 강력 검증을 포함할 수 있습니다.
 		res, err = s.m.mihomo.InstallFromURL(installCtx, req.URL, req.SHA256, proxy)
 	default:
-		// 官方 GitHub + 加速镜像（镜像下载必须与 GitHub API 给出的 SHA-256 对上）。
+		// 공식 GitHub + 가속 미러(미러 다운로드는 GitHub API가 제공한 SHA-256과 일치해야 합니다).
 		mirrors := mihomo.ParseMirrors(settingOr(s.m.pg, settingMihomoMirrors, strings.Join(mihomo.DefaultMirrors, ",")))
 		res, err = s.m.mihomo.Install(installCtx, proxy, mirrors)
 	}
@@ -123,9 +123,9 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 		URL      string   `json:"url"`
 		Port     int      `json:"port"`
 		Binary   string   `json:"binary"`
-		Outbound string   `json:"outbound"` // 可选：MATCH 到哪个出口组/节点（订阅里的组名）
-		Mode     string   `json:"mode"`     // 可选：group/node/load-balance/url-test/fallback
-		Nodes    []string `json:"nodes"`    // 可选：轮询/测速/故障转移用的节点名
+		Outbound string   `json:"outbound"` // 선택: MATCH 대상 아웃바운드 그룹/노드(구독 내 그룹명)
+		Mode     string   `json:"mode"`     // 선택 사항: group/node/load-balance/url-test/fallback
+		Nodes    []string `json:"nodes"`    // 선택 사항: 폴링/속도 측정/장애 조치용 노드 이름
 		Use      *bool    `json:"use"`
 	}
 	if err := decode(r, &req); err != nil {
@@ -189,9 +189,9 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 			ps.Entries = append(ps.Entries, traffic.PoolEntry{URL: proxyURL, Name: "mihomo-local", Enabled: true, Weight: 1})
 			added = true
 		}
-		// 「接入」语义 = 启用代理池：否则条目加进去了、总开关还关着，流量仍走
-		// 全局代理/直连，用户会以为启动失败（实测反馈）。严格出口下代理挂了会
-		// 失败而不是漏真实 IP，符合「配置了代理就不回退直连」的约定。
+		// 「연결」의 의미 = 프록시 풀 활성화: 그렇지 않으면 항목은 추가됐지만 마스터 스위치가 꺼져 있어 트래픽은 계속
+		// 전역 프록시/직접 연결 상황에서 사용자는 시작 실패로 오인한다(실사용 피드백). 엄격한 이그레스에서 프록시가 죽으면
+		// 실제 IP를 누락하는 대신 실패하며, '프록시가 구성되면 직접 연결로 폴백하지 않음' 규약에 부합합니다.
 		ps.Enabled = true
 		if err := s.applyProxyPool(*ps); err != nil {
 			writeErr(w, 500, "mihomo가 시작되었으나 프록시 풀에 쓰지 못했습니다: "+err.Error())
@@ -215,8 +215,8 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// proxyPoolMihomoDelays 对订阅节点做真实延迟测试（经 mihomo external-controller
-// 的 /proxies/{name}/delay）。需要内核已启动；names 为空时测全部真实节点。
+// proxyPoolMihomoDelays는 구독 노드에 실제 지연 테스트를 수행(mihomo external-controller 경유
+// 의 /proxies/{name}/delay). 커널이 시작되어 있어야 하며, names가 비어 있으면 모든 실제 노드를 테스트합니다.
 func (s *Server) proxyPoolMihomoDelays(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
 		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
@@ -236,13 +236,13 @@ func (s *Server) proxyPoolMihomoDelays(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout := mihomo.NormalizeDelayTimeout(time.Duration(req.TimeoutSec) * time.Second)
-	// 预算按「节点数/并发 × 单节点超时」算：固定 90s 会让大订阅（200+ 节点）
-	// 在中途被 ctx 截断，剩下没轮到的节点全被记成假超时。
+	// 예산은 「노드 수/동시성 × 단일 노드 타임아웃」으로 계산: 고정 90s는 대형 구독(200+ 노드)을
+	// 중간에 ctx로 중단되면 나머지 미처리 노드가 모두 가짜 타임아웃으로 기록됩니다.
 	budget := 10 * time.Minute
 	if n := len(req.Names); n > 0 {
 		rounds := (n + mihomo.DelayConcurrency - 1) / mihomo.DelayConcurrency
-		// 每个节点的实际上限是 timeout+3s（delayOne 的 client.Timeout），按它算预算，
-		// 否则全线超时的大订阅会在最后一轮被 ctx 截断成假超时。
+		// 각 노드의 실제 상한은 timeout+3s(delayOne의 client.Timeout)이며, 그것에 따라 예산을 계산하고,
+		// 그렇지 않으면 전체 타임아웃되는 대형 구독이 마지막 라운드에서 ctx에 의해 가짜 타임아웃으로 잘립니다.
 		budget = time.Duration(rounds)*(timeout+3*time.Second) + 30*time.Second
 		if budget > 10*time.Minute {
 			budget = 10 * time.Minute
@@ -279,8 +279,8 @@ func (s *Server) proxyPoolMihomoStop(w http.ResponseWriter, r *http.Request) {
 	}
 	kept := ps.Entries[:0]
 	for _, e := range ps.Entries {
-		// v0.8：mihomo 进程可能已经自行退出，Status().Port 会是 0；
-		// 此时仍要按名字清掉残留的 mihomo-local 池条目。
+		// v0.8: mihomo 프로세스가 이미 스스로 종료되었을 수 있으며, Status().Port는 0이 됩니다;
+		// 이때도 이름으로 mihomo-local 풀의 잔여 항목을 정리해야 합니다.
 		if e.Name == "mihomo-local" || (proxyURL != "" && e.URL == proxyURL) {
 			removed++
 			continue

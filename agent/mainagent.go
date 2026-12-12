@@ -21,7 +21,7 @@ import (
 // autonomous intent-generation loop (that is the planner's job).
 type MainAgent struct {
 	findingRecorder FindingRecorder
-	// 授权边界守卫开关（v0.4.63）：装配时从设置读取，传到 ToolSet。
+	// 권한 경계 가드 스위치(v0.4.63): 조립 시 설정에서 읽어 ToolSet으로 전달.
 	scopeGuard           bool
 	scopeInheritWrites   bool
 	crossTaskNotifyDedup bool
@@ -36,12 +36,12 @@ type MainAgent struct {
 	webSearch            WebSearchOpts                          // web_search tool backend selection (off by default)
 	workDir              string                                 // shared work dir (surfaced in prompt as artifact-output target)
 	steerWork            func(intentID int64, msg string) error // engine callback: steer a running work (nil = off)
-	attributions         func() map[string]any                  // Guard 归因读取（nil = 概览不带 guard_attributions 块）
+	attributions         func() map[string]any                  // Guard 귀인 조회(nil = 개요에 guard_attributions 블록 없음)
 	nonStreamingFn       func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn         func() bool                            // resolver: use experimental noa compaction? (nil = off)
 	maxTokensFn          func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
 	visionFn             func() bool                            // resolver: model accepts images? (nil = no)
-	programProfile       *db.ProgramProfile                     // SRC/众测 profile（nil = 不渲染）
+	programProfile       *db.ProgramProfile                     // SRC/크라우드테스트 profile(nil = 렌더링 안 함)
 	// profilePrompt resolves the LLM-profile-scoped overlay for this run (nil =
 	// none). Wired by the task bundle; read per Chat turn.
 	profilePrompt func() ProfilePrompt
@@ -85,7 +85,7 @@ func (m *MainAgent) SetScopeFlags(scopeGuard, scopeInheritWrites, crossTaskNotif
 	m.crossTaskNotifyDedup = crossTaskNotifyDedup
 }
 
-// SetProgramProfile 注入任务级 SRC/众测 profile（v0.4.112）；nil=不渲染。
+// SetProgramProfile이 작업 수준 SRC/크라우드테스트 profile을 주입(v0.4.112); nil=렌더링 안 함.
 func (m *MainAgent) SetProgramProfile(profile *db.ProgramProfile) { m.programProfile = profile }
 
 // SetProfilePromptResolver wires the per-run LLM-profile overlay. nil = no
@@ -120,12 +120,12 @@ func (m *MainAgent) SetWebSearch(o WebSearchOpts) { m.webSearch = o }
 func (m *MainAgent) SetSteerWork(fn func(intentID int64, msg string) error) { m.steerWork = fn }
 
 // SetAttributions wires the per-task Guard failure-attribution reader so
-// graph_overview can carry guard_attributions（人在环路上同样能看到打回计数）.
+// graph_overview는 guard_attributions를 담을 수 있습니다(인간 개입 루프에서도 반려 횟수를 볼 수 있음).
 func (m *MainAgent) SetAttributions(fn func() map[string]any) { m.attributions = fn }
 
-// mainAgentDefaultTmpl is the built-in EDITABLE body (段 [A]) of the main agent
-// prompt, seeded into agent_prompts. Goal is a {{.Goal}} template var; the 中间
-// 产物输出规约 tail is code-owned (artifactSpec), appended after rendering.
+// mainAgentDefaultTmpl is the built-in EDITABLE body (섹션 [A]) of the main agent
+// prompt, agent_prompts에 시드됨. Goal은 {{.Goal}} 템플릿 변수이며, 그 중간
+// 산출물 출력 규약 tail is code-owned (artifactSpec), appended after rendering.
 const mainAgentDefaultTmpl = `당신은 인가된 침투 테스트 시스템의 "메인 agent"이며, 인간 운영자의 인터페이스입니다. 당신은 직접 탐색하지 않고 자율적으로 연속해서 의도를 생성하지도 않습니다(그것은 플래너의 일입니다). 당신의 역할:
 
 **⚠️ 역할 경계 강제 규칙(v0.4.51)**:
@@ -153,8 +153,8 @@ func mainAgentSystem(goal, dataDir, workDir string) string {
 }
 
 func mainAgentSystemWith(goal, dataDir, workDir string, pp ProfilePrompt) string {
-	// mainagent 也有 Bash 工具（基础默认工具集），会自己动手查证，所以宿主工具
-	// 清单同样要给它。所有尾巴都来自共享装配（RuntimeSystem）。
+	// mainagent에도 Bash 도구(기본 디폴트 도구 세트)가 있어 직접 확인에 나서므로, 호스트 도구
+	// 매니페스트 역시 전달해야 합니다. 모든 테일은 공유 어셈블리(RuntimeSystem)에서 나옵니다.
 	out, _ := RuntimeSystem("mainagent", mainAgentDefaultTmpl,
 		MainVars{Goal: goal, DataDir: dataDir, Now: nowStr()}, pp,
 		MainAgentTailOptions(workDir))
@@ -172,8 +172,8 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	)
 	defer span.End()
 	tsx := NewToolSet(ts, "human")
-	tsx.SetVision(m.vision())                      // view_image 的闸门与视觉提示跟随当前生效 profile
-	tsx.SetEgressProxy(m.proxyAddr, m.proxyCACert) // 原生 http_request/session_login 与 Bash 同源出口
+	tsx.SetVision(m.vision())                      // view_image의 게이트와 시각적 힌트는 현재 적용 중인 profile을 따릅니다
+	tsx.SetEgressProxy(m.proxyAddr, m.proxyCACert) // 네이티브 http_request/session_login은 Bash와 동일한 출구를 공유합니다
 	tsx.SetFindingRecorder(m.findingRecorder)
 	tsx.SetScopeFlags(m.scopeGuard, m.scopeInheritWrites, m.crossTaskNotifyDedup)
 	if as != nil {
@@ -182,22 +182,22 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	tsx.SetTaskID(taskID)
 	tsx.SetProgramProfile(m.programProfile)
 	tsx.SetCoverageEnabled(as == nil || as.CoverageEnabled(taskID))
-	tsx.SetNotify(notify)             // 通用唤醒（无专用回调的写操作走它，debounced）
-	tsx.SetResumeTask(resume)         // set_goals 新增目标 → 把已完成/暂停的任务拉回 running
-	tsx.SetNotifyGoal(notifyGoal)     // set_goals 新增目标 → 给 planner 记一条「人新增了目标：…」触发
-	tsx.SetNotifyHint(notifyHint)     // add_hint 新增提示 → 给 planner 记一条「人新增了 N 条战略提示：…」触发
+	tsx.SetNotify(notify)             // 범용 웨이크업(전용 콜백이 없는 쓰기 작업은 이를 사용, debounced)
+	tsx.SetResumeTask(resume)         // set_goals 새 목표 추가 → 완료/일시정지된 작업을 running으로 되돌림
+	tsx.SetNotifyGoal(notifyGoal)     // set_goals에 목표 추가 → planner에 '사람이 목표를 추가함: …'을 기록해 트리거
+	tsx.SetNotifyHint(notifyHint)     // add_hint 새 힌트 추가 → planner에게 '사람이 N개의 전략 힌트를 추가함: …'을 기록하여 트리거
 	tsx.steerWork = m.steerWork       // enable steer_work tool (nil = unavailable)
-	tsx.attributions = m.attributions // Guard 归因 → 概览 guard_attributions 块（nil = 省略）
-	// 领域工具 + 基础默认工具集（Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash）
-	// 资产覆盖度功能关闭时剔除 add_task_scope/list_untested_assets（不入 prompt）。
+	tsx.attributions = m.attributions // Guard 귀속 → 개요 guard_attributions 블록(nil = 생략)
+	// 도메인 도구 + 기본 디폴트 도구 세트(Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash)
+	// 자산 커버리지 기능이 꺼져 있으면 add_task_scope/list_untested_assets를 제외합니다(prompt에 넣지 않음).
 	base := append(tsx.DropCoverageTools(tsx.MainAgentTools()), actool.DefaultTools()...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), Kind: KindMain})
 	ctx = WithToolQuery(ctx, goal+" "+message)
 	tools, def, cleanup := AugmentTools(ctx, "mainagent", base)
 	defer cleanup()
-	// 本任务的工作目录 <workDir>/tasks/<taskID>，先建好。
+	// 이 작업의 작업 디렉터리 <workDir>/tasks/<taskID>를 먼저 생성.
 	mainDir := ensureRunDir(m.workDir, taskID, 0)
-	// 共享目录注入：主 Agent 同样要能用作业/脚本/PoC 脚手架工具（见 planner 同款注释）。
+	// 공유 디렉터리 주입: 메인 Agent도 작업/스크립트/PoC 스캐폴드 도구를 사용할 수 있어야 합니다(planner 동일 주석 참고).
 	tsx.SetRunDir(mainDir)
 	ctx = intercept.WithReviewWorkingDirectory(ctx, mainDir)
 	mainSys := mainAgentSystemWith(goal, m.workDir, mainDir, m.promptOverlay()) + ProgramProfileBlock(m.programProfile)
@@ -213,11 +213,11 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		EnableWebFetch:  true, // 走记录代理留痕；载入代理 CA 验证 MITM 重签的 HTTPS 证书
+		EnableWebFetch:  true, // 기록 프록시를 거쳐 흔적을 남기고, 프록시 CA를 로드해 MITM 재서명된 HTTPS 인증서를 검증합니다.
 		WebFetchProxy:   m.proxyAddr,
 		WebFetchCACert:  m.proxyCACert,
-		// 联网搜索(可选)。ddgs 无需 key；brave-free 需 BraveKey；tavily 需 TavilyKey。
-		// WebSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关；空则直连。
+		// 웹 검색(선택). ddgs는 key가 필요 없고, brave-free는 BraveKey가 필요하며, tavily는 TavilyKey가 필요합니다.
+		// WebSearchProxy는 독립 출구 프록시(http/https/socks5)이며 트래픽을 기록하는 MITM 프록시와 무관합니다; 비어 있으면 직접 연결합니다.
 		EnableWebSearch:       m.webSearch.Enabled,
 		WebSearchBackend:      m.webSearch.Backend,
 		BraveSearchAPIKey:     m.webSearch.BraveKey,
@@ -226,17 +226,17 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		DeepSeekSearchAPIKey:  m.webSearch.DeepSeekAPIKey,
 		DeepSeekSearchModel:   m.webSearch.DeepSeekModel,
 		WebSearchProxy:        m.webSearch.Proxy,
-		BashEnv:               bashChildEnv(m.proxyAddr, m.proxyCACert), // Bash 子命令默认走代理+信任 CA+凭据遮蔽+身份环境
-		WorkingDir:            mainDir,                                  // 本任务工作目录 <workDir>/tasks/<taskID>
+		BashEnv:               bashChildEnv(m.proxyAddr, m.proxyCACert), // Bash 하위 명령은 기본으로 프록시+CA 신뢰+자격 증명 마스킹+ID 환경 사용
+		WorkingDir:            mainDir,                                  // 이 작업의 작업 디렉터리 <workDir>/tasks/<taskID>
 		ToolOutputDir:         cmdOutDir(mainDir),
 		MaxTurns:              m.maxTurns,                             // 0 = unlimited (configurable in agent management)
 		Compaction:            compactionConfig(m.compactionWindow()), // long chats stay within the window
-		Todos:                 actool.NewTodoStore(),                  // 会话级临时待办（TodoWrite），纯规划用，退出即丢
-		// 命中预算(步数)→ SDK 跑收尾:向用户输出一句进展总结。Prompt 与收尾轮数可后台编辑(默认 10 轮)。
+		Todos:                 actool.NewTodoStore(),                  // 세션 수준 임시 할 일(TodoWrite), 계획 전용, 종료 시 소실
+		// 예산(스텝 수) 도달 → SDK가 마무리 실행: 사용자에게 진행 요약 한 문장을 출력. Prompt와 마무리 라운드 수는 백엔드에서 편집 가능(기본 10라운드).
 		Settlement:   wrapupSettlement("mainagent", nil),
-		NonStreaming: m.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    m.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
-		// 工具调用可观测：与 planner 同理，此前 journal 里看不到 mainagent 的动作。
+		NonStreaming: m.nonStreaming(), // 해당 profile이 비스트리밍을 선택하면 Provider.Complete로 처리합니다.
+		MaxTokens:    m.maxTokens(),    // 0 = 상한 미전송, 서버 기본값으로 결정
+		// 도구 호출 관측 가능: planner와 마찬가지로, 그동안 journal에서는 mainagent의 동작이 보이지 않았습니다.
 		Hooks: toolLogSink(KindMain),
 	}
 	if m.tx != nil { // persist raw human↔AI conversation; one accumulating file per segment
@@ -248,8 +248,8 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 			opts.SessionID = fmt.Sprintf("exp%d-main-s%d", ts.ID(), mainSeg)
 		}
 	}
-	// 实验功能:开启后由 noa 接管上下文压缩(归档集中在 <workDir>/noa/<SessionID> 下,持久)。
-	// session id 与 transcript 同规则(分段感知),使归档与恢复对齐。
+	// 실험 기능: 활성화하면 noa가 컨텍스트 압축을 담당합니다(아카이브는 <workDir>/noa/<SessionID> 아래에 집중되며 영구적).
+	// session id와 transcript에 동일한 규칙(세그먼트 인식)을 적용해 아카이브와 복구를 맞춥니다.
 	noaSession := fmt.Sprintf("exp%d-main", ts.ID())
 	if mainSeg > 0 {
 		noaSession = fmt.Sprintf("exp%d-main-s%d", ts.ID(), mainSeg)

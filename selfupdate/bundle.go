@@ -15,24 +15,24 @@ import (
 	"time"
 )
 
-// 本文件提供"下载并校验发布包 / 从包里取出某个文件"两个原子操作。
+// 이 파일은 "릴리스 패키지 다운로드 및 검증 / 패키지에서 특정 파일 추출" 두 가지 원자적 작업을 제공한다.
 //
-// 拆出来是为了让**伴随二进制**（pojun-hostd）复用同一套安全校验：它由 root 常驻、
-// 装在 /usr/local/bin，主服务写不进去，只能由它自己换装；如果它另写一份下载校验
-// 逻辑，两边迟早会出现一处漏校验的情况。
+// 분리한 이유는 **동반 바이너리**(pojun-hostd)가 동일한 보안 검증을 재사용하게 하기 위함입니다: 이는 root로 상주하며,
+// /usr/local/bin에 설치되어 있으며, 주 서비스는 기록할 수 없고 자체적으로만 교체 설치할 수 있습니다; 만약 별도로 다운로드 검증을 작성한다면
+// 로직상 양쪽 중 한쪽에는 머지않아 검증 누락이 생깁니다.
 //
-// 校验链与主程序完全一致：Release 资产名 → SHA256SUMS 收录的摘要 → 实算摘要比对。
+// 검증 체인은 메인 프로그램과 완전히 동일: Release 자산명 → SHA256SUMS에 수록된 다이제스트 → 실계산 다이제스트 대조.
 
-// FetchVerifiedZip 下载 rel 对应当前平台/架构的发布包，按 SHA256SUMS 校验后返回
-// 本地路径。调用方负责删除返回的文件。
+// FetchVerifiedZip은 rel에 해당하는 현재 플랫폼/아키텍처 릴리스 패키지를 다운로드하고 SHA256SUMS로 검증한 뒤 반환
+// 로컬 경로. 호출자가 반환된 파일 삭제를 담당한다.
 //
-// mirrors 是镜像前缀候选（可空）：zip 资产走「健康镜像优先 + 官方兜底」的候选
-// 轮换并支持断点续传；SHA256SUMS 恒走官方源（完整性锚点不经过镜像，镜像给的
-// zip 必须能通过官方摘要，否则拒绝落盘）。
+// mirrors는 미러 접두사 후보(비어 있을 수 있음): zip 자산은 「정상 미러 우선 + 공식 폴백」 후보를 사용
+// 순환 및 이어받기 지원; SHA256SUMS는 항상 공식 소스에서 가져옴(무결성 앵커는 미러를 거치지 않으며, 미러가 제공한
+// zip은 공식 다이제스트를 통과해야 하며, 그렇지 않으면 디스크 기록을 거부).
 //
-// 文件落在 dir 下而不是 /tmp：/tmp 常常是独立挂载点，跨设备 rename 会失败。
-// 下载中断时 .part 保留，下次升级从断点继续；只有 SHA256 不匹配（内容损坏）
-// 才删除，因为续传无法修复已损坏的字节。
+// 파일은 dir 아래에 두고 /tmp에는 두지 않습니다: /tmp는 흔히 별도 마운트 지점이어서 장치 간 rename이 실패합니다.
+// 다운로드가 중단되면 .part가 유지되고 다음 업그레이드 때 중단 지점부터 계속합니다. SHA256이 일치하지 않을 때(내용 손상)만
+// 그제서야 삭제합니다. 이어받기로는 이미 손상된 바이트를 복구할 수 없기 때문입니다.
 func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors []string, dir string, prog Progress) (string, error) {
 	if rel == nil {
 		return "", fmt.Errorf("Release 정보 누락")
@@ -61,9 +61,9 @@ func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors
 	prog(PhaseDownload, 0, fmt.Sprintf("%s 다운로드 중(%s)…", name, humanSize(asset.Size)))
 	got, err := download(ctx, c, urls, asset, zipPath, prog)
 	if err != nil {
-		// 断点续传：网络类失败（含长度不符）一律保留 .part，下一次升级从
-		// 已收字节继续；只有下方 SHA256 校验不过（内容损坏，续传无意义）
-		// 才删除。
+		// 이어받기: 네트워크 계열 실패(길이 불일치 포함)는 예외 없이 .part를 보존하며, 다음 업그레이드는
+		// 수신된 바이트는 계속 진행; 아래 SHA256 검증을 통과하지 못할 때만(내용 손상, 이어받기 무의미)
+		// 비로소 삭제한다.
 		return "", err
 	}
 
@@ -75,10 +75,10 @@ func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors
 	return zipPath, nil
 }
 
-// ExtractMember 从发布包里取出**基名**为 baseName 的文件写到 dst（0755）。
+// ExtractMember는 릴리스 패키지에서 **기본 이름**이 baseName인 파일을 꺼내 dst에 씁니다(0755).
 //
-// 按基名匹配而不是拼完整路径：包内目录名带版本号，拼错一个字符就整个失败；
-// 按基名找更耐改，也不会被包内多余的层级影响。
+// 전체 경로를 조합하지 않고 베이스 이름으로 매칭합니다: 패키지 내 디렉터리 이름에 버전 번호가 붙어 있어 한 글자만 틀려도 전체가 실패합니다;
+// 베이스 이름으로 찾는 방식이 수정에 더 견고하고, 패키지 내 불필요한 계층의 영향도 받지 않습니다.
 func ExtractMember(zipPath, baseName, dst string) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -117,9 +117,9 @@ func ExtractMember(zipPath, baseName, dst string) error {
 	return fmt.Errorf("릴리스 패키지에서 %s을(를) 찾지 못했습니다", baseName)
 }
 
-// ReplaceBinary 原子地把 newPath 装到 target（保留旧版为 target+".prev"）。
+// ReplaceBinary는 newPath를 target에 원자적으로 설치한다(이전 버전은 target+".prev"로 보존).
 //
-// 用于伴随二进制自我换装：同目录 rename 是原子的；旧版留一份，装完起不来还能手工退回。
+// 동반 바이너리의 자체 교체에 사용됩니다: 같은 디렉터리에서 rename은 원자적이며, 이전 버전을 남겨 두면 설치 후 시작되지 않을 때 수동으로 롤백할 수 있습니다.
 func ReplaceBinary(newPath, target string) error {
 	prev := target + ".prev"
 	_ = os.Remove(prev)
@@ -129,7 +129,7 @@ func ReplaceBinary(newPath, target string) error {
 		}
 	}
 	if err := os.Rename(newPath, target); err != nil {
-		// 装不上就把旧的放回去，否则下次重启没有可执行文件。
+		// 설치할 수 없으면 이전 것을 다시 넣으세요. 그렇지 않으면 다음 재시작 때 실행 파일이 없습니다.
 		if rerr := os.Rename(prev, target); rerr != nil {
 			return fmt.Errorf("새 버전 설치 실패(%v), 이전 버전 복구도 실패: %w", err, rerr)
 		}
@@ -139,8 +139,8 @@ func ReplaceBinary(newPath, target string) error {
 	return nil
 }
 
-// SmokeTestBinary 用 -h 拉起一个二进制，确认它在当前系统上真的能执行。
-// 挡掉下载截断、架构选错（exec format error）、缺动态库这类问题。
+// SmokeTestBinary는 -h로 바이너리를 실행해 현재 시스템에서 실제로 실행 가능한지 확인합니다.
+// 다운로드 잘림, 아키텍처 선택 오류(exec format error), 동적 라이브러리 누락 같은 문제를 차단합니다.
 func SmokeTestBinary(bin string, args ...string) error {
 	if len(args) == 0 {
 		args = []string{"-h"}
@@ -148,11 +148,11 @@ func SmokeTestBinary(bin string, args ...string) error {
 	return smokeTestWithArgs(bin, args)
 }
 
-// 供 SmokeTestBinary 复用的超时常量。
+// SmokeTestBinary 에서 재사용하는 타임아웃 상수입니다.
 const smokeTimeout = 30 * time.Second
 
-// smokeTestWithArgs 是冒烟测试的实现，允许调用方指定探测参数
-// （pojun 用 -h；pojun-hostd 用 -version，因为它 -h 也会 exit 0 但输出更短）。
+// smokeTestWithArgs는 스모크 테스트 구현으로, 호출자가 프로브 매개변수를 지정할 수 있습니다
+// (pojun은 -h 사용; pojun-hostd는 -version 사용, -h도 exit 0이지만 출력이 더 짧기 때문).
 func smokeTestWithArgs(bin string, args []string) error {
 	if err := os.Chmod(bin, 0o755); err != nil {
 		return fmt.Errorf("실행 권한 부여: %w", err)

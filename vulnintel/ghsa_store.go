@@ -7,44 +7,44 @@ import (
 	"time"
 )
 
-// GHSA 条目入库。
+// GHSA 항목을 저장합니다.
 //
-// ## 落哪张表
+// ## 어느 테이블에 저장할지
 //
-// 复用 `vuln_cves` + `vuln_cpe_products`——**不建新表**。
+// `vuln_cves` + `vuln_cpe_products`를 재사용합니다——**새 테이블을 만들지 않습니다**.
 //
-// 理由：search_vulns 的检索与版本判定（VersionInRange）已经建在这两张表上，
-// 新建表就意味着要写第二套查询、第二套版本判定、第二套 UI 呈现——而且
-// 两套逻辑会不一致（这正是我们这次踩过的坑：两份实现不同步）。
+// 이유: search_vulns의 검색과 버전 판정(VersionInRange)이 이미 이 두 테이블 위에 구축되어 있기 때문입니다.
+// 새 테이블 생성은 곧 두 번째 쿼리, 두 번째 버전 판별, 두 번째 UI 렌더링을 작성해야 함을 의미합니다—그리고
+// 두 로직이 불일치하게 됩니다(이번에 우리가 겪은 바로 그 함정입니다: 두 구현이 동기화되지 않음).
 //
-// `vuln_cves.source` 列本来就为「后续 OSV 等第二来源合并」预留了（见
-// db/schema.sql 的注释）——这一列就是 GHSA 的落点。
+// `vuln_cves.source` 열은 원래 '추후 OSV 등 제2 소스 병합'을 위해 미리 마련해 둔 것임(참조
+// db/schema.sql의 주석)——이 컬럼이 바로 GHSA의 대상 지점입니다.
 //
-// ## 冲突怎么办
+// ## 충돌 시 대처법
 //
-// 同一个 CVE 可能同时有 NVD 记录与 GHSA 记录。主键是 cve_id，
-// **后写的会覆盖先写的**。所以：
-//   - GHSA 同步只在 NVD 同步**之后**跑，且只写 NVD 没写过的 CVE；
-//   - 真正需要合并时（GHSA 有 NVD 没有的版本区间），走 MergeGhsaVersion
-//     ——只补版本区间，不覆盖 NVD 的标题/描述/评分。
+// 동일한 CVE에 NVD 레코드와 GHSA 레코드가 동시에 있을 수 있습니다. 기본 키는 cve_id입니다,
+// **나중에 쓴 것이 먼저 쓴 것을 덮어씁니다**. 따라서:
+//   - GHSA 동기화는 NVD 동기화 **이후**에만 실행되며, NVD가 기록하지 않은 CVE만 기록합니다;
+//   - 실제로 병합이 필요할 때(GHSA에는 있고 NVD에는 없는 버전 범위)는 MergeGhsaVersion을 사용합니다
+//     ——버전 범위만 보충하고 NVD의 제목/설명/점수는 덮어쓰지 않습니다.
 
-// GhsaSyncResult 是一轮 GHSA 同步的结果。
+// GhsaSyncResult는 한 차례 GHSA 동기화의 결과입니다.
 type GhsaSyncResult struct {
-	// Fetched 是本轮拉到的 advisory 数。
+	// Fetched는 이번 라운드에서 가져온 advisory 수이다.
 	Fetched int `json:"fetched"`
-	// Upserted 是成功入库的条数。
+	// Upserted는 성공적으로 저장된 건수입니다.
 	Upserted int `json:"upserted"`
-	// Skipped 是因为 NVD 已有该 CVE 而跳过的条数。
+	// Skipped는 NVD에 해당 CVE가 이미 있어 건너뛴 건수입니다.
 	Skipped int `json:"skipped"`
-	// Merged 是给已有 CVE 补上版本区间的条数。
+	// Merged는 기존 CVE에 버전 범위를 보충한 건수입니다.
 	Merged int `json:"merged"`
-	// Errors 是本轮的错误（按源聚合，不含 token）。
+	// Errors는 이번 라운드의 오류입니다(소스별 집계, token 미포함).
 	Errors []string `json:"errors,omitempty"`
 }
 
-// UpsertGhsa 把一条 GHSA finding 写入库。
+// UpsertGhsa는 GHSA finding 하나를 DB에 기록합니다.
 //
-// 返回 "merged" 表示该 CVE 已在库（NVD 写的），这次只补了版本区间。
+// "merged"를 반환하면 해당 CVE가 이미 DB에 있음(NVD가 작성)을 의미하며, 이번에는 버전 범위만 보충했습니다.
 func (s *Store) UpsertGhsa(ctx context.Context, f GhsaFinding) (string, error) {
 	if f.ID == "" {
 		return "", fmt.Errorf("vulnintel: empty ghsa id")
@@ -54,20 +54,20 @@ func (s *Store) UpsertGhsa(ctx context.Context, f GhsaFinding) (string, error) {
 		return "", err
 	}
 	if exists {
-		// NVD 已经写过这条 CVE ——只补 GHSA 的版本区间，不覆盖 NVD 的内容。
-		// NVD 的描述/评分/标题质量更高，不能被 GHSA 的摘要盖掉。
+		// NVD가 이미 이 CVE를 작성했습니다 — GHSA의 버전 범위만 보충하고 NVD 내용은 덮어쓰지 않습니다.
+		// NVD의 설명/평점/제목 품질이 더 높으므로 GHSA의 요약으로 덮여서는 안 된다.
 		if err := s.mergeGhsaVersion(ctx, f); err != nil {
 			return "", err
 		}
-		// CWE 同理是补充语义：NVD weaknesses 常缺（尤其新披露），GHSA 的
-		// cwes 并进去做 skill 联动；已有值不被抹掉。
+		// CWE도 마찬가지로 보충 의미론입니다: NVD weaknesses는 종종 누락되며(특히 신규 공개), GHSA의
+		// cwes를 합쳐 skill 연동에 사용하며, 기존 값은 삭제되지 않습니다.
 		if err := s.mergeGhsaCWEs(ctx, f); err != nil {
 			return "", err
 		}
 		return "merged", nil
 	}
 
-	// cpe_criteria 存 GHSA 的包+区间描述（不是 CPE 串）——展示用。
+	// cpe_criteria에는 GHSA의 패키지+구간 설명을 저장합니다(CPE 문자열이 아님)—표시용입니다.
 	criteria := ghsaCriteria(f)
 	refs := marshalJSONB(f.Refs)
 	cwes := marshalTextArray(f.Cwes)
@@ -112,10 +112,10 @@ func (s *Store) UpsertGhsa(ctx context.Context, f GhsaFinding) (string, error) {
 	return "upserted", nil
 }
 
-// mergeGhsaVersion 给已有的 CVE 补 GHSA 的版本区间。
+// mergeGhsaVersion은 기존 CVE에 GHSA 버전 범위를 보완함.
 //
-// 只补 `vuln_cpe_products` 的区间列——**不动 vuln_cves 的内容**。
-// 若已有同 product 的行且区间列已填，就不覆盖（NVD 的区间更可信）。
+// `vuln_cpe_products`의 범위 열만 보충합니다——**vuln_cves 내용은 변경하지 않습니다**.
+// 동일 product 행이 이미 있고 구간 열이 채워져 있으면 덮어쓰지 않습니다(NVD의 구간이 더 신뢰할 만함).
 func (s *Store) mergeGhsaVersion(ctx context.Context, f GhsaFinding) error {
 	for _, p := range f.Packages {
 		r := ghsaRangeToCPERange(p.Range)
@@ -137,8 +137,8 @@ func (s *Store) mergeGhsaVersion(ctx context.Context, f GhsaFinding) error {
 	return nil
 }
 
-// mergeGhsaCWEs 把 GHSA 的弱点编号并进已有行的 cwes 数组（并集去重）。
-// GHSA 没给 CWE 时不动行。
+// mergeGhsaCWEs는 GHSA의 취약점 번호를 기존 행의 cwes 배열에 병합합니다(합집합, 중복 제거).
+// GHSA가 CWE를 제공하지 않으면 행을 변경하지 않습니다.
 func (s *Store) mergeGhsaCWEs(ctx context.Context, f GhsaFinding) error {
 	if len(f.Cwes) == 0 {
 		return nil
@@ -152,7 +152,7 @@ func (s *Store) mergeGhsaCWEs(ctx context.Context, f GhsaFinding) error {
 	return nil
 }
 
-// cveExists 判断 CVE 是否已在库。
+// cveExists는 CVE가 DB에 이미 있는지 판단.
 func (s *Store) cveExists(ctx context.Context, cveID string) (bool, error) {
 	var one int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM vuln_cves WHERE cve_id=$1`, cveID).Scan(&one)
@@ -165,24 +165,24 @@ func (s *Store) cveExists(ctx context.Context, cveID string) (bool, error) {
 	return true, nil
 }
 
-// ghsaProductIndex 是 GHSA 包在倒排索引里的一个 (vendor, product) 形态。
+// ghsaProductIndex는 GHSA 패키지의 역색인 내 (vendor, product) 형태입니다.
 type ghsaIdxRow struct {
 	vendor  string
 	product string
 }
 
-// ghsaProductIndex 把一个 GHSA 包转成倒排索引里的候选形态。
+// ghsaProductIndex는 GHSA 패키지를 역색인 내 후보 형태로 변환합니다.
 //
-// 问题：GHSA 的包名是 `vendor/package`（composer）形态，而 CPE product 是
-// 单段（`contao`、`core_bundle`）。资产的技术指纹写的是 `Contao 5.3`
-// 这种形态。直接存 `contao/core-bundle` 永远匹配不上。
+// 문제: GHSA 패키지 이름은 `vendor/package`(composer) 형식이고, CPE product는
+// 단일 세그먼트(`contao`, `core_bundle`). 자산의 기술 지문에는 `Contao 5.3`이라고 적혀 있습니다
+// 이런 형태입니다. `contao/core-bundle`을 직접 저장하면 절대 일치하지 않습니다.
 //
-// 折中：存**两个**形态——
-//  1. vendor=斜杠前那段，product=斜杠后那段（`contao` / `core_bundle`）
-//  2. vendor=空，product=斜杠后那段去掉连字符（`corebundle`）
+// 절충: **두** 가지 형태로 저장 —
+//  1. vendor=슬래시 앞부분, product=슬래시 뒷부분(`contao` / `core_bundle`)
+//  2. vendor=비어 있음, product=슬래시 뒤 부분에서 하이픈 제거(`corebundle`)
 //
-// 形态 2 覆盖「厂商名与技术指纹不同」的情况（如包名 `symfony/http-kernel`
-// 对应技术指纹 `Symfony`——symfony 那部分其实在形态 1 的 vendor 里）。
+// 형태 2는 '벤더명과 기술 지문이 다른' 경우를 커버한다(예: 패키지명 `symfony/http-kernel`
+// 해당 기술 지문은 `Symfony`입니다—symfony 부분은 실제로 형태 1의 vendor에 있습니다).
 func ghsaIndexRows(p GhsaPackage) []ghsaIdxRow {
 	name := strings.ToLower(strings.TrimSpace(p.Name))
 	if name == "" {
@@ -194,24 +194,24 @@ func ghsaIndexRows(p GhsaPackage) []ghsaIdxRow {
 		vendor = name[:i]
 		product = name[i+1:]
 	}
-	// 连字符 → 下划线：GHSA 包名是 `core-bundle`，CPE product 是 `core_bundle`。
-	// 不转的话这条索引永远匹配不上资产的技术指纹。
+	// 하이픈 → 밑줄: GHSA 패키지 이름은 `core-bundle`, CPE product는 `core_bundle`이다.
+	// 변환하지 않으면 이 인덱스는 자산의 기술 지문과 영원히 일치하지 않는다.
 	underscored := strings.ReplaceAll(product, "-", "_")
 	if underscored != "" {
 		out = append(out, ghsaIdxRow{vendor: vendor, product: underscored})
 	}
 	if underscored != product && len(underscored) >= 2 {
-		// 去连字符形态：core_bundle → corebundle。
+		// 하이픈 제거 형태: core_bundle → corebundle.
 		out = append(out, ghsaIdxRow{vendor: "", product: strings.ReplaceAll(product, "-", "")})
 	}
-	// 完整包名也存一份（vendor/package 形态的精确匹配）。
+	// 전체 패키지 이름도 하나 저장합니다(vendor/package 형태의 정확한 매칭).
 	if vendor != "" {
 		out = append(out, ghsaIdxRow{vendor: vendor, product: name})
-		// **vendor 段单独作为 product 存一行**。
+		// **vendor 섹션은 별도의 product로 한 행에 저장됩니다**.
 		//
-		// 理由：composer 包名 `contao/core-bundle` 里，资产技术指纹写的是
-		// "Contao" ——只有 vendor 段对得上（package 段是 bundle/component，
-		// 指纹里不会出现）。存这一行才让 GHSA 能匹配上「Contao 5.3」这类资产。
+		// 이유: composer 패키지 이름 `contao/core-bundle`에서 에셋 기술 지문에 적힌 것은
+		// "Contao" —— vendor 세그먼트만 일치합니다(package 세그먼트는 bundle/component이고,
+		// 지문에는 나타나지 않습니다). 이 줄을 저장해야 GHSA가 'Contao 5.3' 같은 자산을 매칭할 수 있습니다.
 		if len(vendor) >= 2 {
 			out = append(out, ghsaIdxRow{vendor: "", product: vendor})
 		}
@@ -219,17 +219,17 @@ func ghsaIndexRows(p GhsaPackage) []ghsaIdxRow {
 	return out
 }
 
-// ghsaRangeToCPERange 把 GHSA 的 semver 区间转成现有的 CPE 区间列。
+// ghsaRangeToCPERange는 GHSA의 semver 구간을 기존 CPE 구간 열로 변환합니다.
 //
-// 映射：`< X` → end_excl=X；`<= X` → end_incl=X；`> X` → start_excl=X；
-// `>= X` → start_incl=X；`= X` → 两端都设成 X（闭区间单点）。
+// 매핑: `< X` → end_excl=X; `<= X` → end_incl=X; `> X` → start_excl=X;
+// `>= X` → start_incl=X; `= X` → 양쪽 모두 X로 설정(닫힌 구간 단일점).
 //
-// 复合区间（AND）只能取**最紧的下界与最紧的上界**——多条件取交集，
-// 交集的上下界就是各条件里最严的那个。取不到就留空。
+// 복합 구간(AND)은 **가장 좁은 하한과 가장 좁은 상한**만 취합니다—다중 조건은 교집합을 취합니다,
+// 교집합의 상한과 하한은 각 조건 중 가장 엄격한 것입니다. 얻을 수 없으면 비워 둡니다.
 func ghsaRangeToCPERange(expr string) CPERange {
 	conds, unknown := ParseGhsaRange(expr)
 	if len(conds) == 0 || len(unknown) > 0 {
-		// 有解析不了的片段 → 整条区间不可信，不设边界（让上层判「无法比较」）。
+		// 해석할 수 없는 조각이 있으면 → 전체 구간을 신뢰할 수 없으므로 경계를 설정하지 않는다(상위 계층이 '비교 불가'로 판단하게).
 		return CPERange{}
 	}
 	var r CPERange
@@ -296,7 +296,7 @@ func ghsaRangeToCPERange(expr string) CPERange {
 	return r
 }
 
-// ghsaCriteria 生成 GHSA 条目的 cpe_criteria 描述（展示用，不是真 CPE）。
+// ghsaCriteria는 GHSA 항목의 cpe_criteria 설명을 생성합니다(표시용이며 실제 CPE가 아닙니다).
 func ghsaCriteria(f GhsaFinding) any {
 	out := make([]string, 0, len(f.Packages))
 	for _, p := range f.Packages {
@@ -309,10 +309,10 @@ func ghsaCriteria(f GhsaFinding) any {
 	return marshalJSONB(out)
 }
 
-// SyncGhsa 跑一轮 GHSA 同步。
+// SyncGhsa가 GHSA 동기화를 한 번 실행합니다.
 //
-// 增量：since 之后 updated 的 advisory。since 为零值时只拉第一页
-// （调用方决定要不要全量）。
+// 증분: since 이후 updated된 advisory. since가 0이면 첫 페이지만 가져옴
+// (전체 수행 여부는 호출자가 결정합니다).
 func (s *Store) SyncGhsa(ctx context.Context, c *GhsaClient, since time.Time, maxPages int) (*GhsaSyncResult, error) {
 	if c == nil {
 		return nil, fmt.Errorf("vulnintel: nil ghsa client")
@@ -349,9 +349,9 @@ func (s *Store) SyncGhsa(ctx context.Context, c *GhsaClient, since time.Time, ma
 	return res, nil
 }
 
-// GhsaVersionNote 是 GHSA 补充版本信息后的提示文案。
+// GhsaVersionNote는 GHSA 버전 정보 보충 후의 안내 문구입니다.
 //
-// 用于把「GHSA 补到了 NVD 没有的受影响版本区间」这件事告诉模型。
+// GHSA가 NVD에 없는 영향을 받는 버전 범위를 보완했다는 사실을 모델에 알리기 위한 것입니다.
 func GhsaVersionNote(f GhsaFinding) string {
 	if len(f.Packages) == 0 {
 		return ""

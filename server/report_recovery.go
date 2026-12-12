@@ -8,26 +8,26 @@ import (
 	"time"
 )
 
-// 补写空报告（v0.4.63：启动扫描 + 常驻巡检）。
+// 빈 보고서 보충 작성(v0.4.63: 시작 스캔 + 상시 점검).
 //
-// 现网两次踩到：reporter 正在写报告时后端重启（一键更新/部署），会话被中断，
-// finding 的报告留空——任务 #5 的 finding#24 就是这样（日志「运行被中断：后端进程
-// 正在关闭；停在模型输出阶段」）。触发式 reporter 只在 report_finding 那一刻排队，
-// 重启后没有任何人记得这个漏洞还缺报告；运行中 reporter 崩溃/模型空回答同样会留空。
+// 운영망에서 두 번 겪었습니다: reporter가 보고서를 작성 중일 때 백엔드가 재시작(원클릭 업데이트/배포)되어 세션이 중단되었습니다,
+// finding의 보고는 비어 있음—작업 #5의 finding#24가 그렇다(로그 '실행이 중단됨: 백엔드 프로세스
+// 종료 중；모델 출력 단계에서 멈춤」）。트리거 방식 reporter는 report_finding 시점에만 대기열에 들어가며，
+// 재시작 후에는 이 취약점의 보고서가 아직 빠졌다는 것을 아무도 기억하지 못한다; 실행 중 reporter가 크래시하거나 모델이 빈 응답을 하면 역시 비어 있게 된다.
 //
-// 启动 45 秒后先扫一遍，之后每 15 分钟一轮；「报告为空且任务未删除、创建超过 20 分钟」
-// 的 finding 逐个用新会话重新唤起 reporter；同一个 finding 按指数退避（1/2/4/8h）
-// 唤起、最多 reportRecoverMaxTries 次（settings 里记次数与上次时间），避免重启风暴
-// 刷屏；超限后停止自动重试并告警一次（v0.4.63）。
+// 시작 45초 후 한 번 스캔하고, 이후 15분마다 한 라운드; 「보고서가 비어 있고 작업이 삭제되지 않았으며 생성 후 20분 초과」
+// finding을 하나씩 새 세션으로 reporter를 다시 호출하고, 같은 finding은 지수 백오프ebizitza(1/2/4/8h)로
+// 호출은 최대 reportRecoverMaxTries회(settings에 횟수와 마지막 시간 기록), 재시작 폭풍 방지
+// 화면 도배; 한도 초과 후 자동 재시도를 멈추고 한 번 경고합니다(v0.4.63).
 
-// reportRecoverMaxTries 是单个 finding 自动补写的尝试上限。
+// reportRecoverMaxTries는 단일 finding 자동 보완 작성의 최대 시도 횟수입니다.
 const reportRecoverMaxTries = 6
 
 func (s *Server) recoverEmptyFindingReports() {
 	if s.m == nil || s.m.pg == nil {
 		return
 	}
-	// 等引擎恢复任务、调度器就绪，别和启动抢资源；Shutdown 取消 ctx 时立刻退出。
+	// 엔진이 작업을 복구하고 스케줄러가 준비될 때까지 기다리며, 시작과 자원을 두고 경쟁하지 마세요. Shutdown이 ctx를 취소하면 즉시 종료합니다.
 	select {
 	case <-s.ctx.Done():
 		return
@@ -39,8 +39,8 @@ func (s *Server) recoverEmptyFindingReports() {
 		case <-s.ctx.Done():
 			return
 		case <-time.After(15 * time.Minute):
-			// 常驻巡检：不只启动时补——reporter 可能运行中崩溃、模型空回答、用户删了报告，
-			// 15 分钟一轮兜底（同一 finding 1 小时内不重复唤起）。
+			// 상시 점검: 시작 시에만 보완하는 것이 아니라 — reporter는 실행 중 충돌할 수 있고, 모델은 빈 답변을 낼 수 있으며, 사용자가 보고서를 삭제할 수 있습니다,
+			// 15분마다 폴백(같은 finding은 1시간 내 재호출 안 함).
 		}
 	}
 }
@@ -60,8 +60,8 @@ ORDER BY f.created_at DESC LIMIT 20`)
 	}
 	type item struct {
 		findingID int64
-		// nodeID 可能是 NULL：探索节点被删时 findings.node_id 会被置空（ON DELETE SET NULL）。
-		// 这类漏洞照样要补报告，只是唤起时不带节点 ID。
+		// nodeID는 NULL일 수 있습니다: 탐색 노드가 삭제되면 findings.node_id가 비워집니다(ON DELETE SET NULL).
+		// 이런 취약점도 보고서는 보완해야 하지만, 호출 시 노드 ID를 붙이지 않을 뿐이다.
 		nodeID   sql.NullInt64
 		taskID   int64
 		severity string
@@ -86,17 +86,17 @@ ORDER BY f.created_at DESC LIMIT 20`)
 		if v, ok, _ := s.m.pg.GetSetting(triesKey); ok {
 			tries, _ = strconv.Atoi(v)
 		}
-		// v0.4.63：尝试上限 + 指数退避。现网实测（finding#143）：坏 LLM 配置期间
-		// 每小时被拉起一次、连续 ~20 次全是白烧 token，模型修好后自己就补上了。
-		// 6 次上限 + 1/2/4/8h 退避；超限后停止自动补写并告警一次，交人工。
+		// v0.4.63: 시도 상한 + 지수 백오프. 실서비스 실측(finding#143): 잘못된 LLM 설정 기간에
+		// 매시간 한 번씩 기동되어 연속 ~20회 모두 token만 낭비했지만, 모델이 수정된 뒤에는 스스로 채워졌습니다.
+		// 최대 6회 + 1/2/4/8h 백오프; 초과 후 자동 보충 쓰기를 중지하고 한 번 경고한 뒤 수동 처리로 넘긴다.
 		if tries >= reportRecoverMaxTries {
 			if tries == reportRecoverMaxTries {
 				log.Printf("[reporter] finding #%d 자동 보완 작성이 %d회 상한에 도달하여 자동 재시도를 중지합니다(보고서가 여전히 비어 있으니 모델 구성을 수동으로 확인하거나 직접 보완 작성하세요)", it.findingID, tries)
-				_ = s.m.pg.SetSetting(triesKey, strconv.Itoa(tries+1)) // 只告警一次
+				_ = s.m.pg.SetSetting(triesKey, strconv.Itoa(tries+1)) // 한 번만 경고
 			}
 			continue
 		}
-		backoff := time.Hour << uint(min(tries, 3)) // 1h → 2h → 4h → 8h 封顶
+		backoff := time.Hour << uint(min(tries, 3)) // 1h → 2h → 4h → 8h 상한
 		if v, ok, _ := s.m.pg.GetSetting(key); ok {
 			if ts, err := strconv.ParseInt(v, 10, 64); err == nil && time.Since(time.Unix(ts, 0)) < backoff {
 				continue
@@ -114,8 +114,8 @@ ORDER BY f.created_at DESC LIMIT 20`)
 			it.severity, where, it.findingID)
 		triggered++
 		log.Printf("[reporter] 빈 보고서 보충 작성: finding #%d(node %d)", it.findingID, nodeID)
-		// 公开版 StartTriggeredRun 无 findingNodeID 参数：finding 锚定已写在 message 里
-		// （update_finding_report 只认 finding_id），触发式 reporter 按 finding_id 撰写即可。
+		// 공개 버전 StartTriggeredRun에는 findingNodeID 매개변수가 없다: finding 앵커링은 이미 message에 기록되어 있다
+		// (update_finding_report는 finding_id만 인식), 트리거형 reporter는 finding_id 기준으로 작성하면 된다.
 		s.StartTriggeredRun("reporter", fmt.Sprintf("보고서 보완 작성 · finding#%d", it.findingID), msg, it.taskID, false, "", "")
 	}
 	if len(items) > 0 {

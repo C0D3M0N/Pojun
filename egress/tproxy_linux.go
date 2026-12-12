@@ -9,14 +9,14 @@ import (
 	"unsafe"
 )
 
-// tproxySupported：Linux 上透明 TCP 转发可用。
+// tproxySupported: Linux에서 투명 TCP 포워딩을 사용할 수 있습니다.
 const tproxySupported = true
 
-// soOriginalDst 是 Linux <linux/netfilter_ipv4.h> 的 SO_ORIGINAL_DST。
+// soOriginalDst는 Linux <linux/netfilter_ipv4.h>의 SO_ORIGINAL_DST입니다.
 const soOriginalDst = 80
 
-// originalDstIPv4 用 getsockopt(SOL_IP, SO_ORIGINAL_DST) 还原被 iptables
-// REDIRECT 改写前的原始 IPv4 目标。
+// originalDstIPv4는 getsockopt(SOL_IP, SO_ORIGINAL_DST)로 iptables에 의해 변경된 원래 목적지를 복원합니다.
+// REDIRECT 재작성 전의 원래 IPv4 대상.
 func originalDstIPv4(conn net.Conn) (net.IP, int, error) {
 	if ta, ok := conn.LocalAddr().(*net.TCPAddr); ok && ta.IP != nil && ta.IP.To4() == nil {
 		return nil, 0, ErrTransparentTCPIPv6Unsupported

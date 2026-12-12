@@ -33,7 +33,7 @@ VALUES ($1,$2,'worker',$3,$4,$5)`, task.ExplorationID, intent, kind, tool, isErr
 			t.Fatal(err)
 		}
 	}
-	// Bash 10 次调用 / 2 次错误；http_request 5 次 / 0 错误。
+	// Bash 10회 호출 / 2회 오류; http_request 5회 / 0 오류.
 	for i := 0; i < 10; i++ {
 		insert("Bash", "tool_use", false)
 	}
@@ -43,7 +43,7 @@ VALUES ($1,$2,'worker',$3,$4,$5)`, task.ExplorationID, intent, kind, tool, isErr
 	for i := 0; i < 5; i++ {
 		insert("http_request", "tool_use", false)
 	}
-	// 样本不足的工具（2 次）不应出现。
+	// 샘플이 부족한 도구(2회)는 나타나지 않아야 함.
 	for i := 0; i < 2; i++ {
 		insert("nmap", "tool_use", false)
 	}
@@ -61,7 +61,7 @@ VALUES ($1,$2,'worker',$3,$4,$5)`, task.ExplorationID, intent, kind, tool, isErr
 	if stats[1].Tool != "Bash" || stats[1].Uses != 10 || stats[1].Errors != 2 {
 		t.Fatalf("second tool = %+v", stats[1])
 	}
-	// 其他维度无数据。
+	// 다른 차원에는 데이터가 없습니다.
 	if other, err := es.ToolOutcomeStats("authz", 5); err != nil || len(other) != 0 {
 		t.Fatalf("other dimension = %+v, %v", other, err)
 	}

@@ -8,20 +8,20 @@ import (
 	pgdb "github.com/chu0119/pojun/db"
 )
 
-// oastFindingDraft 是 port_oast 的回调命中钩子：回调落库后自动生成一条 Pojun
-// 发现草稿（findings 表，status=pending），让「带外命中」直接进入漏洞台账与
-// 报告链路，而不是只躺在 oast_interactions 里等 agent 想起来上报。
+// oastFindingDraft는 port_oast의 콜백 히트 훅으로, 콜백이 저장되면 Pojun 레코드 하나를 자동 생성한다.
+// 발견 초안(findings 테이블, status=pending)으로, 「대역 외 적중」이 취약점 대장과
+// 보고 체인이며, oast_interactions에만 머물며 agent가 보고를 떠올리기를 기다리는 것이 아닙니다.
 //
-// 设计要点：
-//   - 同一 token 只建一条草稿（首个回调），后续回调经 OASTFirstFindingID 挂到
-//     同一条，避免扫描器/多次回连刷屏。每次回调本身仍完整记录在
-//     oast_interactions（证据链 append-only）。
-//   - 草稿只陈述事实（token、时间、来源 IP、UA、命中规则），漏洞类别用「其他」、
-//     定级 low——带外回调证明「请求发生了」，但类别（SSRF/XXE/RCE）需要 agent
-//     与注入点关联后才定论，所以留在草稿态（pending）交给 planner/人处置。
-//   - task_id<=0（无任务归属的系统测试）只记 interaction，不建草稿。
+// 설계 요점:
+//   - 동일 token에는 초안을 하나만 생성하고(첫 번째 콜백), 이후 콜백은 OASTFirstFindingID를 통해 연결한다
+//     동일 항목으로, 스캐너/다중 재연결 도배를 방지. 각 콜백 자체는 여전히 전체 기록됨
+//     oast_interactions(증거 체인 append-only).
+//   - 초안은 사실만 기술합니다(token, 시간, 출처 IP, UA, 적중 규칙). 취약점 분류는 「기타」를 사용하고,
+//     등급은 low——아웃오브밴드 콜백은 '요청이 발생했다'는 것을 증명하지만, 분류(SSRF/XXE/RCE)는 agent가 필요하다
+//     인젝션 지점과 연관된 후에야 결론이 나므로 초안 상태(pending)로 남겨 planner/사람이 처리하도록 한다.
+//   - task_id<=0(작업 소속 없는 시스템 테스트)은 interaction만 기록하고 초안은 만들지 않습니다.
 func (m *Manager) oastFindingDraft(it pgdb.OASTInteraction) (int64, error) {
-	// 已有草稿 → 复用（幂等）。
+	// 기존 초안 → 재사용(멱등).
 	if existing, err := m.pg.OASTFirstFindingID(it.Token); err != nil {
 		return 0, err
 	} else if existing > 0 {
@@ -31,7 +31,7 @@ func (m *Manager) oastFindingDraft(it pgdb.OASTInteraction) (int64, error) {
 		return 0, nil
 	}
 
-	// 命中规则：路径回调 /t/<token> 或主机名回调 <token>.zone。
+	// 일치 규칙: 경로 콜백 /t/<token> 또는 호스트명 콜백 <token>.zone.
 	rule := "경로 콜백 /t/" + it.Token
 	if it.Host != "" && strings.HasPrefix(it.Host, it.Token+".") {
 		rule = "호스트 이름 콜백 " + it.Host
@@ -57,8 +57,8 @@ func (m *Manager) oastFindingDraft(it pgdb.OASTInteraction) (int64, error) {
 		summary, evidence, "oast", nil)
 }
 
-// truncateFindingBody 控制草稿 evidence 里正文预览的长度（完整正文在
-// oast_interactions，可用 token 反查）。
+// truncateFindingBody는 초안 evidence의 본문 미리보기 길이를 제어합니다(전체 본문은
+// oast_interactions, token으로 역조회 가능).
 func truncateFindingBody(s string) string {
 	const max = 2048
 	if len(s) <= max {

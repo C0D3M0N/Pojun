@@ -53,7 +53,7 @@ func TestNormalizeProfilePromptRequest(t *testing.T) {
 	if _, err := normalizeProfilePromptRequest(db.PromptInfo{}, strPtr(strings.Repeat("a", 65536)), nil, nil); err == "" {
 		t.Fatal("over-length prompt must be rejected")
 	}
-	// 新上限：65535 个码点（含多字节）必须通过，65536 必须拒绝。
+	// 새 상한: 65535개 코드 포인트(멀티바이트 포함)는 통과해야 하고, 65536은 거부해야 합니다.
 	if _, err := normalizeProfilePromptRequest(db.PromptInfo{}, strPtr(strings.Repeat("好", 65535)), nil, nil); err != "" {
 		t.Fatalf("65535-rune prompt must pass: %s", err)
 	}

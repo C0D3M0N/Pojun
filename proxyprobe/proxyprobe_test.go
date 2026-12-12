@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// socks5HandshakeServer 起一个最小 SOCKS5 服务器：完成握手后把请求回显成
-// 一个 HTTP 响应。用来验证客户端真的走了 SOCKS 隧道，而不是静默直连。
+// socks5HandshakeServer는 최소 SOCKS5 서버를 띄운다: 핸드셰이크를 완료한 뒤 요청을 에코해
+// 하나의 HTTP 응답. 클라이언트가 실제로 SOCKS 터널을 통과했고 조용히 직접 연결하지 않았는지 검증하는 데 사용.
 func socks5HandshakeServer(t *testing.T, seen *string) net.Listener {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -37,7 +37,7 @@ func socks5HandshakeServer(t *testing.T, seen *string) net.Listener {
 				if _, err := io.ReadFull(c, methods); err != nil {
 					return
 				}
-				c.Write([]byte{0x05, 0x00}) // 选「无认证」
+				c.Write([]byte{0x05, 0x00}) // 「인증 없음」 선택
 				req := make([]byte, 4)
 				if _, err := io.ReadFull(c, req); err != nil {
 					return
@@ -89,9 +89,9 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// socks5:// 必须建立 SOCKS 隧道。
-// 回归背景：原来只用 http.ProxyURL，喂 socks5:// 会得到
-// "unsupported protocol scheme"——用户填了 socks 代理但下载照样失败。
+// socks5://는 SOCKS 터널을 반드시 설정해야 합니다.
+// 회귀 배경: 원래 http.ProxyURL만 썼는데 socks5://를 넣으면
+// "unsupported protocol scheme"——사용자가 socks 프록시를 입력했지만 다운로드는 여전히 실패.
 func TestProbeSocks5UsesTunnel(t *testing.T) {
 	var seen string
 	ln := socks5HandshakeServer(t, &seen)
@@ -108,7 +108,7 @@ func TestProbeSocks5UsesTunnel(t *testing.T) {
 	}
 }
 
-// socks5h 也要走 SOCKS（h = 把 DNS 解析也交给代理）。
+// socks5h도 SOCKS를 거쳐야 합니다(h = DNS 해석도 프록시에 맡김).
 func TestProbeSocks5hUsesTunnel(t *testing.T) {
 	var seen string
 	ln := socks5HandshakeServer(t, &seen)
@@ -121,7 +121,7 @@ func TestProbeSocks5hUsesTunnel(t *testing.T) {
 	}
 }
 
-// http 代理仍走 CONNECT，不能因为加了 socks 分支就坏掉。
+// http 프록시는 여전히 CONNECT 사용, socks 분기 추가로 깨지면 안 됨.
 func TestClientForHTTPProxySetsProxy(t *testing.T) {
 	c, err := ClientFor("http://127.0.0.1:1/", time.Minute)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestClientForHTTPProxySetsProxy(t *testing.T) {
 	}
 }
 
-// Normalize 把用户随手写的形式补成标准 URL。
+// Normalize는 사용자가 아무렇게나 적은 형식을 표준 URL로 보완합니다.
 func TestNormalize(t *testing.T) {
 	cases := map[string]string{
 		"":                          "",
@@ -152,8 +152,8 @@ func TestNormalize(t *testing.T) {
 		"http://10.0.0.14:7897":     "http://10.0.0.14:7897",
 		"socks5://h:1080":           "socks5://h:1080",
 		"socks5h://h:1080":          "socks5h://h:1080",
-		"  http://u:p@h:1080  ":      "http://u:p@h:1080",
-		"\"http://10.0.0.14:7897\"":  "http://10.0.0.14:7897",
+		"  http://u:p@h:1080  ":     "http://u:p@h:1080",
+		"\"http://10.0.0.14:7897\"": "http://10.0.0.14:7897",
 	}
 	for in, want := range cases {
 		if got := Normalize(in); got != want {
@@ -162,7 +162,7 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-// Validate 拒绝不认识的协议与缺端口的地址。
+// Validate는 알 수 없는 프로토콜과 포트가 빠진 주소를 거부합니다.
 func TestValidate(t *testing.T) {
 	if _, err := Validate(""); err != nil {
 		t.Errorf("空串应通过(直连): %v", err)
@@ -179,11 +179,11 @@ func TestValidate(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
-		"ss://h:1080",       // 不支持的协议
-		"vless://h:1080",    // 不支持的协议
-		"http://h",          // 缺端口
-		"http://:7897",      // 缺主机
-		"http://h:7897\nx",  // 含换行(会被当成 argv 注入面)
+		"ss://h:1080",      // 지원되지 않는 프로토콜
+		"vless://h:1080",   // 지원되지 않는 프로토콜
+		"http://h",         // 포트 누락
+		"http://:7897",     // 호스트 누락
+		"http://h:7897\nx", // 줄바꿈 포함(argv 주입 지점으로 처리됨)
 	} {
 		if _, err := Validate(bad); err == nil {
 			t.Errorf("Validate(%q) 应报错", bad)
@@ -191,7 +191,7 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// 代理不可达时不能挂死：必须快速失败并给出可执行提示。
+// 프록시에 도달할 수 없을 때 멈추면 안 됨: 빠르게 실패하고 실행 가능한 힌트를 줘야 함.
 func TestProbeUnreachableProxyFailsFast(t *testing.T) {
 	start := time.Now()
 	res := Probe(context.Background(), "socks5://127.0.0.1:1", "http://x.test/", "")
@@ -209,7 +209,7 @@ func TestProbeUnreachableProxyFailsFast(t *testing.T) {
 	}
 }
 
-// 空代理 = 直连，判定为可用并说明。
+// 빈 프록시 = 직접 연결, 사용 가능으로 판정하고 설명합니다.
 func TestProbeEmptyProxyIsDirect(t *testing.T) {
 	res := Probe(context.Background(), "", "", "")
 	if !res.OK {

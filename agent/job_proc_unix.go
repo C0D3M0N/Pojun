@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// jobSysProcAttr 让作业进程自成进程组：job_stop 杀整组，内层脚本/子进程一起结束，
-// 而不是只杀掉外层包装 shell（残留扫描进程继续打目标）。
+// jobSysProcAttr은 작업 프로세스가 자체 프로세스 그룹을 이루게 한다: job_stop은 그룹 전체를 종료해 내부 스크립트/자식 프로세스도 함께 끝나며,
+// 바깥 래퍼 shell만 죽이는 대신(잔여 스캔 프로세스가 계속 대상을 공격합니다).
 func jobSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setpgid: true}
 }
@@ -28,12 +28,12 @@ func jobKillGroup(pid int) error {
 	return syscall.Kill(pid, syscall.SIGKILL)
 }
 
-// jobOwnsProcess 判断 PID 是否仍是本作业的包装进程。
+// jobOwnsProcess는 PID가 여전히 이 작업의 래퍼 프로세스인지 판단합니다.
 //
-// 作业元数据跨重启保留，PID 可能被系统复用（服务器重启/进程崩溃后尤甚）；
-// 只按 kill(pid,0) 判活会把无关进程当成作业，暂停/删除任务时甚至杀掉别人的进程组。
-// 包装命令的 argv 里带有本作业唯一的 rc 路径：cmdline 不含它就不是我们的进程。
-// 读不到 cmdline（权限/平台差异）时返回 true，保持旧行为，宁可不动也不误杀。
+// 작업 메타데이터가 재시작 간 유지되며, PID는 시스템에 의해 재사용될 수 있음(서버 재시작/프로세스 충돌 후 특히);
+// kill(pid,0)만으로 생존을 판정하면 무관한 프로세스를 작업으로 간주하고, 작업을 일시 중지/삭제할 때 심지어 다른 프로세스 그룹을 죽일 수 있습니다.
+// 래퍼 명령의 argv에는 이 작업 고유의 rc 경로가 있습니다: cmdline에 그것이 없으면 우리 프로세스가 아닙니다.
+// cmdline을 읽을 수 없으면(권한/플랫폼 차이) true를 반환해 기존 동작을 유지합니다. 차라리 건드리지 않는 편이 잘못 죽이는 것보다 낫습니다.
 func jobOwnsProcess(m jobMeta) bool {
 	if m.PID <= 0 || m.RCFile == "" {
 		return m.PID > 0
@@ -41,7 +41,7 @@ func jobOwnsProcess(m jobMeta) bool {
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", m.PID)); err == nil {
 		return strings.Contains(string(b), m.RCFile)
 	}
-	// macOS 等没有 /proc 的平台用 ps 兜底。
+	// macOS 등 /proc가 없는 플랫폼은 ps로 폴백한다.
 	out, err := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(m.PID)).Output()
 	if err != nil {
 		return true
@@ -49,10 +49,10 @@ func jobOwnsProcess(m jobMeta) bool {
 	return strings.Contains(string(out), m.RCFile)
 }
 
-// jobWaitGone 在 SIGKILL 后等待目标真正消失（最多 timeout）。
-// kill(2) 只是把信号排入队，目标可能还没被调度退出；CI 上紧接着断言进程已死
-// 会因这个窗口假失败。进程被 cmd.Wait 收尸前是僵尸，kill(pid,0) 仍返回成功，
-// 因此必须轮询到 ESRCH 而不是 kill 后立即返回。
+// jobWaitGone은 SIGKILL 후 대상이 실제로 사라질 때까지 기다립니다(최대 timeout).
+// kill(2)는 신호를 큐에 넣을 뿐이며, 대상은 아직 종료하도록 스케줄되지 않았을 수 있습니다; CI에서 바로 프로세스가 죽었다고 단언
+// 이 창 때문에 가짜 실패가 발생합니다. 프로세스는 cmd.Wait가 수거하기 전까지 좀비이며, kill(pid,0)은 여전히 성공을 반환합니다,
+// 따라서 kill 후 즉시 반환하지 않고 ESRCH가 될 때까지 폴링해야 합니다.
 func jobWaitGone(pid int, timeout time.Duration) {
 	if pid <= 0 {
 		return
@@ -66,7 +66,7 @@ func jobWaitGone(pid int, timeout time.Duration) {
 	}
 }
 
-// jobProcessAlive：known=false 表示当前平台不支持可靠判定（调用方按 pid>0 处理）。
+// jobProcessAlive: known=false는 현재 플랫폼에서 신뢰할 수 있는 판정을 지원하지 않음을 의미합니다(호출자는 pid>0으로 처리).
 func jobProcessAlive(pid int) (alive bool, known bool) {
 	if pid <= 0 {
 		return false, true

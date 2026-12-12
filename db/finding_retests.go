@@ -160,8 +160,8 @@ func (d *DB) FindingRetestForConversation(ctx context.Context, conversationID in
 // FailPendingRetestForConversation seals a conversation's unfinished retest when
 // the runner could not even load it — the retest ID is unknown on that path, so
 // the conversation ID is the only handle. Without it a transient read error
-// leaves the row 'pending' forever: the findings list keeps showing 复测中 and
-// every later 发起复测 is deduped against a run that is not happening, with only
+// 행을 영원히 'pending'으로 남깁니다: findings 목록은 계속 재테스트 중을 표시하고
+// 이후의 모든 재검사 시작은 실제로 진행되지 않는 실행과 중복 제거되며, 오직
 // a process restart (RecoverFindingRetests) able to clear it.
 func (d *DB) FailPendingRetestForConversation(conversationID int64, reason string) error {
 	_, err := d.Exec(`UPDATE finding_retests SET status='failed', error=$2, finished_at=now()
@@ -237,15 +237,15 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 		return err
 	}
 	if finalStatus == "completed" && verdict == "fixed" {
-		// 走带通知的版本，与人工在详情页改状态共用同一套语义。
+		// 알림이 있는 버전을 사용하며, 상세 페이지에서 수동으로 상태를 변경하는 것과 동일한 의미를 공유합니다.
 		//
-		// 此前这里是裸的 UPDATE：复测判「已修复」时状态确实变了，但配了
-		// on_status_change 的渠道完全收不到推送——状态在界面上悄悄变了，
-		// 运维要打开平台才知道。状态更新与推送事件必须一起落库，
-		// SetFindingStatusTx 内部处理了「状态没变就不登记」等细节。
-		// 用 context.Background()：本函数整条都是无 ctx 的旧风格（d.Begin()/
-		// tx.QueryRow/tx.Exec），没有可传递的取消信号，硬加一个 ctx 参数会
-		// 牵动 server 侧调用点与多处测试，超出本次改动的范围。
+		// 이전에는 여기가 날것의 UPDATE였습니다: 재테스트에서 '수정됨'으로 판정될 때 상태는 실제로 바뀌었지만 설정된
+		// on_status_change 채널은 푸시를 전혀 못 받음——상태가 UI에서 조용히 바뀌고,
+		// 운영자가 플랫폼을 열어야만 알 수 있습니다. 상태 업데이트와 푸시 이벤트는 함께 DB에 저장되어야 하며,
+		// SetFindingStatusTx 내부에서 '상태가 바뀌지 않으면 등록하지 않음' 같은 세부 사항을 처리합니다.
+		// context.Background()를 사용합니다: 이 함수 전체가 ctx 없는 구식 스타일입니다(d.Begin()/
+		// tx.QueryRow/tx.Exec), 전달할 수 있는 취소 신호가 없어서, 억지로 ctx 매개변수를 추가하면
+		// server 측 호출 지점과 여러 테스트에 영향을 주며, 이번 변경 범위를 벗어납니다.
 		if _, _, _, _, err := SetFindingStatusTx(context.Background(), tx, findingID, FindingFixed); err != nil {
 			return err
 		}
@@ -259,7 +259,7 @@ func (d *DB) RecoverFindingRetests() error {
 }
 
 // RetestCandidate is one finding eligible for a (re)test run: still pending and
-// without an active retest. 批量复测（v0.4.27）用它圈出「该测还没测」的清单。
+// without an active retest. 배치 재테스트(v0.4.27)는 이를 사용해 「테스트해야 하지만 아직 테스트하지 않은」 목록을 표시합니다.
 type RetestCandidate struct {
 	ID        int64  `json:"id"`
 	VulnClass string `json:"vulnclass"`
@@ -306,7 +306,7 @@ LIMIT $`+fmt.Sprintf("%d", pos), args...)
 }
 
 // RetestState is the latest retest outcome for one finding (A9 batch view:
-// 列表/报告据此标注「已复测/未复测」）。
+// 목록/보고서는 이에 따라 「재검증됨/미재검증」을 표기합니다).
 type RetestState struct {
 	FindingID int64  `json:"finding_id"`
 	Status    string `json:"status"`

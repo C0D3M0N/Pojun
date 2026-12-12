@@ -4,21 +4,21 @@ import (
 	"testing"
 )
 
-// 锚点引用了不存在的资产时，节点本身必须照样写进去。
+// 앵커가 존재하지 않는 자산을 참조하더라도 노드 자체는 그대로 기록되어야 한다.
 //
-// 回归背景（2026-10-21 线上事故）：worker 调 record_fact 写回一条探索事实，
-// asset_ids 里混进了一个不存在的资产 id（模型凭记忆编的、或资产已被删除）。
-// exploration_anchors.asset_id 上是 FK REFERENCES assets(id)，于是 INSERT 报
+// 회귀 배경(2026-10-21 프로덕션 장애): worker가 record_fact를 호출해 탐색 사실 하나를 기록합니다,
+// asset_ids에 존재하지 않는 자산 id가 섞여 있습니다(모델이 기억으로 지어냈거나 자산이 삭제됨).
+// exploration_anchors.asset_id에 FK REFERENCES assets(id)가 있어 INSERT에서 오류가 발생합니다
 //
 //	ERROR: insert or update on table "exploration_anchors" violates foreign key
 //	       constraint "exploration_anchors_asset_id_fkey" (SQLSTATE 23503)
 //
-// 而 AddNode 把节点 INSERT 和锚点 INSERT 放在**同一个事务**里——锚点一失败，
-// 整条事务回滚，**事实节点连同模型辛苦探测出来的结论一起消失**。planner 看不到
-// 这条事实，于是同一个方向被重新探测一遍，纯属白干。
+// AddNode는 노드 INSERT와 앵커 INSERT를 **하나의 트랜잭션**에 넣는데——앵커가 실패하면,
+// 전체 트랜잭션이 롤백되어 **모델이 힘들게 탐지한 결론과 함께 사실 노드도 사라집니다**. planner는 볼 수 없습니다
+// 이 fact 때문에 같은 방향이 다시 탐사되어 순전히 헛수고.
 //
-// 正确语义：锚点是「可选的溯源边」，不是事实的载体。锚点指向的资产没了，
-// 丢的是边，不是事实。
+// 올바른 의미: 앵커는 '선택적 추적 엣지'이지 사실의 매체가 아니다. 앵커가 가리키는 자산이 사라지면,
+// 버려지는 것은 엣지이지 사실이 아닙니다.
 func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -33,7 +33,7 @@ func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
 	es := d.Exploration(expID)
 
-	// 一个真实存在的资产 + 一个绝对不存在的资产 id。
+	// 실제로 존재하는 자산 + 절대 존재하지 않는 자산 id.
 	realID, err := d.Assets().UpsertRootDomain(UpsertRootDomainReq{Domain: "anchor-ok.example"})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 	t.Cleanup(func() { d.Exec(`DELETE FROM assets WHERE id=$1`, realID) })
 	const missingID = int64(999999999)
 
-	// 写一个 fact，同时锚到存在的和不存在的资产。
+	// fact 하나를 작성해 존재하는 자산과 존재하지 않는 자산 모두에 앵커링합니다.
 	nodeID, err := es.AddNode(KindFact, map[string]any{"summary": "锚点里有坏 id 也要写成"}, 5, "confirmed", "worker-1", []int64{realID, missingID})
 	if err != nil {
 		t.Fatalf("AddNode must not fail on a missing asset anchor: %v", err)
@@ -50,7 +50,7 @@ func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 		t.Fatalf("node id = %d, want > 0", nodeID)
 	}
 
-	// 节点必须真的落库了（这是被回归的那条路径）。
+	// 노드는 반드시 실제로 DB에 저장되어야 합니다(이것이 회귀된 경로입니다).
 	var cnt int
 	if err := d.QueryRow(`SELECT count(*) FROM exploration_nodes WHERE id=$1 AND kind='fact'`, nodeID).Scan(&cnt); err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 		t.Fatalf("fact node persisted = %d, want 1", cnt)
 	}
 
-	// 真实锚点必须保留下来。
+	// 실제 앵커는 반드시 유지해야 합니다.
 	var anchored int
 	if err := d.QueryRow(`SELECT count(*) FROM exploration_anchors WHERE node_id=$1 AND asset_id=$2`, nodeID, realID).Scan(&anchored); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 		t.Errorf("valid asset anchor kept = %d, want 1", anchored)
 	}
 
-	// 不存在的资产不能留下悬空锚点行。
+	// 존재하지 않는 자산은 dangling 앵커 행을 남길 수 없음.
 	var dangling int
 	if err := d.QueryRow(`SELECT count(*) FROM exploration_anchors WHERE node_id=$1 AND asset_id=$2`, nodeID, missingID).Scan(&dangling); err != nil {
 		t.Fatal(err)
@@ -78,8 +78,8 @@ func TestAddNodeSkipsMissingAssetAnchors(t *testing.T) {
 	}
 }
 
-// AddIntent 走同一条 AddNode 路径，坏锚点同样不能击穿意图写入——
-// 意图写不进去意味着探索方向直接丢了，比事实丢失更严重。
+// AddIntent는 같은 AddNode 경로를 타며, 잘못된 앵커도 의도 쓰기를 뚫지 못합니다—
+// 의도를 기록하지 못하면 탐색 방향이 곧바로 사라지며, 사실 손실보다 더 심각합니다.
 func TestAddIntentSkipsMissingAssetAnchors(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -102,7 +102,7 @@ func TestAddIntentSkipsMissingAssetAnchors(t *testing.T) {
 		t.Fatalf("intent id = %d, want > 0", intentID)
 	}
 
-	// 意图必须真的进了 frontier（能被 worker 领到）。
+	// 의도는 반드시 실제로 frontier에 들어가야 합니다(worker가 가져갈 수 있어야 함).
 	fr, err := es.Frontier(10)
 	if err != nil {
 		t.Fatal(err)

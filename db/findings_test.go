@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// TestDeleteFinding verifies删除漏洞 removes both the findings row and its
+// TestDeleteFinding verifies 삭제 취약점 removes both the findings row and its
 // originating exploration node (kind='finding').
 func TestDeleteFinding(t *testing.T) {
 	d, err := Open(testDSN(t))
@@ -519,11 +519,11 @@ func TestAddFindingFollowUpIntent(t *testing.T) {
 	}
 }
 
-// TestFindingsMissingReport 验证「详细报告缺失」用的是 report 列本身。
+// TestFindingsMissingReport는 '상세 보고서 누락'을 검증할 때 report 컬럼 자체를 사용합니다.
 //
-// 回归背景：findingSelectCols 为列表性能不 SELECT f.report，列表结果里的
-// DBFinding.Report 恒为 ""；warnFindingsWithoutReport 曾用列表结果判空，
-// 于是报告齐全的漏洞也被逐条点名，任务收尾时总是误报「缺少详细报告」。
+// 회귀 배경: findingSelectCols는 목록 성능을 위해 f.report를 SELECT하지 않으며, 목록 결과의
+// DBFinding.Report는 항상 ""입니다; warnFindingsWithoutReport는 한때 목록 결과로 비어 있음을 판정했으며,
+// 그래서 보고서가 갖춰진 취약점도 하나하나 지목되어, 작업 마무리 시 항상 '상세 보고서 누락'으로 잘못 보고합니다.
 func TestFindingsMissingReport(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -554,7 +554,7 @@ func TestFindingsMissingReport(t *testing.T) {
 	}
 	setReport(filled, "# 报告\n正文")
 
-	// 列表查询不带 report —— 这正是旧实现误判的根源，先钉住这个前提。
+	// 목록 조회는 report를 포함하지 않는다 —— 바로 이것이 구 구현의 오판 근원이므로, 먼저 이 전제를 못 박는다.
 	page, _, err := d.ListFindingsPage(FindingFilter{TaskID: taskID}, 1, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -579,19 +579,19 @@ func TestFindingsMissingReport(t *testing.T) {
 		t.Fatalf("missing[0] = %q, want %q", missing[0], want)
 	}
 
-	// 只有空白字符仍算缺失（btrim 的字符集要与 strings.TrimSpace 对齐）。
+	// 공백 문자만 있으면 여전히 누락으로 본다(btrim의 문자셋은 strings.TrimSpace와 일치해야 한다).
 	setReport(empty, "  \n\t ")
 	if got, _ := d.FindingsMissingReport(taskID, 5); len(got) != 1 {
 		t.Fatalf("空白报告的漏洞仍应算缺失，got %v", got)
 	}
 
-	// 补上正文后不再点名。
+	// 본문을 보충한 뒤에는 더 이상 이름을 언급하지 않습니다.
 	setReport(empty, "## 概述\n已补齐")
 	if got, _ := d.FindingsMissingReport(taskID, 5); len(got) != 0 {
 		t.Fatalf("报告已补齐，want 0 missing, got %v", got)
 	}
 
-	// 重复上报（duplicate）与已合并行不该被点名。
+	// 중복 보고(duplicate)와 이미 병합된 행은 지목되어서는 안 됩니다.
 	dup, err := d.AddFinding(tk.ID, 0, "XSS", "重复漏洞", "medium", "s", "e", "worker", nil)
 	if err != nil {
 		t.Fatal(err)

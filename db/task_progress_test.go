@@ -14,22 +14,22 @@ func TestTaskProgressCounters(t *testing.T) {
 	taskID := fmt.Sprintf("progress-test-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = d.DeleteTaskProgress(taskID) })
 
-	// 首轮建立基线，不立即计 idle。
+	// 첫 라운드에서 기준선을 설정하고 즉시 idle로 집계하지 않습니다.
 	if idle, err := d.RecordTaskProgress(taskID, 1, 10, 5, 20); err != nil || idle != 0 {
 		t.Fatalf("round1 idle=%d err=%v want 0", idle, err)
 	}
-	// 连续零增长 → 1、2。
+	// 연속 0 증가 → 1, 2.
 	if idle, _ := d.RecordTaskProgress(taskID, 2, 10, 5, 20); idle != 1 {
 		t.Fatalf("round2 idle=%d want 1", idle)
 	}
 	if idle, _ := d.RecordTaskProgress(taskID, 3, 10, 5, 20); idle != 2 {
 		t.Fatalf("round3 idle=%d want 2", idle)
 	}
-	// 迟到的旧轮次不得重复累计。
+	// 늦게 도착한 이전 라운드는 중복 누적되어서는 안 됩니다.
 	if idle, _ := d.RecordTaskProgress(taskID, 2, 10, 5, 20); idle != 2 {
 		t.Fatalf("duplicate round idle=%d want 2", idle)
 	}
-	// 任一计数增长 → idle 归零。
+	// 카운트가 하나라도 증가하면 → idle은 0으로 초기화됩니다.
 	if idle, _ := d.RecordTaskProgress(taskID, 4, 11, 5, 20); idle != 0 {
 		t.Fatalf("progress round idle=%d want 0", idle)
 	}
@@ -37,7 +37,7 @@ func TestTaskProgressCounters(t *testing.T) {
 	if err != nil || p == nil || p.RoundNo != 4 || p.FactCount != 11 {
 		t.Fatalf("get progress=%+v err=%v", p, err)
 	}
-	// Reset 只清 idle，保留计数基线。
+	// Reset은 idle만 지우고 카운트 기준선은 유지합니다.
 	if _, err := d.RecordTaskProgress(taskID, 5, 11, 5, 20); err != nil {
 		t.Fatalf("round5: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestTaskProgressCounters(t *testing.T) {
 	if p, _ := d.GetTaskProgress(taskID); p == nil || p.IdleRounds != 0 || p.FactCount != 11 {
 		t.Fatalf("after reset progress=%+v", p)
 	}
-	// 删除后不存在。
+	// 삭제 후에는 존재하지 않습니다.
 	_ = d.DeleteTaskProgress(taskID)
 	if p, _ := d.GetTaskProgress(taskID); p != nil {
 		t.Fatalf("progress should be deleted, got %+v", p)

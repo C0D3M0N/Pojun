@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// newNucleiTree 造一个最小的模板树（.git + 一个 CVE 模板），让 BuildNucleiCmd
-// 的可用性 os.Stat 与 FindNucleiTemplates 都能通过；不克隆真实模板，测试不碰网络、
-// 不执行 nuclei。
+// newNucleiTree는 최소한의 템플릿 트리(.git + CVE 템플릿 하나)를 만들어 BuildNucleiCmd가
+// 의 가용성은 os.Stat과 FindNucleiTemplates 모두 통과할 수 있습니다; 실제 템플릿을 클론하지 않고, 테스트는 네트워크를 건드리지 않으며,
+// nuclei를 실행하지 않습니다.
 func newNucleiTree(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -29,14 +29,14 @@ func newNucleiTree(t *testing.T) string {
 	return dir
 }
 
-// CountTemplates 是模板树自愈的判定基准：clone/pull 失败后「目录里一个 yaml
-// 都没有」= 损坏残留，清理重 clone；有模板 = 只网络抖动，保留目录下次 pull。
+// CountTemplates는 템플릿 트리 자가 복구의 판정 기준이다: clone/pull 실패 후 「디렉터리에 yaml 하나
+// '둘 다 없음' = 손상 잔여물, 정리 후 다시 clone; 템플릿 있음 = 단순 네트워크 흔들림, 디렉터리는 보존해 다음 pull.
 func TestCountTemplates(t *testing.T) {
 	dir := t.TempDir()
 	if n := CountTemplates(dir); n != 0 {
 		t.Fatalf("empty dir: got %d, want 0", n)
 	}
-	// 造一个 nuclei-templates 形状的树：子目录 + .yaml，外加一个不该数的 .yml/.txt
+	// nuclei-templates 형태의 트리 생성: 하위 디렉터리 + .yaml, 그리고 집계되면 안 되는 .yml/.txt 하나
 	y := filepath.Join(dir, "http", "cves", "2026")
 	if err := os.MkdirAll(y, 0o755); err != nil {
 		t.Fatal(err)
@@ -62,14 +62,14 @@ func TestCountTemplates(t *testing.T) {
 	}
 }
 
-// TestNormalizeNucleiProxy 锁住归一化规则：空=直连、缺 scheme 才补 http://、
-// 白名单 http/https/socks5、逗号 fail-closed、凭据与严格出口哨兵逐字节不变。
+// TestNormalizeNucleiProxy는 정규화 규칙을 고정합니다: 빈 값=직접 연결, scheme이 없을 때만 http://를 보충,
+// 화이트리스트 http/https/socks5, 쉼표 fail-closed, 자격 증명과 엄격한 출구 센티널은 바이트 단위로 불변입니다.
 func TestNormalizeNucleiProxy(t *testing.T) {
 	cases := []struct {
 		name    string
 		in      string
 		want    string
-		wantErr string // 非空：错误信息必须包含该子串
+		wantErr string // 비어 있지 않음: 오류 메시지에 해당 부분 문자열이 포함되어야 함
 	}{
 		{"空串", "", "", ""},
 		{"纯空白", "   ", "", ""},
@@ -103,8 +103,8 @@ func TestNormalizeNucleiProxy(t *testing.T) {
 	}
 }
 
-// TestEffectiveTimeout 锁住整轮超时的归一化：0/负值→10m，>30m 钳到 30m，
-// 中间值原样。agent 侧 GNU timeout 的秒数由它推导，两处必须同一套规则。
+// TestEffectiveTimeout은 전체 턴 타임아웃 정규화를 고정한다: 0/음수→10m, >30m는 30m로 클램프,
+// 중간값은 그대로. agent 측 GNU timeout의 초 수는 이 값에서 도출되며, 두 곳은 반드시 동일한 규칙을 써야 한다.
 func TestEffectiveTimeout(t *testing.T) {
 	cases := []struct {
 		in   time.Duration
@@ -124,14 +124,14 @@ func TestEffectiveTimeout(t *testing.T) {
 	}
 }
 
-// TestBuildNucleiCmdProxy 证明 -proxy 真的作为两个独立 argv 元素发射，
-// 且无代理时默认命令逐项不变（零回归）。
+// TestBuildNucleiCmdProxy는 -proxy가 실제로 두 개의 독립 argv 요소로 방출됨을 증명한다,
+// 프록시가 없으면 기본 명령은 항목별로 그대로 유지(무회귀).
 func TestBuildNucleiCmdProxy(t *testing.T) {
 	dir := newNucleiTree(t)
 	const target = "https://example.com"
 	base := []string{"nuclei", "-target", target, "-t", dir, "-jsonl", "-silent", "-no-color", "-disable-update-check"}
 
-	// 无代理：命令逐项等于基准，且不出现 -proxy。
+	// 프록시 없음: 명령은 항목별로 기준과 같고 -proxy가 나타나지 않습니다.
 	cmd, cancel, err := BuildNucleiCmd(context.Background(), dir, ScanArgs{Target: target})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestBuildNucleiCmdProxy(t *testing.T) {
 	}
 	cancel()
 
-	// 有代理：末尾连出 -proxy 与其值两个独立元素。
+	// 프록시가 있으면: 끝에 -proxy와 그 값을 두 개의 독립 요소로 연속 출력합니다.
 	cmd, cancel, err = BuildNucleiCmd(context.Background(), dir, ScanArgs{Target: target, Proxy: "http://127.0.0.1:8788"})
 	if err != nil {
 		t.Fatal(err)
@@ -152,8 +152,8 @@ func TestBuildNucleiCmdProxy(t *testing.T) {
 	}
 	cancel()
 
-	// CVE/severity 分支与 -proxy 组合：-proxy 仍恰好一次、值紧随其后，
-	// -t 为全树目录 + 命中 CVE 的模板两条。
+	// CVE/severity 분기와 -proxy 조합: -proxy는 여전히 정확히 한 번, 값은 바로 뒤에,
+	// -t는 전체 트리 디렉터리 + CVE에 매칭된 템플릿 두 가지.
 	cmd, cancel, err = BuildNucleiCmd(context.Background(), dir, ScanArgs{
 		Target:   target,
 		Proxy:    "http://127.0.0.1:8788",
@@ -188,7 +188,7 @@ func TestBuildNucleiCmdProxy(t *testing.T) {
 	}
 	cancel()
 
-	// 含逗号：拒绝构造被拆坏的 argv（cmd 为 nil，不返回半成品）。
+	// 쉼표 포함: 깨진 argv 구성을 거부합니다(cmd가 nil이면 반쯤 만든 결과를 반환하지 않음).
 	badCmd, badCancel, badErr := BuildNucleiCmd(context.Background(), dir, ScanArgs{Target: target, Proxy: "http://a,b:1"})
 	if badCancel != nil {
 		badCancel()
@@ -197,7 +197,7 @@ func TestBuildNucleiCmdProxy(t *testing.T) {
 		t.Fatalf("含逗号代理应返回 err 且 cmd==nil, got cmd=%v err=%v", badCmd, badErr)
 	}
 
-	// target 含 & 仍是单个 argv 元素（注入面不因代理改动而回归）。
+	// target에 &가 포함되어도 여전히 단일 argv 요소(주입 면이 프록시 변경으로 회귀하지 않음).
 	cmd, cancel, err = BuildNucleiCmd(context.Background(), dir, ScanArgs{Target: "https://t/api?a=1&b=2"})
 	if err != nil {
 		t.Fatal(err)
@@ -208,8 +208,8 @@ func TestBuildNucleiCmdProxy(t *testing.T) {
 	cancel()
 }
 
-// TestBuildNucleiCmdRateLimit：资源自适应降速时追加 -rate-limit；0 时不出现，
-// 保证默认命令与升级前逐项一致。
+// TestBuildNucleiCmdRateLimit: 리소스 적응형 속도 저하 시 -rate-limit을 추가하고, 0일 때는 나타나지 않습니다.
+// 기본 명령이 업그레이드 전과 항목별로 동일함을 보장합니다.
 func TestBuildNucleiCmdRateLimit(t *testing.T) {
 	dir := newNucleiTree(t)
 	const target = "https://example.com"

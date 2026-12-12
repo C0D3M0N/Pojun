@@ -180,7 +180,7 @@ func TestCompanyScopeLimitsAndCheckedErrors(t *testing.T) {
 	if err := ValidateCompanyScopeInputBounds([]ScopeInput{{Kind: "keyword", Value: boundary + "界"}}); !errors.As(err, &validationErr) {
 		t.Fatalf("oversized raw value error=%v want CompanyScopeValidationError", err)
 	}
-	// 条数不再设上限,只校验单条长度。
+	// 항목 수에는 더 이상 상한을 두지 않고, 단일 항목 길이만 검증합니다.
 	if err := ValidateCompanyScopeInputBounds(make([]ScopeInput, 1000)); err != nil {
 		t.Fatalf("rule count should be unbounded, got %v", err)
 	}
@@ -193,7 +193,7 @@ func TestCompanyScopeLimitsAndCheckedErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanupCompany(d, companyID)
-	// 曾经封顶 256 条,逐个 IP / 域名录范围的企业很容易撞上;现在不限条数。
+	// 과거에는 최대 256건으로 제한되어, IP/도메인별로 범위를 일일이 등록하는 기업은 쉽게 한도에 부딪혔습니다. 이제는 건수 제한이 없습니다.
 	const bulk = 300
 	rules := make([]ScopeInput, bulk)
 	for i := range rules {

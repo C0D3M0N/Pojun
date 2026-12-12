@@ -1,13 +1,13 @@
-// Command pojun-hostd 是 POJUN 的特权安装助手。
+// Command pojun-hostd는 POJUN의 특권 설치 도우미입니다.
 //
-// 它由 systemd 以 root 常驻,只监听一个 Unix socket,按 hosttools 白名单执行
-// 「一键安装」。主服务(pojun)受 NoNewPrivileges + ProtectSystem=strict 限制无法
-// 提权,因此安装动作必须落在这里。
+// systemd에 의해 root 권한으로 상주하며, Unix socket 하나만 수신하고 hosttools 허용 목록에 따라 실행됩니다.
+// '원클릭 설치'. 주 서비스(pojun)는 NoNewPrivileges + ProtectSystem=strict 제한으로 인해 할 수 없음
+// 권한 상승이므로 설치 작업은 반드시 여기에 위치해야 합니다.
 //
-// 用法:
+// 사용법:
 //
 //	pojun-hostd -socket /run/pojun/hostd.sock -socket-group pojun
-//	pojun-hostd -check          # 自检:包管理器/目录权限/白名单,不启动服务
+//	pojun-hostd -check          # 자체 점검: 패키지 관리자/디렉터리 권한/허용 목록, 서비스 시작 안 함
 package main
 
 import (
@@ -30,7 +30,7 @@ import (
 	"github.com/chu0119/pojun/hosttools"
 )
 
-// version 由构建时 -ldflags "-X main.version=..." 注入。
+// version은 빌드 시 -ldflags "-X main.version=..."로 주입됩니다.
 var version = "dev"
 
 func main() {
@@ -74,14 +74,14 @@ func main() {
 	log.Printf("[hostd] v%s 준비 완료 socket=%s mode=%s group=%q pkg_mgr=%s tools=%d",
 		version, *socketPath, *socketMode, *socketGroup, mgr, len(hosttools.Inventory()))
 
-	// 任务的父 ctx = 进程生命周期：收到 SIGTERM 时连正在跑的安装一起取消。
-	// 绝不能传 HTTP 请求的 ctx——handler 返回即取消，排队任务会当场变 cancelled。
+	// 작업의 상위 ctx = 프로세스 생명주기: SIGTERM을 받으면 실행 중인 설치까지 함께 취소한다.
+	// HTTP 요청의 ctx를 절대 넘기면 안 됨——handler 반환 즉시 취소되어 대기 작업이 바로 cancelled가 됨.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	hs := hostd.NewServer(ctx, log.New(os.Stderr, "", log.LstdFlags))
 	hs.Version = version
-	// 自身路径用于「自我换装」：改了名/软链也认得出真实文件。
+	// 자신의 경로는 「자기 변장」에 사용: 이름 변경/심볼릭 링크여도 실제 파일을 식별.
 	if exe, runErr := os.Executable(); runErr == nil {
 		if resolved, e := filepath.EvalSymlinks(exe); e == nil {
 			exe = resolved
@@ -107,8 +107,8 @@ func main() {
 	_ = os.Remove(*socketPath)
 }
 
-// runInstallAll 顺序安装 catalog 中所有缺失工具，供 install.sh --with-tools 预装。
-// 复用 hostd 的固定配方与串行队列；失败逐项打印，不中断后续安装。
+// runInstallAll은 catalog에 있는 모든 누락 도구를 순서대로 설치하며, install.sh --with-tools 사전 설치에 사용된다.
+// hostd의 고정 레시피와 직렬 큐를 재사용합니다; 실패는 항목별로 출력하고 후속 설치를 중단하지 않습니다.
 func runInstallAll(mgr hostd.PkgMgr) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -165,7 +165,7 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// runCheck 不启动服务,只报告环境是否满足安装条件——供部署脚本与排障用。
+// runCheck는 서비스를 시작하지 않고 환경이 설치 조건을 충족하는지만 보고한다—배포 스크립트와 문제 해결용.
 func runCheck(socketPath, group string, mgr hostd.PkgMgr) {
 	fmt.Printf("pojun-hostd %s\n", version)
 	fmt.Printf("euid        : %d (0 필요)\n", os.Geteuid())

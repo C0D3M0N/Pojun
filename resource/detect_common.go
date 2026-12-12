@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// readCapacity 解析 /proc 与 cgroup 文件（纯文件读取，便于跨平台单测）。
-// hostCPU 是宿主逻辑核数；cgroup 限额更小时取限额。
-// 任何单个文件读不到都只影响对应维度并追加 warning，不返回 error。
+// readCapacity는 /proc 및 cgroup 파일을 파싱합니다(순수 파일 읽기로, 크로스 플랫폼 단위 테스트에 용이).
+// hostCPU 는 호스트 논리 코어 수이며, cgroup 제한이 더 작으면 제한값을 사용합니다.
+// 단일 파일을 읽지 못해도 해당 차원에만 영향을 주고 warning을 추가하며, error를 반환하지 않는다.
 func readCapacity(procRoot, sysRoot string, hostCPU float64) Capacity {
 	c := Capacity{CPUCores: hostCPU, DetectedAt: time.Now()}
 	if c.CPUCores <= 0 {
@@ -36,8 +36,8 @@ func readCapacity(procRoot, sysRoot string, hostCPU float64) Capacity {
 		c.InContainer = true
 	}
 
-	// cgroup v2：systemd 服务位于 /system.slice/<unit>（/proc/self/cgroup 给出相对路径），
-	// 容器内通常是命名空间根。只读根目录会漏掉 systemd 的 MemoryMax/CPUQuota。
+	// cgroup v2: systemd 서비스는 /system.slice/<unit>에 위치합니다(/proc/self/cgroup가 상대 경로를 제공합니다),
+	// 컨테이너 내부는 보통 네임스페이스 루트입니다. 루트 디렉터리만 읽으면 systemd의 MemoryMax/CPUQuota를 놓칩니다.
 	v2Base := sysRoot
 	if rel := cgroupV2Rel(cgContent); rel != "" && rel != "/" {
 		if cand, ok := joinCgroup(sysRoot, rel); ok && (fileExists(filepath.Join(cand, "memory.max")) ||
@@ -86,8 +86,8 @@ func readCapacity(procRoot, sysRoot string, hostCPU float64) Capacity {
 	return c
 }
 
-// readCgroupV1 读取 v1 的 memory/cpu 控制器。分控制器解析，某个控制器缺失
-// 只降级该维度。
+// readCgroupV1은 v1의 memory/cpu 컨트롤러를 읽습니다. 컨트롤러별로 파싱하며, 특정 컨트롤러가 없으면
+// 해당 차원만 다운그레이드합니다.
 func readCgroupV1(c *Capacity, cgContent, sysRoot string) {
 	memBase := filepath.Join(sysRoot, "memory")
 	if rel := cgroupV1Rel(cgContent, "memory"); rel != "" && rel != "/" {
@@ -129,8 +129,8 @@ func readCgroupV1(c *Capacity, cgContent, sysRoot string) {
 	}
 }
 
-// joinCgroup 把 /proc/self/cgroup 里的相对路径安全地拼到控制器根下。
-// 拒绝 .. 逃逸（回归文件来自本机，但保持路径拼接可预期，便于单测）。
+// joinCgroup은 /proc/self/cgroup의 상대 경로를 컨트롤러 루트 아래에 안전하게 결합합니다.
+// .. 이스케이프를 거부합니다(회귀 파일은 로컬에서 오지만 경로 결합이 예측 가능하도록 유지하여 단위 테스트에 용이합니다).
 func joinCgroup(root, rel string) (string, bool) {
 	rel = strings.TrimSpace(rel)
 	for _, part := range strings.Split(strings.ReplaceAll(rel, "\\", "/"), "/") {
@@ -145,7 +145,7 @@ func joinCgroup(root, rel string) (string, bool) {
 	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(clean, "/"))), true
 }
 
-// cgroupV2Rel 从 /proc/self/cgroup 取 v2 相对路径（`0::/path`）。
+// cgroupV2Rel은 /proc/self/cgroup에서 v2 상대 경로(`0::/path`)를 가져옵니다.
 func cgroupV2Rel(content string) string {
 	for _, line := range strings.Split(content, "\n") {
 		f := strings.SplitN(line, ":", 3)
@@ -156,8 +156,8 @@ func cgroupV2Rel(content string) string {
 	return ""
 }
 
-// cgroupV1Rel 取指定控制器（memory/cpu）的相对路径。v1 的控制器是逗号列表
-// （如 `4:cpu,cpuacct:/path`），必须按列表匹配而不是整串比较。
+// cgroupV1Rel은 지정된 컨트롤러(memory/cpu)의 상대 경로를 가져옵니다. v1의 컨트롤러는 쉼표 목록입니다
+// (예: `4:cpu,cpuacct:/path`)와 같이 목록 단위로 매칭해야 하며 전체 문자열 비교가 아니어야 합니다.
 func cgroupV1Rel(content, controller string) string {
 	for _, line := range strings.Split(content, "\n") {
 		f := strings.SplitN(line, ":", 3)
@@ -202,8 +202,8 @@ func readMeminfo(path string) (total, avail uint64) {
 	return total, avail
 }
 
-// parseUintOrMax 解析 cgroup 的字节数/最大值。`max` 与负数（v1 的 -1）都表示
-// 不限制，返回 0。
+// parseUintOrMax는 cgroup의 바이트 수/최대값을 파싱합니다. `max`와 음수(v1의 -1)는 모두 다음을 의미합니다
+// 제한하지 않으며 0을 반환합니다.
 func parseUintOrMax(s string) uint64 {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "max" {
@@ -216,7 +216,7 @@ func parseUintOrMax(s string) uint64 {
 	return n
 }
 
-// parseCPUMax 解析 v2 的 `quota period`；quota 为 max 时返回 0（不限制）。
+// parseCPUMax는 v2의 `quota period`를 파싱합니다. quota가 max이면 0을 반환합니다(제한 없음).
 func parseCPUMax(s string) float64 {
 	f := strings.Fields(strings.TrimSpace(s))
 	if len(f) == 0 || f[0] == "max" {
@@ -245,8 +245,8 @@ func minU64(a, b uint64) uint64 {
 	return b
 }
 
-// envPath 允许用环境变量覆盖 /proc、cgroup 根路径（容器/测试/非常规挂载）。
-// 只被 linux 构建的 detect_linux.go 引用；Windows 下看起来“未使用”，不要删。
+// envPath는 환경 변수로 /proc, cgroup 루트 경로를 덮어쓸 수 있습니다(컨테이너/테스트/비표준 마운트).
+// linux 빌드의 detect_linux.go에서만 참조됨; Windows에서는 “사용되지 않음”으로 보이지만 삭제하지 마세요.
 func envPath(key, def string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v

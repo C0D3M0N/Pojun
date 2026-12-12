@@ -17,12 +17,12 @@ import (
 	"github.com/chu0119/pojun/vault"
 )
 
-// LLM 额度卡片（v0.10.1）：每个 profile 可配一个内置额度模板，后台定时查询，
-// 卡片显示「5 小时/周剩余 % + 重置倒计时」或账户余额。
+// LLM 할당량 카드(v0.10.1): 각 profile에는 내장 할당량 템플릿을 하나 구성할 수 있으며, 백그라운드에서 정기적으로 조회하고,
+// 카드에 '5시간/주 남은 % + 재설정 카운트다운' 또는 계정 잔액 표시.
 //
-// 与 CC Switch 同一套思路：模板按预设/base_url 自动识别、默认关闭、可选启用、
-// 失败保留上次快照。区别是我们只支持内置模板（不在服务端执行用户脚本），
-// 令牌可选存 vault，接口只回掩码。
+// CC Switch와 같은 접근 방식: 템플릿은 프리셋/base_url에 따라 자동 식별되고, 기본 비활성화, 선택적 활성화,
+// 실패 시 마지막 스냅샷을 유지합니다. 차이점은 내장 템플릿만 지원하며(서버 측에서 사용자 스크립트를 실행하지 않음),
+// 토큰은 선택적으로 vault에 저장할 수 있고, 인터페이스는 마스크만 반환합니다.
 
 const (
 	llmQuotaStatusDisabled = "disabled"
@@ -41,7 +41,7 @@ type llmQuotaFlight struct {
 
 var llmQuotaInflight sync.Map // profileID -> *llmQuotaFlight
 
-// llmQuotaLocalWindow 是本地账本（llm_usage）里近 5h/7d 的消耗估算。
+// llmQuotaLocalWindow는 로컬 장부(llm_usage)의 최근 5h/7d 소비 추정치입니다.
 type llmQuotaLocalWindow struct {
 	Calls     int     `json:"calls"`
 	Tokens    int64   `json:"tokens"`
@@ -49,11 +49,11 @@ type llmQuotaLocalWindow struct {
 	CostKnown bool    `json:"cost_known"`
 }
 
-// llmQuotaView 是 GET /api/llm/quotas 的单条结果，直接喂给前端卡片。
+// llmQuotaView는 GET /api/llm/quotas의 단일 결과이며, 프런트엔드 카드에 바로 공급.
 type llmQuotaView struct {
 	ProfileID        int64               `json:"profile_id"`
 	ProfileName      string              `json:"profile_name"`
-	Template         string              `json:"template"` // 生效模板（显式或自动识别）
+	Template         string              `json:"template"` // 적용 중인 템플릿(명시적 또는 자동 식별)
 	DetectedTemplate string              `json:"detected_template"`
 	TemplateExplicit bool                `json:"template_explicit"`
 	Enabled          bool                `json:"enabled"`
@@ -68,8 +68,8 @@ type llmQuotaView struct {
 	Local7d          llmQuotaLocalWindow `json:"local_7d"`
 }
 
-// ensureLLMQuotaSchema 在 Manager 启动时调用；日志告警但不阻塞启动
-// （额度是展示功能，建表失败不该让平台起不来）。
+// ensureLLMQuotaSchema는 Manager 시작 시 호출됨; 로그 경고만 하고 시작을 차단하지 않음.
+// (할당량은 표시 기능이므로 테이블 생성 실패가 플랫폼 기동을 막아서는 안 됩니다).
 func ensureLLMQuotaSchema(pg *db.DB) {
 	if err := pg.EnsureLLMQuotaTable(); err != nil {
 		log.Printf("[llmquota] create table: %v", err)
@@ -80,7 +80,7 @@ func profileForQuota(p *db.LLMProfile) llmquota.Profile {
 	return llmquota.Profile{ID: p.ID, Name: p.Name, PresetID: p.PresetID, BaseURL: p.BaseURL, Model: p.Model, Proxy: p.Proxy}
 }
 
-// effectiveTemplate 返回显式模板（若非空）或自动识别结果。
+// effectiveTemplate는 명시적 템플릿(비어 있지 않은 경우) 또는 자동 인식 결과를 반환한다.
 func effectiveTemplate(cfg *db.LLMQuotaConfig, p *db.LLMProfile) (string, bool) {
 	if cfg != nil && strings.TrimSpace(cfg.Template) != "" {
 		return strings.TrimSpace(cfg.Template), true
@@ -88,7 +88,7 @@ func effectiveTemplate(cfg *db.LLMQuotaConfig, p *db.LLMProfile) (string, bool) 
 	return llmquota.Detect(profileForQuota(p)), false
 }
 
-// localUsageForProfiles 聚合近 5h/7d 的本地消耗（按 profile 名匹配）。
+// localUsageForProfiles는 최근 5h/7d의 로컬 소비를 집계합니다(profile 이름으로 매칭).
 func (s *Server) localUsageForProfiles(now time.Time) (map[string]llmQuotaLocalWindow, map[string]llmQuotaLocalWindow) {
 	out5h := map[string]llmQuotaLocalWindow{}
 	out7d := map[string]llmQuotaLocalWindow{}
@@ -118,7 +118,7 @@ func (s *Server) localUsageForProfiles(now time.Time) (map[string]llmQuotaLocalW
 	return out5h, out7d
 }
 
-// buildLLMQuotaViews 组装页面所需的全部 profile 视图（一次请求，避免卡片逐个刷）。
+// buildLLMQuotaViews는 페이지에 필요한 모든 profile 뷰를 조립합니다(한 번의 요청으로 카드가 하나씩 새로고침되는 것을 방지).
 func (s *Server) buildLLMQuotaViews() ([]llmQuotaView, error) {
 	profiles, err := s.m.pg.ListProfiles()
 	if err != nil {
@@ -166,18 +166,18 @@ func (s *Server) buildLLMQuotaViews() ([]llmQuotaView, error) {
 			v.Error = "아직 조회하지 않음"
 		}
 		if v.IntervalMinutes <= 0 {
-			v.IntervalMinutes = 0 // 0=仅手动
+			v.IntervalMinutes = 0 // 0=수동만
 		}
 		out = append(out, v)
 	}
 	return out, nil
 }
 
-// errLLMQuotaNoProfile 区分「profile 已不存在」与普通查询失败：HTTP 层据此回 404，
-// 而不是 200+ok:false（批量刷新/自动化会把它当成普通失败继续重试）。
+// errLLMQuotaNoProfile은 「profile이 더 이상 존재하지 않음」과 일반 조회 실패를 구분합니다: HTTP 계층은 이에 따라 404를 반환합니다,
+// 200+ok:false가 아니라(일괄 새로고침/자동화는 이를 일반 실패로 보고 계속 재시도한다).
 var errLLMQuotaNoProfile = errors.New("설정이 존재하지 않습니다")
 
-// refreshLLMQuota 查询一个 profile 并落库。失败保留上一次快照（只更新错误）。
+// refreshLLMQuota는 profile 하나를 조회해 DB에 저장. 실패 시 마지막 스냅샷 유지(오류만 갱신).
 func (s *Server) refreshLLMQuota(ctx context.Context, profileID int64) (llmQuotaView, error) {
 	if s.vault == nil {
 		return llmQuotaView{}, errors.New("자격 증명 보관소가 초기화되지 않았습니다")
@@ -272,8 +272,8 @@ func profileForQuotaPtr(p *db.LLMProfile) *llmquota.Profile {
 	return &v
 }
 
-// refreshLLMQuotaOnce 做单飞去重：多标签页/定时器同时触发时只查一次，后来者
-// 等待同一个结果（而不是立刻返回一份可能还是「尚未查询」的缓存）。
+// refreshLLMQuotaOnce는 singleflight 중복 제거를 수행합니다: 여러 탭/타이머가 동시에 트리거되면 한 번만 조회하고, 나중에 온 것은
+// 같은 결과를 기다립니다(곧바로 여전히 '미조회'일 수 있는 캐시를 반환하지 않음).
 func (s *Server) refreshLLMQuotaOnce(ctx context.Context, profileID int64) (llmQuotaView, error) {
 	flight := &llmQuotaFlight{done: make(chan struct{})}
 	if actual, loaded := llmQuotaInflight.LoadOrStore(profileID, flight); loaded {
@@ -291,7 +291,7 @@ func (s *Server) refreshLLMQuotaOnce(ctx context.Context, profileID int64) (llmQ
 	return flight.view, flight.err
 }
 
-// llmQuotaLoop 每分钟检查到期配置；0 间隔=只手动，永不自动查。
+// llmQuotaLoop는 매분 만료 구성을 확인합니다; 간격 0=수동만, 절대 자동 조회하지 않음.
 func (s *Server) llmQuotaLoop() {
 	ticker := time.NewTicker(llmQuotaTick)
 	defer ticker.Stop()
@@ -431,7 +431,7 @@ func (s *Server) saveLLMQuota(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, "llm.quota.save", err)
 		return
 	}
-	// 模板变了：旧模板的数字会误导，清空快照；保留 enabled/interval。
+	// 템플릿이 변경됨: 이전 템플릿의 숫자는 오해를 부르므로 스냅샷을 비우고, enabled/interval은 유지합니다.
 	if oldTemplate != cfg.Template {
 		_ = s.m.pg.ClearLLMQuotaResult(id)
 	}
@@ -460,7 +460,7 @@ func (s *Server) refreshLLMQuotaHandler(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"ok": true, "quota": view})
 }
 
-// POST /api/llm/quotas/refresh —— 手动刷新全部启用项，并发 3、总预算 25s。
+// POST /api/llm/quotas/refresh —— 모든 활성 항목을 수동 새로고침, 동시성 3, 총 예산 25s.
 func (s *Server) refreshAllLLMQuotas(w http.ResponseWriter, r *http.Request) {
 	configs, err := s.m.pg.ListLLMQuotaConfigs()
 	if err != nil {

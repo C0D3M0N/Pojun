@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// OPSEC P0-3 守门（docs/OPSEC痕迹治理调研-2026-11-19.md）：
-// sqlmap/ffuf/gobuster/nuclei 的默认 UA 全部进 OWASP CRS 913（scanners-user-agents.data），
-// PL1 基线即拦。硬尾巴里的命令模板必须显式带平台统一 UA + 时序收敛参数——
-// 这里把「模板不含裸工具调用」钉成回归断言，防止后续改文案时静默回退。
+// OPSEC P0-3 게이트키핑(docs/OPSEC흔적거버넌스조사-2026-11-19.md):
+// sqlmap/ffuf/gobuster/nuclei의 기본 UA는 모두 OWASP CRS 913(scanners-user-agents.data)에 들어갑니다,
+// PL1 베이스라인에서 즉시 차단됩니다. 하드 테일의 명령 템플릿은 반드시 플랫폼 통합 UA + 타이밍 수렴 파라미터를 명시적으로 포함해야 합니다——
+// 여기서 「템플릿에 원시 도구 호출 없음」을 회귀 단언으로 고정해, 이후 문구 수정 시 조용한 회귀를 방지합니다.
 
 func TestScannerGuidanceInjectsPlatformUA(t *testing.T) {
 	if !strings.Contains(scannerFirstGuidance, DefaultTargetUserAgent) {
@@ -20,10 +20,10 @@ func TestScannerGuidanceInjectsPlatformUA(t *testing.T) {
 	}
 }
 
-// TestScannerGuidanceNoBareToolCalls：每条 sqlmap 命令必须带 --user-agent 与
-// 单线程默认；ffuf/gobuster/nuclei 必须带 UA 覆盖。
+// TestScannerGuidanceNoBareToolCalls: 각 sqlmap 명령은 반드시 --user-agent와
+// 기본은 단일 스레드; ffuf/gobuster/nuclei는 반드시 UA 오버라이드를 사용해야 합니다.
 func TestScannerGuidanceNoBareToolCalls(t *testing.T) {
-	// 取 guidance 里所有 sqlmap 命令段（反引号内的命令）。
+	// guidance에서 모든 sqlmap 명령 구간(백틱 안의 명령)을 추출합니다.
 	cmds := backtickedCommands(scannerFirstGuidance)
 	var sqlmaps []string
 	for _, c := range cmds {
@@ -41,8 +41,8 @@ func TestScannerGuidanceNoBareToolCalls(t *testing.T) {
 		if !strings.Contains(c, "--threads=1") {
 			t.Fatalf("sqlmap 模板缺单线程默认（--threads=1）: %s", c)
 		}
-		// 内部版实测（v0.10.16）：--delay=1 会把 blind SQLi 拖到小时级，
-		// 模板不得硬性必带；提速/慢扫取舍必须是文字说明。
+		// 내부 버전 실측(v0.10.16): --delay=1은 blind SQLi를 시간 단위로 끌어갑니다,
+		// 템플릿은 필수로 강제하지 말 것; 속도 향상/저속 스캔의 절충은 반드시 글로 설명해야 한다.
 		if strings.Contains(c, "--delay=") {
 			t.Fatalf("sqlmap 命令模板不得硬性注入 --delay（blind 注入取数被成倍拖长）: %s", c)
 		}
@@ -78,8 +78,8 @@ func TestScannerGuidanceNoBareToolCalls(t *testing.T) {
 	}
 }
 
-// TestToolOpsecGuidanceCoversCRS913Family：dalfox/nmap 的 UA 注入口径必须在尾巴里，
-// 且「明确不做」三条红线（每请求随机 UA / tamper 链 / -D 诱饵）要保持声明。
+// TestToolOpsecGuidanceCoversCRS913Family: dalfox/nmap의 UA 주입 기준은 반드시 꼬리에 있어야 합니다,
+// 또한 '명시적으로 하지 않음' 세 가지 레드라인(요청별 랜덤 UA / tamper 체인 / -D 미끼)은 선언을 유지해야 합니다.
 func TestToolOpsecGuidanceCoversCRS913Family(t *testing.T) {
 	for _, want := range []string{"dalfox", "nmap", "--script-args http.useragent"} {
 		if !strings.Contains(toolOpsecGuidance, want) {
@@ -91,16 +91,16 @@ func TestToolOpsecGuidanceCoversCRS913Family(t *testing.T) {
 			t.Fatalf("toolOpsecGuidance 缺「明确不做」声明 %q", want)
 		}
 	}
-	// 优先级声明：技能 references 的示例模板与本尾巴冲突时以本尾巴为准。
+	// 우선순위 선언: 스킬 references의 예시 템플릿이 이 꼬리말과 충돌하면 이 꼬리말을 기준으로 합니다.
 	if !strings.Contains(skillRoutingGuidance+toolOpsecGuidance, "优先级高于技能内模板") {
 		t.Fatal("缺「优先级高于技能内模板」声明（技能示例多为裸调用，会被 CRS 913 拦）")
 	}
 }
 
-// OPSEC P0-4 守门：载荷层卫生。
+// OPSEC P0-4 게이트: 페이로드 계층 위생.
 
-// TestSSRFTemplateBansPublicOastDomains：SSRF 骨架必须引导平台回连监听器，
-// 并明令禁止公共回连域名（webhook.site/interact.sh 是公开指纹）。
+// TestSSRFTemplateBansPublicOastDomains: SSRF 스켈레톤은 플랫폼이 리스너로 다시 연결하도록 유도해야 하며,
+// 그리고 공용 콜백 도메인(webhook.site/interact.sh는 공개 지문)을 명시적으로 금지한다.
 func TestSSRFTemplateBansPublicOastDomains(t *testing.T) {
 	tpl := pocTemplates["ssrf"]
 	if !strings.Contains(tpl, "listener_start") {
@@ -113,8 +113,8 @@ func TestSSRFTemplateBansPublicOastDomains(t *testing.T) {
 	}
 }
 
-// TestDefaultScriptNameNotCorrelatable：默认文件名不带时间戳——跨任务时间戳
-// 模式可被外部关联（OPSEC P0-4）；随机段 + 类前缀。
+// TestDefaultScriptNameNotCorrelatable: 기본 파일명에는 타임스탬프가 없음——작업 간 타임스탬프
+// 패턴은 외부에서 연관될 수 있음(OPSEC P0-4); 무작위 세그먼트 + 클래스 접두사.
 func TestDefaultScriptNameNotCorrelatable(t *testing.T) {
 	pattern := regexp.MustCompile(`^[a-z]+-[0-9a-f]{6}\.py$`)
 	seen := map[string]bool{}
@@ -130,8 +130,8 @@ func TestDefaultScriptNameNotCorrelatable(t *testing.T) {
 	}
 }
 
-// TestPocCommonHasOutputHygiene：输出卫生与中性命名纪律要随脚本正文走
-// （模型改骨架时能看到）。
+// TestPocCommonHasOutputHygiene: 출력 위생과 중립적 명명 규율은 스크립트 본문을 따라야 합니다
+// (모델이 스켈레톤을 수정할 때 볼 수 있음).
 func TestPocCommonHasOutputHygiene(t *testing.T) {
 	for _, want := range []string{"<sandbox>", "输出卫生", "中性命名"} {
 		if !strings.Contains(pocCommon, want) {
@@ -140,7 +140,7 @@ func TestPocCommonHasOutputHygiene(t *testing.T) {
 	}
 }
 
-// backtickedCommands 抽出文本里反引号包裹的命令段（ops_tails 模板的命令都写在反引号里）。
+// backtickedCommands는 텍스트에서 백틱으로 감싼 명령 세그먼트를 추출합니다(ops_tails 템플릿의 명령은 모두 백틱 안에 작성됩니다).
 func backtickedCommands(s string) []string {
 	var out []string
 	for {
@@ -158,17 +158,17 @@ func backtickedCommands(s string) []string {
 	}
 }
 
-// ── 扫描产出修复（#129 / 内部版 v0.10.16 教训下放）守门 ──
+// ── 스캔 산출물 수정(#129 / 내부 버전 v0.10.16 교훈 전파) 게이트 ──
 
-// TestForegroundTimeoutDiscipline：Bash 前台 120 秒 × 30k 字典必然截断——
-// 硬尾巴必须交代超时事实、job_start 后台跑法与「小字典先行」。
+// TestForegroundTimeoutDiscipline: Bash 포그라운드 120초 × 30k 사전은 반드시 잘립니다—
+// 하드 테일은 타임아웃 사실, job_start 백그라운드 실행 방식, 「작은 사전 우선」을 반드시 설명해야 합니다.
 func TestForegroundTimeoutDiscipline(t *testing.T) {
 	for _, want := range []string{"120 秒", "job_start", "小字典", "轮询到进程终态"} {
 		if !strings.Contains(scannerFirstGuidance, want) {
 			t.Fatalf("scannerFirstGuidance 缺前台超时纪律关键词 %q", want)
 		}
 	}
-	// 「超时截断 ≠ 无命中」必须同时出现在 worker 与 planner 两侧。
+	// '타임아웃 잘림 ≠ 미검출'이 worker와 planner 양쪽 모두에 나타나야 합니다.
 	if !strings.Contains(scannerFirstGuidance, "超时截断") {
 		t.Fatal("worker 侧缺「超时截断不算结论」口径")
 	}
@@ -179,15 +179,15 @@ func TestForegroundTimeoutDiscipline(t *testing.T) {
 	}
 }
 
-// TestFindingMustReportInIntent：已确认漏洞必须本意图成单（否则方向被判完成、
-// 只存在于 fact 里的漏洞丢失——内部版实测教训）。
+// TestFindingMustReportInIntent: 확인된 취약점은 반드시 이 인텐트에서 보고되어야 함(그렇지 않으면 방향이 완료로 판정되고,
+// fact에만 존재하는 취약점이 유실됨——내부 버전 실측 교훈).
 func TestFindingMustReportInIntent(t *testing.T) {
 	if !strings.Contains(scannerFirstGuidance, "report_finding 成单") {
 		t.Fatal("worker 缺「已确认漏洞必须本意图 report_finding 成单」纪律")
 	}
 }
 
-// TestCoverageMatrixCapsBreadth：覆盖矩阵收敛铺面——同轮 ≤2 条补类、纵深优先。
+// TestCoverageMatrixCapsBreadth: 커버리지 매트릭스 수렴 범위 — 동일 라운드 ≤2개 보완 카테고리, 깊이 우선.
 func TestCoverageMatrixCapsBreadth(t *testing.T) {
 	if !strings.Contains(coverageMatrixPlannerGuidance, "最多 2 条") {
 		t.Fatal("planner 缺「同轮矩阵补类最多 2 条」上限")
@@ -195,7 +195,7 @@ func TestCoverageMatrixCapsBreadth(t *testing.T) {
 	if !strings.Contains(coverageMatrixPlannerGuidance, "纵深") {
 		t.Fatal("planner 缺纵深优先口径")
 	}
-	// 过度早停防护：WAF/单次失败/未换向量 ≠ 前提失效。
+	// 과도한 조기 중단 방지: WAF/단일 실패/벡터 미변경 ≠ 전제 무효.
 	for _, want := range []string{"WAF", "本质不同的"} {
 		if !strings.Contains(coverageMatrixPlannerGuidance, want) {
 			t.Fatalf("planner 缺「前提核对不过度早停」关键词 %q", want)

@@ -10,29 +10,29 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 变体分析意图族（v0.4.94 经验层，方向调研批次三）：validator PASS 的 critical/high
-// 漏洞上报时，用资产 SimHash 找同 root_domain 下「同模式」端点，自动派 1-2 条
-// 「变体验证」意图——Naptime 变体分析 + 同族迁移（planner.go:397）的确定性下限。
-// planner 的 prompt 纪律保留；代码派生保证哪怕模型不自觉，变体也会被扫到。
+// 변형 분석 의도군(v0.4.94 경험 계층, 방향 조사 배치 3): validator PASS인 critical/high
+// 취약점 보고 시 자산 SimHash로 동일 root_domain 내 '동일 패턴' 엔드포인트를 찾아 1-2건을 자동 할당
+// '변형 검증' 의도 — Naptime 변형 분석 + 동일 계열 마이그레이션(planner.go:397)의 결정론적 하한.
+// planner의 prompt 규율은 유지된다; 코드 파생 덕분에 모델이 스스로 인지하지 못해도 변형은 스캔된다.
 
-// validateMarkerRE 与 evidence_check 的机验项同一套标记格式。
+// validateMarkerRE와 evidence_check의 기계 검증 항목은 동일한 마커 형식입니다.
 var validateMarkerRE = regexp.MustCompile(`validate:[0-9a-f]{8}:pass`)
 
-// host 注入的 db 通道（assembly.go 接线）。nil = 不介入（经验层整体关闭）。
+// host가 주입한 db 채널(assembly.go 배선). nil = 개입하지 않음(경험 계층 전체 비활성화).
 var (
-	// CapturePlaybookFn 校验通过的 critical/high 上报 → playbook 入库。
+	// CapturePlaybookFn 검증을 통과한 critical/high 보고 → playbook 저장.
 	CapturePlaybookFn func(taskID int64, findingID int64, marker string) (int64, error)
-	// FindingAssetInfoFn 查 finding 绑定资产的分簇信息（root_domain/simhash/techs/URL/资产ID）。
+	// FindingAssetInfoFn은 finding에 바인딩된 자산의 클러스터 정보(root_domain/simhash/techs/URL/자산 ID)를 조회합니다.
 	FindingAssetInfoFn func(findingID int64) (rootDomain string, simhash int64, techs []string, assetURL string, assetID int64, ok bool)
-	// SimilarEndpointsFn 同簇端点查询（db.SimilarHTTPEndpoints）。
+	// SimilarEndpointsFn 동일 클러스터 엔드포인트 조회(db.SimilarHTTPEndpoints).
 	SimilarEndpointsFn func(taskID int64, rootDomain string, simhash int64, excludeID int64, limit int) ([]db.Asset, error)
-	// SimilarTechEndpointsFn 同技术栈端点查询（db.SimilarTechEndpoints）。
+	// SimilarTechEndpointsFn 동일 기술 스택 엔드포인트 조회(db.SimilarTechEndpoints).
 	SimilarTechEndpointsFn func(taskID int64, techs []string, excludeID int64, limit int) ([]db.Asset, error)
-	// VariantIntentsEnabledFn settings 开关（默认开）。
+	// VariantIntentsEnabledFn settings 스위치(기본 켜짐).
 	VariantIntentsEnabledFn func() bool
 )
 
-// ValidateMarkerFromEvidence 提取 evidence 里的机验标记（第一个）。
+// ValidateMarkerFromEvidence는 evidence에서 기계 검증 마커를 추출합니다(첫 번째).
 func ValidateMarkerFromEvidence(evidence string) string {
 	if m := validateMarkerRE.FindString(evidence); m != "" {
 		return m
@@ -40,7 +40,7 @@ func ValidateMarkerFromEvidence(evidence string) string {
 	return ""
 }
 
-// variantCandidate 是一条变体候选与它的来源证据（SimHash 同簇 / 同技术栈）。
+// variantCandidate는 변이 후보와 그 출처 증거(SimHash 동일 클러스터 / 동일 기술 스택)입니다.
 type variantCandidate struct {
 	asset db.Asset
 	kind  string
@@ -72,10 +72,10 @@ func variantCandidates(taskID int64, rootDomain string, simhash int64, techs []s
 	return cands
 }
 
-// DispatchVariantIntests 派发变体验证意图族（报告回调调用）。
-// 门禁：开关开 + severity≥high + evidence 含机验 PASS 标记 + 有绑定资产；
-// 候选 = 同簇端点（排除源资产），取 2 个；防重派复用 FindSimilarOpenIntent
-// （经 addOneIntent 的既有三闸）。返回派发数量与提示（进 finding 回执）。
+// DispatchVariantIntests는 변형 검증 의도 패밀리를 디스패치합니다(보고 콜백 호출).
+// 게이트: 스위치 켬 + severity≥high + evidence에 자동 검증 PASS 표시 포함 + 바인딩된 자산 있음;
+// 후보 = 동일 클러스터 엔드포인트(소스 자산 제외), 2개 선택; 중복 배정 방지는 FindSimilarOpenIntent를 재사용
+// (addOneIntent의 기존 3개 게이트 경유). 디스패치 수와 힌트 반환(finding 영수증에 들어감).
 func DispatchVariantIntents(ts *ToolSet, vulnClass, severity, evidence string, findingNodeID, intentID int64, assetIDs []int64) (int, string) {
 	if VariantIntentsEnabledFn == nil || !VariantIntentsEnabledFn() {
 		return 0, ""
@@ -85,7 +85,7 @@ func DispatchVariantIntents(ts *ToolSet, vulnClass, severity, evidence string, f
 	}
 	marker := ValidateMarkerFromEvidence(evidence)
 	if marker == "" {
-		return 0, "" // 没有机验证据不派变体——先做程序化验证
+		return 0, "" // 기계 검증 증거 없으면 변형 배정 안 함—먼저 프로그래밍 검증
 	}
 	if FindingAssetInfoFn == nil || SimilarEndpointsFn == nil || ts == nil {
 		return 0, ""
@@ -145,23 +145,23 @@ func DispatchVariantIntents(ts *ToolSet, vulnClass, severity, evidence string, f
 
 func itoaVariant(n int) string { return strconv.Itoa(n) }
 
-// PlaybookInjectEnabledFn settings 开关（默认开）：planner 态势是否注入历史先例。
+// PlaybookInjectEnabledFn settings 스위치(기본 켜짐): planner 상황에 과거 선례를 주입할지 여부.
 var PlaybookInjectEnabledFn func() bool
 
-// MatchPlaybooksFn 检索先例（db.MatchPlaybooks）。nil = 经验层关闭。
+// MatchPlaybooksFn은 선례를 검색합니다(db.MatchPlaybooks). nil = 경험 계층 비활성화.
 var MatchPlaybooksFn func(taskID int64, vulnClass string, techs []string, rootDomain string, limit int) []db.Playbook
 
-// TaskRootAndTechsFn 任务根域与资产技术栈快照（planner 注入的匹配键）。
+// TaskRootAndTechsFn 작업 루트 도메인과 자산 기술 스택 스냅샷(planner가 주입한 매칭 키).
 var TaskRootAndTechsFn func(taskID int64) (rootDomain string, techs []string)
 
-// renderPlaybookPriorities 组装「历史成功先例」态势块（planner 每轮注入）。
-// 无匹配/开关关/钩子未接线 → 空串。
+// renderPlaybookPriorities가 '과거 성공 선례' 상황 블록을 구성합니다(planner가 매 라운드 주입).
+// 일치 없음/스위치 꺼짐/훅 미연결 → 빈 문자열.
 func renderPlaybookPriorities(taskID int64) string {
 	if PlaybookInjectEnabledFn == nil || !PlaybookInjectEnabledFn() || MatchPlaybooksFn == nil || TaskRootAndTechsFn == nil || taskID <= 0 {
 		return ""
 	}
 	rootDomain, techs := TaskRootAndTechsFn(taskID)
-	pbs := MatchPlaybooksFn(taskID, "", techs, rootDomain, 3) // 空 vulnclass → 走 techs 交集优先
+	pbs := MatchPlaybooksFn(taskID, "", techs, rootDomain, 3) // vulnclass가 비어 있으면 → techs 교집합 우선
 	if len(pbs) == 0 {
 		return ""
 	}
@@ -181,7 +181,7 @@ func renderPlaybookPriorities(taskID int64) string {
 	return b.String()
 }
 
-// clipStrVariant 截断文案（经验层内部用，避免与 db 层重名）。
+// clipStrVariant는 문구를 자릅니다(경험 계층 내부용, db 계층과의 이름 중복 방지).
 func clipStrVariant(s string, n int) string {
 	if len(s) > n {
 		return s[:n] + "…"

@@ -10,12 +10,13 @@ import (
 	"time"
 )
 
-// 真实 GHSA 响应样本（2026-10-22 实抓 api.github.com/advisories?cve_id=CVE-2026-85990）。
+// 실제 GHSA 응답 샘플(2026-10-22 실캡처 api.github.com/advisories?cve_id=CVE-2026-85990).
 //
-// 保留原样而不是构造一个"好看的"样本：真实数据里有两个坑——
-//  1. first_patched_version 是**字符串** "3.10.0"，不是 {"identifier": ...}；
-//  2. references 是**字符串数组**，不是对象数组。
-// 照着"想象中"的格式写测试，这两处就都测不出来。
+// 원본 그대로 유지하고 "보기 좋은" 샘플을 만들지 않습니다: 실제 데이터에는 두 가지 함정이 있습니다—
+//  1. first_patched_version은 **문자열** "3.10.0"이며, {"identifier": ...}가 아닙니다;
+//  2. references는 **문자열 배열**이며, 객체 배열이 아님.
+//
+// "상상 속" 형식대로 테스트를 작성하면 두 곳 모두 잡아낼 수 없다.
 const ghsaRealAdvisory = `[
   {
     "ghsa_id": "GHSA-54mm-6729-r5wp",
@@ -48,7 +49,7 @@ const ghsaRealAdvisory = `[
   }
 ]`
 
-// 真实响应能解析出包、区间与修复版本。
+// 실제 응답에서 패키지, 구간, 수정 버전을 파싱할 수 있다.
 func TestParseGhsaFromRealAdvisory(t *testing.T) {
 	var advs []GhsaAdvisory
 	if err := json.Unmarshal([]byte(ghsaRealAdvisory), &advs); err != nil {
@@ -81,7 +82,7 @@ func TestParseGhsaFromRealAdvisory(t *testing.T) {
 	if p.Range != "< 3.10.0" {
 		t.Errorf("版本区间错误: %q", p.Range)
 	}
-	// 真实 API 里 first_patched_version 是字符串——这个坑必须被测到。
+	// 실제 API에서 first_patched_version은 문자열입니다. 이 함정은 반드시 테스트되어야 합니다.
 	if p.PatchedVersion != "3.10.0" {
 		t.Errorf("修复版本应为 3.10.0，实际 %q", p.PatchedVersion)
 	}
@@ -96,7 +97,7 @@ func TestParseGhsaFromRealAdvisory(t *testing.T) {
 	}
 }
 
-// 没有 CVE 号的 advisory 也要留——版本区间才是我们要的东西。
+// CVE 번호가 없는 advisory도 남겨야 합니다—우리에게 필요한 것은 버전 범위입니다.
 func TestParseGhsaKeepsAdvisoryWithoutCVE(t *testing.T) {
 	f := ParseGhsa(GhsaAdvisory{GHSID: "GHSA-xxxx-yyyy-zzzz", Summary: "some issue"})
 	if f.ID != "GHSA-xxxx-yyyy-zzzz" {
@@ -104,7 +105,7 @@ func TestParseGhsaKeepsAdvisoryWithoutCVE(t *testing.T) {
 	}
 }
 
-// first_patched_version 的对象形态（OSV 生态用）也要认。
+// first_patched_version의 객체 형태(OSV 생태계용)도 인식해야 한다.
 func TestParseGhsaAcceptsObjectPatchedVersion(t *testing.T) {
 	var advs []GhsaAdvisory
 	raw := `[{"ghsa_id":"GHSA-a","summary":"x","vulnerabilities":[{"package":{"ecosystem":"npm","name":"p"},"vulnerable_version_range":"< 1.2.3","first_patched_version":{"identifier":"1.2.3"}}]}]`
@@ -117,7 +118,7 @@ func TestParseGhsaAcceptsObjectPatchedVersion(t *testing.T) {
 	}
 }
 
-// semver 区间判定：命中/不命中/边界。
+// semver 범위 판정: 적중/미적중/경계.
 func TestGhsaVersionAffected(t *testing.T) {
 	pkg := GhsaPackage{Ecosystem: "composer", Name: "leantime/leantime", Range: "< 3.10.0", PatchedVersion: "3.10.0"}
 	cases := []struct {
@@ -143,7 +144,7 @@ func TestGhsaVersionAffected(t *testing.T) {
 	}
 }
 
-// 复合区间（AND）：两个条件都要满足。
+// 복합 구간(AND): 두 조건을 모두 만족해야 합니다.
 func TestGhsaVersionAffectedCompositeRange(t *testing.T) {
 	pkg := GhsaPackage{Name: "react/http", Range: ">= 1.0.0, <= 1.11.0"}
 	cases := []struct {
@@ -151,9 +152,9 @@ func TestGhsaVersionAffectedCompositeRange(t *testing.T) {
 		want    bool
 	}{
 		{"1.5.0", true},
-		{"0.9.0", false},  // 低于下界
-		{"1.11.0", true},  // 等于上界（<= 含）
-		{"1.11.1", false}, // 高于上界
+		{"0.9.0", false},  // 하한 미만
+		{"1.11.0", true},  // 상한과 같음(<= 포함)
+		{"1.11.1", false}, // 상한보다 높음
 		{"2.0.0", false},
 	}
 	for _, c := range cases {
@@ -166,10 +167,10 @@ func TestGhsaVersionAffectedCompositeRange(t *testing.T) {
 	}
 }
 
-// **保守策略**：拿不准时一律判「可能受影响」。
+// **보수적 전략**: 확신이 없으면 항상 「영향을 받을 수 있음」으로 판정합니다.
 //
-// 判错方向是不对称的：误判「不受影响」会让模型直接跳过漏洞——
-// 而这正是新披露 CVE 最容易丢的地方。所以解析失败必须往「可能受影响」偏。
+// 판단 오류의 방향은 비대칭적입니다: '영향 없음'으로 오판하면 모델이 취약점을 곧바로 건너뜁니다—
+// 바로 이 부분이 새로 공개된 CVE가 가장 쉽게 누락되는 곳입니다. 따라서 파싱 실패 시에는 '영향받을 수 있음' 쪽으로 기울여야 합니다.
 func TestGhsaVersionAffectedIsConservative(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -194,7 +195,7 @@ func TestGhsaVersionAffectedIsConservative(t *testing.T) {
 	}
 }
 
-// 预发布版本比同号正式版小（semver 规范）。
+// 프리릴리스 버전은 같은 번호의 정식 버전보다 작습니다(semver 규정).
 func TestSemverPreReleaseOrdering(t *testing.T) {
 	a := parseSemver("1.0.0-alpha")
 	b := parseSemver("1.0.0")
@@ -209,7 +210,7 @@ func TestSemverPreReleaseOrdering(t *testing.T) {
 	}
 }
 
-// 版本号解析：各种写法都要认。
+// 버전 번호 파싱: 다양한 표기법을 모두 인식해야 합니다.
 func TestParseSemver(t *testing.T) {
 	cases := []struct {
 		in    string
@@ -246,7 +247,7 @@ func TestParseSemver(t *testing.T) {
 	}
 }
 
-// 版本区间「未确认」的两种形态。
+// 버전 범위 '미확인'의 두 가지 형태.
 func TestGhsaRangeUndetermined(t *testing.T) {
 	noPkg := GhsaFinding{GHSID: "GHSA-a"}
 	if !GhsaRangeUndetermined(noPkg) {
@@ -262,7 +263,7 @@ func TestGhsaRangeUndetermined(t *testing.T) {
 	}
 }
 
-// 客户端：按 CVE 查、拉列表（增量过滤）。
+// 클라이언트: CVE로 조회하고 목록을 가져옵니다(증분 필터링).
 func TestGhsaClientFetchByCVEID(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("cve_id"); got != "CVE-2026-85990" {
@@ -287,7 +288,7 @@ func TestGhsaClientFetchByCVEID(t *testing.T) {
 	}
 }
 
-// 增量：since 之前的条目要被滤掉。
+// 증분: since 이전 항목은 필터링되어야 한다.
 func TestGhsaClientFetchAdvisoriesFiltersBySince(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("sort"); got != "updated" {
@@ -321,7 +322,7 @@ func TestGhsaClientFetchAdvisoriesFiltersBySince(t *testing.T) {
 	}
 }
 
-// 错误状态码要报出来（不能静默当成"没有数据"——那会让同步看起来成功）。
+// 오류 상태 코드를 보고해야 합니다("데이터 없음"으로 조용히 처리하면 안 됩니다——그러면 동기화가 성공한 것처럼 보입니다).
 func TestGhsaClientReportsHTTPError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
@@ -339,27 +340,27 @@ func TestGhsaClientReportsHTTPError(t *testing.T) {
 	}
 }
 
-// GHSA 的版本区间判定与 NVD 的「版本待定」是同一件事的两个来源——
-// 任一来源能确定就算确定。
+// GHSA의 버전 범위 판정과 NVD의 '버전 미정'은 같은 일의 두 출처입니다——
+// 어느 출처든 확정할 수 있으면 확정된 것으로 간주합니다.
 func TestGhsaAndNvdUndeterminedAreIndependent(t *testing.T) {
-	// NVD 侧：版本区间为空 → 待定。
+	// NVD 측: 버전 범위가 비어 있음 → 보류.
 	nvdEmpty := CVE{ID: "CVE-1", Criteria: []string{"cpe:2.3:a:php:php:*:*:*:*:*:*:*:*"}}
 	if !VersionRangeUndetermined(nvdEmpty) {
 		t.Error("NVD 版本区间为空应判待定")
 	}
-	// GHSA 侧：有明确区间 → 不待定。
+	// GHSA 측: 명확한 구간이 있으면 → 보류하지 않음.
 	f := GhsaFinding{Packages: []GhsaPackage{{Name: "p", Range: "< 3.10.0"}}}
 	if GhsaRangeUndetermined(f) {
 		t.Error("GHSA 有明确区间不应判待定")
 	}
-	// GHSA 侧：区间也空 → 仍待定（两源都没信息）。
+	// GHSA 측: 구간도 비어 있음 → 여전히 보류(두 소스 모두 정보 없음).
 	f2 := GhsaFinding{Packages: []GhsaPackage{{Name: "p", Range: ""}}}
 	if !GhsaRangeUndetermined(f2) {
 		t.Error("GHSA 区间为空应判待定")
 	}
 }
 
-// GHSA 的提示文案要说清「不代表不受影响」——否则模型会直接跳过。
+// GHSA 안내 문구는 「영향을 받지 않는다는 뜻은 아님」을 분명히 밝혀야 합니다——그렇지 않으면 모델이 바로 건너뜁니다.
 func TestGhsaVersionNoteWording(t *testing.T) {
 	f := GhsaFinding{
 		GHSID:    "GHSA-abc",

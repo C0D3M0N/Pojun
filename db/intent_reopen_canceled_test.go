@@ -2,9 +2,9 @@ package db
 
 import "testing"
 
-// TestReopenCanceledIntents 只重开「服务停止被取消」的 blocked 意图
-// （部署重启遗留物），用户手动 block 的（原因不含 context canceled）保持不动。
-// 背景：v0.4.56 复盘发现任务 6/8/9 共 11 条 canceled blocked 意图永久卡死。
+// TestReopenCanceledIntents는 «서비스 중지로 취소된» blocked 인텐트만 다시 엽니다
+// (배포 재시작 잔여물), 사용자가 수동으로 block한 항목(사유에 context canceled 미포함)은 그대로 유지.
+// 배경: v0.4.56 회고에서 작업 6/8/9의 canceled blocked 의도 총 11건이 영구적으로 막혀 있음을 발견함.
 func TestReopenCanceledIntents(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -18,7 +18,7 @@ func TestReopenCanceledIntents(t *testing.T) {
 	es := d.Exploration(expID)
 
 	canceled1 := mustIntent(t, es, "重启时被取消 1")
-	// 真实链路：worker 因服务停止把意图置 blocked 并写取消原因。
+	// 실제 체인: worker가 서비스 중지로 인해 의도를 blocked로 설정하고 취소 사유를 기록합니다.
 	if err := es.SetIntentBlockedReason(canceled1, "error: context canceled"); err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// 批量导入的行解析：用户从付费站导出的格式五花八门，解析器必须认得常见几种，
-// 并且不把注释/空行当条目。
+// 일괄 가져오기 행 파싱: 사용자가 유료 사이트에서 내보낸 형식은 제각각이라, 파서는 흔한 몇 가지 형식을 알아봐야 하며,
+// 그리고 주석/빈 줄을 항목으로 취급하지 않는다.
 func TestParseProxyLine(t *testing.T) {
 	cases := []struct {
 		raw      string
@@ -49,7 +49,7 @@ func TestParseProxyLine(t *testing.T) {
 	}
 }
 
-// 批量导入要能识别非法行并逐行报告，而不是整批失败。
+// 일괄 가져오기는 잘못된 행을 식별하고 행별로 보고해야 하며, 전체 배치가 실패해서는 안 됩니다.
 func TestProxyPoolBulkReportsInvalidLines(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -57,7 +57,7 @@ func TestProxyPoolBulkReportsInvalidLines(t *testing.T) {
 	}
 	defer m.Close()
 	s := &Server{m: m}
-	// 本用例测行解析；socks5 在 v0.6.32 起默认被 scheme 策略拒绝，这里显式开启。
+	// 이 테스트 케이스는 행 파싱을 테스트합니다; socks5는 v0.6.32부터 기본적으로 scheme 정책에 의해 거부되므로 여기서는 명시적으로 활성화합니다.
 	oldAllow, hadAllow, _ := m.pg.GetSetting(settingProxyAllowSocks5)
 	if err := m.pg.SetSetting(settingProxyAllowSocks5, "true"); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestProxyPoolBulkReportsInvalidLines(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{
 		"text": "# 注释\n1.2.3.4:8080\nsocks5://u:p@5.6.7.8:1080\n",
 		"mode": "replace",
-		// 本用例只测「行解析/非法行报告」，关掉导入验活（否则这些假地址会被判不可用丢弃）。
+		// 이 테스트 케이스는 "줄 파싱/잘못된 줄 보고"만 테스트하며, 가져오기 유효성 검사를 꺼 둡니다(그렇지 않으면 이 가짜 주소들이 사용 불가로 판정되어 버려집니다).
 		"verify": false,
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/proxypool/bulk", bytes.NewReader(body))
@@ -95,13 +95,13 @@ func TestProxyPoolBulkReportsInvalidLines(t *testing.T) {
 	if res.Added != 2 {
 		t.Errorf("added=%d want 2", res.Added)
 	}
-	// 「not a url at all」含空格且不是合法 host:port，应被判为非法行。
+	// 「not a url at all」은 공백을 포함하고 유효한 host:port가 아니므로 잘못된 줄로 판정되어야 합니다.
 	bad := "not a url at all"
 	body, _ = json.Marshal(map[string]any{"text": bad, "mode": "replace", "verify": false})
 	req = httptest.NewRequest(http.MethodPost, "/api/proxypool/bulk", bytes.NewReader(body))
 	w = httptest.NewRecorder()
 	s.proxyPoolBulk(w, req)
-	// 替换模式下没有任何可用条目时必须 400：往下走会把现有池清空。
+	// 교체 모드에서 사용 가능한 항목이 하나도 없으면 반드시 400이어야 합니다: 그대로 진행하면 기존 풀이 비워집니다.
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s（全无效行的 replace 必须拒绝，不能清空池）", w.Code, w.Body.String())
 	}
@@ -121,8 +121,8 @@ func TestProxyPoolBulkReportsInvalidLines(t *testing.T) {
 	}
 }
 
-// 代理池的连通性验证：好代理判可用，坏代理判不可用。
-// 用一个本地 HTTP 代理当"好代理"，探测目标也用本地服务——不依赖外网。
+// 프록시 풀 연결성 검증: 정상 프록시는 사용 가능, 불량 프록시는 사용 불가로 판정.
+// 로컬 HTTP 프록시를 '좋은 프록시'로 사용하고, 탐지 대상도 로컬 서비스를 사용 — 외부망에 의존하지 않음.
 func TestProxyPoolCheckDistinguishesGoodAndBad(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -131,12 +131,12 @@ func TestProxyPoolCheckDistinguishesGoodAndBad(t *testing.T) {
 	defer m.Close()
 	s := &Server{m: m}
 
-	// 目标服务
+	// 대상 서비스
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"ip":"203.0.113.9"}`))
 	}))
 	defer target.Close()
-	// 好代理：把请求原样转发到目标
+	// 정상 프록시: 요청을 그대로 대상에 전달
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, _ := url.Parse(target.URL)
 		r.URL.Scheme, r.URL.Host = u.Scheme, u.Host
@@ -188,7 +188,7 @@ func TestProxyPoolCheckDistinguishesGoodAndBad(t *testing.T) {
 	}
 }
 
-// 导入验活（v0.6.26）：连不通的代理不导入、逐行给原因；可用的正常入库。
+// 가져오기 활성 검사(v0.6.26): 연결 불가 프록시는 가져오지 않고 각 줄의 원인을 제공하며, 사용 가능한 항목은 정상적으로 저장합니다.
 func TestProxyPoolBulkVerifiesAndDropsUnreachable(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -205,7 +205,7 @@ func TestProxyPoolBulkVerifiesAndDropsUnreachable(t *testing.T) {
 		w.Write([]byte(`{"ip":"203.0.113.9"}`))
 	}))
 	defer good.Close()
-	// 探针目标改成测试服务，避免依赖外网。
+	// 프로브 대상을 테스트 서비스로 변경하여 외부 네트워크 의존을 피합니다.
 	prevTarget, _, _ := m.pg.GetSetting(settingProxyCheckTarget)
 	if err := m.pg.SetSetting(settingProxyCheckTarget, target.URL); err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ func TestProxyPoolBulkVerifiesAndDropsUnreachable(t *testing.T) {
 	}
 }
 
-// 总开关：关闭后持久化为 false，开启后恢复；默认（无该键）为开启。
+// 전체 스위치: 끄면 false로 영속화되고, 켜면 복원된다; 기본값(해당 키 없음)은 켜짐이다.
 func TestProxyPoolEnableTogglePersists(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -293,8 +293,8 @@ func TestProxyPoolEnableTogglePersists(t *testing.T) {
 	}
 }
 
-// 漏洞情报的错误提示：页面上"坏了因为啥坏的看不到"是原问题，
-// 这里保证常见错误都能翻成可执行的建议。
+// 취약점 인텔리전스 오류 안내: 페이지에서 "무엇 때문에 깨졌는지 볼 수 없음"이 원래 문제였고,
+// 여기서는 일반적인 오류를 모두 실행 가능한 제안으로 변환하도록 보장합니다.
 func TestVulnIntelErrorHint(t *testing.T) {
 	cases := []struct {
 		err  string
@@ -322,7 +322,7 @@ func TestVulnIntelErrorHint(t *testing.T) {
 	_ = time.Second
 }
 
-// v0.8.0：socks5 上游默认允许（Clash/mihomo 混合端常见）。显式 false 时才拒绝。
+// v0.8.0: socks5 업스트림은 기본 허용(Clash/mihomo 혼합 포트에서 흔함). 명시적 false일 때만 거부합니다.
 func TestProxyPoolBulkAllowsSocks5ByDefault(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -384,7 +384,7 @@ func TestProxyPoolBulkRejectsSocks5WhenDisabled(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/proxypool/bulk", bytes.NewReader(body))
 	w := httptest.NewRecorder()
 	s.proxyPoolBulk(w, req)
-	// 被策略拒绝的条目一条不剩：replace 模式必须 400（否则会清空现有池）。
+	// 정책에서 거부된 항목이 하나도 남지 않아야 합니다: replace 모드에서는 반드시 400이어야 합니다(그렇지 않으면 기존 풀이 비워짐).
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -405,7 +405,7 @@ func TestProxyPoolBulkRejectsSocks5WhenDisabled(t *testing.T) {
 	}
 }
 
-// 空列表保存会静默清空整池：必须显式 confirm_clear，防止页面状态过期误清空。
+// 빈 목록 저장은 전체 풀을 조용히 비웁니다: 페이지 상태가 만료되어 잘못 비우는 것을 막으려면 confirm_clear를 명시해야 합니다.
 func TestProxyPoolPutRequiresConfirmToClear(t *testing.T) {
 	m, err := NewManager(tempDir(t), "")
 	if err != nil {
@@ -436,7 +436,7 @@ func TestProxyPoolPutRequiresConfirmToClear(t *testing.T) {
 		t.Fatalf("拒绝后池应保持 1 条，得到 %d", got)
 	}
 
-	// 批量导入 replace + 空文本同样不能清空。
+	// 일괄 가져오기 replace + 빈 텍스트 역시 비울 수 없음.
 	bulk, _ := json.Marshal(map[string]any{"text": "   ", "mode": "replace"})
 	req = httptest.NewRequest(http.MethodPost, "/api/proxypool/bulk", bytes.NewReader(bulk))
 	w = httptest.NewRecorder()

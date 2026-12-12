@@ -11,7 +11,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 自动收尾设置（v0.5.0）。全局生效；0 表示该判据关闭（coverage/max）。
+// 자동 마무리 설정(v0.5.0). 전역 적용; 0은 해당 판정 기준 끔(coverage/max).
 const (
 	settingAutoFinishEnabled    = "auto_finish_enabled"
 	settingAutoFinishIdleRounds = "auto_finish_idle_rounds"
@@ -33,8 +33,8 @@ type autoFinishConfig struct {
 	MaxRounds   int
 }
 
-// autoFinishConfigFromPG 读取全局设置并夹逼到安全范围。读库失败时用默认值，
-// 绝不能因为设置查询失败把任务卡死在“永不收尾”。
+// autoFinishConfigFromPG는 전역 설정을 읽고 안전 범위로 클램프합니다. DB 읽기에 실패하면 기본값을 사용하며,
+// 설정 조회 실패로 작업이 “영원히 마무리되지 않음”에 갇혀서는 절대 안 됩니다.
 func autoFinishConfigFromPG(pg *db.DB) autoFinishConfig {
 	c := autoFinishConfig{
 		Enabled:     true,
@@ -86,11 +86,11 @@ func clampInt(n, lo, hi int) int {
 	return n
 }
 
-// evaluateAutoFinish 是纯判定函数（便于单测）。active 表示存在 open/running
-// 意图；coveragePct 为 0..100，0=覆盖率不可用/关闭。
+// evaluateAutoFinish는 순수 판정 함수입니다(단위 테스트 용이). active는 open/running이 존재함을 나타냅니다
+// 의도; coveragePct는 0..100이며, 0=커버리지 사용 불가/꺼짐.
 //
-// 判定优先级：最大轮数（硬上限，可在有意图时收）→ 覆盖率 → 连续零新增。
-// idle/coverage 都要求 active=false，避免把正在推进的任务误收。
+// 판정 우선순위: 최대 라운드 수(하드 상한, 의도가 있을 때 수집 가능) → 커버리지 → 연속 제로 신규.
+// idle/coverage 모두 active=false를 요구해 진행 중인 작업이 잘못 수집되지 않게 합니다.
 func evaluateAutoFinish(round int64, idle int, active bool, coveragePct int, cfg autoFinishConfig) (reason, detail string, ok bool) {
 	if !cfg.Enabled {
 		return "", "", false
@@ -113,8 +113,8 @@ func evaluateAutoFinish(round int64, idle int, active bool, coveragePct int, cfg
 	return "", "", false
 }
 
-// freshDirection 判断本轮 trigger 是否包含用户新增目标/提示；是则收尾计数归零，
-// 避免刚加目标就因旧 idle 计数被收掉。
+// freshDirection은 이번 trigger에 사용자 추가 목표/힌트가 포함됐는지 판단; 그러면 마무리 카운트를 0으로,
+// 목표를 추가하자마자 기존 idle 카운트로 회수되지 않도록.
 func freshDirection(triggers []agent.TriggerEvent) bool {
 	for _, ev := range triggers {
 		switch ev.Kind {
@@ -125,8 +125,8 @@ func freshDirection(triggers []agent.TriggerEvent) bool {
 	return false
 }
 
-// recordAndEvaluateAutoFinish 在一个常规规划轮结束后记录进度并登记收尾原因。
-// 只登记，不执行 settle：调用方（plannerLoop）在本轮 inflight 释放后再收尾。
+// recordAndEvaluateAutoFinish는 일반 계획 라운드가 끝난 후 진행 상황을 기록하고 종료 이유를 등록합니다.
+// 등록만 하고 settle은 실행하지 않습니다: 호출자(plannerLoop)가 이번 라운드의 inflight가 해제된 뒤 마무리합니다.
 func (e *Engine) recordAndEvaluateAutoFinish(t *Task, round int64, triggers []agent.TriggerEvent) {
 	pg := e.m.pg
 	if pg == nil || t.ExpID <= 0 || t.Store == nil {
@@ -179,10 +179,10 @@ func (e *Engine) recordAndEvaluateAutoFinish(t *Task, round int64, triggers []ag
 	t.requestSettle(reason, detail)
 }
 
-// maybePendingSettle 在 plannerLoop 中执行挂起的收尾。返回 true 表示已进入收尾。
-// goal_met 要求「open+running 意图=0」（先把 frontier 抽干再收）；auto_rounds 是
-// 轮数硬上限，可以在有意图时收（settle 自己会 drain）；idle/coverage 已由判定保证
-// active=false，这里再校验一次以防并发新增意图。
+// maybePendingSettle는 plannerLoop에서 대기 중인 마무리를 수행합니다. true를 반환하면 마무리에 들어갔음을 의미합니다.
+// goal_met은 「open+running 의도=0」을 요구합니다(frontier를 먼저 비운 뒤 회수). auto_rounds는
+// 라운드 수 하드 상한이며 의도가 있으면 끝낼 수 있음(settle이 알아서 drain); idle/coverage는 이미 판정으로 보장됨
+// active=false, 여기서 한 번 더 검증하여 동시에 새 의도가 추가되는 것을 방지합니다.
 func (e *Engine) maybePendingSettle(ctx context.Context, t *Task) bool {
 	reason, detail := t.peekSettle()
 	if reason == "" {
@@ -204,14 +204,14 @@ func (e *Engine) maybePendingSettle(ctx context.Context, t *Task) bool {
 			return false
 		}
 	}
-	// goal_met 是 planner 基于「当时」的目标集下的判定，而新增目标先落库、再由
-	// NotifyGoal 追加内存触发，两者之间有窗口；按旧目标集收尾会把刚加的目标连同
-	// 任务一起终结（settleTaskWithReason 会用 taskGoalProgress 重算达成情况）。
-	// 这里以数据库为准复核一次：仍有 open 目标 → 撤销挂起收尾，交回规划轮重判。
+	// goal_met은 planner가 '당시'의 목표 집합을 기준으로 내린 판정이며, 새 목표는 먼저 DB에 저장된 후 다시
+	// NotifyGoal은 메모리 추가를 트리거하며 둘 사이에 윈도우가 있음; 이전 목표 집합으로 마무리하면 방금 추가된 목표가 함께
+	// 작업과 함께 종료됩니다(settleTaskWithReason은 taskGoalProgress로 달성 상황을 재계산합니다).
+	// 여기서 데이터베이스를 기준으로 한 번 재검토합니다: 여전히 open 대상이 있으면 → 보류 중인 마무리를 취소하고 계획 라운드로 돌려 다시 판단하게 합니다.
 	if reason == "goal_met" {
 		open, err := t.Store.HasOpenGoal()
 		if err != nil {
-			return false // 读库失败：宁可不收尾，等下一次唤醒
+			return false // DB 읽기 실패: 차라리 마무리하지 않고 다음 깨어남을 기다립니다
 		}
 		if open {
 			t.clearSettle()

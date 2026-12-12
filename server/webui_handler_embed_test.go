@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// 用真实的静态导出产物（server/webui/dist）冒烟：MapFS 能证明语义，但证明不了
-// 真实产物的命名空间形状（`__next.*.txt`、`_next/static/` 下的哈希文件名、
-// 每个路由目录的 index.html）。
+// 실제 정적 내보내기 산출물(server/webui/dist)로 스모크 테스트: MapFS는 의미를 증명할 수 있지만, 증명하지는 못함
+// 실제 산출물의 네임스페이스 형태(`__next.*.txt`, `_next/static/` 아래의 해시 파일명,
+// 각 라우트 디렉터리의 index.html).
 func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 	root, err := fs.Sub(webuiDist, "webui/dist")
 	if err != nil {
@@ -63,7 +63,7 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 		t.Errorf("真实 chunk Content-Type = %q", w.Header().Get("Content-Type"))
 	}
 
-	// 换装后旧标签页最可能请求的那种 URL：同目录、已不存在的哈希文件名。
+	// 교체 후 이전 탭이 가장 요청할 가능성이 높은 URL: 같은 디렉터리에 더 이상 존재하지 않는 해시 파일명.
 	gone := "/" + strings.TrimSuffix(realChunk, ".js") + "-gone.js"
 	w = serveReq(h, http.MethodGet, gone, nil)
 	if w.Code != http.StatusNotFound {
@@ -73,7 +73,7 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 		t.Errorf("缺失 chunk 带了 immutable：%q", w.Header().Get("Cache-Control"))
 	}
 
-	// Next 16 的 RSC 载荷是实体文件，必须按 text/plain 精确命中。
+	// Next 16의 RSC 페이로드는 실제 파일이므로 text/plain으로 정확히 매칭해야 합니다.
 	w = serveReq(h, http.MethodGet, "/system/agents/chain/index.txt", nil)
 	if w.Code != http.StatusOK {
 		t.Errorf("RSC 载荷 = %d", w.Code)

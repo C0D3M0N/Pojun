@@ -17,10 +17,10 @@ import (
 	"github.com/chu0119/pojun/hosttools"
 )
 
-// startFakeHostd 在临时 unix socket 上起一个最小 hostd 替身：
-//   - POST /jobs：tool_id=="sqlmap" 回 400（模拟「已安装」类拒绝），
-//     其余回 200 + {"id":"job-N"}；
-//   - 其余路径 404。
+// startFakeHostd는 임시 unix socket에서 최소 hostd 대체물을 시작합니다:
+//   - POST /jobs: tool_id=="sqlmap"이면 400 반환("이미 설치됨" 계열 거부 시뮬레이션),
+//     나머지는 200 + {"id":"job-N"}을 반환;
+//   - 나머지 경로는 404.
 func startFakeHostd(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -53,8 +53,8 @@ func startFakeHostd(t *testing.T) string {
 	return sock
 }
 
-// 批量安装：合法项逐个转发给助手并带回 job id；未知项与被助手拒绝的项
-// 进 skipped 带原因；重复项去重。
+// 일괄 설치: 유효한 항목은 하나씩 어시스턴트에 전달하고 job id를 가져옵니다; 알 수 없는 항목과 어시스턴트가 거부한 항목
+// skipped로 이유와 함께 들어간다; 중복 항목은 제거한다.
 func TestHostenvInstallBatch(t *testing.T) {
 	sock := startFakeHostd(t)
 	t.Setenv("POJUN_HOSTD_SOCKET", sock)
@@ -124,7 +124,7 @@ func TestHostenvMirror(t *testing.T) {
 	}
 }
 
-// 空列表与超长列表直接 400，不碰助手。
+// 빈 목록과 너무 긴 목록은 바로 400을 반환하며, 어시스턴트는 건드리지 않습니다.
 func TestHostenvInstallBatchValidation(t *testing.T) {
 	s := &Server{}
 	w := httptest.NewRecorder()

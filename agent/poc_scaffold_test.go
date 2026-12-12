@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// 审计 F4：cmdi 骨架的 uid 判据正则此前被双重转义（r"uid=\\d+\\("），
-// 在 Python 里匹配「字面反斜杠+数字」——永远命不中 uid=0(root)，产出假阴性。
+// 감사 F4: cmdi 스켈레톤의 uid 판별 정규식이 이전에 이중 이스케이프되었다(r"uid=\\d+\\("),
+// Python에서 '리터럴 역슬래시+숫자'를 매칭하면 uid=0(root)는 절대 잡히지 않아 위음성이 발생합니다.
 func TestPocScaffoldCmdiRegexNotDoubleEscaped(t *testing.T) {
 	ts := &ToolSet{runDir: t.TempDir()}
 	res, err := ts.pocScaffold().Call(context.Background(), json.RawMessage(

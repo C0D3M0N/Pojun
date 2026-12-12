@@ -10,24 +10,24 @@ import (
 	"testing"
 )
 
-// 本文件补齐邮件渠道的协议级测试。在此之前 email.Send 的覆盖率是 0——
-// 整条 SMTP 路径没有任何用例跑过，而它恰恰是六个渠道里协议面最大、
-// 最容易出错的一个（握手、认证、信封、DATA 阶段各有各的失败语义）。
+// 이 파일은 메일 채널의 프로토콜 수준 테스트를 보완한다. 그 전까지 email.Send의 커버리지는 0——
+// SMTP 전체 경로는 어떤 테스트 케이스도 거친 적이 없으며, 그것이 바로 여섯 채널 중 프로토콜 표면이 가장 크고,
+// 가장 오류가 나기 쉬운 부분(핸드셰이크, 인증, 봉투, DATA 단계마다 실패 의미가 다르다).
 //
-// 这里用自建的最小 SMTP 服务器驱动，而不是 mock 掉 net/smtp：
-// 邮件渠道的绝大部分风险就在「与真实 SMTP 服务器对话」这一步，
-// 把这一步 mock 掉等于不测。
+// 여기서는 net/smtp를 mock으로 대체하지 않고, 자체 구축한 최소 SMTP 서버로 구동합니다:
+// 메일 채널의 대부분의 위험은 '실제 SMTP 서버와 대화'하는 단계에 있습니다,
+// 이 단계를 mock 처리하면 테스트하지 않는 것과 같다.
 
-// fakeSMTP 是一个刚好够用的 SMTP 服务器：能完成 greet/EHLO/AUTH/MAIL/RCPT/DATA/QUIT，
-// 并按用例要求对特定阶段返回指定应答码。
+// fakeSMTP는 필요한 만큼만 갖춘 SMTP 서버입니다: greet/EHLO/AUTH/MAIL/RCPT/DATA/QUIT를 완료할 수 있습니다,
+// 그리고 케이스 요구대로 특정 단계에서 지정된 응답 코드를 반환합니다.
 type fakeSMTP struct {
 	ln net.Listener
 
-	// rcptReply 是 RCPT TO 的应答；默认 250。
+	// rcptReply는 RCPT TO에 대한 응답이며 기본값은 250입니다.
 	rcptReply string
-	// mailReply 是 MAIL FROM 的应答；默认 250。
+	// mailReply는 MAIL FROM에 대한 응답이며 기본값은 250이다.
 	mailReply string
-	// advertiseAuth 为 true 时在 EHLO 里声明支持 AUTH PLAIN。
+	// advertiseAuth가 true이면 EHLO에서 AUTH PLAIN 지원을 선언합니다.
 	advertiseAuth bool
 
 	mu       sync.Mutex
@@ -97,14 +97,14 @@ func (f *fakeSMTP) serve() {
 		f.record(line)
 		switch {
 		case strings.HasPrefix(line, "EHLO"), strings.HasPrefix(line, "HELO"):
-			// 不声明 STARTTLS：让代码走明文分支（测试目标是信封逻辑，不是 TLS）。
+			// STARTTLS를 선언하지 않음: 코드가 평문 분기를 타게 합니다(테스트 목표는 envelope 로직이며 TLS가 아닙니다).
 			w("250-fake.local")
 			if f.advertiseAuth {
 				w("250-AUTH PLAIN")
 			}
 			w("250 8BITMIME")
 		case strings.HasPrefix(line, "AUTH"):
-			// 简化处理：PLAIN 的初始应答可能跨多行，直接接受。
+			// 단순 처리: PLAIN의 초기 응답은 여러 줄에 걸칠 수 있으므로 바로 수용합니다.
 			w("235 2.7.0 Authentication successful")
 		case strings.HasPrefix(line, "MAIL FROM"):
 			w(f.mailReply)
@@ -159,13 +159,13 @@ func TestEmailSendDeliversFullMessage(t *testing.T) {
 	if _, err := (emailChannel{}).Send(context.Background(), cfg, singleMsg()); err != nil {
 		t.Fatalf("投递失败: %v", err)
 	}
-	// 信封阶段必须走到：发件人、两个收件人、DATA。
+	// 봉투 단계는 반드시 거쳐야 함: 발신자, 수신자 두 명, DATA.
 	for _, want := range []string{"MAIL FROM:<pojun@example.com>", "RCPT TO:<a@example.com>", "RCPT TO:<b@example.com>", "DATA", "AUTH", "QUIT"} {
 		if !f.sawCommand(want) {
 			t.Errorf("SMTP 会话里缺少 %q，实际命令：%v", want, f.commands)
 		}
 	}
-	// 正文是 base64 的 HTML，且要带上真实的漏洞内容（编码后仍可辨认）。
+	// 본문은 base64 HTML이며, 실제 취약점 내용을 포함해야 합니다(인코딩 후에도 식별 가능).
 	body := f.body()
 	if body == "" {
 		t.Fatal("DATA 阶段没有收到正文")
@@ -176,14 +176,14 @@ func TestEmailSendDeliversFullMessage(t *testing.T) {
 	if !strings.Contains(body, "base64") {
 		t.Errorf("正文未按 base64 编码（长 HTML 行会破坏 SMTP 的 1000 字节行长限制）:\n%s", body)
 	}
-	// 多个收件人都要出现在 To 头里。
+	// 여러 수신자가 모두 To 헤더에 나타나야 한다.
 	if !strings.Contains(body, "a@example.com, b@example.com") {
 		t.Errorf("To 头未包含全部收件人:\n%s", body)
 	}
 }
 
 func TestEmailSendWithoutAuth(t *testing.T) {
-	// 未配账号时不应发 AUTH —— 有些中继会因此拒收。
+	// 계정이 설정되지 않았으면 AUTH를 보내지 말 것 — 일부 중계는 이 때문에 거부함.
 	f := newFakeSMTP(t)
 	cfg := emailCfg(t, f, nil)
 	if _, err := (emailChannel{}).Send(context.Background(), cfg, singleMsg()); err != nil {
@@ -194,8 +194,8 @@ func TestEmailSendWithoutAuth(t *testing.T) {
 	}
 }
 
-// TestEmailSendClassifiesSMTPReplies 是本次审计修复的直接验证：
-// 5xx 判永久失败、4xx（灰名单）判可重试。
+// TestEmailSendClassifiesSMTPReplies는 이번 감사 수정의 직접적인 검증입니다:
+// 5xx는 영구 실패, 4xx(그레이리스트)는 재시도 가능으로 판정.
 func TestEmailSendClassifiesSMTPReplies(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -221,7 +221,7 @@ func TestEmailSendClassifiesSMTPReplies(t *testing.T) {
 			if got := IsPermanent(err); got != tc.permanent {
 				t.Fatalf("permanent 判定错误：期望 %v 得到 %v (%v)", tc.permanent, got, err)
 			}
-			// 服务器原文要保留，否则用户不知道该找服务器管理员还是改地址。
+			// 서버 원문은 유지해야 합니다. 그렇지 않으면 사용자가 서버 관리자에게 문의해야 할지 주소를 바꿔야 할지 알 수 없습니다.
 			if !strings.Contains(err.Error(), strings.Fields(tc.rcptReply)[0]) && !strings.Contains(err.Error(), strings.Fields(tc.mailReply)[0]) {
 				t.Errorf("错误里应保留服务器的应答码: %v", err)
 			}
@@ -230,14 +230,14 @@ func TestEmailSendClassifiesSMTPReplies(t *testing.T) {
 }
 
 func TestEmailSendRefusesPlaintextCredentials(t *testing.T) {
-	// net/smtp 的 PlainAuth 拒绝在未加密连接上发凭据（除非目标是 localhost）。
-	// 这是**正确**的安全行为，不能被绕过；但要给出能指导用户修复的错误。
-	// 这里用一个非 localhost 的主机名触发它。
+	// net/smtp의 PlainAuth는 암호화되지 않은 연결에서 자격 증명 전송을 거부합니다(대상이 localhost인 경우 제외).
+	// 이는 **올바른** 보안 동작이며 우회할 수 없습니다. 하지만 사용자가 수정할 수 있도록 안내하는 오류를 제공해야 합니다.
+	// 여기서는 localhost가 아닌 호스트명을 사용해 이를 트리거합니다.
 	f := newFakeSMTP(t)
 	f.advertiseAuth = true
 	_, port := f.hostPort(t)
 	cfg := map[string]any{
-		"host":     "smtp.example.com", // 非 localhost
+		"host":     "smtp.example.com", // localhost 아님
 		"port":     float64(port),
 		"from":     "a@example.com",
 		"to":       []any{"b@example.com"},
@@ -248,15 +248,15 @@ func TestEmailSendRefusesPlaintextCredentials(t *testing.T) {
 	if err == nil {
 		t.Skip("本机 DNS 解析到了本地服务器，跳过（不影响其它用例）")
 	}
-	// 连不上 或 被拒发凭据都算通过这条断言；关键是**不能**静默把密码发出去。
+	// 연결 불가 또는 자격 증명 발급 거부 모두 이 단언을 통과한 것으로 간주합니다; 핵심은 비밀번호를 조용히 보내지 **않는** 것입니다.
 	if !IsPermanent(err) && !strings.Contains(err.Error(), "连接") {
 		t.Logf("错误：%v（非 localhost 下未能连上属预期）", err)
 	}
 }
 
 func TestEmailValidateReportsMissingFields(t *testing.T) {
-	// 邮件渠道的配置字段最多，遗漏任一个都会在投递时才暴露；这里逐个确认
-	// 校验能提前拦下。断言检查的是「错误信息提到了缺什么」。
+	// 이메일 채널은 구성 필드가 가장 많아 하나라도 누락하면 발송 시에야 드러납니다; 여기서 하나씩 확인합니다
+	// 검증이 미리 막을 수 있습니다. 단언은 '오류 메시지가 무엇이 빠졌는지 언급하는지'를 확인합니다.
 	cases := []struct {
 		name string
 		cfg  map[string]any
@@ -276,15 +276,15 @@ func TestEmailValidateReportsMissingFields(t *testing.T) {
 	}
 }
 
-// TestEmailConfigTolerance 覆盖配置读取的容错：JSONB 里数值是 float64，
-// 但用户在 UI 里可能把端口填成字符串；数组也可能是单个字符串。
+// TestEmailConfigTolerance는 설정 읽기 관용성을 검증합니다. JSONB의 숫자는 float64이고,
+// 하지만 사용자가 UI에서 포트를 문자열로 입력할 수 있고; 배열도 단일 문자열일 수 있습니다.
 func TestEmailConfigTolerance(t *testing.T) {
 	cfg := map[string]any{
 		"host": "smtp.example.com",
-		"port": "587", // 字符串形式的端口
+		"port": "587", // 문자열 형태의 포트
 		"from": "a@b.c",
-		"to":   "d@e.f", // 单个字符串而非数组
-		"tls":  "true",  // 字符串形式的布尔
+		"to":   "d@e.f", // 배열이 아닌 단일 문자열
+		"tls":  "true",  // 문자열 형식의 불리언
 	}
 	if err := (emailChannel{}).Validate(cfg); err != nil {
 		t.Fatalf("应容忍字符串形式的数值: %v", err)
@@ -300,8 +300,8 @@ func TestEmailConfigTolerance(t *testing.T) {
 	}
 }
 
-// TestFilterValidateRejectsTypo 是审计修复的直接验证：
-// 门槛打错字必须在写入时被拦，否则过滤器会静默失效变成全推。
+// TestFilterValidateRejectsTypo는 감사 수정의 직접 검증입니다:
+// 임계값 오타는 반드시 기록 시점에 차단되어야 합니다. 그렇지 않으면 필터가 조용히 무효화되어 전부 푸시됩니다.
 func TestFilterValidateRejectsTypo(t *testing.T) {
 	good := []string{"", "low", "medium", "high", "critical"}
 	for _, s := range good {
@@ -309,28 +309,28 @@ func TestFilterValidateRejectsTypo(t *testing.T) {
 			t.Errorf("合法门槛 %q 被拒: %v", s, err)
 		}
 	}
-	// 这些是真实会发生的笔误——全部必须被拒。
+	// 이는 실제로 발생하는 오타입니다——모두 거부되어야 합니다.
 	for _, s := range []string{"hgih", "HIGH", "严重", "high ", "crit"} {
 		err := (Filter{MinSeverity: s}).Validate()
 		if err == nil {
 			t.Errorf("非法门槛 %q 应被拒绝（否则过滤器静默失效、变成全推）", s)
 			continue
 		}
-		// 错误信息要能指导用户改对。
+		// 오류 메시지는 사용자가 올바르게 수정하도록 안내해야 함.
 		if !strings.Contains(err.Error(), "low") || !strings.Contains(err.Error(), "critical") {
 			t.Errorf("错误信息应列出可选值，得到 %q", err.Error())
 		}
 	}
 }
 
-// TestFilterValidateIsWriteTimeOnly 锁住「写入严、读取宽」的分工：
-// 库里已有的坏值不能让渠道整个读不出来（那会让历史渠道突然全部停止推送）。
+// TestFilterValidateIsWriteTimeOnly는 「쓰기 엄격, 읽기 관대」 분담을 고정:
+// DB에 이미 있는 잘못된 값 때문에 채널 전체를 읽지 못하게 해서는 안 됩니다(그러면 기존 채널이 갑자기 모두 푸시를 중단하게 됩니다).
 func TestFilterValidateIsWriteTimeOnly(t *testing.T) {
 	raw := []byte(`{"min_severity":"hgih"}`)
-	f := ParseFilter(raw) // 不报错
+	f := ParseFilter(raw) // 오류를 내지 않음
 	if f.MinSeverity != "hgih" {
 		t.Fatalf("读取路径应原样保留，得到 %q", f.MinSeverity)
 	}
-	// 且该渠道仍能对事件做出判定（不 panic、不阻塞）。
+	// 또한 해당 채널은 여전히 이벤트에 대해 판정할 수 있습니다(panic하지 않고, 블로킹하지 않음).
 	_ = Match(f, Snapshot{Kind: EventFindingCreated, Severity: "critical"})
 }

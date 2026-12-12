@@ -32,8 +32,8 @@ func TestTransparentConfigDefaults(t *testing.T) {
 	}
 }
 
-// TestTransparentOpenClose 全链路：假上游 socks5 → Open（本平台起 SOCKS5 +
-// DNS 转发；Linux 才额外起透明 TCP）→ Running/地址可读 → Close 回收。
+// TestTransparentOpenClose 전체 체인: 가짜 업스트림 socks5 → Open(이 플랫폼이 SOCKS5를 띄우고 +
+// DNS 전달; Linux에서만 추가로 투명 TCP 시작) → Running/주소 읽기 가능 → Close 회수.
 func TestTransparentOpenClose(t *testing.T) {
 	t.Parallel()
 	up := newFakeSocks5Upstream(t)
@@ -67,17 +67,17 @@ func TestTransparentOpenClose(t *testing.T) {
 	if tp.Running() {
 		t.Fatal("Close 后 Running 应为 false")
 	}
-	// 句柄可重复 Open（重启语义）。
+	// 핸들은 반복해서 Open할 수 있습니다(재시작 의미).
 	if err := tp.Open(); err != nil {
 		t.Fatalf("重新 Open 失败: %v", err)
 	}
 	_ = tp.Close()
 }
 
-// TestTransparentOpenFailClosed 上游为空/不可解析时 Open 失败，Running=false
-// ——调用方（ProxyAddr）据此注入哨兵失败，绝不直连。上游可达性不在启动期
-// 探测（SOCKS5 无健康检查端点）：上游宕机时每个 CONNECT 在拨号阶段失败，
-// 请求同样失败（无泄漏），只是不回退直连。
+// TestTransparentOpenFailClosed: 업스트림이 비었거나 파싱할 수 없을 때 Open 실패, Running=false
+// ——호출자(ProxyAddr)는 이를 근거로 센티널 실패를 주입하며, 절대 직접 연결하지 않는다. 업스트림 도달 가능성은 시작 시점에
+// 프로브(SOCKS5에는 헬스 체크 엔드포인트 없음): 업스트림 다운 시 각 CONNECT가 다이얼 단계에서 실패하며,
+// 요청도 동일하게 실패합니다(누수 없음). 다만 직접 연결로 폴백하지 않을 뿐입니다.
 func TestTransparentOpenFailClosed(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -110,7 +110,7 @@ func TestTransparentOpenFailClosed(t *testing.T) {
 	}
 }
 
-// TestTransparentLoopGuard 防自环判定：上游与监听地址命中即丢弃。
+// TestTransparentLoopGuard 자체 루프 방지 판정: 업스트림 및 리스닝 주소가 적중하면 폐기합니다.
 func TestTransparentLoopGuard(t *testing.T) {
 	t.Parallel()
 	up := newFakeSocks5Upstream(t)
@@ -152,8 +152,8 @@ func atoi(t *testing.T, s string) int {
 	return n
 }
 
-// TestTransparentOpenIgnoresApplyIPTablesOnNonLinux 仅编译期保证路径存在；
-// 非 Linux 上 ApplyIPTables=true 不应让 Open 失败（规则仅 Linux 生效）。
+// TestTransparentOpenIgnoresApplyIPTablesOnNonLinux는 컴파일 시에만 경로 존재를 보장하며;
+// 비 Linux에서 ApplyIPTables=true는 Open을 실패하게 해서는 안 됩니다(규칙은 Linux에서만 적용됨).
 func TestTransparentOpenIgnoresApplyIPTablesOnNonLinux(t *testing.T) {
 	t.Parallel()
 	if tproxySupported {

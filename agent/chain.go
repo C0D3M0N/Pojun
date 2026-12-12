@@ -1,17 +1,17 @@
 package agent
 
-// 攻击链自动续跳（v0.7.0）：report_finding 成功后，按漏洞类别自动派一条
-// 「继续打穿」的意图，把「漏洞存在」推进到「拿到影响」。
+// 공격 체인 자동 연속 점프(v0.7.0): report_finding 성공 후 취약점 분류에 따라 자동으로 한 건을 배정합니다
+// 「계속 파고들기」 의도로, 「취약점 존재」를 「영향 확보」까지 밀어붙입니다.
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 客户反馈的核心缺陷是「到瓶颈就放弃，不会自己想办法打出利用」。现场事实：
-// worker 能确认漏洞（267 次 report_finding），但确认之后**没有下一步**——
-// planner 下一轮看到的是「已有漏洞」，容易转去补覆盖面，而不是利用它。
+// 고객이 피드백한 핵심 결함은 「병목에 부딪히면 포기하고, 스스로 방법을 찾아 익스플로잇을 만들지 못한다」. 현장 사실:
+// worker는 취약점을 확인할 수 있지만(267회 report_finding), 확인 후 **다음 단계가 없습니다**——
+// planner가 다음 라운드에 보는 것은 「이미 있는 취약점」이라, 이를 활용하기보다 커버리지를 보충하러 가기 쉽습니다.
 //
-// 这里做确定性续跳：高风险漏洞入库后立刻生成一条继任意图（维度=下一跳），
-// 锚在该 finding 节点上。规划者仍然掌握全局（可 steer/kill/改编排），但
-// 「从存在到影响」这一步不再取决于模型是否想起来。
+// 여기서는 결정론적 연속 점프를 수행합니다: 고위험 취약점이 등록되면 즉시 후속 의도(차원=다음 홉)를 하나 생성하며,
+// finding 노드에 앵커링됩니다. 플래너는 여전히 전체를 장악하며(steer/kill/오케스트레이션 변경 가능), 그러나
+// '존재에서 영향으로' 단계는 더 이상 모델이 떠올리는지 여부에 달려 있지 않습니다.
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ import (
 	"strings"
 )
 
-// chainNext 返回某维度对应的下一跳维度与目标描述（空=不续跳）。
+// chainNext는 특정 차원에 대응하는 다음 홉 차원과 대상 설명을 반환합니다(빈 값=추가 점프 없음).
 func chainNext(dim string) (string, string) {
 	switch dim {
 	case dimInjection:
@@ -41,8 +41,8 @@ func chainNext(dim string) (string, string) {
 	}
 }
 
-// dispatchChainIntent 生成继任意图。返回 (intentID, note)。intentID<=0 时 note 说明原因。
-// missing 是 SRC 证据审查列出的缺口；有缺口时续跳目标优先补齐影响证明，而不是泛泛“再打穿”。
+// dispatchChainIntent는 승계 의도를 생성합니다. (intentID, note)를 반환합니다. intentID<=0이면 note에 이유를 설명합니다.
+// missing은 SRC 증거 검토에서 나열된 결손입니다; 결손이 있으면 이어서 이동할 목표는 영향 증명을 우선 보완하는 것이지, 막연히 “다시 뚫는” 것이 아닙니다.
 func (t *ToolSet) dispatchChainIntent(vulnclass, name, summary, severity string, assetIDs []int64, findingNodeID, intentID int64, missing []string) (int64, string) {
 	sev := strings.ToLower(strings.TrimSpace(severity))
 	if sev != "critical" && sev != "high" {
@@ -54,18 +54,18 @@ func (t *ToolSet) dispatchChainIntent(vulnclass, name, summary, severity string,
 		if len(missing) == 0 {
 			return 0, ""
 		}
-		// 维度不在续跳表里（如信息泄露/未知类），但证据缺口很明确：
-		// 仍然派一条取数/影响证明意图，避免高危 finding 停在存在性。
+		// 차원이 연속 점프 표에 없고(예: 정보 유출/알 수 없는 유형), 증거 격차는 분명합니다:
+		// 여전히 데이터 조회/영향 증명 의도를 하나 파견해, 고위험 finding이 존재성에서 멈추지 않도록 합니다.
 		nextDim = dimDataExport
 		goal = "해당 취약점의 완전한 피해 증거를 보완하세요"
 	}
-	// 证据缺口优先：高/危漏洞只有“存在性”时，续跳第一目标是把危害证明补齐。
+	// 증거 공백 우선: 고위험/치명 취약점이 '존재성'만 있을 때, 이어 점프의 첫 목표는 영향 증명을 보완하는 것입니다.
 	if len(missing) > 0 {
 		goal = "이 취약점의 완전한 피해 증거를 보완하세요:" + strings.Join(missing, "、") +
 			"; 원본 요청/응답, 실제 데이터 건수와 민감 필드, 권한 매트릭스 또는 자체 구축 테스트 객체의 쓰기 테스트 재읽기를 마스킹 없이 요구합니다; 보완할 수 없으면 차단 사유를 명확히 기록하십시오."
 	}
-	// 摘要必须具体：带上漏洞名与维度，避免和别的意图撞车被 dedupe 掉。
-	// name 可能为空（模型只给了 summary），回落到 summary 前 40 字。
+	// 요약은 반드시 구체적으로: 취약점 이름과 차원을 포함해 다른 의도와 충돌하여 dedupe되지 않게 한다.
+	// name은 비어 있을 수 있으므로(모델이 summary만 줌) summary 앞 40자로 폴백합니다.
 	label := strings.TrimSpace(name)
 	if label == "" {
 		label = trimForSummary(strings.TrimSpace(summary), 40)

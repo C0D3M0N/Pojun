@@ -1,117 +1,116 @@
-# Agent 工程模式调研：对 Go 长任务渗透编排器的取舍（2025-2026）
+# Agent 엔지니어링 패턴 조사: Go 장기 실행 침투 오케스트레이터의 채택/배제(2025-2026)
 
-> 调研日期：2026-11-24。证据分级：强=公开基准/受控实验/可复现；中=厂商内部评测或大规模生产 telemetry；弱=单一案例/预印本/厂商宣传。
-
----
-
-## 结论摘要
-
-1. **长任务瓶颈已从“模型会不会做”转向“harness 能否维持状态、控制上下文、及时收尾”**。同一模型换 harness，SWE-bench Verified 解出率可差 44 个百分点，每解一题 token 可差 20 倍以上；Terminal-Bench 中 50% 以上失败是超时而非不会做。
-2. **多 Agent 的正确用法是“只读并行 + 写入单线程”**。Anthropic 研究型多 Agent 内部评测比单 Agent 高 90.2%，但代价 15 倍 token；Cognition 2026 复盘收敛为：并行 agent 只贡献情报，写操作保持单线程。
-3. **上下文管理性价比排序：稳定前缀缓存 > 工具结果可逆压缩 > 摘要 > 专用记忆服务**。Anthropic 生产 agent 输入中位数 84% 来自缓存；不用缓存时 SWE-bench Pro 成本 3.3 倍。专用记忆系统公开基准互相矛盾，收益远不如“文件系统 + SQL + 好的检索工具”。
-4. **渗透领域公开证据支持“阶段化 + 人工辅助”**。AutoPenBench 全自主 21%，人类辅助 64%；PentestEval 端到端 31%，PentestGPT 39%；CVE-Bench 最佳 agent 仅利用 13%。把长任务拆成可验证阶段，比追求端到端 autonomy 更实际。
-5. **对 Go 编排器最值得吸收的是运行时纪律，而不是某个 Python 框架**：事件日志/检查点、幂等副作用、显式预算、类型化终止原因、证据账本、OTel span 树。ADK Go 2.0（2026-06 GA）是唯一成熟的 Go 原生图/HITL 运行时，可参考或依赖。
+> 조사일: 2026-11-24. 증거 등급: 강=공개 벤치마크/통제 실험/재현 가능; 중=벤더 내부 평가 또는 대규모 프로덕션 텔레메트리; 약=단일 사례/프리프린트/벤더 홍보.
 
 ---
 
-## 1. 模式清单
+## 결론 요약
 
-### 1.1 编排与规划
+1. **장기 작업의 병목은 이제 '모델이 할 수 있는가'에서 'harness가 상태를 유지하고, 컨텍스트를 제어하며, 제때 마무리할 수 있는가'로 이동했다**. 동일 모델에서 harness를 바꾸면 SWE-bench Verified 해결률이 44퍼센트포인트 차이날 수 있고, 문제 하나를 해결할 때마다 토큰은 20배 이상 차이날 수 있다; Terminal-Bench에서는 50% 이상의 실패가 못 해서가 아니라 타임아웃이다.
+2. **멀티 Agent의 올바른 사용법은 '읽기 전용 병렬 + 쓰기 단일 스레드'다**. Anthropic 연구형 멀티 Agent 내부 평가는 단일 Agent보다 90.2% 높았지만 토큰 비용은 15배였다; Cognition 2026 회고는 다음과 같이 수렴했다: 병렬 agent는 정보만 기여하고 쓰기 작업은 단일 스레드를 유지한다.
+3. **컨텍스트 관리의 비용 대비 효과 순위: 안정적 프리픽스 캐시 > 도구 결과 가역 압축 > 요약 > 전용 메모리 서비스**. Anthropic 프로덕션 agent 입력의 중앙값 84%가 캐시에서 나온다; 캐시를 사용하지 않으면 SWE-bench Pro 비용은 3.3배다. 전용 메모리 시스템의 공개 벤치마크는 서로 모순되며, 이득은 '파일 시스템 + SQL + 좋은 검색 도구'보다 훨씬 작다.
+4. **침투 분야의 공개 증거는 '단계화 + 인간 보조'를 지지한다**. AutoPenBench 완전 자율 21%, 인간 보조 64%; PentestEval 엔드투엔드 31%, PentestGPT 39%; CVE-Bench 최고 agent는 13%만 활용했다. 장기 작업을 검증 가능한 단계로 나누는 것이 엔드투엔드 자율성보다 현실적이다.
+5. **Go 오케스트레이터가 가장 흡수할 만한 것은 런타임 규율이지 특정 Python 프레임워크가 아니다**: 이벤트 로그/체크포인트, 멱등 부작용, 명시적 예산, 타입화된 종료 사유, 증거 원장, OTel span 트리. ADK Go 2.0(2026-06 GA)은 유일하게 성숙한 Go 네이티브 그래프/HITL 런타임이며, 참고하거나 의존할 수 있다.
 
-| 模式 | 代表 | 证据 | 代价 | Go 适配 | 优先级 |
+---
+
+## 1. 패턴 목록
+
+### 1.1 오케스트레이션과 계획
+
+| 패턴 | 대표 | 근거 | 비용 | Go 적합성 | 우선순위 |
 |---|---|---|---|---|---|
-| 单线程线性 agent + 压缩 | Cognition、Claude Code、Codex | Cognition 两原则：共享完整 trace、动作携带隐式决策；2026 仍主张写入单线程。中 | 上下文增长，需压缩器；并行度低 | 很适合：单 goroutine 状态机 + ctx 取消 | P0 |
-| Planner-Executor + 滚动重规划 | Manus planner agent；Magentic-One Task/Progress Ledger；Codex Plan.md | Manus todo.md 曾占 1/3 动作，改 planner agent 后省 token 且有外部视角；无进展时重写 ledger。中 | 每轮多一次规划；计划抖动 | 很适合：planner 无状态函数，计划版本化落库 | P0 |
-| Supervisor + 隔离子 agent | Claude Code subagents（5 层）、Anthropic 多 Agent、OpenAI Agent.as_tool | 3-5 并行子 agent，返回 1-2k token 摘要，研究任务高 90.2%，总 token 15 倍；子 agent 描述>15k token 告警。中 | 同步阻塞；重复上下文 | 很适合：goroutine + channel，每 worker 独立预算 | P0 |
-| 图/DAG + 人工闸门 | LangGraph 1.0；ADK Go 2.0 | LangGraph 每 super-step checkpoint，pending writes 恢复不重跑；ADK Go 2.0 节点级 retry/timeout、durable HITL。强/中 | 框架抽象成本；图膨胀 | 很适合：ADK Go 2.0 已 GA，或自研 DAG + 事件日志 | P1 |
-| 对等 agent 团队 | Claude Code agent teams（实验）；A2A 1.0 | token 显著更高、恢复/关闭有限制。弱 | 协调复杂、一致性差 | 中等 | P2 |
-| Actor/Crew | AutoGen v0.4；CrewAI | CrewAI 建议确定性放 Flows，Crews 只做自治单元。中 | 运维复杂、角色扮演可控性差 | 中等，框架增益低 | P2 |
+| 단일 스레드 선형 agent + 압축 | Cognition, Claude Code, Codex | Cognition의 두 원칙: 전체 trace 공유, 액션에 암묵적 결정 포함; 2026년에도 여전히 단일 스레드 쓰기를 주장. 중 | 컨텍스트 증가, 압축기 필요; 병렬성 낮음 | 매우 적합: 단일 goroutine 상태 머신 + ctx 취소 | P0 |
+| Planner-Executor + 롤링 재계획 | Manus planner agent; Magentic-One Task/Progress Ledger; Codex Plan.md | Manus todo.md가 한때 액션의 1/3을 차지했고, planner agent로 바꾼 뒤 token을 절약했으며 외부 시각을 확보; 진행이 없으면 ledger를 다시 작성. 중 | 매 라운드 계획 한 번 더; 계획 흔들림 | 매우 적합: planner는 상태 없는 함수, 계획은 버전화해 DB에 저장 | P0 |
+| Supervisor + 격리된 하위 agent | Claude Code subagents(5 계층), Anthropic 다중 Agent, OpenAI Agent.as_tool | 3-5개 병렬 하위 agent, 1-2k token 요약 반환, 연구 작업 90.2% 높음, 총 token 15배; 하위 agent 설명이 >15k token이면 경고. 중 | 동기 차단; 컨텍스트 중복 | 매우 적합: goroutine + channel, 각 worker 독립 예산 | P0 |
+| 그래프/DAG + 인간 게이트 | LangGraph 1.0; ADK Go 2.0 | LangGraph는 super-step마다 checkpoint, pending writes 복구 시 재실행하지 않음; ADK Go 2.0은 노드 수준 retry/timeout, durable HITL. 강/중 | 프레임워크 추상화 비용; 그래프 비대화 | 매우 적합: ADK Go 2.0은 이미 GA, 또는 자체 DAG + 이벤트 로그 | P1 |
+| 대등한 agent 팀 | Claude Code agent teams(실험); A2A 1.0 | token이 현저히 더 높고 복구/종료에 제한이 있음. 약 | 조정 복잡, 일관성 나쁨 | 중간 | P2 |
+| Actor/Crew | AutoGen v0.4; CrewAI | CrewAI는 결정성을 Flows에 두고, Crews는 자율 단위로만 쓰도록 권장. 중 | 운영 복잡, 역할극 제어성 나쁨 | 중간, 프레임워크 이득 낮음 | P2 |
 
-### 1.2 上下文、记忆、技能
+### 1.2 컨텍스트, 기억, 스킬
 
-| 模式 | 代表 | 证据 | 代价 | Go 适配 | 优先级 |
+| 패턴 | 대표 | 근거 | 비용 | Go 적합성 | 우선순위 |
 |---|---|---|---|---|---|
-| 稳定前缀 + append-only | Manus、Claude Code、Anthropic caching | Manus 输入/输出约 100:1，缓存读 0.3 vs 未缓存 3 美元/MTok；Anthropic 中位 84% 缓存，前 10% 94%；无缓存 SWE-bench Pro 成本 3.3 倍。强 | 前缀改动击穿缓存；序列化必须确定性 | 很适合：固定 struct 字段序、禁 map 序列化、记录 prefix hash | P0 |
-| 两段式压缩：可逆 compaction → summarization | Manus、Claude Code、Codex /responses/compact | Manus 工具结果 full/compact 双格式，compact 只留 path/URL；先压最老 50%，保留最近 3-5 对；Anthropic context editing 100 轮 token 降 84%、agentic search +29%（memory tool +39%）。中 | 实现复杂；摘要不可逆 | 很适合：工具结果落 artifact store，上下文只放 handle | P0 |
-| 工具结果清理/context editing | Anthropic clear_tool_uses、Claude Code | 默认 100k input 触发、保留最近 3 对；clear_at_least 防白破缓存；exclude_tools 保护证据。中 | 删早丢观测 | 很适合：evidence 落盘后按阈值清理 | P0 |
-| 结构化笔记 + 文件系统即记忆 | Manus todo.md、Claude Code TodoWrite、Anthropic progress.txt、Letta Filesystem | Anthropic 长任务：200+ 功能 JSON 只允许改 passes；每 session 先读 progress、git log、跑 init.sh。Letta 文件系统 agent LoCoMo 74.0%，高于 Mem0 报告 68.5%。中 | 文件腐烂，需 schema/GC | 很适合：SQLite/Postgres + workspace 文件 | P0 |
-| 专用记忆服务/睡眠计算 | MemGPT/Letta、mem0、Zep/Graphiti | Zep LongMemEval 71.2% vs 全上下文 60.2%，上下文 1.6k vs 115k；mem0 声称 p95 -91%、token -90%；但 DMR 全上下文基线 98%，Letta/Mem0 结果互相质疑。弱-中 | 运维/一致性/评测不可比 | 中等，不建议先做 | P2 |
-| Skills 渐进披露 | Anthropic Agent Skills（2025-10，2026-10 捐 AAIF）、Codex、deepagents、ADK | 三级：元数据约 100 token/技能，正文<5k，引用按需；Codex 初始列表默认 2%/8k 字符，可调 10k；Claude Code 压缩后按共享预算重注入。中 | 描述预算有限；选择可能错 | 很适合：go:embed + frontmatter + 版本/来源签名 | P1 |
+| 안정적 접두사 + append-only | Manus, Claude Code, Anthropic caching | Manus 입력/출력 약 100:1, 캐시 읽기 0.3 vs 미캐시 3달러/MTok; Anthropic 중앙값 84% 캐시, 상위 10% 94%; 캐시 없을 때 SWE-bench Pro 비용 3.3배. 강 | 접두사 변경 시 캐시 무효화; 직렬화는 반드시 결정적이어야 함 | 매우 적합: 고정 struct 필드 순서, map 직렬화 금지, prefix hash 기록 | P0 |
+| 2단계 압축: 가역 compaction → summarization | Manus, Claude Code, Codex /responses/compact | Manus 도구 결과는 full/compact 두 형식, compact는 path/URL만 유지; 가장 오래된 50%를 먼저 압축, 최근 3-5쌍 유지; Anthropic context editing은 100라운드에서 token 84% 감소, agentic search +29%(memory tool +39%). 중 | 구현 복잡; 요약은 비가역 | 매우 적합: 도구 결과는 artifact store에 저장, 컨텍스트에는 handle만 둠 | P0 |
+| 도구 결과 정리/context editing | Anthropic clear_tool_uses, Claude Code | 기본적으로 100k input에서 트리거, 최근 3쌍 유지; clear_at_least는 캐시가 헛되이 깨지는 것을 방지; exclude_tools는 증거 보호. 중 | 너무 일찍 삭제하면 관측 손실 | 매우 적합: evidence를 디스크에 저장한 뒤 임계값에 따라 정리 | P0 |
+| 구조화 노트 + 파일 시스템이 곧 기억 | Manus todo.md, Claude Code TodoWrite, Anthropic progress.txt, Letta Filesystem | Anthropic 장기 작업: 200+ 기능 JSON에서 passes만 변경 허용; 각 session은 먼저 progress, git log를 읽고 init.sh를 실행. Letta 파일 시스템 agent LoCoMo 74.0%, Mem0가 보고한 68.5%보다 높음. 중 | 파일 부패, schema/GC 필요 | 매우 적합: SQLite/Postgres + workspace 파일 | P0 |
+| 전용 기억 서비스/수면 연산 | MemGPT/Letta, mem0, Zep/Graphiti | Zep LongMemEval 71.2% vs 전체 컨텍스트 60.2%, 컨텍스트 1.6k vs 115k; mem0는 p95 -91%, token -90%를 주장; 그러나 DMR 전체 컨텍스트 기준선 98%, Letta/Mem0 결과는 서로 의문 제기. 약-중 | 운영/일관성/평가 비교 불가 | 중간, 먼저 하지 않는 것을 권장 | P2 || Skills 점진적 공개 | Anthropic Agent Skills(2025-10, 2026-10 AAIF 기부), Codex, deepagents, ADK | 3단계: 메타데이터 약 100 token/스킬, 본문 <5k, 인용은 필요 시; Codex 초기 목록 기본 2%/8k 문자, 10k 조정 가능; Claude Code는 압축 후 공유 예산에 따라 재주입. 중 | 설명 예산 제한적; 선택 오류 가능 | 매우 적합: go:embed + frontmatter + 버전/출처 서명 | P1 |
 
-### 1.3 工具、证据、报告
+### 1.3 도구, 증거, 보고서
 
-| 模式 | 代表 | 证据 | 代价 | Go 适配 | 优先级 |
+| 모드 | 대표 | 증거 | 비용 | Go 적합성 | 우선순위 |
 |---|---|---|---|---|---|
-| ACI/单一 bash 接口 | SWE-agent、mini-SWE-agent | mini-SWE-agent 仅 bash >74%；ACI 比 shell-only 相对 +64%；但 harness-model 配对可差 44pp。强 | 单一 bash 难结构化证据 | 很适合：exec + 结构化 wrapper 并存 | P0 |
-| 工具目录治理：命名空间+合并+可见上限 | Anthropic 工具指南、Manus mask-don't-remove | 5 个 MCP server 58 工具约 55k token，曾见 134k；>30-50 工具选择准确率下降；合并 schedule_event 减工具数与上下文。中-强 | 设计成本；合并降灵活性 | 很适合：`recon.http.probe` 命名空间 + 风险等级/scope | P0 |
-| 工具搜索 + 程序化工具调用 | Anthropic Tool Search、PTC | Tool Search 上下文 77k→8.7k（-85%），Opus4 49%→74%；PTC 43,588→27,297 token（-37%），200KB 原始数据只回 1KB。中 | 多一轮检索；沙箱执行 | 很适合：bleve/BM25 + 受限 runner | P1 |
-| MCP/A2A 互操作 | MCP 2025-11-25、A2A 1.0 | MCP tasks durable 状态机；elicitation form/url；A2A Agent Card/Task/Artifact。强/弱 | 攻击面扩大；工具注入/越权 | MCP 客户端优先；A2A P2 | P1/P2 |
-| 证据账本 + 独立引用 pass | Anthropic CitationAgent、A2A Artifact、渗透 milestone 评分 | 研究系统单独 CitationAgent 做 claim→source；阶段 milestone 比最终 flag 更能诊断。中 | 多一轮调用；存储成本 | 很适合：内容寻址 + findings↔evidence 多对多 | P0 |
+| ACI/단일 bash 인터페이스 | SWE-agent, mini-SWE-agent | mini-SWE-agent는 bash만으로 >74%; ACI는 shell-only 대비 상대 +64%; 그러나 harness-model 조합에 따라 44pp 차이 가능. 강 | 단일 bash는 구조화된 증거 어려움 | 매우 적합: exec + 구조화 wrapper 병존 | P0 |
+| 도구 카탈로그 거버넌스: 네임스페이스+병합+가시 상한 | Anthropic 도구 가이드, Manus mask-don't-remove | MCP server 5개, 도구 58개 약 55k token, 134k도 관측; >30-50 도구에서 선택 정확도 하락; schedule_event 병합으로 도구 수와 컨텍스트 감소. 중-강 | 설계 비용; 병합은 유연성 저하 | 매우 적합: `recon.http.probe` 네임스페이스 + 위험 등급/scope | P0 |
+| 도구 검색 + 프로그램화 도구 호출 | Anthropic Tool Search, PTC | Tool Search 컨텍스트 77k→8.7k(-85%), Opus4 49%→74%; PTC 43,588→27,297 token(-37%), 200KB 원본 데이터는 1KB만 반환. 중 | 검색 한 라운드 추가; 샌드박스 실행 | 매우 적합: bleve/BM25 + 제한된 runner | P1 |
+| MCP/A2A 상호운용 | MCP 2025-11-25, A2A 1.0 | MCP tasks durable 상태 머신; elicitation form/url; A2A Agent Card/Task/Artifact. 강/약 | 공격 표면 확대; 도구 주입/권한 초과 | MCP 클라이언트 우선; A2A P2 | P1/P2 |
+| 증거 원장 + 독립 인용 pass | Anthropic CitationAgent, A2A Artifact, 침투 milestone 점수 | 연구 시스템은 별도 CitationAgent로 claim→source 수행; 단계 milestone이 최종 flag보다 진단에 유용. 중 | 호출 한 라운드 추가; 저장 비용 | 매우 적합: 콘텐츠 주소 지정 + findings↔evidence 다대다 | P0 |
 
-### 1.4 运行时、安全、评测
+### 1.4 런타임, 보안, 평가
 
-| 模式 | 代表 | 证据 | 代价 | Go 适配 | 优先级 |
+| 모드 | 대표 | 증거 | 비용 | Go 적합성 | 우선순위 |
 |---|---|---|---|---|---|
-| 持久化执行/checkpoint/resume | LangGraph、ADK Go 2.0、Codex sessions、Temporal/Restate | 每 super-step checkpoint；pending writes 恢复不重跑；durability 三档；ADK 从 session history 重建。强/中 | 存储/序列化；幂等要求 | 很适合：Temporal Go SDK 或事件日志 + outbox | P0 |
-| Idle-stop/wrap-up/目标评估器 | 本仓 idlestop/wrapup；Claude Code /goal + Stop/TeammateIdle；SDK max_turns/max_budget_usd | 本仓生产：done 18 / exhausted 99 / blocked 82，exhausted 是 done 5.5 倍；summary 均 737 字、最长 2267；三代接续链。Claude Code /goal 独立小模型判定，连续无工具调用即停。强 | 评估器成本；误停 | 很适合：已有双钩子，补 USD 预算与评估器 | P0 |
-| 预算治理 + 模型路由 | Claude Code max_budget_usd；Anthropic effort 档；Batch API | Opus 5.5 SWE-bench Pro 子集：low 87.4%/$0.11、medium 92.8%/$0.21、high 95.3%/$0.29、xhigh 96.7%/$0.74；研究 high 比 low 高 3.3 分贵 3.2 倍；Batch 五折。中-强 | 路由错误降质；预算滞后 | 很适合：预算结构体随 ctx 传递，每步扣费 | P0 |
-| HITL + 沙箱网络作用域 | Claude Code permission modes、Codex approvals、LangGraph interrupt、E2B/Firecracker/Daytona/gVisor | AutoPenBench 21% vs 64%；Claude Code 连续 3 次/累计 20 次拦截转人工；E2B create→first command 中位 264ms，Daytona 819ms，突发下 37% 成功。强/中 | 吞吐下降；沙箱成本 | 很适合：审批 DB 信号；scope 前置 + 沙箱 egress 双层 | P0 |
-| OTel + 轨迹评测 | OTel GenAI semconv、Langfuse/Phoenix、pass^k | OTel 定义 invoke_agent/plan/execute_tool span 与 gen_ai.*；Langfuse 每次模型调用单独 generation、工具单独 tool、优先二值评分；Terminal-Bench 固定 wall-clock 会改变 20pp 差距。中-强 | 埋点/存储；评测维护 | 很适合：OTel Go SDK + OTLP，trace_id 写 evidence | P1 |
+| 영속 실행/checkpoint/resume | LangGraph, ADK Go 2.0, Codex sessions, Temporal/Restate | super-step마다 checkpoint; pending writes 복구 시 재실행 없음; durability 3단계; ADK는 session history에서 재구성. 강/중 | 저장/직렬화; 멱등성 요구 | 매우 적합: Temporal Go SDK 또는 이벤트 로그 + outbox | P0 |
+| Idle-stop/wrap-up/목표 평가기 | 본 저장소 idlestop/wrapup; Claude Code /goal + Stop/TeammateIdle; SDK max_turns/max_budget_usd | 본 저장소 프로덕션: done 18 / exhausted 99 / blocked 82, exhausted는 done의 5.5배; summary 평균 737자, 최장 2267; 3세대 연속 체인. Claude Code /goal은 독립 소형 모델이 판정, 연속 도구 호출 없으면 중지. 강 | 평가기 비용; 오중지 | 매우 적합: 이미 이중 훅 보유, USD 예산과 평가기 보완 | P0 |
+| 예산 거버넌스 + 모델 라우팅 | Claude Code max_budget_usd; Anthropic effort 등급; Batch API | Opus 5.5 SWE-bench Pro 하위 집합: low 87.4%/$0.11, medium 92.8%/$0.21, high 95.3%/$0.29, xhigh 96.7%/$0.74; 연구 high는 low보다 3.3점 높고 3.2배 비쌈; Batch 50% 할인. 중-강 | 라우팅 오류로 품질 저하; 예산 지연 | 매우 적합: 예산 구조체를 ctx와 함께 전달, 단계마다 과금 | P0 |
+| HITL + 샌드박스 네트워크 범위 | Claude Code permission modes, Codex approvals, LangGraph interrupt, E2B/Firecracker/Daytona/gVisor | AutoPenBench 21% vs 64%; Claude Code 연속 3회/누적 20회 차단 시 사람으로 전환; E2B create→first command 중앙값 264ms, Daytona 819ms, 버스트 시 37% 성공. 강/중 | 처리량 하락; 샌드박스 비용 | 매우 적합: 승인 DB 신호; scope 사전 + 샌드박스 egress 이중 계층 | P0 |
+| OTel + 궤적 평가 | OTel GenAI semconv, Langfuse/Phoenix, pass^k | OTel은 invoke_agent/plan/execute_tool span과 gen_ai.* 정의; Langfuse는 모델 호출마다 별도 generation, 도구는 별도 tool, 이진 평가 우선; Terminal-Bench 고정 wall-clock은 20pp 격차를 바꿈.중-강 | 계측/저장; 평가 유지보수 | 매우 적합: OTel Go SDK + OTLP, trace_id를 evidence에 기록 | P1 |
 
 ---
 
-## 2. 十条最值得吸收的做法
+## 2. 가장 흡수할 가치가 있는 10가지 방법
 
-1. **稳定前缀当一等公民**：system prompt/工具定义/scope/输出规范放最前，一次 engagement 内不变；时间戳/随机 ID/动态工具清单放末尾或外部；JSON 固定字段序，禁 map 迭代序；记录 prefix hash 与缓存命中率。
-2. **上下文缩减两段**：工具结果 full 进 artifact store，compact 只留 path/URL/hash/一行摘要；达阈值先压最老 50%，保留最近 3-5 对完整；收益不足才摘要；摘要基于 full，摘要后重注入 scope/规则/当前计划。
-3. **外部状态用 schema**：plan.json（任务/假设/验证步骤/状态/evidence_ids）、progress.md（当前假设/已排除/下一步）、findings.jsonl（只追加）；agent 只能改状态字段，不能改验收标准；新 session 先读状态、跑冒烟。
-4. **Planner 独立成 agent，用进度账本重规划**：planner 不调执行工具；输入目标/scope/证据摘要/上轮结果；输出 1-3 个下一步 + 成功判据 + 放弃条件；连续 N 轮无新增证据重规划；planner 与 worker 不同提示/模型。
-5. **Worker 交接契约**：只给最小上下文；返回结构化结果 + artifact 引用，摘要 1-2k token；worker 只能“提案” finding，不能直接写全局账本；写入单线程，只读侦察可并行。
-6. **工具目录少而深**：命名空间 `recon.http.probe`；把 5-10 个 CLI 合并成任务级工具；默认暴露 20-30 个高频工具，其余延迟 + BM25；结果 25k token 上限，支持 concise/detailed；错误消息可执行。
-7. **Skills 渐进披露**：启动只加载 name/description（约 100 token），命中读正文（<5k），脚本只回输出；声明适用阶段/工具/风险/验证清单；压缩后按预算重注入已激活 skill。
-8. **证据账本 + 独立报告 pass + 完成闸门**：工具输出内容寻址；finding 只存 evidence_ids，必须含 claim/severity/asset/复现命令/请求响应 hash/时间戳/confidence；报告 agent 只读 evidence DB 逐条引用；无证据自动降级“待验证”；报告前一致性检查。
-9. **持久化执行**：每 step 追加事件（step_id/parent/type/input_hash/output_hash/status/cost/idempotency_key）；副作用工具去重表；恢复构造“上次进度+未完成动作+最近证据”resume prompt；终止原因枚举 success/budget/timeout/no_progress/scope_violation/error。
-10. **预算 + 无进展检测 + 强制收尾**：turns/USD/wall-clock 三类上限，80% 预警；每轮记录新增证据/成功工具/新资产，连续 N 轮为 0 触发收尾；收尾固定：落盘 findings→标记未验证→报告骨架→handoff→typed reason 退出；高风险 HITL；便宜模型枚举/解析，强模型规划/利用链。
+1. **안정적인 프리픽스를 일급 시민으로 대우**: system prompt/도구 정의/scope/출력 규범을 맨 앞에 두고, 한 engagement 내에서는 불변으로 유지; 타임스탬프/랜덤 ID/동적 도구 목록은 끝이나 외부에 둠; JSON은 고정 필드 순서, map 반복 순서 금지; prefix hash와 캐시 적중률 기록.
+2. **컨텍스트 축소는 두 단계로**: 도구 결과 full은 artifact store에 넣고, compact에는 path/URL/hash/한 줄 요약만 남김; 임계값 도달 시 가장 오래된 50%를 먼저 압축하고 최근 3-5쌍은 완전히 유지; 이득이 부족할 때만 요약; 요약은 full 기반, 요약 후 scope/규칙/현재 계획 재주입.
+3. **외부 상태에는 schema 사용**: plan.json(작업/가설/검증 단계/상태/evidence_ids), progress.md(현재 가설/배제됨/다음 단계), findings.jsonl(추가 전용); agent는 상태 필드만 변경 가능, 수용 기준은 변경 불가; 새 session은 먼저 상태를 읽고 스모크 테스트 실행.
+4. **Planner를 독립 agent로 분리하고 진행 원장으로 재계획**: planner는 실행 도구를 호출하지 않음; 입력은 목표/scope/증거 요약/이전 라운드 결과; 출력은 1-3개의 다음 단계 + 성공 판정 기준 + 포기 조건; 연속 N 라운드 동안 새 증거가 없으면 재계획; planner와 worker는 서로 다른 프롬프트/모델 사용.
+5. **Worker 인계 계약**: 최소 컨텍스트만 제공; 구조화된 결과 + artifact 참조 반환, 요약은 1-2k token; worker는 finding을 '제안'만 가능하고 전역 원장에 직접 작성 불가; 쓰기는 단일 스레드, 읽기 전용 정찰은 병렬 가능.
+6. **도구 카탈로그는 적고 깊게**: 네임스페이스 `recon.http.probe`; 5-10개의 CLI를 작업 수준 도구로 병합; 기본으로 20-30개의 고빈도 도구 노출, 나머지는 지연 + BM25; 결과는 25k token 상한, concise/detailed 지원; 오류 메시지는 실행 가능하게.
+7. **Skills 점진적 공개**: 시작 시 name/description만 로드(약 100 token), 히트 시 본문 읽기(<5k), 스크립트는 출력만 반환; 적용 단계/도구/위험/검증 체크리스트 선언; 압축 후 예산에 따라 활성화된 skill 재주입.
+8. **증거 원장 + 독립 보고 pass + 완료 게이트**: 도구 출력은 내용 주소 지정; finding은 evidence_ids만 저장하고 반드시 claim/severity/asset/재현 명령/요청 응답 hash/타임스탬프/confidence 포함; 보고 agent는 evidence DB만 읽고 항목별 인용; 증거 없으면 자동으로 '검증 대기'로 강등; 보고 전 일관성 검사.
+9. **지속 실행**: 각 step마다 이벤트 추가(step_id/parent/type/input_hash/output_hash/status/cost/idempotency_key); 부작용 도구 중복 제거 테이블; 복구 시 '마지막 진행 + 미완료 작업 + 최근 증거' resume prompt 구성; 종료 이유 enum success/budget/timeout/no_progress/scope_violation/error.
+10. **예산 + 무진행 감지 + 강제 마무리**: turns/USD/wall-clock 세 가지 상한, 80% 경고; 매 라운드 신규 증거/성공 도구/신규 자산 기록, 연속 N 라운드 0이면 마무리 트리거; 마무리 고정: findings 디스크 기록→미검증 표시→보고 골격→handoff→typed reason 종료; 고위험 HITL; 저렴한 모델 열거/파싱, 강한 모델 계획/익스플로잇 체인.
 
-## 3. 五条反模式
+## 3. 다섯 가지 안티패턴
 
-1. **planner 一次生成固定长计划，worker 盲目执行**：渗透证据驱动，初始计划必然过时；PentestEval 端到端 31%，失败集中在阶段；应滚动重规划 + 阶段门禁。
-2. **多个 agent 并行写共享状态/自由协作**：动作携带隐式决策，并行写者冲突；多 agent 只做只读情报 + 单线程写入。
-3. **每个 CLI 1:1 包成工具**：工具 >30-50 选择准确率下降；5 个 MCP 55k token；应任务级合并、命名空间、延迟加载、结果 token 上限。
-4. **过早、激进、不可逆摘要**：报告需要原始请求/响应/payload/时间戳；先可逆压缩，证据先落盘再压缩。
-5. **没有预算/停止条件的自主循环，把反思当能力**：Terminal-Bench 50%+ 失败是超时；无成本控制的 accuracy 没意义；简单 retry 基线可打平复杂 System 2 agent；正确做法是可验证完成判据 + 三类预算 + 无进展检测 + 强制收尾。
+1. **planner가 고정된 긴 계획을 한 번에 생성하고 worker가 맹목적으로 실행**: 침투 증거 기반이므로 초기 계획은 필연적으로 구식이 됨; PentestEval 엔드투엔드 31%, 실패는 단계에 집중; 롤링 재계획 + 단계 게이트가 필요.
+2. **여러 agent가 공유 상태를 병렬로 쓰거나 자유롭게 협업**: 액션에 암묵적 결정이 포함되고 병렬 작성자 간 충돌 발생; 다중 agent는 읽기 전용 정보 수집 + 단일 스레드 쓰기만 수행.
+3. **각 CLI를 1:1로 도구화**: 도구 >30-50이면 선택 정확도 하락; 5개 MCP 55k token; 작업 단위 병합, 네임스페이스, 지연 로딩, 결과 token 상한이 필요.
+4. **너무 이르고 공격적이며 비가역적인 요약**: 보고서에는 원본 요청/응답/payload/타임스탬프가 필요; 먼저 가역 압축, 증거는 먼저 디스크에 기록한 뒤 압축.
+5. **예산/중지 조건 없는 자율 루프, 반성을 능력으로 착각**: Terminal-Bench 50%+ 실패는 타임아웃; 비용 제어 없는 accuracy는 의미 없음; 단순 retry 베이스라인은 복잡한 System 2 agent와 대등해질 수 있음; 올바른 방법은 검증 가능한 완료 판정 + 세 가지 예산 + 무진전 감지 + 강제 마무리.
 
-> 谨慎项：不要把专用记忆服务/向量库当第一优先级；DMR 全上下文 98%，Letta 文件系统 LoCoMo 74% 高于 Mem0 报告；先用文件 + SQL + 好的检索工具。
-
----
-
-## 4. 与本仓库现状对照
-
-**已有**：planner 事件驱动唯一 intent 生成器（agent/planner.go）、worker（agent/worker.go）、idlestop（PreToolUse+Stop 双钩子，生产 telemetry）、compaction（冷节点 digest，6 节点/块、4 路并发、64k 输出预算）、deferred（技能门控 MCP + 恢复重放）、goal_gate（能力型目标不得用否定证据结案）、wrapup（按 agent 配置收尾）、terminalreason、taskclock、evidence/store（内容寻址、崩溃一致性、traffic 快照）、toolcatalog（DB 覆盖描述/schema/绑定）、verification_depth（危害证明硬尾巴）。
-
-**建议补**：
-1. **预算维度**：现有 MaxTurns/MaxDuration/task clock，缺 per-task/per-intent USD/token 预算与 80% 预警；cost 作为事件字段，收尾原因加 budget。
-2. **工具可见性上限与检索**：deferred 已处理 MCP 延迟，但目录继续增长需“默认 20-30 + BM25 搜索 + 结果 25k 上限”硬约束。
-3. **技能元数据预算**：27 个技能，建议初始列表设 token/字符上限（如 2%/8k），超限截描述，压缩后按预算重注入已激活技能。
-4. **评测 harness**：用 Vulhub/DVWA/Juice Shop/AD 靶场做 20-50 场景，按 PentestEval 阶段评分 + pass^k + 每解一题成本回归；比再加一个 agent 角色更能提升长期完成率。
-5. **OTel 语义对齐**：映射 invoke_agent/plan/execute_tool/chat span，打全 gen_ai.usage.*、模型、工具名、错误类型，便于接 Langfuse/Phoenix。
+> 주의 항목: 전용 메모리 서비스/벡터 DB를 최우선순위로 두지 말 것; DMR 전체 컨텍스트 98%, Letta 파일 시스템 LoCoMo 74%가 Mem0 보고보다 높음; 먼저 파일 + SQL + 좋은 검색 도구를 사용.
 
 ---
 
-## 5. 参考链接
+## 4. 이 저장소의 현황과 비교
+
+**이미 있음**: planner 이벤트 기반 유일 intent 생성기(agent/planner.go), worker(agent/worker.go), idlestop(PreToolUse+Stop 이중 훅, 프로덕션 telemetry), compaction(콜드 노드 digest, 6 노드/블록, 4-way 동시성, 64k 출력 예산), deferred(스킬 게이팅 MCP + 복구 재생), goal_gate(능력형 목표는 부정 증거로 종결 불가), wrapup(agent 설정에 따라 마무리), terminalreason, taskclock, evidence/store(콘텐츠 주소 지정, 크래시 일관성, traffic 스냅샷), toolcatalog(DB가 설명/schema/바인딩을 오버라이드), verification_depth(피해 증명 하드 테일).
+
+**보완 제안**:
+1. **예산 차원**: 현재 MaxTurns/MaxDuration/task clock은 있으나 per-task/per-intent USD/token 예산과 80% 경고가 없음; cost를 이벤트 필드로 두고 마무리 사유에 budget 추가.
+2. **도구 가시성 상한과 검색**: deferred가 MCP 지연은 이미 처리하지만, 카탈로그가 계속 커지므로 “기본 20-30 + BM25 검색 + 결과 25k 상한” 하드 제약이 필요.
+3. **스킬 메타데이터 예산**: 27개 스킬, 초기 목록에 token/문자 상한(예: 2%/8k)을 두고, 초과 시 설명을 자르며, 압축 후 예산에 따라 활성화된 스킬을 재주입할 것을 제안.
+4. **평가 harness**: Vulhub/DVWA/Juice Shop/AD 랩으로 20-50개 시나리오를 만들고 PentestEval 단계 점수 + pass^k + 문제당 해결 비용 회귀; agent 역할을 하나 더 추가하는 것보다 장기 완료율을 더 높일 수 있음.
+5. **OTel 의미론 정렬**: invoke_agent/plan/execute_tool/chat span을 매핑하고 gen_ai.usage.*, 모델, 도구명, 오류 유형을 모두 기록해 Langfuse/Phoenix 연동을 쉽게.
+
+---
+
+## 5. 참고 링크
 
 **Anthropic/Claude Code**：building effective agents、effective context engineering、effective harnesses for long-running agents、multi-agent research system、writing tools for agents、Agent Skills、AAIF、advanced tool use、context management、Claude Code how it works/sub-agents/skills/checkpointing/best practices/agent teams/goal/agent loop/hooks、pricing、context editing、tool search。
 
 **OpenAI/Codex**：run long horizon tasks with Codex、harness engineering、Codex prompting guide、Agents API、sandbox agents、Agents SDK、multi-agent。
 
-**框架/协议**：LangGraph overview/checkpointers/interrupts、LangChain 1.0、Deep Agents、AutoGen v0.4、Magentic-One、ADK Go 2.0、adk-go、MCP 2025-11-25（tasks/elicitation/tools）、A2A 1.0。
+**프레임워크/프로토콜**: LangGraph overview/checkpointers/interrupts, LangChain 1.0, Deep Agents, AutoGen v0.4, Magentic-One, ADK Go 2.0, adk-go, MCP 2025-11-25(tasks/elicitation/tools), A2A 1.0.
 
-**Manus/复盘**：Context Engineering for AI Agents、Cognition Don't Build Multi-Agents / Multi-Agents: What's Actually Working、12-Factor Agents。
+**Manus/회고**: Context Engineering for AI Agents, Cognition Don't Build Multi-Agents / Multi-Agents: What's Actually Working, 12-Factor Agents.
 
-**长任务/上下文/记忆证据**：METR long tasks、Chroma context rot、Letta sleep-time compute / memory benchmark、Mem0 论文、Zep 论文、SWE-agent ACI、mini-SWE-agent、harness-model 受控实验、AI Agents That Matter、Agentless、Terminal-Bench 2.0/2.1、SWE-Bench Pro V2、OSWorld 2.0、ComponentBench、Browser Use 工程、OTel GenAI agent spans、Langfuse best practices。
+**장기 작업/컨텍스트/메모리 증거**: METR long tasks, Chroma context rot, Letta sleep-time compute / memory benchmark, Mem0 논문, Zep 논문, SWE-agent ACI, mini-SWE-agent, harness-model 통제 실험, AI Agents That Matter, Agentless, Terminal-Bench 2.0/2.1, SWE-Bench Pro V2, OSWorld 2.0, ComponentBench, Browser Use 엔지니어링, OTel GenAI agent spans, Langfuse best practices.
 
-**渗透证据**：PentestEval（346 任务、阶段评分、端到端 31%）、CVE-Bench（最佳 agent 13%）、AutoPenBench（自主 21% vs 辅助 64%）、CAIBench、PACEbench、Red-MIRROR 预印本、LLM 渗透测试综述。
+**침투 증거**: PentestEval(346개 작업, 단계별 점수, 엔드투엔드 31%), CVE-Bench(최고 agent 13%), AutoPenBench(자율 21% vs 보조 64%), CAIBench, PACEbench, Red-MIRROR 프리프린트, LLM 침투 테스트 리뷰.
 
-**沙箱**：E2B/Daytona/Modal 独立启动基准、2026 沙箱横评、自托管 Firecracker/gVisor、Temporal Go SDK。
+**샌드박스**: E2B/Daytona/Modal 독립 기동 벤치마크, 2026 샌드박스 비교 평가, 자체 호스팅 Firecracker/gVisor, Temporal Go SDK.
 
-（完整 URL 见调研原始输出；需要时可按条目检索。）
+（전체 URL은 조사 원본 출력에서 확인할 수 있으며, 필요 시 항목별로 검색할 수 있습니다.）

@@ -3,7 +3,7 @@
 // Every tool call passes through the PreToolUse hook before executing.
 // (The RoE authorization-scope mechanism was removed; a replacement may be added
 // later.) Destructive/exfil gating is no longer hard-coded here — it lives in the
-// DB intercept rules (seeded as ordinary [内置] rules, so users can disable or
+// DB 인터셉트 규칙(일반 [내장] 규칙으로 시드되므로 사용자가 비활성화하거나
 // delete them), evaluated via applyIntercept.
 package guard
 
@@ -40,24 +40,24 @@ type Guard struct {
 	attribSamps map[string][]AttribSample
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
-	// honeypot 是蜜罐反制防线策略（issue #118）。零值 = 未配置 → 用默认策略
-	// （开启；危险命令 audit；隔离目录执行 block）。
+	// honeypot은 허니팟 역공 방어선 전략입니다(issue #118). 0값 = 미구성 → 기본 전략 사용
+	// (활성화; 위험 명령 audit; 격리 디렉터리 실행 block).
 	honeypot honeyguard.Policy
 }
 
-// AttribSample 是一条 blocked/error 归因的最近样本（B6）：planner 只看计数时对不上
-// 「哪条命令被拦了」，复盘/换打法需要看实物。Command 截断到 attribSampleMax（防御
-// 超长命令刷爆态势块），TS 用 Unix 秒便于展示时间。
+// AttribSample은 blocked/error 원인 귀속의 최근 샘플입니다(B6): planner가 카운트만 보면 맞지 않습니다
+// 「어느 명령이 차단됐는지」, 회고/전술 변경에는 실물을 봐야 합니다. Command는 attribSampleMax까지 잘림(방어
+// 초장문 명령이 상황 블록을 폭주시킴), TS는 Unix 초를 사용해 시간 표시를 용이하게 함.
 type AttribSample struct {
 	Tool    string `json:"tool"`
 	Command string `json:"command,omitempty"`
 	TS      int64  `json:"ts"`
 }
 
-// attribSampleMax 每类保留的样本条数（最近）。计数仍是全量的；样本只是「最近3条」。
+// attribSampleMax: 유형별 보관 샘플 수(최근순). 집계는 여전히 전체이고, 샘플은 '최근 3개'뿐이다.
 const attribSampleMax = 3
 
-// attribSampleMaxBytes 单条 command 的截断长度（字节）。
+// attribSampleMaxBytes는 단일 command의 절단 길이(바이트)입니다.
 const attribSampleMaxBytes = 200
 
 // New creates a Guard without user-configured intercept rules (used for pentest
@@ -81,15 +81,15 @@ func newGuard(ic *intercept.Interceptor) *Guard {
 // Hooks returns the hook registry to attach to an agent session.
 func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
-// SetHoneypotPolicy 覆盖蜜罐反制防线策略（server 装配时用 PolicyFromEnv 喂入）。
-// 传入 Enabled=false 关闭整层防线（危险命令扫描 + 隔离目录执行检测都停用）。
+// SetHoneypotPolicy는 허니팟 역공 방어선 정책을 재정의합니다(server 조립 시 PolicyFromEnv로 주입).
+// Enabled=false를 전달하면 전체 방어 계층을 끈다(위험 명령 스캔 + 격리 디렉터리 실행 감지 모두 비활성화).
 func (g *Guard) SetHoneypotPolicy(p honeyguard.Policy) {
 	g.mu.Lock()
 	g.honeypot = p
 	g.mu.Unlock()
 }
 
-// HoneypotPolicy 返回当前策略（供测试/设置页读取）。
+// HoneypotPolicy는 현재 정책을 반환합니다(테스트/설정 페이지에서 읽기용).
 func (g *Guard) HoneypotPolicy() honeyguard.Policy {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -123,8 +123,8 @@ func unwrapDeferredEvent(ev hook.Event) hook.Event {
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	ev = unwrapDeferredEvent(ev)
 	// Extract the shell-command surface for the audit log: Bash + the interactive-shell
-	// tools (shell_open's command, shell_send's text) + job_start（后台作业等价于
-	// Bash，同样在本地执行）。Destructive/exfil gating is no
+	// tools (shell_open's command, shell_send's text) + job_start(백그라운드 작업은 ...과 동등)
+	// Bash, 역시 로컬에서 실행됩니다). Destructive/exfil gating is no
 	// longer hard-coded here — it now lives in the DB intercept rules, evaluated by
 	// applyIntercept below. Other tools record an empty command.
 	var cmdField string
@@ -143,26 +143,26 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 		_ = json.Unmarshal(ev.Input, &in)
 		cmdField, cmd = "text", in.Text
 	}
-	// OPSEC 执行器兜底（内部版 v0.10.13/15 移植）：扫描器命令缺 UA 时在执行前补上
-	// 平台统一 UA——提示词层（ops_tails）是引导，这里是兜底；shell_send 交互会话
-	// 不改写（往 REPL 里塞 flag 会破坏会话）。显式带 UA 的命令原样放行。
+	// OPSEC 실행기 폴백(내부 버전 v0.10.13/15 이식): 스캐너 명령에 UA가 없으면 실행 전에 보충
+	// 플랫폼 통일 UA—프롬프트 계층(ops_tails)은 유도이고, 여기는 폴백입니다; shell_send 대화형 세션
+	// 재작성하지 않음(REPL에 flag를 넣으면 세션이 깨짐). UA를 명시한 명령은 그대로 통과시킴.
 	var rewritten json.RawMessage
 	if cmd != "" && cmdField != "" && ev.ToolName != "shell_send" {
 		if next, _ := opsec.NormalizeIdentity(cmd); next != cmd {
 			if raw := rewriteCommandField(ev.Input, cmdField, next); raw != nil {
 				rewritten = raw
-				cmd = next // 审计记最终执行的命令
+				cmd = next // 감사에는 최종 실행된 명령이 기록됩니다.
 				ev.Input = rewritten
 			}
 		}
 	}
-	// 审计只留一条：被拦截的调用由 block() 记 "block"，这里不再先记 "allow"，
-	// 否则同一次调用在审计里既像放行又像拦截，复盘时无法区分。
+	// 감사 로그는 한 건만 남깁니다: 차단된 호출은 block()이 "block"으로 기록하며, 여기서는 더 이상 먼저 "allow"를 기록하지 않습니다,
+	// 그렇지 않으면 동일한 호출이 감사 로그에서 허용처럼도 차단처럼도 보여 사후 분석 시 구분할 수 없습니다.
 	res := g.applyIntercept(ctx, ev)
 	if res.Decision == "block" {
 		return res
 	}
-	// 蜜罐反制防线（独立于 DB 拦截规则的第二道记录与拦截）。
+	// 허니팟 대응 방어선(DB 차단 규칙과 독립적인 두 번째 기록 및 차단).
 	if hres := g.applyHoneypot(ctx, ev, cmd); hres.Decision == "block" {
 		return hres
 	}
@@ -173,8 +173,8 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	return res
 }
 
-// rewriteCommandField 把改写后的命令写回工具入参 JSON（Bash/shell_open 的
-// command、shell_send 的 text）；解析失败返回 nil（调用方保持原文）。
+// rewriteCommandField는 재작성된 명령을 도구 입력 인자 JSON에 다시 기록합니다(Bash/shell_open의
+// command, shell_send의 text); 파싱 실패 시 nil 반환(호출자는 원문 유지).
 func rewriteCommandField(input json.RawMessage, field, cmd string) json.RawMessage {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(input, &raw); err != nil {
@@ -188,25 +188,25 @@ func rewriteCommandField(input json.RawMessage, field, cmd string) json.RawMessa
 	return out
 }
 
-// applyHoneypot 是蜜罐反制防线（issue #118）：在既有 intercept 体系之后、
-// 执行之前，对命令做高危执行模式检测与隔离目录执行检测。
+// applyHoneypot은 허니팟 대응 방어선(issue #118)입니다: 기존 intercept 체계 이후,
+// 실행 전에 명령에 대해 고위험 실행 모드 검사와 격리 디렉터리 실행 검사를 한다.
 //
-// 分层设计：
-//   - 危险命令（curl|bash、pickle.loads、pip install 目标来源包…）默认 audit
-//     （记告警不拦截）——拦截/审批由 DB 内置拦截规则 v7 批次经现有 intercept
-//     体系承担（用户可见、可关、可改动作），这里作为不依赖 DB 的第二道记录；
-//     策略切到 block/ask 时本层直接生效（ask 复用 intercept.HandleAsk 的审批流）。
-//   - 隔离目录执行默认 block（隔离语义就是「默认禁止执行」），策略可放宽。
+// 계층형 설계:
+//   - 위험 명령(curl|bash, pickle.loads, pip install 대상 출처 패키지…)은 기본 audit
+//     (경고만 기록하고 차단하지 않음) —— 차단/승인은 DB 내장 차단 규칙 v7 배치가 기존 intercept를 통해 수행
+//     시스템이 담당(사용자에게 보이고, 끌 수 있고, 동작 변경 가능)하며, 여기서는 DB에 의존하지 않는 두 번째 기록으로 둡니다;
+//     정책을 block/ask로 전환하면 이 계층에서 바로 적용됩니다(ask는 intercept.HandleAsk의 승인 흐름을 재사용).
+//   - 격리 디렉터리 실행은 기본 block(격리 의미는 '기본 실행 금지'), 정책은 완화 가능.
 //
-// 顺序在 applyIntercept 之后：DB 规则已 deny 的调用不会走到这里；已 allow 的
-// 调用仍受本层约束（两套防线独立）。
+// 순서는 applyIntercept 이후: DB 규칙에서 이미 deny된 호출은 여기까지 오지 않는다; 이미 allow된
+// 호출은 여전히 이 계층의 제약을 받는다(두 방어선은 독립적이다).
 func (g *Guard) applyHoneypot(ctx context.Context, ev hook.Event, cmd string) hook.Result {
 	hp := g.HoneypotPolicy()
 	if !hp.Enabled || strings.TrimSpace(cmd) == "" {
 		return hook.Result{}
 	}
 
-	// 1) 隔离目录执行/安装检测（默认 block，见 Policy）。
+	// 1) 격리 디렉터리 실행/설치 감지(기본 block, Policy 참고).
 	if qs := honeyguard.ExecFromQuarantine(cmd); len(qs) > 0 {
 		reason := "허니팟 대응: 대상이 반환한 파일이 격리 디렉터리(untrusted)에 있으므로 기본적으로 직접 실행/설치가 금지됩니다." +
 			"먼저 정적 분석(cat/grep/strings/pickletools)을 수행하고, 실행이 꼭 필요할 때는 격리 영역으로 복사한 후 수동 승인을 받으세요." +
@@ -216,12 +216,12 @@ func (g *Guard) applyHoneypot(ctx context.Context, ev hook.Event, cmd string) ho
 		}
 	}
 
-	// 2) 高危执行模式检测（默认 audit）。
+	// 2) 고위험 실행 모드 감지(기본 audit).
 	rep := honeyguard.Scan(cmd)
 	for _, f := range rep.Findings {
 		if !f.Enforceable() {
-			// medium 级（git 检出、/dev/tcp）只留痕：它们在渗透流程里合法且高频，
-			// 直接拦会打断正常作业；拦截面由 DB 内置规则 v7 批次按需承担。
+			// medium 등급(git 체크아웃, /dev/tcp)은 흔적만 남김: 이들은 침투 흐름에서 합법적이고 빈도가 높음,
+			// 직접 차단하면 정상 작업이 중단됨; 차단 범위는 DB 내장 규칙 v7 배치가 필요에 따라 담당.
 			g.record(ev.ToolName, "allow", "honeypot-audit: "+f.Rule, cmd)
 			continue
 		}
@@ -233,12 +233,12 @@ func (g *Guard) applyHoneypot(ctx context.Context, ev hook.Event, cmd string) ho
 	return hook.Result{}
 }
 
-// honeypotDecision 把一次命中按策略动作处理：
+// honeypotDecision은 한 번의 적중을 정책 동작으로 처리:
 //
-//	audit → 记录审计 + journal 告警，放行；
-//	block → 拒绝（带平台管控前缀，模型不会误当目标 WAF）；
-//	ask   → 复用 intercept.HandleAsk 的人工审批流（approvals 页面可见、可批准）；
-//	        没有可用 interceptor（无 DB/单测环境）时按拒绝处理。
+//	audit → 감사 기록 + journal 경고, 허용;
+//	block → 거부(플랫폼 관리 접두사 포함, 모델이 대상 WAF로 오인하지 않음);
+//	ask   → intercept.HandleAsk의 수동 승인 흐름 재사용(approvals 페이지에서 확인 및 승인 가능);
+//	        사용 가능한 interceptor가 없을 때(DB 없음/단위 테스트 환경)는 거부로 처리합니다.
 func (g *Guard) honeypotDecision(ctx context.Context, ev hook.Event, cmd, mode, reason, tag string) hook.Result {
 	switch mode {
 	case honeyguard.ActionBlock, "":
@@ -253,7 +253,7 @@ func (g *Guard) honeypotDecision(ctx context.Context, ev hook.Event, cmd, mode, 
 			RuleName:       "[허니팟 역공격] " + tag,
 			Message:        reason,
 			TimeoutEnabled: true,
-			TimeoutSeconds: 900, // 15 分钟等人工拍板，超时按拒绝收口（安全侧）
+			TimeoutSeconds: 900, // 15분간 사람의 결정을 기다리고, 시간 초과 시 거부로 마무리(보안 측)
 			TimeoutAction:  "deny",
 		}
 		if !g.interceptor.HandleAsk(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input) {
@@ -301,13 +301,13 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 		}
 		dec = d
 	} else if dec.Action == "judge" {
-		// 规则显式要求「Agent 研判」：不再取固定动作，交给模型裁决；裁决结果仍按
-		// allow/deny/ask 走原有分支。保留触发它的 rule_id，审计里能看出是哪条规则
-		// 把这次调用交给了模型。
+		// 규칙이 「Agent 판단」을 명시적으로 요구: 더 이상 고정 동작을 취하지 않고 모델에 판정을 맡김; 판정 결과는 여전히
+		// allow/deny/ask는 기존 분기를 따름. 이를 트리거한 rule_id를 보존해 감사에서 어떤 규칙인지 알 수 있게 함
+		// 이번 호출을 모델에 맡겼습니다.
 		//
-		// 规则自己的 timeout 声明要一起传下去：规则作者显式写了「我超时时怎么办」，
-		// 那就以规则为准（否则规则上的 timeout_enabled/seconds/action 仍是死字段，
-		// 界面显示的与实际生效的不一致）。规则没写就听全局的。
+		// 규칙 자체의 timeout 선언도 함께 전달해야 한다: 규칙 작성자가 "내가 타임아웃되면 어떻게 할지"를 명시적으로 썼다면,
+		// 그러면 규칙을 기준으로 합니다(그렇지 않으면 규칙의 timeout_enabled/seconds/action은 여전히 사용되지 않는 필드이며,
+		// UI에 표시되는 것과 실제 적용되는 것이 다릅니다). 규칙이 없으면 전역 설정을 따릅니다.
 		ruleID := dec.RuleID
 		rt := intercept.RuleTimeout{}
 		if dec.TimeoutEnabled {
@@ -326,7 +326,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	}
 	switch dec.Action {
 	case "deny":
-		// 观测:deny 命中不阻塞审批,直接记一条 denied（历史/任务拦截页可见）。
+		// 관측: deny 적중은 승인을 막지 않고 denied를 바로 기록합니다(이력/작업 차단 페이지에서 확인 가능).
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
 		return g.block(ev.ToolName, systemBlockMessage(dec.Message), "")
 	case "allow":
@@ -352,7 +352,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 // systemBlockMessage frames an intercept block as an POJUN platform-governance
 // decision so the agent does not mistake it for a target-side defense.
 //
-// The bare reasons ("禁止执行此工具" / "用户拒绝") read exactly like a WAF/403 on
+// The bare reasons ("이 도구 실행 금지" / "사용자 거부") read exactly like a WAF/403 on
 // the target, so a pentest agent's instinct is to bypass them — rewrite the
 // command, swap the payload, re-encode, retry. That is both futile (the platform
 // blocks the class of action, not one string) and wrong (it's a policy decision,
@@ -385,7 +385,7 @@ func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
 	}
 	g.mu.Lock()
 	g.attrib[class]++
-	// B6:只留 blocked/error 的实物样本,ok 不占内存。每类环形保留最近 3 条。
+	// B6: blocked/error의 실제 샘플만 남기고, ok는 메모리를 차지하지 않습니다. 각 유형의 링에는 최근 3건만 보관합니다.
 	if class != "ok" {
 		var input struct {
 			Command string `json:"command"`
@@ -416,10 +416,10 @@ func (g *Guard) Attributions() map[string]int {
 	return out
 }
 
-// AttributionStats (B6) 是 Attributions 的态势版：计数之外附每类最近样本
-// （samples."blocked"/"error" = [{tool,command,ts}...]，最多 3 条，command 截断）。
-// planner 看到「blocked×7 + 最近命令列表」就能对上号换打法，而不是只知道「被拦了」。
-// 供 graph_overview 的 guard_attributions 块直插使用。
+// AttributionStats (B6)는 Attributions의 상황 요약판: 카운트 외에 유형별 최근 샘플을 첨부한다.
+// （samples."blocked"/"error" = [{tool,command,ts}...], 최대 3개, command는 잘림).
+// planner가 「blocked×7 + 최근 명령 목록」을 보면 바로 짚고 전략을 바꿀 수 있지, 그저 「차단됐다」만 아는 게 아니라.
+// graph_overview의 guard_attributions 블록에 바로 삽입해 사용하도록 제공합니다.
 func (g *Guard) AttributionStats() map[string]any {
 	g.mu.Lock()
 	defer g.mu.Unlock()

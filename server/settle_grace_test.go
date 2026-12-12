@@ -5,27 +5,27 @@ import (
 	"time"
 )
 
-// 任务级超时的收尾窗口必须够**每个** worker 跑完它的 settlement。
+// 작업 수준 타임아웃의 마무리 윈도우는 **각** worker가 settlement를 끝낼 수 있을 만큼 충분해야 합니다.
 //
-// 回归背景（2026-10-21 线上实测）：任务 3 的 12 个 worker 在 13:42:23 任务
-// 超时到点时同时在跑，13:43:53（90 秒后）drain 超时被硬 cancel——每个 worker
-// 只来得及写回 1~3 条事实，正在写的成果直接丢了。
+// 회귀 배경(2026-10-21 실서비스 실측): 작업 3의 12개 worker가 13:42:23에 작업
+// 타임아웃 시점에 동시에 실행 중이었고, 13:43:53(90초 후)에 drain 타임아웃으로 강제 cancel됨——각 worker
+// 1~3개의 사실만 다시 쓸 수 있었고, 작성 중이던 결과는 그대로 유실되었습니다.
 //
-// worker 是**并行**收尾的，所以窗口不需要乘 worker 数；但每个 worker 的
-// settlement 至少要 1 轮 LLM（写回成果 + 收尾总结），而思考型模型
-// （minimax-m3.1）一轮就要 30~60 秒——90 秒只够「1 轮 LLM + 一点余量」，
-// 稍微慢一点就被砍。
+// worker는 **병렬**로 마무리되므로 윈도우에 worker 수를 곱할 필요는 없습니다; 그러나 각 worker의
+// settlement은 최소 1회 LLM 라운드(결과 쓰기 + 마무리 요약)가 필요하며, 사고형 모델은
+// (minimax-m3.1) 한 라운드에 30~60초가 걸립니다—90초는 「LLM 1라운드 + 약간의 여유」에만 충분합니다,
+// 조금만 느려도 잘려 나간다.
 //
-// 300 秒按「2 轮 LLM（写回 + 总结）+ 余量」给，够 12 个 worker 并行写回。
+// 300초는 「LLM 2회(쓰기 반영 + 요약) + 여유분」으로 산정하며, 12개 worker가 병렬로 쓰기 반영하기에 충분하다.
 func TestSettleDrainGraceCoversOneSettlementRound(t *testing.T) {
-	// 一轮 settlement 的最坏耗时：写回成果 1 轮 + 收尾总结 1 轮，每轮 60 秒。
+	// settlement 한 라운드의 최악 소요 시간: 결과 기록 1라운드 + 마무리 요약 1라운드, 라운드당 60초.
 	const perSettlement = 120 * time.Second
 	if settleDrainGrace < perSettlement {
 		t.Errorf("settleDrainGrace = %v，至少要能跑完一轮完整 settlement（%v）",
 			settleDrainGrace, perSettlement)
 	}
-	// 反过来也不能太长：drain 窗口是任务收尾的总时长上限，太长会让用户
-	// 干等（任务已到点、状态却迟迟不变）。10 分钟是上限。
+	// 반대로 너무 길어서도 안 됩니다: drain 창은 작업 마무리의 총 시간 상한이므로, 너무 길면 사용자가
+	// 빈 대기(작업 시한은 도달했는데 상태가 좀처럼 변하지 않음). 10분이 상한입니다.
 	const maxGrace = 10 * time.Minute
 	if settleDrainGrace > maxGrace {
 		t.Errorf("settleDrainGrace = %v 过长，任务收尾不该等这么久（上限 %v）",

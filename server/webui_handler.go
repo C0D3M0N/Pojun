@@ -127,7 +127,7 @@ func injectBuildMeta(html []byte, id string) []byte {
 		out = append(out, html[pos:]...)
 		return out
 	}
-	// 只认真正的 <head> 开始标签：`<header` 也以 `<head` 开头，命中它会插进错误位置。
+	// 진짜 <head> 시작 태그만 인식합니다: `<header`도 `<head`로 시작하므로 매칭되면 잘못된 위치에 삽입됩니다.
 	if i := bytes.Index(html, []byte("<head")); i >= 0 && i+5 < len(html) {
 		switch html[i+5] {
 		case '>', ' ', '\t', '\r', '\n':
@@ -136,7 +136,7 @@ func injectBuildMeta(html []byte, id string) []byte {
 			}
 		}
 	}
-	// 兜底：插在 doctype 之后，绝不能让 meta 排在 <!DOCTYPE> 前面（会进入怪异模式）。
+	// 폴백: doctype 뒤에 삽입하며, meta가 절대 <!DOCTYPE> 앞에 오면 안 됨(쿼크 모드로 진입).
 	if bytes.HasPrefix(html, []byte("<!DOCTYPE")) || bytes.HasPrefix(html, []byte("<!doctype")) {
 		if k := bytes.IndexByte(html, '>'); k >= 0 {
 			return insert(k + 1)

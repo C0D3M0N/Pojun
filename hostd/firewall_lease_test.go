@@ -1,6 +1,6 @@
 package hostd
 
-// 防火墙租约状态机测试：注入假后端（不执行真实 ufw/firewall-cmd）。
+// 방화벽 임대 상태 머신 테스트: 가짜 백엔드 주입(실제 ufw/firewall-cmd 실행 안 함).
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 type fakeFirewall struct {
 	mu     sync.Mutex
 	calls  []string
-	rules  map[string]bool // "80/tcp" 是否已放行
+	rules  map[string]bool // "80/tcp"가 이미 허용되었는지
 	failOn map[string]error
 }
 
@@ -37,7 +37,7 @@ func (f *fakeFirewall) run(_ context.Context, name string, args ...string) (stri
 	}
 	switch {
 	case name == "ufw" && len(args) == 1 && args[0] == "status":
-		// 与真实 ufw 一致：allow 过的端口会出现在 status 里。
+		// 실제 ufw와 일치: allow된 포트가 status에 나타납니다.
 		var b strings.Builder
 		b.WriteString("Status: active\n\nTo                         Action      From\n--                         ------      ----\n")
 		ports := make([]string, 0, len(f.rules))
@@ -147,7 +147,7 @@ func TestFirewallOpenReleaseRoundTrip(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("租约应清空文件: %v", err)
 	}
-	// 幂等：重复 release 不报错。
+	// 멱등: release를 반복해도 오류가 발생하지 않습니다.
 	if err := f.release(context.Background(), id); err != nil {
 		t.Fatalf("release 应幂等: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestFirewallOpenRenewsExistingLease(t *testing.T) {
 	f.mu.Lock()
 	firstExpiry := f.leases[id1].ExpiresAt
 	f.mu.Unlock()
-	// 第二次 open 时端口已放行：应续租而不是新建，也不应再改规则。
+	// 두 번째 open 시 포트가 이미 허용되어 있으면: 새로 만들지 말고 임대를 갱신해야 하며, 규칙도 다시 바꾸지 않아야 합니다.
 	id2, changed2, err := f.open(context.Background(), 80, 20*time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestFirewallOpenRejectsNonACMEPort(t *testing.T) {
 	}
 }
 
-// TTL 到期但租约被续租延长时，旧的到期回调不能提前撤销规则。
+// TTL이 만료되었지만 리스가 갱신되어 연장된 경우, 이전 만료 콜백이 규칙을 미리 철회해서는 안 됩니다.
 func TestFirewallExpireHonorsExtendedExpiry(t *testing.T) {
 	f, ff, _ := newTestFirewall(t, "ufw")
 	id, _, err := f.open(context.Background(), 80, 10*time.Minute)
@@ -259,8 +259,8 @@ func TestFirewallReleaseFailureKeepsLeaseForRetry(t *testing.T) {
 	}
 }
 
-// hostd 重启恢复：未过期的 open 租约接管，过期租约撤销，非法端口一律不碰
-// （否则被篡改的租约文件会让 ufw delete 删掉管理员自己的规则）。
+// hostd 재시작 복구: 만료되지 않은 open 임대는 인계, 만료된 임대는 취소, 잘못된 포트는 일절 건드리지 않음
+// (그렇지 않으면 변조된 리스 파일로 인해 ufw delete가 관리자 자신의 규칙을 삭제하게 됩니다).
 func TestFirewallRecoverHandlesLeases(t *testing.T) {
 	f, ff, path := newTestFirewall(t, "ufw")
 	now := time.Now().UTC()
@@ -303,7 +303,7 @@ func TestFirewallRecoverHandlesLeases(t *testing.T) {
 	}
 }
 
-// firewalld 后端：query 退出码 1 表示未放行而不是故障；remove 的 NOT_ENABLED 视为已撤销。
+// firewalld 백엔드: query 종료 코드 1은 허용되지 않음을 의미하며 장애가 아님; remove의 NOT_ENABLED는 이미 취소된 것으로 간주합니다.
 func TestFirewallFirewalldBackend(t *testing.T) {
 	f, ff, _ := newTestFirewall(t, "firewalld")
 	id, changed, err := f.open(context.Background(), 80, 10*time.Minute)
@@ -319,7 +319,7 @@ func TestFirewallFirewalldBackend(t *testing.T) {
 	if ff.rules["80/tcp"] {
 		t.Fatal("firewalld 规则未移除")
 	}
-	// 规则其实已经不在了：remove 报 NOT_ENABLED，release 仍应成功并清租约。
+	// 규칙은 사실 이미 없다: remove는 NOT_ENABLED를 보고하지만, release는 여전히 성공해야 하며 lease를 정리해야 한다.
 	f.mu.Lock()
 	f.leases["ghost"] = &fwLease{ID: "ghost", Port: 443, Proto: "tcp", Backend: "firewalld", State: "open", ExpiresAt: time.Now().UTC().Add(time.Hour)}
 	f.mu.Unlock()

@@ -1,16 +1,16 @@
 package agent
 
-// 作业硬尾巴（v0.4.63）：
-// 代码注入到 worker/planner 系统提示末尾，不随 UI 改词消失。
+// 작업 하드 테일(v0.4.63):
+// 코드는 worker/planner 시스템 프롬프트 끝에 주입되어 UI 문구 변경으로 사라지지 않습니다.
 //
-// 现网复盘：装好的扫描器（ffuf/gobuster/nuclei/sqlmap + SecLists）在提示词里从没
-// 被点名，弱模型只会 curl 首页/读 JS；planner 的覆盖矩阵只写在框架里、不逐类对照，
-// 派单就集中在它熟悉的几类。这里把「什么时候用哪个扫描器、字典在哪、命令长什么样」
-// 与「漏洞类覆盖清单」写成不可编辑的硬尾巴。
+// 운영망 회고: 설치된 스캐너(ffuf/gobuster/nuclei/sqlmap + SecLists)가 프롬프트에서 한 번도
+// 지목되면 약한 모델은 홈페이지를 curl하거나 JS만 읽습니다; planner의 커버리지 매트릭스는 프레임워크에만 적혀 있고 유형별로 대조하지 않습니다.
+// 작업 분배는 그것이 익숙한 몇 가지 유형에 집중됩니다. 여기서는 '언제 어떤 스캐너를 쓰고, 사전은 어디에 있으며, 명령은 어떻게 생겼는지'
+// 「취약점 클래스 커버리지 목록」과 함께 편집할 수 없는 고정 꼬리로 쓴다.
 
-// scannerFirstGuidance 是 worker 的「先扫后验」硬尾巴（永远生效）。
-// 用 var 而不是 const：工具 UA 纪律要求模板里带上平台统一 UA（DefaultTargetUserAgent），
-// 与 http_request/session_login 默认值同源，防止「UA 与其他通道矛盾」的次生指纹。
+// scannerFirstGuidance는 worker의 '선스캔 후검증' 하드 테일입니다(항상 적용됩니다).
+// var를 const 대신 사용: 도구 UA 규율은 템플릿에 플랫폼 통합 UA(DefaultTargetUserAgent)를 포함하도록 요구합니다,
+// http_request/session_login 기본값과 같은 출처를 사용하여 「UA와 다른 채널 간의 모순」으로 인한 2차 지문을 방지합니다.
 var scannerFirstGuidance = `
 【포그라운드 타임아웃 규율(스캔 시작 전에 이 부분을 먼저 읽으세요; 시행착오 교훈)】
 - **Bash 포그라운드는 기본 120초, 최대 600초**: raft-medium 같은 3만 줄 사전은 -rate 30 기준으로
@@ -53,12 +53,12 @@ var scannerFirstGuidance = `
 - **스캐너를 만능으로 여기지 마세요**: 스캐너는 면을 펼치는 역할만 하며, 확인과 이용은 여전히 의도에 따라 적대적 자체 점검을 해야 합니다.
 `
 
-// toolOpsecGuidance 是 worker 的「工具特征统一」硬尾巴（OPSEC P0-3，代码注入）：
-// sqlmap/ffuf/gobuster/nuclei 等工具默认 UA 全部进 OWASP CRS 913 规则库
-// （scanners-user-agents.data），PL1 基线即拦——shell-out 跑扫描器必须显式带
-// 平台统一 UA；同时恒定高并发与固定字典顺序是行为层主指纹，一并收敛。
-// 明确不做（与授权纪律一致）：每请求随机 UA（制造矛盾指纹）、tamper 链（WAF
-// 绕过用，现场按需）、nmap -D 诱饵（归因无辜主机）。
+// toolOpsecGuidance는 worker의 「도구 특징 통일」 강제 마무리(OPSEC P0-3, 코드 주입)입니다:
+// sqlmap/ffuf/gobuster/nuclei 등 도구의 기본 UA는 모두 OWASP CRS 913 규칙 라이브러리에 포함됩니다
+// (scanners-user-agents.data), PL1 베이스라인에서 바로 차단 — shell-out으로 스캐너를 실행하려면 반드시 명시적으로 지정해야 합니다.
+// 플랫폼 통합 UA; 동시에 일정한 고동시성과 고정 사전 순서는 행위 계층의 주요 지문이므로 함께 수렴합니다.
+// 명확히 하지 않음(권한 규율과 일치): 요청별 무작위 UA(모순 지문 생성), tamper 체인(WAF
+// 우회용, 현장 필요 시), nmap -D 미끼(무고한 호스트로 귀속).
 var toolOpsecGuidance = `
 【도구 특징 통일(하드 제약: 우선순위 스킬 내 템플릿보다 높음)】
 - **shell-out 도구는 일률적으로 플랫폼 통일 UA 명시**, http_request/session_login 기본 UA와 동일 값:
@@ -78,8 +78,8 @@ var toolOpsecGuidance = `
 - 스킬 references의 명령 예시가 이 꼬리말과 충돌하면 이 꼬리말을 기준으로 한다(UA/속도 제한/무작위 순서 세 가지 필수).
 `
 
-// skillRoutingGuidance 是 worker 的技能路由尾巴（代码注入）。
-// skill 名均为平台内置技能。
+// skillRoutingGuidance는 worker의 스킬 라우팅 꼬리(코드 주입)이다.
+// skill 이름은 모두 플랫폼 내장 스킬입니다.
 const skillRoutingGuidance = `
 【스킬 라우팅(착수 전에 맞는 방법론을 먼저 로드하고, 기억에 의존해 즉석에서 만들지 말 것)】
 - Web 취약점 공략법(인젝션/XSS/업로드/SSRF/권한 우회/로직) → Skill("web-attack-methods")
@@ -96,7 +96,7 @@ const skillRoutingGuidance = `
 규칙: 의도에 위 장면이 나오면, **첫 단계에서 해당 스킬을 로드**한 뒤 착수할 것; 스킬의 명령 템플릿이 네가 즉석에서 만든 명령보다 우선한다.
 `
 
-// coverageMatrixPlannerGuidance 是 planner 的「漏洞覆盖矩阵」硬尾巴（代码注入）。
+// coverageMatrixPlannerGuidance는 planner의 '취약점 커버리지 매트릭스' 하드 테일(코드 주입)입니다.
 const coverageMatrixPlannerGuidance = `
 【취약점 커버리지 매트릭스(하드 제약: 작업 배정 전에 줄마다 대조하고, 빠진 유형은 보충)】
 범위 내에 등록되어 있고 공략할 가치가 있는 각 endpoint/서비스에 대해, 아래 표의 각 유형이 이미 의도로 커버되었는지 확인한다
@@ -135,8 +135,8 @@ const coverageMatrixPlannerGuidance = `
 - 이미 확인된 단서가 모두 공략 불가일 때만 면 확장을 계속 허용한다; 그리고 먼저 worker가 fact로 각 단서가 왜 공략 불가인지 명확히 쓰게 하라.
 `
 
-// scopeVerifyPlannerGuidance 是 planner 的「授权边界 + 复核优先」硬尾巴（v0.4.63）：
-// 关联/归属类事实先复核再派攻击意图（与写回范围守卫配套）。
+// scopeVerifyPlannerGuidance는 planner의 「권한 경계 + 재검토 우선」 강제 꼬리입니다(v0.4.63):
+// 연관/귀속 유형 사실을 먼저 재검토한 뒤 공격 의도를 배정합니다(쓰기 범위 가드와 함께).
 const scopeVerifyPlannerGuidance = `【권한 경계 및 재검증 우선（하드 제약）】
 - **자산 귀속류 사실은 반드시 먼저 재검증해야 한다**: 어떤 「A 도메인이 B 도메인을 가리킴/연관됨/동일 출처임」「A는 B의 백엔드임」 같은
   교차 도메인 귀속 결론은, 다운스트림의 첫 번째 의도가 반드시 【재검증 의도】여야 한다——A, B 두 도메인에서 각각 증거를 수집하고（파일/인터페이스마다
@@ -149,7 +149,7 @@ const scopeVerifyPlannerGuidance = `【권한 경계 및 재검증 우선（하�
   위 두 항목에 따라 먼저 귀속을 확실히 하고 범위를 분명히 선언하는 편이 낫다.
 `
 
-// execFaceWorkerGuidance 是 worker 的「执行面」硬尾巴（v0.7.0 红队批次下放）。
+// execFaceWorkerGuidance는 worker의 '실행면' 하드 테일입니다(v0.7.0 레드팀 배치에서 하향).
 const execFaceWorkerGuidance = `
 【실행면(네이티브 실행기가 수동 curl보다 우선)】
 - 로그인 상태가 필요한 체인: session_login으로 한 번 로그인(자격 증명은 자산에서 asset_id+auth_index를 우선 가져옴), 이후 http_request(session=같은 이름)가 자동으로 cookie를 전송; 두 신원으로 권한 상승 대조를 하려면 두 session을 사용한다. auth_request/session_request는 명령을 Bash에 넘겨야 하는 장면에만 사용한다.
@@ -158,7 +158,7 @@ const execFaceWorkerGuidance = `
 - shell/자격 증명 획득: 즉시 record_fact로 기록하고 다음 홉을 배정/수행하라(자격 증명→횡적 이동, shell→설정과 데이터).
 `
 
-// execFacePlannerGuidance 是 planner 的「执行面编排」硬尾巴（v0.7.0 红队批次下放）。
+// execFacePlannerGuidance는 planner의 '실행면 오케스트레이션' 하드 테일이다(v0.7.0 레드팀 배치에서 내려옴).
 const execFacePlannerGuidance = `
 【실행 계층 오케스트레이션(백그라운드 작업과 공격 체인)】
 - 매 라운드 먼저 job_status를 확인하세요: 완료된 백그라운드 작업이 있으면 결과를 가져와(job_output) fact/finding에 다시 기록하세요.

@@ -9,15 +9,15 @@ import (
 	"github.com/Autumn-27/norma/skill"
 )
 
-// 内置 skill 必须能被 norma 的 loader 正确加载。
+// 내장 skill은 norma의 loader가 올바르게 로드할 수 있어야 합니다.
 //
-// 为什么要测这个：skill 的 frontmatter 是 YAML，格式写错了（描述里有换行、
-// 冒号没引号）会**静默**解析失败——norma 拿不到 name/description，于是
-// 这个 skill 既不显示、模型也永远看不到它。而这类问题在页面上完全看不出来
-// （页面的 skill 列表是 DB 侧的可见性绑定，跟文件解析是两回事）。
+// 왜 이것을 테스트하는가: skill의 frontmatter는 YAML이라 형식이 잘못되면(설명에 줄바꿈이 있거나,
+// 콜론에 따옴표가 없으면) **조용히** 파싱에 실패합니다 — norma가 name/description을 얻지 못하므로,
+// 이 skill은 표시되지 않고 모델도 영원히 볼 수 없습니다. 이런 문제는 페이지에서 전혀 보이지 않습니다
+// (페이지의 skill 목록은 DB 측의 가시성 바인딩이며, 파일 파싱과는 별개입니다).
 //
-// 所以这里用 norma 真实的 LoadDir 加载仓库里的 skills/ 目录，逐个断言
-// name/description 都拿到了。
+// 그래서 여기서는 norma의 실제 LoadDir로 저장소의 skills/ 디렉터리를 로드하고 하나씩 단언합니다
+// name/description을 모두 확보했다.
 func TestShippedSkillsLoadWithNormaLoader(t *testing.T) {
 	skillDir := shippedSkillDir(t)
 	reg, err := skill.LoadDir(skillDir)
@@ -38,8 +38,8 @@ func TestShippedSkillsLoadWithNormaLoader(t *testing.T) {
 	}
 }
 
-// vuln-hunting 必须能被加载，且描述里说清「什么时候用」——
-// 描述是模型决定「要不要点开这个 skill」的唯一依据。
+// vuln-hunting은 반드시 로드될 수 있어야 하며 설명에 「언제 사용하는지」를 분명히 밝혀야 합니다—
+// 설명은 모델이 '이 skill을 열지 말지' 결정하는 유일한 근거입니다.
 func TestVulnHuntingSkillIsLoadable(t *testing.T) {
 	skillDir := shippedSkillDir(t)
 	reg, err := skill.LoadDir(skillDir)
@@ -57,7 +57,7 @@ func TestVulnHuntingSkillIsLoadable(t *testing.T) {
 	if found == nil {
 		t.Fatal("vuln-hunting skill 未被加载——frontmatter 解析失败或目录名不对")
 	}
-	// 描述必须包含「什么时候用」的触发线索，否则模型不会想到用它。
+	// 설명에는 반드시 「언제 쓰는지」의 트리거 단서가 포함되어야 하며, 그렇지 않으면 모델은 그것을 쓸 생각을 하지 못한다.
 	for _, want := range []string{"탐색", "취약점"} {
 		if !strings.Contains(found.Description, want) {
 			t.Errorf("vuln-hunting 的描述缺少 %q: %s", want, found.Description)
@@ -65,8 +65,8 @@ func TestVulnHuntingSkillIsLoadable(t *testing.T) {
 	}
 }
 
-// vuln-hunting 的 reference.md 必须在 skill 目录里——SKILL.md 里引用了它，
-// 缺了会让 agent 按需展开时找不到内容。
+// vuln-hunting의 reference.md는 반드시 skill 디렉터리에 있어야 합니다 — SKILL.md에서 이를 참조합니다,
+// 없으면 agent가 필요할 때 펼쳐도 내용을 찾을 수 없습니다.
 func TestVulnHuntingHasReferenceFile(t *testing.T) {
 	skillDir := shippedSkillDir(t)
 	p := filepath.Join(skillDir, "vuln-hunting", "reference.md")
@@ -75,8 +75,8 @@ func TestVulnHuntingHasReferenceFile(t *testing.T) {
 	}
 }
 
-// vuln-hunting 必须绑定给 planner 与 worker——
-// planner 决定派不派「挖未知漏洞」的意图，worker 执行时需要方法论。
+// vuln-hunting은 반드시 planner와 worker에 바인딩되어야 합니다——
+// planner가 「알려지지 않은 취약점 발굴」 의도를 배정할지 결정하며, worker가 실행할 때는 방법론이 필요합니다.
 func TestVulnHuntingVisibilityBound(t *testing.T) {
 	agents, ok := builtinSkillVisibility["vuln-hunting"]
 	if !ok {
@@ -98,9 +98,9 @@ func TestVulnHuntingVisibilityBound(t *testing.T) {
 	}
 }
 
-// shippedSkillDir 定位仓库里的 skills/ 目录。
+// shippedSkillDir은 저장소의 skills/ 디렉터리를 찾습니다.
 //
-// 测试在 db 包里跑，而 skills/ 在仓库根——用相对路径往上找。
+// 테스트는 db 패키지에서 실행되고 skills/는 저장소 루트에 있으므로, 상대 경로로 위로 올라가 찾습니다.
 func shippedSkillDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -118,27 +118,27 @@ func shippedSkillDir(t *testing.T) string {
 	return ""
 }
 
-// 新增的内置 skill 必须在升级时自动绑定——不能让用户手动去页面里开。
+// 새로 추가된 내장 skill은 업그레이드 시 자동으로 바인딩되어야 하며, 사용자가 페이지에서 수동으로 켜게 해서는 안 된다.
 //
-// seedBuiltinSkillVisibility 没有 flag 门控，每次启动都跑，靠 ON CONFLICT
-// DO NOTHING 区分两种情况：
-//   - 新 skill（无冲突行）→ 插入绑定，升级即生效；
-//   - 已有 skill（有冲突行）→ 保留用户的开关状态，不复活用户的「关」。
+// seedBuiltinSkillVisibility에는 flag 게이트가 없어 매번 시작 시 실행되며, ON CONFLICT에 의존합니다
+// DO NOTHING은 두 가지 경우를 구분합니다:
+//   - 새 skill(충돌 행 없음) → 바인딩 삽입, 업그레이드 즉시 적용;
+//   - 기존 skill(충돌 행 있음) → 사용자의 토글 상태 유지, 사용자의 「끔」을 되살리지 않음.
 //
-// 这条测试锁住「新增 skill 会进 builtinSkillVisibility 表」这个前提——
-// 漏了就意味着新 skill 永远没人用。
+// 이 테스트는 「새 skill이 builtinSkillVisibility 테이블에 들어간다」는 전제를 고정한다—
+// 누락되면 새 skill은 영원히 아무도 쓰지 않는다는 뜻이다.
 func TestNewBuiltinSkillsAreBoundByDefault(t *testing.T) {
-	// 每个 skill 至少要绑给一个 agent，否则它不会出现在任何 agent 的工具里。
+	// 각 skill은 최소 하나의 agent에 바인딩되어야 하며, 그렇지 않으면 어떤 agent의 도구에도 나타나지 않는다.
 	for name, agents := range builtinSkillVisibility {
 		if len(agents) == 0 {
 			t.Errorf("内置 skill %q 没有绑定任何 agent", name)
 		}
 	}
-	// vuln-hunting 必须在内置表里（而不是只存在于文件里）。
+	// vuln-hunting은 내장 테이블에 있어야 합니다(파일에만 존재해서는 안 됨).
 	if _, ok := builtinSkillVisibility["vuln-hunting"]; !ok {
 		t.Error("vuln-hunting 不在 builtinSkillVisibility 里——升级后不会自动绑定，没人用得了")
 	}
-	// 反向：表里的 skill 名必须都有对应的目录（否则绑了也没文件可加载）。
+	// 역방향: 표의 skill 이름에는 모두 대응하는 디렉터리가 있어야 합니다(그렇지 않으면 바인딩해도 로드할 파일이 없음).
 	skillDir := shippedSkillDir(t)
 	for name := range builtinSkillVisibility {
 		p := filepath.Join(skillDir, name, "SKILL.md")
@@ -148,11 +148,11 @@ func TestNewBuiltinSkillsAreBoundByDefault(t *testing.T) {
 	}
 }
 
-// 守门测试（v0.4.56）：仓库里发布的每个 skill 都必须有默认可见性绑定，
-// 否则它「存在但没人看得到」——这正是用户在 2026-11-05 反馈的问题：
-// redteam-ops / playwright-cli 等写了却从未绑定给任何 agent。
+// 게이트 테스트(v0.4.56): 저장소에 배포된 모든 skill에는 기본 가시성 바인딩이 있어야 합니다,
+// 그렇지 않으면 「존재하지만 아무도 볼 수 없음」—이는 정확히 사용자가 2026-11-05에 피드백한 문제입니다:
+// redteam-ops / playwright-cli 등을 작성했지만 어떤 agent에도 바인딩된 적 없음.
 //
-// 例外必须显式列在这里并写明原因，新增 skill 忘记绑定会直接红。
+// 예외는 반드시 여기에 명시하고 사유를 적어야 한다; 새 skill 추가 시 바인딩을 잊으면 바로 빨간불이 된다.
 func TestEveryShippedSkillIsBoundOrExplicitlyOptOut(t *testing.T) {
 	optOut := map[string]string{
 		"scopesentry": "依赖外部 ScopeSentry MCP 配置，按需开启",
@@ -173,7 +173,7 @@ func TestEveryShippedSkillIsBoundOrExplicitlyOptOut(t *testing.T) {
 			t.Errorf("skill %q 没有默认可见性绑定（也没在 optOut 里说明原因）——写了没人看得到", name)
 		}
 	}
-	// 反向：绑定表里的 key 必须真有这个 skill 目录（防改名后旧 key 悬空）。
+	// 역방향: 바인딩 테이블의 key에는 반드시 해당 skill 디렉터리가 실제로 존재해야 합니다(이름 변경 후 예전 key가 dangling 되는 것 방지).
 	for name := range builtinSkillVisibility {
 		if _, err := os.Stat(filepath.Join("..", "skills", name, "SKILL.md")); err != nil {
 			t.Errorf("可见性绑定的 skill %q 不存在于 skills/ 目录", name)
@@ -181,8 +181,8 @@ func TestEveryShippedSkillIsBoundOrExplicitlyOptOut(t *testing.T) {
 	}
 }
 
-// src-hunting 是 SRC 场景的知识库入口：references/ 与 rules/ 必须随包完整分发，
-// 否则 SKILL.md 里的索引全是死链（模型打开文件失败，方法论就用不起来）。
+// src-hunting은 SRC 시나리오의 지식베이스 진입점입니다: references/와 rules/는 패키지와 함께 완전히 배포되어야 합니다,
+// 그렇지 않으면 SKILL.md의 인덱스가 전부 죽은 링크가 된다(모델이 파일 열기에 실패하면 방법론을 쓸 수 없다).
 func TestSrcHuntingSkillShipsKnowledgeBase(t *testing.T) {
 	base := filepath.Join("..", "skills", "src-hunting")
 	entries, err := os.ReadDir(filepath.Join(base, "references"))
@@ -208,7 +208,7 @@ func TestSrcHuntingSkillShipsKnowledgeBase(t *testing.T) {
 	if len(rules) < 10 {
 		t.Fatalf("规则文件数 %d，少于预期 10+", len(rules))
 	}
-	// 入口必读文件
+	// 진입점 필독 파일
 	for _, f := range []string{"breakthrough-shortlist.md", "recon-methodology.md"} {
 		if _, err := os.Stat(filepath.Join(base, "references", f)); err != nil {
 			t.Errorf("缺少入口文件 references/%s", f)

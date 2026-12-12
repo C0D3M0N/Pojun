@@ -40,8 +40,8 @@ func freeTCPPort(t *testing.T) int {
 	return port
 }
 
-// 完整链路（公开版审批语义）：注册（HMAC）→ pending → poll 拿不到任务 →
-// 批准 → 下发任务 → poll 收到 → 回传结果 → 重放被拒。
+// 전체 흐름(공개 버전 승인 의미론): 등록(HMAC) → pending → poll에서 작업을 가져오지 못함 →
+// 승인 → 작업 전송 → poll 수신 → 결과 회신 → 재전송 거부.
 func TestHTTPBeaconRoundTrip(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 原生测试", "goal", nil, 0, 0)
@@ -90,7 +90,7 @@ func TestHTTPBeaconRoundTrip(t *testing.T) {
 		t.Fatalf("register: %d %+v", resp.StatusCode, regOut)
 	}
 
-	// 无签名必须被拒。
+	// 서명이 없으면 반드시 거부되어야 합니다.
 	bad, _ := http.NewRequest(http.MethodPost, base+"register", bytes.NewReader(reg))
 	if r2, err := http.DefaultClient.Do(bad); err == nil {
 		if r2.StatusCode != http.StatusUnauthorized {
@@ -107,25 +107,25 @@ func TestHTTPBeaconRoundTrip(t *testing.T) {
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("session row: %v %+v", err, sessions)
 	}
-	// 公开版审批边界：注册后必须是 pending，不能自动上线。
+	// 공개판 승인 경계: 등록 후 반드시 pending이어야 하며 자동으로 활성화될 수 없다.
 	if sessions[0].Status != "pending" {
 		t.Fatalf("registered session must be pending, got %q", sessions[0].Status)
 	}
-	// pending 会话不能下发任务。
+	// pending 세션에는 작업을 내려보낼 수 없습니다.
 	if _, err := m.EnqueueTask(ctx, sessions[0].ID, "id", "approved"); err == nil {
 		t.Fatal("enqueue to a pending session must fail")
 	}
-	// 管理员批准：pending → online。
+	// 관리자 승인: pending → online.
 	if err := m.ApproveSession(ctx, sessions[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	// 已批准，现在可以下发。
+	// 승인되었으니 이제 배포할 수 있습니다.
 	taskID, err := m.EnqueueTask(ctx, sessions[0].ID, "id", "approved")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// --- poll（批准后应拿到任务） ---
+	// --- poll(승인 후에는 작업을 받아야 함) ---
 	env, _ := json.Marshal(map[string]any{"ts": time.Now().Unix(), "seq": 1})
 	sealed, _ := protocol.Seal(key, env)
 	body, _ := json.Marshal(map[string]any{"data": sealed})
@@ -174,7 +174,7 @@ func TestHTTPBeaconRoundTrip(t *testing.T) {
 		t.Fatalf("task row: %+v", tasks)
 	}
 
-	// 重放同一 seq 必须 401。
+	// 동일한 seq를 재생하면 반드시 401이어야 합니다.
 	resp, err = http.Post(base+"result?sid="+regOut.SessionID, "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestHTTPBeaconRoundTrip(t *testing.T) {
 	}
 }
 
-// 审批前 poll 只回空任务表（不暴露能力），但心跳要续上。
+// 승인 전 poll은 빈 작업 테이블만 반환하고(능력 노출 없음), 하트비트는 계속 이어져야 합니다.
 func TestPollBeforeApprovalReturnsEmptyAndKeepsHeartbeat(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 审批前 poll", "goal", nil, 0, 0)
@@ -231,8 +231,8 @@ func TestPollBeforeApprovalReturnsEmptyAndKeepsHeartbeat(t *testing.T) {
 		t.Fatalf("sessions: %+v", sessions)
 	}
 	sessRow := sessions[0]
-	// 直接在 DB 里塞一条已批准任务（绕过 EnqueueTask 的在线校验，模拟越权写入）：
-	// 即便如此，审批前 poll 也绝不能把任务发出去。
+	// DB에 승인된 작업을 직접 넣는다(EnqueueTask의 온라인 검증을 우회해 권한 밖 쓰기를 시뮬레이션):
+	// 그렇더라도 승인 전 poll은 절대 작업을 발송해서는 안 됩니다.
 	ct := &db.C2Task{SessionID: sessRow.ID, Command: "secret-cmd", ApprovalStatus: "approved"}
 	if err := d.CreateC2Task(ct); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestPollBeforeApprovalReturnsEmptyAndKeepsHeartbeat(t *testing.T) {
 	if len(polled.Tasks) != 0 || !polled.Pending {
 		t.Fatalf("pre-approval poll must return empty tasks + pending, got %+v", polled)
 	}
-	// 心跳要续上（pending 列表能看到它是活的）。
+	// 하트비트를 계속 이어가야 합니다(pending 목록에서 살아 있음을 볼 수 있습니다).
 	after, err := d.GetC2Session(sessRow.ID)
 	if err != nil || after == nil {
 		t.Fatalf("reload session: %v", err)
@@ -273,7 +273,7 @@ func TestPollBeforeApprovalReturnsEmptyAndKeepsHeartbeat(t *testing.T) {
 	}
 }
 
-// 拒绝是终态：poll 立刻 401、不能再批准、事件留痕。
+// 거부는 최종 상태입니다: poll 즉시 401, 추가 승인 불가, 이벤트 기록이 남습니다.
 func TestRejectSessionIsTerminal(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 拒绝终态", "goal", nil, 0, 0)
@@ -330,11 +330,11 @@ func TestRejectSessionIsTerminal(t *testing.T) {
 	if after.Status != "rejected" {
 		t.Fatalf("rejected session must be terminal 'rejected', got %q", after.Status)
 	}
-	// 拒绝后再批准必须失败（不留假回执）。
+	// 거부한 뒤 승인은 반드시 실패해야 합니다(가짜 확인 응답을 남기지 않음).
 	if err := m.ApproveSession(context.Background(), sessRow.ID); err == nil {
 		t.Fatal("approving a rejected session must fail")
 	}
-	// 拒绝后 poll 必须 401（密钥已丢）。
+	// 거부 후에는 poll이 반드시 401이어야 합니다(키가 소실됨).
 	key, _ := protocol.DeriveSessionKey([]byte(secret), row.PathToken, regOut.SessionID)
 	env, _ := json.Marshal(map[string]any{"ts": time.Now().Unix(), "seq": 1})
 	sealed, _ := protocol.Seal(key, env)
@@ -347,7 +347,7 @@ func TestRejectSessionIsTerminal(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("poll after reject must be 401, got %d", resp.StatusCode)
 	}
-	// 审批事件留痕。
+	// 승인 이벤트 기록.
 	events, err := d.ListC2Events(row.ID, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -363,8 +363,8 @@ func TestRejectSessionIsTerminal(t *testing.T) {
 	}
 }
 
-// 无内存密钥（服务端重启后的残留 pending 行）的批准必须失败——
-// 批准一条永远收不到任务的会话等于发假回执。
+// 메모리 키가 없는(서버 재시작 후 남은 pending 행) 승인은 반드시 실패해야 함 —
+// 영원히 작업을 받지 못할 세션을 승인하는 것은 가짜 영수증을 보내는 것과 같습니다.
 func TestApproveWithoutMemoryKeyFails(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 无密钥批准", "goal", nil, 0, 0)
@@ -378,7 +378,7 @@ func TestApproveWithoutMemoryKeyFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.DeleteC2Listener(row.ID) })
-	// 直接落一条 pending 行：这个管理器没见过它的注册，内存里没有密钥。
+	// 곧바로 pending 행을 하나 기록한다: 이 관리자는 해당 등록을 본 적이 없고 메모리에 키가 없다.
 	orph := &db.C2Session{ListenerID: row.ID, SessionID: randomHex(16), Host: "stale", Status: "pending"}
 	if err := d.UpsertC2Session(orph); err != nil {
 		t.Fatal(err)
@@ -388,18 +388,18 @@ func TestApproveWithoutMemoryKeyFails(t *testing.T) {
 	if err := m.ApproveSession(context.Background(), orph.ID); err == nil {
 		t.Fatal("approving a session whose key is not in memory must fail")
 	}
-	// DB 状态不得被改掉。
+	// DB 상태는 변경되어서는 안 됩니다.
 	after, _ := d.GetC2Session(orph.ID)
 	if after == nil || after.Status != "pending" {
 		t.Fatalf("failed approve must not touch the row: %+v", after)
 	}
-	// 但重复注册行的新批准路径不受影响（db 层 pending 条件更新仍然工作）。
+	// 그러나 중복 등록 행의 새 승인 경로는 영향을 받지 않습니다(db 계층의 pending 조건부 업데이트는 여전히 작동).
 	if _, _, err := d.ApproveC2Session(orph.ID); err != nil {
 		t.Fatalf("db-level approve should still work for fresh pending rows: %v", err)
 	}
 }
 
-// 不能跨会话完成别人的任务。
+// 세션을 넘어 다른 사람의 작업을 완료할 수 없습니다.
 func TestResultCannotCompleteAnotherSessionTask(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 跨会话测试", "goal", nil, 0, 0)
@@ -430,9 +430,9 @@ func TestResultCannotCompleteAnotherSessionTask(t *testing.T) {
 	}
 }
 
-// 回归（内部版实测）：DB 里的会话状态只在监听器停止时才改，植入体被杀后
-// 页面永远显示「在线」。巡检必须按心跳 TTL 把过期会话置 offline，且不能误伤
-// 新鲜会话；pending 也要按同一规则过期。
+// 회귀(내부판 실측): DB의 세션 상태는 리스너가 멈출 때만 변경되며, 임플란트가 종료된 후
+// 페이지는 항상 '온라인'으로 표시됩니다. 점검은 하트비트 TTL에 따라 만료된 세션을 offline으로 설정해야 하며, 다른 세션을 잘못 건드리면 안 됩니다
+// 새 세션; pending도 동일한 규칙으로 만료되어야 합니다.
 func TestSweepStaleC2Sessions(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 过期会话", "goal", nil, 0, 0)
@@ -494,8 +494,8 @@ func TestSweepStaleC2Sessions(t *testing.T) {
 	}
 }
 
-// 恢复时 error 状态也要重试：升级/重启瞬间旧进程可能还占着端口，首次绑定
-// 失败会留下 error；只恢复 running 会让监听器永久停摆。
+// 복구 시 error 상태도 재시도해야 합니다: 업그레이드/재시작 순간 이전 프로세스가 아직 포트를 점유하고 있을 수 있어, 최초 바인딩
+// 실패하면 error가 남습니다; running만 복구하면 리스너가 영구적으로 멈춥니다.
 func TestResumeRunningRetriesErrorListener(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 resume error 测试", "goal", nil, 0, 0)
@@ -510,8 +510,8 @@ func TestResumeRunningRetriesErrorListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.DeleteC2Listener(row.ID) })
-	// 进程重启前的在线会话：密钥已随旧进程丢失，恢复监听器时必须先置 offline，
-	// 否则 UI 会留一排永远 401 的「在线」会话。
+	// 프로세스 재시작 전의 온라인 세션: 키가 이전 프로세스와 함께 사라졌으므로 리스너 복구 시 반드시 먼저 offline으로 설정해야 하며,
+	// 그렇지 않으면 UI에 영원히 401인 "온라인" 세션이 줄줄이 남습니다.
 	stale := &db.C2Session{ListenerID: row.ID, SessionID: randomHex(16), Host: "old-host", Status: "online"}
 	if err := d.UpsertC2Session(stale); err != nil {
 		t.Fatal(err)
@@ -535,8 +535,8 @@ func TestResumeRunningRetriesErrorListener(t *testing.T) {
 	}
 }
 
-// 并发点两次「启动」时，旧实现会有一个请求拿到 bind-in-use 错误，尽管监听器
-// 实际已在运行；startMu 之后所有调用都应成功返回且只有一个监听实例。
+// 동시에 「시작」을 두 번 클릭하면 기존 구현에서는 한 요청이 bind-in-use 오류를 받게 됩니다. 리스너가
+// 실제로 이미 실행 중; startMu 이후 모든 호출은 성공 반환해야 하며 수신 대기 인스턴스는 하나뿐이어야 합니다.
 func TestStartHTTPConcurrentIsIdempotent(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 并发启动测试", "goal", nil, 0, 0)

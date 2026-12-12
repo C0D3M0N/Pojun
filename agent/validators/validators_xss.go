@@ -6,16 +6,16 @@ import (
 	"strings"
 )
 
-// RunXSS 验证 XSS 类（v1=反射+上下文机械断言，执行确认留给浏览器步骤）：
-//  1. 反射探针——注入带唯一标记的 SVG/onload payload，断言响应含「未转义」的
-//     payload 关键片段（<svg 原样出现、&lt;svg 不算）且与标记同现（排除静态误配）；
-//  2. CSP 核查——严格 CSP（script-src/default-src 且无 unsafe-inline）时
-//     verdict 降为 warn：反射确认但执行大概率被拦。
+// RunXSS는 XSS 유형 검증(v1=반사+컨텍스트 기계적 단언, 실행 확인은 브라우저 단계로 위임):
+//  1. 반사 프로브—고유 마커가 있는 SVG/onload payload를 주입하고, 응답에 '이스케이프되지 않은' ...이 포함된다고 단언
+//     payload 핵심 조각(<svg는 그대로 나타나고 &lt;svg는 제외)이며 마커와 동시에 나타남(정적 오매칭 제외);
+//  2. CSP 점검—엄격한 CSP(script-src/default-src이고 unsafe-inline 없음)일 때
+//     verdict가 warn으로 하향: 반사 확인되지만 실행은 대부분 차단됨.
 //
-// verdict：原始反射+宽松 CSP → pass；原始反射+严格 CSP → warn；
-// 仅转义反射（&lt;svg）→ fail（带「已转义」结论）；无反射 → fail。
-// XSSOptions 是 XSS 验证的可选项：Browser=true 时反射命中后自动跑无头浏览器
-// 执行断言（本机无浏览器自动跳过）；ProxyURL 让浏览器探针走平台出口（OPSEC）。
+// verdict: 원시 반사 + 느슨한 CSP → pass; 원시 반사 + 엄격한 CSP → warn;
+// 이스케이프 전용 반사(&lt;svg) → fail('이스케이프됨' 결론 포함); 반사 없음 → fail.
+// XSSOptions는 XSS 검증의 선택 항목이다: Browser=true이면 리플렉션 적중 후 자동으로 헤드리스 브라우저를 실행한다
+// 어서션 실행(로컬에 브라우저가 없으면 자동 건너뜀); ProxyURL은 브라우저 프로브를 플랫폼 출구로 보냅니다(OPSEC).
 type XSSOptions struct {
 	Browser  bool
 	ProxyURL string
@@ -26,7 +26,7 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 	for _, o := range opts {
 		xo = o
 	}
-	marker := "px" + token // 探针标记（payload 内嵌 token，排除响应里恰好同串的误配）
+	marker := "px" + token // 프로브 표식（payload에 token 내장, 응답 내 우연히 동일 문자열의 오매칭 제외）
 	payloads := []string{
 		"\"><svg/onload=alert(1)>" + marker + "<",
 		"'-alert(1)-'" + marker,
@@ -72,8 +72,8 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 
 	switch {
 	case rawReflection && !strict:
-		// 浏览器执行断言（v0.4.93 能力域 #14）：反射命中后用无头浏览器实测
-		// alert() 是否真触发——执行级证据直接把 verdict 升 pass。
+		// 브라우저 실행 어설션(v0.4.93 기능 영역 #14): 리플렉션 적중 후 헤드리스 브라우저로 실측
+		// alert()가 실제로 트리거되는지 — 실행 수준 증거는 verdict를 바로 pass로 올립니다.
 		if xo.Browser {
 			probeURL := ""
 			for _, p := range probes {
@@ -109,7 +109,7 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 	case rawReflection && strict:
 		r := joinProbes("xss", token, probes, "")
 		r.Verdict = VerdictWarn
-		r.Marker = "" // warn 不发 pass 标记
+		r.Marker = "" // warn은 pass 표시를 보내지 않는다
 		r.Note = "리플렉션 확인됨, 그러나 CSP 엄격: 실행 불확실, 브라우저 MCP로 실측 후 수동 등급 지정."
 		return r
 	case escapedReflection:

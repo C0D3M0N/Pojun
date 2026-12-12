@@ -52,7 +52,7 @@ func TestNormalizeToolUserAgent(t *testing.T) {
 						t.Errorf("错误信息应含 %q，实际 %q", want, msg)
 					}
 				}
-				// 错误信息不得回显完整 UA 原文，避免把恶意内容写进日志。
+				// 오류 메시지에는 전체 UA 원문을 그대로 노출하지 말고, 악성 내용이 로그에 기록되지 않도록 하세요.
 				if len(c.in) > 0 && strings.Contains(msg, c.in) {
 					t.Errorf("错误信息不应回显 UA 原文：%q", msg)
 				}
@@ -90,9 +90,9 @@ func FuzzNormalizeToolUserAgent(f *testing.F) {
 	})
 }
 
-// 跨工具引号注入回归（定稿第 12 条）：恶意但合法（可打印 ASCII）的 UA 在
-// 四个工具的生成物里都必须被 quoteShell 包成单个 argv——单引号按 quoteShell
-// 的断开转义形态（反斜杠 + 单引号）出现——且整条命令是合法 bash。
+// 도구 간 따옴표 주입 회귀(확정안 제12조): 악의적이지만 합법적인(인쇄 가능한 ASCII) UA가
+// 네 도구의 생성물에서는 모두 quoteShell로 단일 argv로 감싸져야 합니다—작은따옴표는 quoteShell에 따라
+// 의 분리 이스케이프 형태(백슬래시 + 작은따옴표)가 나타나고 — 전체 명령이 유효한 bash입니다.
 func TestUserAgentQuoteInjectionAcrossTools(t *testing.T) {
 	sh, err := exec.LookPath("bash")
 	if err != nil {
@@ -100,8 +100,8 @@ func TestUserAgentQuoteInjectionAcrossTools(t *testing.T) {
 	}
 	bashNSyntax := func(t *testing.T, cmd string) {
 		t.Helper()
-		// 不做 \→/ 替换：那会撕开 quoteShell 的 '\'' 形态（'x'\''$()' 变 'x'/''$()'，
-		// 引号不配对）。bash -n 只查语法，路径里的反斜杠无害。
+		// \→/ 치환은 하지 않음: quoteShell의 '\'' 형태가 찢어져 ('x'\''$()'가 'x'/''$()'로 바뀜,
+		// 따옴표 짝이 맞지 않음). bash -n 은 문법만 검사하며, 경로의 백슬래시는 무해합니다.
 		if b, err := exec.Command(sh, "-n", "-c", cmd).CombinedOutput(); err != nil {
 			t.Fatalf("bash -n 不通过: %v\n%s\n命令: %s", err, b, cmd)
 		}
@@ -109,7 +109,7 @@ func TestUserAgentQuoteInjectionAcrossTools(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "x.py")
 
-	// 四个工具各自的生成物。
+	// 네 도구 각각의 산출물.
 	generators := map[string]func(ua string) string{
 		"http_probe": func(ua string) string {
 			d := t.TempDir()
@@ -163,8 +163,8 @@ func TestUserAgentQuoteInjectionAcrossTools(t *testing.T) {
 	}
 }
 
-// schema 断言（定稿第 14 条）：四工具的 user_agent 都是可选 string、描述按事实分写、
-// 不进 required。
+// schema 단언(확정안 제14조): 네 도구의 user_agent는 모두 선택적 string이며, 설명은 사실에 따라 따로 작성하고,
+// required에 포함되지 않습니다.
 func TestUserAgentSchemaProperties(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	byName := map[string]actool.CoreTool{}
@@ -175,7 +175,7 @@ func TestUserAgentSchemaProperties(t *testing.T) {
 		{"http_probe", "Chrome/131"},
 		{"api_contract", "Chrome/131"},
 		{"diff_responses", "Chrome/131"},
-		{"js_audit", ""}, // js_audit 的默认确实是平台 Chrome/131，描述允许提。
+		{"js_audit", ""}, // js_audit의 기본값은 실제로 플랫폼 Chrome/131이며, 설명에 언급해도 됩니다.
 	}
 	for _, tt := range tools {
 		tl, ok := byName[tt.name]

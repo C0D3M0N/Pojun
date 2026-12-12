@@ -12,12 +12,12 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// read_output（v0.4.92 验证层冲刺）：按行窗口回读「SDK 超长输出落盘文件」。
+// read_output(v0.4.92 검증 계층 스프린트): 줄 윈도 단위로 「SDK 초장문 출력 디스크 기록 파일」을 다시 읽습니다.
 //
-// 背景：工具输出超长时 norma 把全量落盘到 runDir/cmd-output/ 并在回显头部给绝对
-// 路径指针——此前模型只能用 Bash cat/sed 回读（整段往返、易读错路径）。本工具：
-// 路径限定在 cmd-output 目录内（basename 校验防越界）、按行窗口取用、自带总行数
-// 元数据，省 token 且不丢信息（「可回读的省略」哲学的收口件）。
+// 배경: 도구 출력이 너무 길 때 norma는 전체를 runDir/cmd-output/에 기록하고 에코 헤드에 절대
+// 경로 포인터—이전에는 모델이 Bash cat/sed로만 다시 읽을 수 있었습니다(전체 구간 왕복, 경로를 잘못 읽기 쉬움). 이 도구:
+// 경로를 cmd-output 디렉터리 내로 제한(basename 검증으로 이탈 방지), 줄 창으로 가져오며 총 줄 수 포함
+// 메타데이터, token을 절약하고 정보를 잃지 않음('다시 읽을 수 있는 생략' 철학의 마무리 조각).
 func (t *ToolSet) readOutput() actool.CoreTool {
 	return readTool(
 		"read_output",
@@ -41,7 +41,7 @@ func (t *ToolSet) readOutput() actool.CoreTool {
 			if strings.TrimSpace(a.File) == "" {
 				return actool.Errorf("file은 필수입니다(에코 헤더가 가리키는 저장 파일 경로 또는 파일명)"), nil
 			}
-			// 路径夹逼：只允许 basename，落到本 run 的 cmd-output 目录内。
+			// 경로 제한: basename만 허용하며, 이번 run의 cmd-output 디렉터리 안에 둡니다.
 			name := filepath.Base(strings.TrimSpace(a.File))
 			if t.runDir == "" {
 				return actool.Errorf("현재 run에 작업 디렉터리가 없습니다(read_output은 ToolOutputDir가 구성된 agent에서만 사용 가능)"), nil
@@ -69,7 +69,7 @@ func (t *ToolSet) readOutput() actool.CoreTool {
 				bytes int64
 			)
 			sc := bufio.NewScanner(f)
-			sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024) // 单行上限 4MB（对齐单文件限额）
+			sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024) // 한 줄 상한 4MB(단일 파일 한도에 맞춤)
 			for sc.Scan() {
 				all = append(all, sc.Text())
 				bytes += int64(len(sc.Bytes())) + 1

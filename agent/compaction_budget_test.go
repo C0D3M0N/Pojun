@@ -13,18 +13,18 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// fakeProvider 是一个可控的假 provider：记录每次调用的 MaxTokens 与输入长度，
-// 并按脚本返回内容或空正文。
+// fakeProvider는 제어 가능한 가짜 provider입니다: 각 호출의 MaxTokens와 입력 길이를 기록하고,
+// 스크립트 반환 내용 또는 빈 본문에 따라 처리한다.
 //
-// calls 用互斥锁保护：子块压缩是**并发**的（见 compressChunked 的注释），
-// 不加锁的话并发测试会撞 -race，而且调用顺序也不再确定（并发下 call 序号
-// 天然不保证与子块序号对应）。
+// calls는 뮤텍스로 보호됩니다: 하위 청크 압축은 **동시**에 수행됩니다(compressChunked 주석 참고),
+// 잠그지 않으면 동시성 테스트에서 -race가 발생하고, 호출 순서도 더 이상 확정적이지 않습니다(동시성 하에서 call 번호
+// 본질적으로 하위 블록 번호와 대응함을 보장하지 않는다).
 type fakeProvider struct {
 	mu    sync.Mutex
 	calls []fakeCall
-	// reply 返回给每次调用的正文；空串 = 模拟"模型只思考没正文"。
+	// reply는 각 호출에 반환되는 본문입니다. 빈 문자열 = "모델이 생각만 하고 본문은 없음" 시뮬레이션.
 	reply func(call int, maxTokens int, input string) string
-	// stop 返回 stop reason
+	// stop은 stop reason을 반환합니다
 	stop func(call int) string
 }
 
@@ -61,26 +61,26 @@ func (f *fakeProvider) Complete(ctx context.Context, req llm.CompletionRequest) 
 	return msg, stop, llm.Usage{InputTokens: 100, OutputTokens: 50}, nil
 }
 
-// callCount 返回已发起的调用次数（线程安全）。
+// callCount는 시작된 호출 수를 반환합니다(스레드 안전).
 func (f *fakeProvider) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.calls)
 }
 
-// snapshotCalls 返回调用记录的副本（线程安全）。
+// snapshotCalls는 호출 기록의 복사본을 반환합니다(스레드 안전).
 func (f *fakeProvider) snapshotCalls() []fakeCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]fakeCall(nil), f.calls...)
 }
 
-// 压缩的输出预算必须**给足**。
+// 압축된 출력 예산은 반드시 **충분히 확보**해야 합니다.
 //
-// 回归背景：曾经硬编码 MaxTokens: 1500。实测强制 adaptive thinking 的模型
-// (MiniMax-M3.1)的思考长度随这个预算线性膨胀——预算 1500/2048/4096/8192 全部
-// 得到「思考烧光、正文为空」，压缩 97.5% 失败；给到 32768 才正常出正文。
-// 所以默认值必须足够大，且可被调用方覆盖。
+// 회귀 배경: 과거에 MaxTokens: 1500을 하드코딩했습니다. adaptive thinking을 강제하는 모델을 실측한 결과
+// (MiniMax-M3.1)의 사고 길이는 이 예산에 따라 선형으로 팽창합니다——예산 1500/2048/4096/8192 모두
+// 「사고 소진, 본문 비어 있음」이 나와 97.5% 압축은 실패; 32768을 줘야 정상적으로 본문이 출력됨.
+// 따라서 기본값은 충분히 커야 하며 호출자가 재정의할 수 있어야 합니다.
 func TestCompressOutputBudgetIsGenerous(t *testing.T) {
 	prov := &fakeProvider{reply: func(int, int, string) string { return "摘要正文" }}
 	c := NewCompactor(prov, "test-model")
@@ -91,14 +91,14 @@ func TestCompressOutputBudgetIsGenerous(t *testing.T) {
 	if c.maxDur < 10*time.Minute {
 		t.Errorf("默认墙钟上限太小: %v（长输入的思考型模型要跑很久）", c.maxDur)
 	}
-	// 单块上限必须够小:实测 26 节点一块必失败、9 节点一块 3 块里失败 1 块、
-	// 6 节点一块稳定成功。默认取实测最稳的值。
+	// 단일 블록 상한은 충분히 작아야 한다: 실측 26개 노드 한 블록은 반드시 실패, 9개 노드 한 블록은 3개 블록 중 1개 실패,
+	// 6개 노드가 한 블록에서 안정적으로 성공합니다. 기본값은 실측에서 가장 안정적인 값을 사용합니다.
 	if c.maxBlockMembers != 6 {
 		t.Errorf("默认单块上限 %d，应为 6（实测最稳）", c.maxBlockMembers)
 	}
 }
 
-// SetOutputTokens 覆盖后，compress 必须真的用新预算。
+// SetOutputTokens가 덮어쓴 후에는 compress가 실제로 새 예산을 사용해야 합니다.
 func TestCompressUsesConfiguredOutputBudget(t *testing.T) {
 	prov := &fakeProvider{reply: func(int, int, string) string { return "摘要正文" }}
 	c := NewCompactor(prov, "test-model")
@@ -121,7 +121,7 @@ func TestCompressUsesConfiguredOutputBudget(t *testing.T) {
 	}
 }
 
-// SetOutputTokens(0) 恢复默认；SetMaxDuration 同理。
+// SetOutputTokens(0)은 기본값을 복원합니다. SetMaxDuration도 마찬가지입니다.
 func TestCompactorSettersFallBackToDefaults(t *testing.T) {
 	c := NewCompactor(&fakeProvider{}, "m")
 	c.SetOutputTokens(1234)
@@ -142,9 +142,9 @@ func TestCompactorSettersFallBackToDefaults(t *testing.T) {
 	}
 }
 
-// 空正文必须把诊断信息带出来。
-// 回归背景：以前只回一句「empty body from model」，排查时完全无从下手——
-// 不知道是 stop=length(被截断)还是只有思考块没正文。
+// 빈 본문은 반드시 진단 정보를 포함해야 합니다.
+// 회귀 배경: 예전에는 「empty body from model」 한마디만 반환해서, 문제 해결 시 완전히 손을 쓸 수 없었음——
+// stop=length(잘림)인지, 사고 블록만 있고 본문이 없는 건지 알 수 없습니다.
 func TestCompressEmptyBodyCarriesDiagnostics(t *testing.T) {
 	prov := &fakeProvider{
 		reply: func(int, int, string) string { return "" },
@@ -165,21 +165,21 @@ func TestCompressEmptyBodyCarriesDiagnostics(t *testing.T) {
 	}
 }
 
-// 单块过大时必须自动切分成多个子块分别压缩。
+// 단일 블록이 너무 크면 자동으로 여러 하위 블록으로 나누어 각각 압축해야 합니다.
 //
-// 回归背景：实测 26 个节点的连通块（3084 prompt token）会让思考型模型陷入
-// 超长思考——给 32768 预算也烧光、211 秒不出正文。3 个节点（743 token）则
-// 正常收尾。说明模型能否收尾取决于**单次输入规模**，与预算大小无关。
-// 所以对超大块必须切分，让每次请求的规模落在模型能处理住的范围内。
+// 회귀 배경: 실측 26개 노드의 연결 컴포넌트(3084 prompt token)가 사고형 모델을 빠지게 만든다
+// 초장문 사고—32768 예산을 줘도 모두 소진하고 211초 동안 본문이 나오지 않습니다. 3개 노드(743 token)라면
+// 정상 마무리. 모델의 마무리 가능 여부는 **단일 입력 규모**에 달려 있으며 예산 크기와 무관함을 설명.
+// 따라서 매우 큰 블록은 반드시 분할해야 하며, 각 요청의 규모가 모델이 처리할 수 있는 범위에 들어오게 해야 한다.
 func TestCompressSplitsOversizedBlock(t *testing.T) {
 	var prov fakeProvider
 	prov.reply = func(call int, maxTokens int, input string) string {
 		return fmt.Sprintf("子块%d", call)
 	}
 	c := NewCompactor(&prov, "test-model")
-	c.SetMaxBlockMembers(4) // 测试用小阈值
+	c.SetMaxBlockMembers(4) // 테스트용 작은 임계값
 
-	// 10 个成员的块 → 应被切成 3 块(4+4+2)
+	// 10개 멤버의 블록 → 3개 블록(4+4+2)으로 잘려야 함
 	members := make([]int64, 10)
 	nodeByID := map[int64]*db.Node{}
 	for i := range members {
@@ -198,7 +198,7 @@ func TestCompressSplitsOversizedBlock(t *testing.T) {
 	if prov.callCount() != 3 {
 		t.Errorf("应发起 3 次调用,实际 %d", prov.callCount())
 	}
-	// 每次调用的输入里成员数不超过阈值
+	// 각 호출 입력의 구성원 수가 임계값을 넘지 않습니다.
 	for i, call := range prov.snapshotCalls() {
 		n := strings.Count(call.Input, "\n- #")
 		if n > 4 {
@@ -207,8 +207,8 @@ func TestCompressSplitsOversizedBlock(t *testing.T) {
 	}
 }
 
-// 阈值 0 / 负数 = 恢复默认（12），而不是"不切分"。
-// 刻意不提供"不切分"：实测超大连通块必然让思考型模型陷进超长思考。
+// 임계값 0 / 음수 = 기본값(12)으로 복원하며, "분할 안 함"이 아닙니다.
+// 의도적으로 "분할 안 함"을 제공하지 않습니다: 실측상 초대형 연결 컴포넌트는 사고형 모델을 매우 긴 사고에 빠뜨립니다.
 func TestCompressThresholdZeroRestoresDefault(t *testing.T) {
 	prov := &fakeProvider{reply: func(int, int, string) string { return "x" }}
 	c := NewCompactor(prov, "m")
@@ -219,7 +219,7 @@ func TestCompressThresholdZeroRestoresDefault(t *testing.T) {
 	}
 }
 
-// 压缩输入里节点摘要要正确带出（节点文本可能带引号/换行）。
+// 압축 입력에서 노드 요약이 올바르게 전달되어야 합니다(노드 텍스트에 따옴표/줄바꿈이 있을 수 있음).
 func TestBuildCompressionInputEscapesNodeText(t *testing.T) {
 	nodeByID := map[int64]*db.Node{
 		1: {ID: 1, Kind: db.KindFact, State: "confirmed", Payload: []byte(`{"summary":"含\"引号\"和\n换行"}`)},
@@ -231,20 +231,20 @@ func TestBuildCompressionInputEscapesNodeText(t *testing.T) {
 	}
 }
 
-// 子块必须**并发**压缩——串行会撞后台压缩的墙钟上限。
+// 하위 블록은 반드시 **동시** 압축해야 한다——직렬 처리하면 백그라운드 압축의 월클록 상한에 부딪힌다.
 //
-// 回归背景：实测一个 200 节点的连通块按 6 节点/块切出 32 个子块，单子块约
-// 124 秒。串行是 32×124 ≈ 66 分钟，而单次后台压缩的墙钟上限只有 20 分钟
-// （defaultCompactionDuration）——必然 context deadline exceeded。线上就是这个
-// 形态：一个块报「子块 15/32 压缩失败」，前 14 个子块已经白烧了 30 分钟
-// LLM 时间，整块作废。
+// 회귀 배경: 실측에서 200개 노드의 연결 블록을 6개 노드/블록으로 잘라 32개 하위 블록이 나왔고, 단일 하위 블록은 약
+// 124초. 직렬은 32×124 ≈ 66분이지만, 단일 백그라운드 압축의 월클록 상한은 20분뿐입니다
+// （defaultCompactionDuration）— 반드시 context deadline exceeded. 운영 환경이 바로 이겁니다.
+// 형태: 한 블록이 '하위 블록 15/32 압축 실패'를 보고하면, 앞선 14개 하위 블록은 이미 30분을 허비했습니다
+// LLM 시간, 블록 전체 무효 처리.
 //
-// 并发度上限是 compactionSubConcurrency（4）：32 路并发会把共享的限流网关
-// 打爆，反而全失败；4 路把 66 分钟压到约 17 分钟，稳稳落在上限内。
+// 동시성 상한은 compactionSubConcurrency(4): 32개 동시 실행은 공유 속도 제한 게이트웨이를
+// 과부하시키면 오히려 전부 실패하고; 4개 경로가 66분을 약 17분으로 줄여 상한 안에 안정적으로 들어옵니다.
 func TestCompressChunkedRunsSubBlocksConcurrently(t *testing.T) {
 	const (
-		members  = 40 // 40 个成员
-		limit    = 4  // 每块 4 个 → 10 个子块
+		members  = 40 // 멤버 40개
+		limit    = 4  // 블록당 4개 → 하위 블록 10개
 		wantSubs = members / limit
 	)
 	var (
@@ -254,14 +254,14 @@ func TestCompressChunkedRunsSubBlocksConcurrently(t *testing.T) {
 	)
 	prov := &fakeProvider{}
 	prov.reply = func(call int, maxTokens int, input string) string {
-		// 记录同时在飞的子块数。
+		// 동시에 진행 중인 서브 블록 수를 기록.
 		mu.Lock()
 		inFlt++
 		if inFlt > maxSeen {
 			maxSeen = inFlt
 		}
 		mu.Unlock()
-		// 拉长单次调用，让并发窗口可观测。
+		// 단일 호출을 길게 만들어 동시성 창을 관측 가능하게 합니다.
 		time.Sleep(30 * time.Millisecond)
 		mu.Lock()
 		inFlt--

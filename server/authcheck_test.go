@@ -11,8 +11,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// TestTOTPCode 用 RFC 6238 SHA1 测试向量钉住实现（密钥 "12345678901234567890"
-// 的 Base32 形式；T=59s 时 8 位码 94287082 → 6 位取后 6 位 287082）。
+// TestTOTPCode는 RFC 6238 SHA1 테스트 벡터로 구현을 고정합니다(키 "12345678901234567890"
+// 의 Base32 형식; T=59s일 때 8자리 코드 94287082 → 6자리는 뒤 6자리 287082).
 func TestTOTPCode(t *testing.T) {
 	code, err := totpCode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", time.Unix(59, 0))
 	if err != nil {
@@ -26,8 +26,8 @@ func TestTOTPCode(t *testing.T) {
 	}
 }
 
-// TestRunAuthCheck 用本地 httptest 验证三种登录形态与成功判定，并确认结果
-// 不回显密码（日志/详情都没有）。目标站点不需要真实网络。
+// TestRunAuthCheck는 로컬 httptest로 세 가지 로그인 형태와 성공 판정을 검증하고, 결과를 확인합니다
+// 비밀번호를 다시 표시하지 않습니다(로그/상세 어디에도 없음). 대상 사이트는 실제 네트워크가 필요하지 않습니다.
 func TestRunAuthCheck(t *testing.T) {
 	var gotUser, gotPass, gotTOTP string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +62,7 @@ func TestRunAuthCheck(t *testing.T) {
 		t.Fatal("totp must not be sent when unconfigured")
 	}
 
-	// 失败凭据：401 + 缺 token → 不通过，且详情不含密码。
+	// 실패 자격 증명: 401 + token 누락 → 통과하지 못하며, 상세 정보에 비밀번호가 포함되지 않음.
 	bad := *base
 	bad.Password = "wrong-pass"
 	res = runAuthCheck(&bad, "", "")
@@ -73,7 +73,7 @@ func TestRunAuthCheck(t *testing.T) {
 		t.Fatal("detail leaked password")
 	}
 
-	// form 形态
+	// form 형태
 	form := *base
 	form.ContentType = "form"
 	res = runAuthCheck(&form, "", "")
@@ -81,15 +81,15 @@ func TestRunAuthCheck(t *testing.T) {
 		t.Fatalf("form login should pass: %+v user=%s pass=%s", res, gotUser, gotPass)
 	}
 
-	// 未启用：明确说明而不是误判成功。
+	// 미활성화: 성공으로 오판하지 않고 명확히 설명합니다.
 	off := db.TaskAuthConfig{}
 	if res := runAuthCheck(&off, "", ""); res.OK {
 		t.Fatal("disabled config must not report ok")
 	}
 }
 
-// TestRunAuthCheckUsesProxy 确认登录自检走平台出口代理，而不是从本机真实 IP
-// 直连目标：命中代理返回的响应才算数，目标服务器不应收到请求。
+// TestRunAuthCheckUsesProxy는 로그인 자체 점검이 로컬 실제 IP가 아니라 플랫폼 출구 프록시를 경유하는지 확인합니다.
+// 직접 연결 대상: 프록시가 반환한 응답이 적중해야만 인정되며, 대상 서버는 요청을 받지 않아야 합니다.
 func TestRunAuthCheckUsesProxy(t *testing.T) {
 	var directHits int
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +110,7 @@ func TestRunAuthCheckUsesProxy(t *testing.T) {
 		ContentType: "json", UsernameField: "user", PasswordField: "pass",
 		Username: "alice", Password: "s3cret", SuccessContains: "token",
 	}
-	// host:port 形态：Manager.ProxyAddr 的两种写法都要能用（见
+	// host:port 형식: Manager.ProxyAddr의 두 가지 표기 모두 사용 가능해야 합니다(참조
 	// TestProxyTransportAcceptsBothSpellings）。
 	res := runAuthCheck(cfg, strings.TrimPrefix(proxy.URL, "http://"), "")
 	if !res.OK {
@@ -131,7 +131,7 @@ func stringsContains(s, sub string) bool {
 	return false
 }
 
-// #24：basic/bearer/cookie 三种 Token 模式也要走同一套自检。
+// #24: basic/bearer/cookie 세 가지 Token 모드도 동일한 자체 검사를 거쳐야 합니다.
 func TestRunAuthCheckTokenModes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

@@ -31,8 +31,8 @@ var BodyMode = func() string { return "full" }
 const maxErrorBodyBytes = 64 << 10
 
 func applyBodyMode(mode, status, reqBody, respBody, rawReq, rawResp string) (string, string, string, string) {
-	// 图片 base64 先清洗再截断/落库：一张截图 ~1MB，审计表会被撑爆，删任务时
-	// 这些大 TEXT 也会拖慢清理。线上请求不受影响（这里只处理审计副本）。
+	// 이미지 base64는 먼저 정리한 뒤 자르기/DB 저장: 스크린샷 한 장 ~1MB면 감사 테이블이 터지고, 작업 삭제 시
+	// 이러한 큰 TEXT도 정리를 느리게 합니다. 프로덕션 요청은 영향을 받지 않습니다(여기서는 감사 사본만 처리).
 	reqBody, rawReq = scrubImageB64(reqBody), scrubImageB64(rawReq)
 	respBody, rawResp = scrubImageB64(respBody), scrubImageB64(rawResp)
 	switch strings.ToLower(strings.TrimSpace(mode)) {
@@ -159,9 +159,9 @@ type Recorder struct {
 	pg    *db.DB
 	model string // model name (from config, not in CompletionRequest)
 	prof  string // LLM profile name (from llm_profiles)
-	// thinkingType / reasoningEffort 是配置级思考参数(思考开关 / 思考强度)。它们在
-	// norma 的 buildBody() 里从 provider 配置注入真正的 HTTP body,不出现在
-	// CompletionRequest 上,故 Recorder 需在此单独带一份,序列化时写进录制。
+	// thinkingType / reasoningEffort는 구성 수준 사고 파라미터입니다(사고 스위치 / 사고 강도). 이들은
+	// norma의 buildBody()에서 provider 설정으로 실제 HTTP body를 주입하며, 나타나지 않음
+	// CompletionRequest에 있으므로 Recorder는 여기서 별도 사본을 보유해야 하며, 직렬화 시 녹화에 기록합니다.
 	thinkingType    string
 	reasoningEffort string
 	enabled         func() bool // reports whether recording is currently on; nil = always record
@@ -185,8 +185,8 @@ func Wrap(inner llm.Provider, pg *db.DB, model, profName, thinkingType, reasonin
 
 // parseSession extracts task id, worker role and intent id from session strings:
 // "exp1-worker-i3" → ("1", "worker", 3)；"exp2-planner" → ("2", "planner", 0)。
-// 无后缀或后缀不是 i<n>（exp%d-compactor、mainagent 等）→ intent 0 = 该调用不属于
-// 某个具体意图（B7：意图级 token 记账靠它）。
+// 접미사가 없거나 접미사가 i<n>이 아님(exp%d-compactor, mainagent 등) → intent 0 = 이 호출은 소속되지 않음
+// 특정 의도(B7: 의도 수준 token 집계가 이것에 의존).
 func parseSession(s string) (taskID, worker string, intentID int64) {
 	// format: exp<N>-<role>[-suffix]
 	if !strings.HasPrefix(s, "exp") {
@@ -203,7 +203,7 @@ func parseSession(s string) (taskID, worker string, intentID int64) {
 	// worker role is up to the next '-' (e.g. "worker" from "worker-i3")
 	if j := strings.IndexByte(rest, '-'); j >= 0 {
 		worker = rest[:j]
-		// intent suffix (B7): "i3" → 3. Older/unknown suffixes (compactor 等) stay 0.
+		// intent suffix (B7): "i3" → 3. 더 오래되었거나 알 수 없는 접미사(compactor 등)는 0으로 유지된다.
 		if n, err := strconv.Atoi(strings.TrimPrefix(rest[j+1:], "i")); err == nil && n > 0 {
 			intentID = int64(n)
 		}
@@ -369,7 +369,7 @@ func thinkingText(msg llm.Message) string {
 // recordUsage appends one lightweight metering row to llm_usage (no bodies). Skips
 // zero-token calls with no model, which carry nothing worth metering. intentID (B7)
 // is the intent the session suffix i<n> points at, 0 = not tied to one intent
-// (planner / mainagent / compactor / 无意图 worker 调用).
+// (planner / mainagent / compactor / 의도 없는 worker 호출).
 func (r *Recorder) recordUsage(taskID string, expID int64, worker string, intentID int64, usage llm.Usage, latencyMs int, status string) {
 	if r.pg == nil {
 		return
@@ -467,9 +467,9 @@ func (r *Recorder) serializeRequest(req llm.CompletionRequest) string {
 		"messages":   req.Messages,
 		"max_tokens": req.MaxTokens,
 	}
-	// 记录本次调用实际发出的思考参数。type 采用「有效值」：每请求覆盖 req.Thinking
-	// 优先于配置级 thinkingType(与 norma buildBody 的判定一致，如 compaction 摘要会
-	// 强制 disabled)；effort 无每请求覆盖，直接取配置值。两者皆空则不写 thinking 字段。
+	// 이번 호출에서 실제로 전송된 사고 파라미터를 기록합니다. type은 '유효값'을 사용합니다: 요청마다 req.Thinking을 덮어씁니다.
+	// 구성 수준 thinkingType보다 우선(norma buildBody의 판정과 일치, 예: compaction 요약은
+	// 강제 disabled); effort는 요청별 재정의가 없어 설정값을 그대로 사용합니다. 둘 다 비어 있으면 thinking 필드를 쓰지 않습니다.
 	effType := r.thinkingType
 	if req.Thinking != "" {
 		effType = req.Thinking

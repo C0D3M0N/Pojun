@@ -1,23 +1,23 @@
 package agent
 
-// http_probe：批量探活领域工具（v0.4.27）。
+// http_probe: 도메인 일괄 활성 탐지 도구(v0.4.27).
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// 任务 5 实测：Bash 占全部 tool_use 的 57%（6833 次），其中 curl 探活 2750 次、
-// python3 胶水 2105 次——worker 逐条手写 curl，每个响应全文进对话（单意图均
-// ≈300 万 input）。批量探活是最高频、最模式化的动作，值得一个领域工具：
-// 一次调用 → 一条命令 → 每行一个紧凑 JSON（状态码/字节/title/server/类型/跳转/耗时），
-// 既把 N 次 Bash 往返压成 1 次，也把响应体从「整页 HTML」压成「一行摘要」。
+// 작업 5 실측: Bash가 전체 tool_use의 57%(6833회)를 차지하며, 그중 curl 생존 확인 2750회,
+// python3 글루 2105회 — worker가 건별로 손수 curl을 작성하고, 각 응답 전문이 대화에 들어감(단일 의도는 모두
+// ≈300만 input). 일괄 활성 탐지는 가장 빈번하고 정형화된 동작이라 도메인 도구 하나가 아깝지 않다:
+// 1회 호출 → 명령 1개 → 각 줄에 압축 JSON(상태 코드/바이트/title/server/유형/리다이렉트/소요 시간),
+// N회의 Bash 왕복을 1회로 줄이고, 응답 본문도 '전체 페이지 HTML'에서 '한 줄 요약'으로 압축한다.
 //
-// ## 设计原则（与 auth_request / diff_responses 同款）
+// ## 설계 원칙 (auth_request / diff_responses와 동일)
 //
-// **只落脚本 + 组命令，不自己发请求**——流量录制、审批管控、审计全部经由 Bash
-// 自动生效，平台自己发请求会绕过整条管控链。
+// **스크립트 생성 + 명령 조합만 하고 스스로 요청을 보내지 않음** — 트래픽 녹화, 승인 제어, 감사는 모두 Bash를 통해
+// 자동 적용되며, 플랫폼이 직접 요청을 보내면 전체 제어 체인을 우회합니다.
 //
-// 脚本幂等落盘（runDir/probe.sh），后续调用只传 URL 列表，命令保持最短。
-// 不带 --noproxy：运行环境若有录制代理（http(s)_proxy 环境变量），curl 自动走
-// 代理，流量照常进流量查看器；没有则直连，与手写 curl -k 行为一致。
+// 스크립트는 멱등하게 디스크에 기록되며(runDir/probe.sh), 이후 호출은 URL 목록만 전달해 명령을 최소로 유지합니다.
+// --noproxy 없이: 실행 환경에 기록 프록시(http(s)_proxy 환경 변수)가 있으면 curl이 자동으로 경유한다
+// 프록시가 있으면 트래픽은 평소처럼 트래픽 뷰어로 들어가고, 없으면 직접 연결하여 수동 curl -k와 동일하게 동작합니다.
 
 import (
 	"context"
@@ -30,7 +30,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// probeScriptName 是探活脚本在 Agent 工作目录里的文件名。
+// probeScriptName은 Agent 작업 디렉터리에 있는 활성 확인 스크립트의 파일 이름입니다.
 const probeScriptName = "probe.sh"
 
 const httpProbeScript = `#!/usr/bin/env bash
@@ -79,13 +79,13 @@ PYEOF
 done
 `
 
-// ensureProbeScript 幂等落盘探活脚本；失败返回空串（调用方退化为让模型手写）。
+// ensureProbeScript는 프로브 스크립트를 멱등적으로 저장합니다; 실패하면 빈 문자열을 반환합니다(호출 측은 모델이 직접 작성하는 것으로 대체).
 func (t *ToolSet) ensureProbeScript() string {
 	if strings.TrimSpace(t.runDir) == "" {
 		return ""
 	}
-	// 每次覆盖写，不复用既有同名文件：runDir 同时是模型写中间产物的目录，
-	// 若模型先创建了同名文件，复用会让工具执行模型的脚本而不是平台脚本。
+	// 매번 덮어쓰기로 기록하고, 기존 동일 이름 파일을 재사용하지 않습니다: runDir는 동시에 모델이 중간 산출물을 쓰는 디렉터리이며,
+	// 모델이 먼저 동일한 이름의 파일을 생성했다면, 재사용하면 도구가 플랫폼 스크립트 대신 모델의 스크립트를 실행하게 됩니다.
 	p := filepath.Join(t.runDir, probeScriptName)
 	if err := os.WriteFile(p, []byte(httpProbeScript), 0o755); err != nil {
 		return ""
@@ -93,7 +93,7 @@ func (t *ToolSet) ensureProbeScript() string {
 	return p
 }
 
-// httpProbe 批量探活：给 URL 列表，返回一条可直接执行的 Bash 命令。
+// httpProbe 일괄 상태 확인: URL 목록을 주면 바로 실행 가능한 Bash 명령 한 줄을 반환.
 func (t *ToolSet) httpProbe() actool.CoreTool {
 	return readTool(
 		"http_probe",

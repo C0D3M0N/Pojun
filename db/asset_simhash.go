@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-// 资产 URL 结构指纹（v0.4.94 经验层）：同 root_domain 下「同模式」的 endpoint
-// 归为一簇，供变体分析意图族找同类端点。指纹是 64-bit simhash：
-//   - 路径段归一（数字→N、长 hex→H、UUID→U——版本号/ID 差异不破坏相似性）
-//   - 参数名集合（值不参与——同参数名即同语义入口）
-//   - title 与 content_length 分桶（页面同构性弱信号）
+// 자산 URL 구조 지문(v0.4.94 경험 계층): 동일 root_domain 아래 「동일 패턴」의 endpoint
+// 동일 클러스터로 묶어 변형 분석 의도군이 같은 종류의 엔드포인트를 찾게 함. 지문은 64-bit simhash:
+//   - 경로 세그먼트 정규화(숫자→N, 긴 hex→H, UUID→U—— 버전/ID 차이가 유사성을 깨지 않음)
+//   - 매개변수 이름 집합(값은 참여하지 않음—같은 매개변수 이름이면 같은 의미 진입점)
+//   - title과 content_length 버킷팅(페이지 동형성 약한 신호)
 //
-// 归一策略来自 XBOW 资产分簇（SimHash）与 bbot 的 URL 类型化思想，实现自研。
-// 明文偏好：只吃结构特征，不存内容。
+// 정규화 전략은 XBOW 자산 클러스터링(SimHash)과 bbot의 URL 유형화 사상에서 착안해 자체 구현.
+// 평문 선호: 구조 특징만 취하고 내용은 저장하지 않습니다.
 
 var (
 	simNumRE  = regexp.MustCompile(`^\d+$`)
@@ -23,7 +23,7 @@ var (
 	simUUIDRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
-// simFeatures 抽取 URL 的结构特征 token（加权语义：路径段 ×3、参数名 ×2、title ×1）。
+// simFeatures는 URL의 구조적 특징 token을 추출합니다(가중 의미: 경로 세그먼트 ×3, 파라미터명 ×2, title ×1).
 func simFeatures(rawURL, title string, contentLength int64) map[string]int {
 	feats := map[string]int{}
 	add := func(tok string, w int) { feats[tok] += w }
@@ -83,8 +83,8 @@ func filepathExt(name string) string {
 	return name[i+1:]
 }
 
-// URLStructureSimhash 计算 64-bit simhash：每个特征 token 的哈希按符号加权累加，
-// 最终按位取符号（>0 为 1）。
+// URLStructureSimhash는 64-bit simhash를 계산합니다: 각 특징 token의 해시를 부호 가중치로 누적하고,
+// 최종적으로 비트 단위 부호를 취합니다(>0이면 1).
 func URLStructureSimhash(rawURL, title string, contentLength int64) int64 {
 	feats := simFeatures(rawURL, title, contentLength)
 	if len(feats) == 0 {
@@ -110,7 +110,7 @@ func URLStructureSimhash(rawURL, title string, contentLength int64) int64 {
 	return out
 }
 
-// fnv64 是 FNV-1a 64bit（无依赖、分布足够用于 simhash 位折叠）。
+// fnv64는 FNV-1a 64bit입니다(의존성 없음, simhash 비트 폴딩에 충분한 분포).
 func fnv64(s string) uint64 {
 	h := uint64(14695981039346656037)
 	for i := 0; i < len(s); i++ {
@@ -120,7 +120,7 @@ func fnv64(s string) uint64 {
 	return h
 }
 
-// Hamming64 计算 64-bit 指纹的汉明距离。
+// Hamming64는 64-bit 지문의 해밍 거리를 계산합니다.
 func Hamming64(a, b int64) int {
 	x := uint64(a ^ b)
 	n := 0
@@ -131,14 +131,14 @@ func Hamming64(a, b int64) int {
 	return n
 }
 
-// SimhashHex 指纹的十六进制展示（调试/列表用）。
+// SimhashHex 지문의 16진수 표시(디버깅/목록용).
 func SimhashHex(v int64) string {
 	return "0x" + strconv.FormatUint(uint64(v), 16)
 }
 
-// SimilarHTTPEndpoints 在同 root_domain 下找与 simhash 汉明距离 ≤6 的同类端点
-// （变体分析意图族的候选来源）。候选集为该域的全部 service 资产（有限集），
-// Go 内存算距离；excludeID 用于排除源资产。
+// SimilarHTTPEndpoints는 동일 root_domain 아래에서 simhash 해밍 거리 ≤6인 동종 엔드포인트를 찾습니다
+// (변형 분석 의도 패밀리의 후보 소스). 후보 집합은 해당 도메인의 모든 service 자산(유한 집합)입니다.
+// Go 메모리에서 거리를 계산합니다; excludeID는 원본 자산을 제외하는 데 사용됩니다.
 func (d *DB) SimilarHTTPEndpoints(taskID int64, rootDomain string, simhash int64, excludeID int64, limit int) ([]Asset, error) {
 	if d == nil || taskID <= 0 || rootDomain == "" || simhash == 0 {
 		return nil, nil
@@ -191,9 +191,9 @@ WHERE root_domain = $1 AND type = 'service' AND simhash <> 0 AND id <> $2
 	return out, nil
 }
 
-// SimilarTechEndpoints 在同一任务范围内找与本 finding 资产共享技术栈的
-// endpoint/service/app（变体 2.0 的第二条候选来源，v0.9.86）。SimHash 只覆盖
-// “URL 结构同模式”，技术栈交集覆盖“同组件但结构不同”的同源实现。
+// SimilarTechEndpoints는 동일 작업 범위에서 이 finding 자산과 기술 스택을 공유하는
+// endpoint/service/app(변형 2.0의 두 번째 후보 출처, v0.9.86). SimHash는 오직
+// 'URL 구조 동일 패턴', 기술 스택 교집합은 '같은 컴포넌트지만 구조가 다른' 동일 출처 구현을 포괄합니다.
 func (d *DB) SimilarTechEndpoints(taskID int64, techs []string, excludeID int64, limit int) ([]Asset, error) {
 	if d == nil || taskID <= 0 || len(techs) == 0 {
 		return nil, nil
@@ -226,7 +226,7 @@ LIMIT $4`, taskID, excludeID, techs, limit)
 	return out, rows.Err()
 }
 
-// derefI64 安全解引用 *int64（nil=0）。
+// derefI64는 *int64를 안전하게 역참조합니다(nil=0).
 func derefI64(p *int64) int64 {
 	if p == nil {
 		return 0

@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
-// 连续失败的压缩必须退避,否则会变成「每分钟烧一次 5 分钟」的无谓循环。
+// 연속 실패한 압축은 반드시 백오프해야 하며, 그렇지 않으면 「1분마다 5분씩 태우는」 쓸데없는 루프가 됩니다.
 //
-// 背景：一次失败的压缩要烧掉几百秒的 LLM 时间（实测思考型模型在长输入上
-// 思考 300 秒以上才放弃），而基础冷却只有 60 秒。压缩失败不阻塞主流程
-// （没有 digest 时 planner 直接看原始节点），所以退避只是省资源。
+// 배경: 압축이 한 번 실패하면 수백 초의 LLM 시간이 소모됩니다(실측 결과 사고형 모델은 긴 입력에서
+// 300초 이상 생각해야 포기), 기본 쿨다운은 60초뿐입니다. 압축 실패는 메인 흐름을 막지 않습니다
+// (digest가 없으면 planner가 원시 노드를 직접 봄), 따라서 백오프는 자원만 절약합니다.
 func TestCompactionBackoffOnRepeatedFailure(t *testing.T) {
 	c := NewCompactor(&fakeProvider{}, "m")
 	base := c.cooldown
@@ -18,7 +18,7 @@ func TestCompactionBackoffOnRepeatedFailure(t *testing.T) {
 		t.Fatalf("初始冷却应为 %v,得到 %v", base, got)
 	}
 
-	// 连续失败：冷却指数增长
+	// 연속 실패: 쿨다운이 지수적으로 증가
 	want := []time.Duration{base * 2, base * 4, base * 8}
 	for i, w := range want {
 		c.recordResult(1, false)
@@ -27,14 +27,14 @@ func TestCompactionBackoffOnRepeatedFailure(t *testing.T) {
 		}
 	}
 
-	// 成功一次即清零
+	// 한 번 성공하면 바로 0으로 초기화
 	c.recordResult(1, true)
 	if got := c.cooldownFor(1); got != base {
 		t.Errorf("成功后冷却应回到 %v,得到 %v", base, got)
 	}
 }
 
-// 退避有上限(30 分钟),不无限增长。
+// 백오프에는 상한(30분)이 있어 무한히 증가하지 않습니다.
 func TestCompactionBackoffIsCapped(t *testing.T) {
 	c := NewCompactor(&fakeProvider{}, "m")
 	for i := 0; i < 20; i++ {
@@ -45,7 +45,7 @@ func TestCompactionBackoffIsCapped(t *testing.T) {
 	}
 }
 
-// 不同探索之间互不影响。
+// 서로 다른 탐색은 서로 영향을 주지 않는다.
 func TestCompactionBackoffIsPerExploration(t *testing.T) {
 	c := NewCompactor(&fakeProvider{}, "m")
 	base := c.cooldown

@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// 归一化要吃掉大小写、空白与中英文标点——否则同一句话换个标点就被判成两条。
+// 정규화는 대소문자, 공백, 중영문 문장 부호를 흡수해야 한다 — 그렇지 않으면 같은 문장이 문장 부호만 바뀌어도 두 개로 판정된다.
 func TestNormalizeIntentText(t *testing.T) {
 	same := []string{
 		"扫描 8080 端口",
@@ -23,7 +23,7 @@ func TestNormalizeIntentText(t *testing.T) {
 	}
 }
 
-// FindSimilarOpenIntent 是派发去重：同任务里高度相似的 open/running 意图不再重复下发。
+// FindSimilarOpenIntent는 디스패치 중복 제거다. 같은 작업 내에서 매우 유사한 open/running 의도는 다시 내려보내지 않는다.
 func TestFindSimilarOpenIntent(t *testing.T) {
 	dsn, _, err := DSN()
 	if err != nil || dsn == "" {
@@ -46,19 +46,19 @@ func TestFindSimilarOpenIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 仅标点/空白不同 → 判为重复
+	// 구두점/공백만 다름 → 중복으로 판정
 	if got, _, ok, err := ts.FindSimilarOpenIntent("对 example.com 做目录爆破。"); err != nil || !ok {
 		t.Fatalf("标点差异应判定为重复：ok=%v err=%v", ok, err)
 	} else if got != id {
 		t.Fatalf("应返回已有意图 id=%d，得到 %d", id, got)
 	}
 
-	// 明显不同的方向 → 不判重
+	// 확연히 다른 방향 → 중복 판정 안 함
 	if _, _, ok, err := ts.FindSimilarOpenIntent("对 example.com 做子域名枚举"); err != nil || ok {
 		t.Fatalf("不同方向不该判重：ok=%v err=%v", ok, err)
 	}
 
-	// 意图完成后不再参与判重（允许重新下发）
+	// 의도 완료 후에는 더 이상 중복 판정에 참여하지 않음(재할당 허용)
 	if err := ts.SetIntentState(id, "done"); err != nil {
 		t.Fatal(err)
 	}

@@ -167,8 +167,8 @@ func queryZhipuBalance(ctx context.Context, p Profile, c Credentials) (Snapshot,
 	return Snapshot{Balance: &Balance{Remaining: ptr(avail), Unit: unit}}, nil
 }
 
-// serviceBase 把 profile 的推理 base 归一成中转站服务根：
-// 去掉末尾斜杠与 /v1（NewAPI/Sub2API 的管理接口都在根路径下）。
+// serviceBase는 profile의 추론 base를 중계소 서비스 루트로 정규화합니다:
+// 끝 슬래시와 /v1을 제거합니다(NewAPI/Sub2API 관리 인터페이스는 모두 루트 경로 아래에 있음).
 func serviceBase(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

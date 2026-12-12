@@ -1,8 +1,8 @@
 package server
 
-// 录制代理自环防护（移植内部 565570fe）：代理池条目/全局代理/mihomo 端口如果
-// 指向录制代理自身，会形成「录制代理 → 自己」的请求回环，表现为 502 / 录不到
-// 流量。保存与启动两条路径都拒绝这种配置。
+// 녹화 프록시 자기 루프 방지(내부 565570fe 이식): 프록시 풀 항목/전역 프록시/mihomo 포트가 만약
+// 녹화 프록시 자신을 가리키면 「녹화 프록시 → 자기 자신」 요청 루프가 생겨 502 / 녹화 불가로 나타납니다
+// 트래픽. 저장과 시작 두 경로 모두 이 구성을 거부합니다.
 
 import (
 	"net"
@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// proxyHostPort 把代理地址归一成「小写主机:端口」，裸 host:port 按 http 补全。
-// 只用于「是否指向录制代理自身」的比较，不做完整校验。
+// proxyHostPort는 프록시 주소를 «소문자 호스트:포트»로 정규화하고, 맨 host:port는 http로 보완합니다.
+// '녹화 프록시 자체를 가리키는지' 비교에만 사용하며, 전체 검증은 수행하지 않습니다.
 func proxyHostPort(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -39,9 +39,9 @@ func proxyHostPort(raw string) (string, bool) {
 	return host + ":" + port, true
 }
 
-// sameProxyEndpoint 判断 a、b 是否指向同一个本机回环 host:port。
-// 录制代理由本机回环监听；把池条目或全局代理指到它自己会形成请求回环
-// （录制代理 → 自己），表现为 502 / 录不到流量。
+// sameProxyEndpoint는 a, b가 동일한 로컬 루프백 host:port를 가리키는지 판단합니다.
+// 레코딩 프록시는 로컬 루프백에서 수신합니다. 풀 항목 또는 전역 프록시를 자기 자신으로 지정하면 요청 루프가 발생합니다.
+// (기록 프록시 → 자신), 502 / 트래픽 기록 불가로 나타남.
 func sameProxyEndpoint(a, b string) bool {
 	ha, oka := proxyHostPort(a)
 	hb, okb := proxyHostPort(b)

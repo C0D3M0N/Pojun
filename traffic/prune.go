@@ -1,15 +1,15 @@
 package traffic
 
-// 流量按时间/容量回收（证据模式）。
+// 트래픽은 시간/용량에 따라 회수(증거 모드).
 //
-// 录制库是磁盘增长的主要来源：每条 MITM 交换都会写索引行 + 可能的 blob。
-// 全量模式下由服务端补齐 PostgreSQL 保护集后调用 DeleteUnreferencedBefore；
-// 证据模式（只长期保留与漏洞/证据有关的流量）则用这里的入口：
-//   - PruneUnpinnedBefore：删除 cutoff 之前、没有 evidence_pins 的交换；
-//   - PruneUnpinnedToSize：超容量时按最旧优先删除未绑定记录。
+// 녹화 저장소는 디스크 증가의 주요 원인입니다: 각 MITM 교환은 인덱스 행 + 가능한 blob을 기록합니다.
+// 전체 모드에서는 서버 측이 PostgreSQL 보호 집합을 채운 뒤 DeleteUnreferencedBefore를 호출합니다;
+// 증거 모드(취약점/증거 관련 트래픽만 장기 보존)는 여기 진입점을 사용:
+//   - PruneUnpinnedBefore: cutoff 이전이면서 evidence_pins가 없는 교환 삭제;
+//   - PruneUnpinnedToSize: 용량 초과 시 가장 오래된 것 우선으로 바인딩되지 않은 레코드를 삭제합니다.
 //
-// pin 由证据入库时写入，服务端在巡检前还会用 PostgreSQL 保护集回填，任何一步
-// 失败都中止本轮清理（fail closed），绝不把“读不到保护集”当成“没有保护”。
+// pin은 증거가 저장될 때 기록되며, 서버는 점검 전에 PostgreSQL 보호 세트로 백필합니다. 어느 단계에서든
+// 실패하면 모두 이번 라운드 정리를 중단합니다(fail closed). '보호 집합을 읽을 수 없음'을 '보호 없음'으로 절대 간주하지 않습니다.
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ import (
 	"strings"
 )
 
-// TrafficStats 是存储页展示用的轻量统计。
+// TrafficStats는 저장 페이지 표시용 경량 통계이다.
 type TrafficStats struct {
 	IndexBytes int64 `json:"index_bytes"`
 	BlobBytes  int64 `json:"blob_bytes"`
@@ -28,7 +28,7 @@ type TrafficStats struct {
 	NewestTS   int64 `json:"newest_ts"`
 }
 
-// BlobBytes 返回内容寻址 blob 目录占用的字节数（含两个历史分层布局）。
+// BlobBytes는 콘텐츠 주소 지정 blob 디렉터리가 차지하는 바이트 수를 반환합니다(두 가지 과거 계층형 레이아웃 포함).
 func (t *Traffic) BlobBytes() int64 {
 	if t == nil {
 		return 0
@@ -47,7 +47,7 @@ func (t *Traffic) BlobBytes() int64 {
 	return total
 }
 
-// Stats 汇总索引/blob/条数与时间范围。查询失败时返回已取得的磁盘大小。
+// Stats는 인덱스/blob/항목 수와 시간 범위를 집계합니다. 조회 실패 시 이미 확보한 디스크 크기를 반환합니다.
 func (t *Traffic) Stats() (TrafficStats, error) {
 	if t == nil {
 		return TrafficStats{}, nil

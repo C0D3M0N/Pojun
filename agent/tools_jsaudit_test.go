@@ -11,7 +11,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// v0.4.59：js_audit SPA/webpack 源码泄露审计——只落脚本+组命令，不自己发请求。
+// v0.4.59: js_audit SPA/webpack 소스 유출 감사 — 스크립트+그룹 명령만 남기고 직접 요청을 보내지 않습니다.
 func TestJsAuditComposesCommand(t *testing.T) {
 	dir := t.TempDir()
 	ts := NewToolSet(nil, "worker")
@@ -39,7 +39,7 @@ func TestJsAuditComposesCommand(t *testing.T) {
 		!strings.Contains(out.RunWithBash, "app.9f2c1d.js") {
 		t.Fatalf("command=%q", out.RunWithBash)
 	}
-	// 脚本落盘且是合法 python（py_compile 由 CI 外部验证；这里只查非空）。
+	// 스크립트가 디스크에 기록되고 유효한 python임(py_compile은 CI 외부에서 검증; 여기서는 비어 있지 않은지만 확인).
 	p := filepath.Join(dir, "js_audit.py")
 	info, err := os.Stat(p)
 	if err != nil {
@@ -50,7 +50,7 @@ func TestJsAuditComposesCommand(t *testing.T) {
 	}
 }
 
-// 没有 runDir 时明确报错，而不是静默成功。
+// runDir이 없으면 조용히 성공하지 않고 명확히 오류를 보고합니다.
 func TestJsAuditRequiresRunDir(t *testing.T) {
 	ts := NewToolSet(nil, "reporter")
 	tool := ts.jsAudit()
@@ -64,9 +64,9 @@ func TestJsAuditRequiresRunDir(t *testing.T) {
 	}
 }
 
-// js_audit 的 user_agent：默认命令 golden、空串等价、--ua 注入、选项样值、非法拒绝。
+// js_audit의 user_agent: 기본 명령 golden, 빈 문자열 동등, --ua 주입, 옵션 샘플 값, 잘못된 값 거부.
 func TestJsAuditUserAgentCommand(t *testing.T) {
-	// 等价类共用同一个 dir（脚本每次覆盖写，互不影响）；命令里的绝对路径才可比。
+	// 동등 클래스는 같은 dir를 공유합니다(스크립트는 매번 덮어쓰며 서로 영향 없음). 명령 내 절대 경로만 비교 가능합니다.
 	runTool := func(t *testing.T, dir string, ua any) (map[string]any, actool.Result) {
 		t.Helper()
 		ts := NewToolSet(nil, "worker")
@@ -82,12 +82,12 @@ func TestJsAuditUserAgentCommand(t *testing.T) {
 			t.Fatalf("Call: %v", err)
 		}
 		if res.IsError {
-			return nil, res // 错误结果是纯文本，不是 JSON
+			return nil, res // 오류 결과는 일반 텍스트이며 JSON이 아님
 		}
 		return toolResultJSON(t, res), res
 	}
 
-	// 默认（不传）：不含 --ua；显式空串与纯空白与不传完全等价。
+	// 기본값(전달 안 함): --ua 미포함; 명시적 빈 문자열과 공백만 있는 값은 전달 안 함과 완전히 동일합니다.
 	dir := t.TempDir()
 	base, baseRes := runTool(t, dir, nil)
 	if baseRes.IsError {
@@ -113,7 +113,7 @@ func TestJsAuditUserAgentCommand(t *testing.T) {
 		}
 	}
 
-	// 非空：--ua 出现一次且值被 quoteShell 包住；脚本仍落盘。
+	// 비어 있지 않음: --ua가 한 번 나타나고 값이 quoteShell로 감싸져 있음; 스크립트는 여전히 디스크에 기록됨.
 	m, res := runTool(t, dir, "MyUA/1.0")
 	if res.IsError {
 		t.Fatalf("合法 UA 不应报错: %s", toolResultText(t, res))
@@ -132,7 +132,7 @@ func TestJsAuditUserAgentCommand(t *testing.T) {
 		t.Fatalf("合法 UA 应照常落脚本: %v", err)
 	}
 
-	// 选项样值：--ua 后面的值以 - 开头或与选项同名，仍被当作值消费、URL 不被错位。
+	// 옵션 샘플 값: --ua 뒤의 값이 -로 시작하거나 옵션과 같은 이름이어도 여전히 값으로 소비되며, URL은 어긋나지 않는다.
 	for _, v := range []string{"--out", "--ua", "-A", "-Mozilla/5.0"} {
 		m, res := runTool(t, dir, v)
 		if res.IsError {
@@ -144,7 +144,7 @@ func TestJsAuditUserAgentCommand(t *testing.T) {
 		}
 	}
 
-	// 非法值：全新 dir，报错含 user_agent 与偏移、脚本不落盘。
+	// 잘못된 값: 완전히 새로운 dir, 오류 메시지에 user_agent와 오프셋 포함, 스크립트는 디스크에 저장하지 않음.
 	badDir := t.TempDir()
 	_, res = runTool(t, badDir, "a\r\nX-Injected: 1")
 	if !res.IsError {

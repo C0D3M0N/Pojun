@@ -60,7 +60,7 @@ tested AS (
 // it carries neither the fact-anchor union nor the tested set — it is pure "in
 // declared scope", independent of what has already been touched. Used by the
 // agent's list_assets so a query returns the task's relevant assets, not the
-// whole shared库.
+// whole shared 라이브러리.
 const scopeTargetCTE = `
 context_tasks AS (
   SELECT t.id AS task_id
@@ -154,8 +154,8 @@ FROM target GROUP BY target.type ORDER BY target.type`, taskID)
 // untestedOrderExpression ranks the backlog for consumption instead of id order:
 // static-asset URLs sink to the end (they are noise to probe), and everything
 // else clusters by host + first path segment so one intent can sweep a whole
-// /prod-api group at once. 任务 5 实测 493 个 endpoint 里 443 个是无扩展路径、
-// 静态仅 5 个——按 id 排序会把同簇接口摊散到不同轮次，规划者很难一次吃掉一簇。
+// /prod-api group at once. 작업 5에서 실측한 493개 endpoint 중 443개는 확장자 없는 경로이고,
+// 정적은 5개뿐 — id 정렬은 같은 클러스터의 인터페이스를 서로 다른 라운드로 흩뜨려, 계획자가 한 번에 한 클러스터를 소화하기 어렵게 합니다.
 const untestedOrderExpression = `
 ORDER BY
   (CASE WHEN target.label ~* '\.(js|css|mjs|png|jpe?g|gif|svg|ico|bmp|webp|avif|woff2?|ttf|otf|eot|map|mp[34]|webm|avi|flv|wav|zip|gz|tgz|rar|7z|pdf|docx?|xlsx?|pptx?)(\?|#|$)' THEN 1 ELSE 0 END),

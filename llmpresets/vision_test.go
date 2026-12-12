@@ -2,7 +2,7 @@ package llmpresets
 
 import "testing"
 
-// 三态优先级：用户显式选择永远压过一切推断。
+// 3상 우선순위: 사용자의 명시적 선택이 항상 모든 추론보다 우선한다.
 func TestResolveVisionTriState(t *testing.T) {
 	cases := []struct {
 		model, mode string
@@ -25,7 +25,7 @@ func TestResolveVisionTriState(t *testing.T) {
 	}
 }
 
-// 模型名启发：多模态家族命中，纯文本 mini 显式排除，未知名字不给结论。
+// 모델명 휴리스틱: 멀티모달 계열은 매칭, 텍스트 전용 mini는 명시적 제외, 알 수 없는 이름은 결론 없음.
 func TestVisionFromName(t *testing.T) {
 	yes := []string{
 		"qwen2.5-vl-72b", "glm-4v-plus", "gpt-4o", "gpt-4.1-mini",
@@ -51,7 +51,7 @@ func TestVisionFromName(t *testing.T) {
 	}
 }
 
-// 指纹：format/base_url/model 任一变化即失效；大小写与末尾斜杠归一化；key 不参与。
+// 지문: format/base_url/model 중 하나라도 바뀌면 무효; 대소문자와 끝 슬래시는 정규화; key는 미포함.
 func TestVisionSignature(t *testing.T) {
 	a := VisionSignature("openai", "https://api.example.com/v1/", "GPT-4o")
 	b := VisionSignature("OPENAI", "https://api.example.com/v1", "gpt-4o")
@@ -69,7 +69,7 @@ func TestVisionSignature(t *testing.T) {
 	}
 }
 
-// 探测结果只在指纹匹配时生效；用户三态始终优先。
+// 탐지 결과는 지문이 일치할 때만 적용됩니다. 사용자의 3상태가 항상 우선합니다.
 func TestResolveVisionStored(t *testing.T) {
 	sig := VisionSignature("openai", "https://api.example.com/v1", "unknown-model")
 
@@ -79,15 +79,15 @@ func TestResolveVisionStored(t *testing.T) {
 	if v, src := ResolveVisionStored("unknown-model", "", "off", sig, sig); v || src != VisionSourceProbe {
 		t.Fatalf("指纹匹配的 off 探测应生效，得 %v/%s", v, src)
 	}
-	// 指纹不匹配（配置改过）→ 结果作废，回落到名字/默认。
+	// 지문 불일치(구성 변경됨) → 결과 무효화, 이름/기본값으로 폴백.
 	if v, src := ResolveVisionStored("claude-opus-4-8", "", "off", sig, "other-sig"); !v || src != VisionSourceName {
 		t.Fatalf("指纹不匹配的探测应被忽略，得 %v/%s", v, src)
 	}
-	// 用户显式选支持时，探测的 off 不得覆盖。
+	// 사용자가 명시적으로 지원을 선택한 경우 프로브의 off가 이를 덮어써서는 안 됩니다.
 	if v, src := ResolveVisionStored("unknown-model", "on", "off", sig, sig); !v || src != VisionSourceProfile {
 		t.Fatalf("用户三态应压过探测，得 %v/%s", v, src)
 	}
-	// 空探测结果 → 不算结论。
+	// 빈 프로브 결과 → 결론으로 치지 않음.
 	if v, src := ResolveVisionStored("unknown-model", "", "", "", sig); v || src != VisionSourceDefault {
 		t.Fatalf("空探测不应产生结论，得 %v/%s", v, src)
 	}

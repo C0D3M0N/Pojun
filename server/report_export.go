@@ -1,7 +1,7 @@
-// 报告导出 API:任务总报告(docx/md)与单漏洞报告(docx)。
-// 内容取自 findings 表(含 report 正文/证据);docx 由 report 包内置模板渲染。
-// v0.3.93 起:交付默认剔除误报/重复/忽略/风险接受(A7),资产可读名(A8)、
-// 复测记录(A9)、流量证据(A10)一并接进 Word。
+// 보고서 내보내기 API: 작업 전체 보고서(docx/md) 및 단일 취약점 보고서(docx).
+// 내용은 findings 테이블에서 가져옴(report 본문/증거 포함); docx는 report 패키지 내장 템플릿으로 렌더링.
+// v0.3.93부터: 전달 시 기본적으로 오탐/중복/무시/위험 수용(A7)을 제외하고, 자산 읽기 가능 이름(A8),
+// 재시험 기록(A9), 트래픽 증거(A10)를 함께 Word에 연결.
 package server
 
 import (
@@ -18,7 +18,7 @@ import (
 	"github.com/chu0119/pojun/report"
 )
 
-// reportCoverage builds the «覆盖与排除» section from the same matrix used by
+// reportCoverage builds the «커버리지 및 제외» section from the same matrix used by
 // the planner/nudge/autopilot (v0.4.100). Returns nil when the task has no
 // scoped assets or the matrix query fails — reports must never fail on advisory
 // coverage data.
@@ -47,14 +47,14 @@ func (s *Server) reportCoverage(t *Task) *report.CoverageSection {
 	}
 }
 
-// exportExcludeStatuses 交付件默认剔除的分拣状态。
-// false_positive/duplicate/ignored/risk_accepted 都是「不该出现在客户面前」的
-// 三态;pending/in_progress/confirmed/resolved/fixed 正常交付。
+// exportExcludeStatuses: 산출물에서 기본적으로 제외되는 분류 상태입니다.
+// false_positive/duplicate/ignored/risk_accepted는 모두 '고객 앞에 나타나서는 안 되는' 항목입니다
+// 3상태; pending/in_progress/confirmed/resolved/fixed 정상 전달.
 var exportExcludeStatuses = []string{
 	db.FindingFalsePositive, db.FindingDuplicate, db.FindingIgnored, db.FindingRiskAccepted,
 }
 
-// reportAssetNames 批量解析资产 id → 可读名（域名/IP/URL，A8）。
+// reportAssetNames는 자산 id를 일괄 해석해 읽을 수 있는 이름(도메인/IP/URL, A8)으로 변환합니다.
 func (s *Server) reportAssetNames(findings []*db.DBFinding) map[int64]string {
 	seen := map[int64]bool{}
 	var ids []int64
@@ -80,7 +80,7 @@ func (s *Server) reportAssetNames(findings []*db.DBFinding) map[int64]string {
 	return out
 }
 
-// assetDisplayName 资产可读名:按类型取最有辨识度的字段。
+// assetDisplayName 자산 표시 이름: 유형에 따라 가장 식별하기 쉬운 필드를 사용합니다.
 func assetDisplayName(a *db.Asset) string {
 	switch a.Type {
 	case "endpoint", "app", "service":
@@ -102,7 +102,7 @@ func assetDisplayName(a *db.Asset) string {
 			return a.IP
 		}
 	}
-	// 兜底:各类型还有值的字段依次试
+	// 폴백: 각 타입에서 아직 값이 있는 필드를 순차적으로 시도
 	if a.URL != "" {
 		return a.URL
 	}
@@ -118,7 +118,7 @@ func assetDisplayName(a *db.Asset) string {
 	return ""
 }
 
-// reportRetests 批量取各 finding 的复测记录（A9；最新在前，ListFindingRetests 已按 id DESC）。
+// reportRetests는 각 finding의 재테스트 기록을 일괄 조회합니다(A9; 최신순, ListFindingRetests는 이미 id DESC).
 func (s *Server) reportRetests(findings []*db.DBFinding) map[int64][]*db.FindingRetest {
 	out := make(map[int64][]*db.FindingRetest)
 	for _, f := range findings {
@@ -131,7 +131,7 @@ func (s *Server) reportRetests(findings []*db.DBFinding) map[int64][]*db.Finding
 	return out
 }
 
-// exportTaskDocx 任务总报告(Word)。
+// exportTaskDocx 작업 총 보고서(Word).
 func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
@@ -147,14 +147,14 @@ func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int{}
 	appendix := map[string][]string{}
 	for _, ty := range []string{"root_domain", "ip", "subdomain", "app", "service", "endpoint"} {
-		// 报告资产必须按任务取：全局 QueryByType 会把其它任务的资产混进
-		// 附录和计数（多任务部署下报告数字串味，内部版 v0.10.25 同款修复）。
+		// 보고 자산은 작업별로 가져와야 합니다: 전역 QueryByType은 다른 작업의 자산을 섞어 들입니다
+		// 부록 및 카운트(다중 작업 배포에서 보고서 숫자가 섞이는 문제, 내부 버전 v0.10.25 동일 수정).
 		ns, _ := s.m.Assets().QueryByTask(taskID, ty, 100000, 0)
 		if len(ns) == 0 {
 			continue
 		}
 		counts[ty] = len(ns)
-		names := make([]string, 0, len(ns)) // 附录 A 资产清单（A16）
+		names := make([]string, 0, len(ns)) // 부록 A 자산 목록(A16)
 		for _, a := range ns {
 			if n := assetDisplayName(a); n != "" {
 				names = append(names, n)
@@ -186,8 +186,8 @@ func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 	_ = doc.Encode(w)
 }
 
-// artifactImageResolver 构造证据附件图片解析器（v0.5.0）：只解析本任务内的
-// 图片附件，非图片/跨任务/文件丢失都返回 ok=false（报告降级为文字说明）。
+// artifactImageResolver는 증거 첨부 이미지 리졸버를 구성합니다(v0.5.0): 이 작업 내의 것만 대상으로 합니다.
+// 이미지 첨부: 이미지 아님/작업 간/파일 유실 모두 ok=false를 반환합니다(보고서는 텍스트 설명으로 강등).
 func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(int64) ([]byte, string, bool) {
 	if taskID == "" {
 		return nil
@@ -201,8 +201,8 @@ func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(
 		if err != nil || a == nil || a.TaskID != taskID {
 			return nil, "", false
 		}
-		// 单漏洞报告只嵌「该漏洞的图」：归属别的漏洞或任务级材料一律不嵌，
-		// 避免张冠李戴。
+		// 단일 취약점 보고서에는 '해당 취약점의 이미지'만 포함하며, 다른 취약점 소속이거나 작업 수준인 자료는 일절 포함하지 않습니다.
+		// 대상을 혼동하지 않도록 한다.
 		if onlyFindingID > 0 && a.FindingID != onlyFindingID {
 			return nil, "", false
 		}
@@ -211,7 +211,7 @@ func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(
 		if caption == "" {
 			caption = a.Name
 		}
-		// 文档附件（v0.4.21）：引用文档时嵌入第一页预览图，让报告里也能“看到”。
+		// 문서 첨부(v0.4.21): 문서를 인용할 때 첫 페이지 미리보기 이미지를 삽입해 보고서에서도 '볼 수' 있게 함.
 		if !ok && a.PreviewState == "ready" && a.PreviewPages > 0 {
 			p := filepath.Join(s.previewDir(a.TaskID, a.ID), "page-1.jpg")
 			if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
@@ -222,7 +222,7 @@ func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(
 		if !ok {
 			return nil, "", false
 		}
-		// 大图先压到 1600px JPEG：20MB 原图直接塞进 docx 会让报告膨胀到几十 MB。
+		// 큰 이미지는 먼저 1600px JPEG로 압축: 20MB 원본을 그대로 docx에 넣으면 보고서가 수십 MB로 불어남.
 		if len(data) > 2<<20 {
 			if small, ok := s.shrinkDocxImage(data); ok {
 				data = small
@@ -232,11 +232,11 @@ func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(
 	}
 }
 
-// shrinkDocxImage 把大图缩到长边 1600 的 JPEG；失败返回 false 由调用方用原图。
-// findingDocName 构造单漏洞报告的下载名（#140）：带编号与漏洞名
+// shrinkDocxImage는 큰 이미지를 긴 변 1600의 JPEG로 축소하며, 실패하면 false를 반환하고 호출자가 원본 이미지를 사용합니다.
+// findingDocName은 단일 취약점 보고서 다운로드 이름을 구성합니다(#140): 번호와 취약점 이름 포함
 // （pojun-finding-122-sql注入.docx），替代只有编号+日期的难分辨格式。
-// 名称做文件系统安全化：路径分隔符/控制字符/保留符替换为空格、压缩空白、
-// 总长夹紧（保留编号段）；名称为空时回退旧的日期格式。
+// 이름을 파일 시스템 안전화: 경로 구분자/제어 문자/예약 문자를 공백으로 바꾸고, 공백을 압축하며,
+// 전체 길이 클램프(번호 구간 유지); 이름이 비면 기존 날짜 형식으로 폴백.
 func findingDocName(id int64, title string) string {
 	const maxNameRunes = 60
 	var b strings.Builder
@@ -288,7 +288,7 @@ func (s *Server) shrinkDocxImage(data []byte) ([]byte, bool) {
 	return out, true
 }
 
-// taskCustomerNames 任务关联企业名（封面「委托方」行；A12）。
+// taskCustomerNames 작업 관련 기업명(표지 '의뢰자' 행; A12).
 func (s *Server) taskCustomerNames(t *Task) string {
 	if len(t.CompanyIDs) == 0 {
 		return ""
@@ -304,7 +304,7 @@ func (s *Server) taskCustomerNames(t *Task) string {
 	return strings.Join(names, "、")
 }
 
-// taskTestWindow 测试窗口描述（封面/方法论章节；A12）。
+// taskTestWindow 테스트 창 설명(표지/방법론 장; A12).
 func taskTestWindow(t *Task) string {
 	if t.FirstRunAt <= 0 {
 		return ""
@@ -316,7 +316,7 @@ func taskTestWindow(t *Task) string {
 	return start + " 부터(작업 미완료, 데이터는 보고서 생성 시점 기준)"
 }
 
-// exportFindingDocx 单漏洞报告(Word)。
+// exportFindingDocx 단일 취약점 보고서(Word).
 func (s *Server) exportFindingDocx(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -353,8 +353,8 @@ func (s *Server) exportFindingDocx(w http.ResponseWriter, r *http.Request) {
 			if f.TaskID == nil || *f.TaskID <= 0 {
 				return nil
 			}
-			// 单漏洞报告严格只嵌归属本漏洞的图（v0.4.20）：不再回退任务级图；
-			// 历史照片可在任务「证据附件」里批量改归属。
+			// 단일 취약점 보고서는 엄격히 이 취약점에 속한 그래프만 포함합니다(v0.4.20): 더 이상 작업 수준 그래프로 폴백하지 않습니다;
+			// 과거 사진은 작업 '증거 첨부'에서 일괄 귀속 변경할 수 있습니다.
 			return s.artifactImageResolver(strconv.FormatInt(*f.TaskID, 10), f.ID)
 		}(),
 	})

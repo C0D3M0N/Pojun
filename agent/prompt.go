@@ -29,20 +29,20 @@ type GoalsVars struct{ EngagementDescription, DataDir, Now string }
 // elapsed time (e.g. a timed benchmark's "last N hours" window).
 func nowStr() string { return time.Now().Format("2006-01-02 15:04:05 MST") }
 
-// renderSystem returns the rendered system-prompt BODY (段 [A]) for agentKey.
+// renderSystem은 agentKey에 대해 렌더링된 system-prompt BODY(구간 [A])를 반환합니다.
 // Precedence: the DB-stored template (if any) over the built-in default template
 // (def). BOTH are Go templates now — the built-in default is seeded into the DB
 // verbatim, so the two paths render identically until a user edits the prompt.
 // Rendering always runs (def used to be pre-substituted plain text; it is now a
 // {{.Var}} template like the DB one). On any render error we fall back to the
 // default template, then to the raw default string — an agent never starts with a
-// half-rendered prompt. Callers append the code-owned tail (trafficTool / 中间产物
-// 输出规约) AFTER this, so those can't be edited away via the DB body.
-// SkillIndexBlock（v0.4.60，宿主注入）：把该 agent 已绑定的 skill 索引块追加进
-// system prompt。为什么必须进 prompt 而不只是工具描述：Skill 是元工具，模型不
-// 被显式提醒就几乎不会主动调（实测 56k 次调用里 Skill 触发 8 次，任务 18 零次
-// ——与当年宿主工具"装了没用起来"同一病根，解法也同款：清单进 system prompt）。
-// 返回空串 = 该 agent 没绑技能，不加块。
+// half-rendered prompt. Callers append the code-owned tail (trafficTool / 중간 산출물
+// 출력 규약) AFTER this, so those can't be edited away via the DB body.
+// SkillIndexBlock(v0.4.60, 호스트 주입): 해당 agent에 이미 바인딩된 skill 인덱스 블록을 추가합니다
+// system prompt. 왜 반드시 prompt에 들어가야 하고 단순한 도구 설명이 아닌가: Skill은 메타 도구이고, 모델은
+// 명시적으로 알림을 받으면 거의 스스로 호출하지 않음(실측 56k회 호출 중 Skill 트리거 8회, 작업 18은 0회
+// ——당시 호스트 도구가 "설치했지만 활용하지 못함"과 같은 근본 원인이며, 해법도 같습니다: 목록을 system prompt에 넣는 것입니다).
+// 빈 문자열 반환 = 해당 agent는 스킬이 연결되지 않아 블록을 추가하지 않음.
 var SkillIndexBlock func(agentKey string) string
 
 // ProfilePrompt is the LLM-profile-scoped prompt segment applied to an agent's

@@ -10,26 +10,26 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 纵深缺口提醒（v0.4.63）。
+// 심층 방어 공백 알림(v0.4.63).
 //
-// 现网复盘（任务 #8）：两小时内资产从 34 涨到 241，但 high/critical finding 仍是 0——
-// planner 在「铺面」上很勤奋，在「把已验证线索打穿成 L3 证据」上不足。目标里写的是
-// 「控制服务器 / 拖数据 / 拿权限」，只铺面永远达不成。
+// 실서비스 회고(작업 #8): 두 시간 만에 자산이 34에서 241로 늘었지만 high/critical finding은 여전히 0——
+// planner는 「표면 넓히기」에는 부지런하지만, 「검증된 단서를 L3 증거로 끝까지 파고드는 일」에는 부족합니다. 목표에 적힌 것은
+// 「서버 제어 / 데이터 탈취 / 권한 획득」, 표면만 갖춰서는 절대 달성할 수 없음.
 //
-// 这不是提示词能完全约束的（弱模型仍会偏侦察），所以在引擎侧补一层确定性检查：
-// 资产已经很多、高危 finding 为 0 时，直接给 planner 发一条「停止铺新面、选 1-2 条
-// 已验证线索打穿」的触发。每任务 3 小时内最多一次，避免刷屏。
+// 이것은 프롬프트만으로 완전히 제어할 수 없습니다(약한 모델은 여전히 정찰 쪽으로 치우침). 따라서 엔진 측에 결정론적 검사를 한 겹 추가합니다:
+// 자산이 이미 많고 고위험 finding이 0일 때, planner에 곧바로 「새 공격면 확장 중단, 1-2개 선택
+// '검증된 단서 관통'의 트리거. 작업당 3시간 이내 최대 한 번으로, 도배를 방지합니다.
 const (
 	depthNudgeMinAssets = 50
 	depthNudgeThrottle  = 3 * time.Hour
 )
 
-// needsDepthNudge 是纯判据：资产多而高危产出为 0。
+// needsDepthNudge는 순수 판단 기준입니다: 자산이 많지만 고위험 산출이 0입니다.
 func needsDepthNudge(assets, highFindings int) bool {
 	return assets >= depthNudgeMinAssets && highFindings == 0
 }
 
-// nudgeDepthGaps 在意图结束后调用（与覆盖提醒同一时机）。
+// nudgeDepthGaps는 의도 종료 후 호출됩니다(커버리지 알림과 같은 시점).
 func (e *Engine) nudgeDepthGaps(t *Task) {
 	if e.m.pg == nil || t == nil || t.Store == nil {
 		return

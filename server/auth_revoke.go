@@ -11,20 +11,20 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// 审计 B1 短期缓解：JWT 签发时带 jti，提供会话吊销机制——此前唯一的
-// 「踢会话」手段是改密码（轮换签名 key）。token 泄露后管理员不想改密码时，
-// 没有办法让已签发的 7 天 token 失效。
+// 감사 B1 단기 완화: JWT 발급 시 jti를 포함하여 세션 취소 메커니즘을 제공합니다 — 이전까지 유일한
+// 「세션 쫓아내기」 수단은 비밀번호 변경(서명 key 교체)입니다. token 유출 후 관리자가 비밀번호를 바꾸고 싶지 않을 때,
+// 이미 발급된 7일 token을 무효화할 방법이 없습니다.
 //
-// 存储走 settings 表两行，不建新表：
-//   - auth_revoke_all_before：哨兵时间戳（unix 秒），iat 早于它的 token 全部失效。
-//     这是「吊销所有会话」的主实现，也覆盖无 jti 的历史 token。
-//   - auth_revoked_jtis：JSON 数组 [{"jti":..,"at":unix}]，逐会话吊销。
-//     单用户系统吊销频率极低，token 7 天 TTL 后自然无效，读时内存修剪即可，
-//     行不会膨胀。
+// 저장은 settings 테이블 두 행으로 처리하고 새 테이블은 만들지 않습니다:
+//   - auth_revoke_all_before: 센티널 타임스탬프(unix 초), iat가 그보다 이른 token은 모두 무효화된다.
+//     이것은 「모든 세션 폐기」의 주 구현이며, jti가 없는 기존 token도 포괄한다.
+//   - auth_revoked_jtis: JSON 배열 [{"jti":..,"at":unix}], 세션별 폐기.
+//     단일 사용자 시스템은 폐기 빈도가 매우 낮고, token은 7일 TTL 후 자연히 무효가 되므로 읽을 때 메모리 정리만 하면 됩니다,
+//     행이 팽창하지 않습니다.
 //
-// 校验挂在 requireAuth：签名/过期通过后查内存缓存（30s TTL 从 settings 刷新，
-// 写端点主动更新），避免每个请求打一次数据库。settings 读失败时沿用缓存旧值
-// 放行（fail-open）——吊销是纵深防御，不该让它把签名合法的正常请求挡在门外。
+// 검증은 requireAuth에 연결한다: 서명/만료 통과 후 메모리 캐시를 조회한다(30s TTL은 settings에서 새로고침하며,
+// 쓰기 endpoint가 주도적으로 갱신), 요청마다 DB를 한 번씩 치지 않도록 한다. settings 읽기 실패 시에는 캐시된 이전 값을 유지한다
+// 통과(fail-open)——폐기는 심층 방어이므로 서명이 유효한 정상 요청을 막아서는 안 됩니다.
 
 const (
 	authRevokeAllBeforeKey = "auth_revoke_all_before"
@@ -35,14 +35,14 @@ const (
 
 type revokedJti struct {
 	JTI string `json:"jti"`
-	At  int64  `json:"at"` // unix 秒，仅用于修剪
+	At  int64  `json:"at"` // unix 초, 트리밍에만 사용
 }
 
 type revocationCache struct {
 	mu     sync.Mutex
-	before int64           // 哨兵：iat < before 的 token 全部失效
-	jtis   map[string]bool // 已吊销的 jti 集合
-	loaded time.Time       // 上次从 settings 刷新的时间
+	before int64           // 센티널: iat < before인 token은 모두 무효화됩니다
+	jtis   map[string]bool // 폐기된 jti 집합
+	loaded time.Time       // settings에서 마지막으로 새로 고친 시간
 }
 
 func (s *Server) revocations() *revocationCache {
@@ -50,8 +50,8 @@ func (s *Server) revocations() *revocationCache {
 	return s.revokeCache
 }
 
-// refreshIfStale 超过刷新间隔时从 settings 重读。读失败沿用旧值（fail-open），
-// loaded 仍推进——DB 故障期间不要每个请求都去撞一次。
+// refreshIfStale이 새로고침 간격을 넘으면 settings에서 다시 읽는다. 읽기 실패 시 기존 값을 유지한다(fail-open),
+// loaded는 계속 진행 — DB 장애 중에는 매 요청마다 한 번씩 부딪히지 않도록 한다.
 func (c *revocationCache) refreshIfStale(pg *db.DB) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -78,8 +78,8 @@ func (c *revocationCache) refreshIfStale(pg *db.DB) {
 }
 
 // revoked reports whether a token with these claims must be rejected.
-// 哨兵用 iat <= before：吊销请求与新签发落在同一秒时无法区分先后，
-// 一律按已吊销处理（fail-closed），重新登录即恢复。
+// 센티널은 iat <= before를 사용합니다: 철회 요청과 새 발급이 같은 초에 발생하면 선후를 구분할 수 없습니다,
+// 일괄적으로 이미 해지된 것으로 처리(fail-closed)하며, 다시 로그인하면 복구됩니다.
 func (c *revocationCache) revoked(jti string, iat int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -89,7 +89,7 @@ func (c *revocationCache) revoked(jti string, iat int64) bool {
 	return jti != "" && c.jtis[jti]
 }
 
-// update 直接更新内存缓存（写端点在持久化成功后调用，立即可见，不等 30s 刷新）。
+// update는 메모리 캐시를 직접 갱신한다(쓰기 엔드포인트가 영속화 성공 후 호출되어 즉시 보이며, 30s 새로고침을 기다리지 않는다).
 func (c *revocationCache) update(before int64, jti string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -110,7 +110,7 @@ func parseRevokedJtis(raw string) []revokedJti {
 	if err := json.Unmarshal([]byte(raw), &list); err != nil {
 		return nil
 	}
-	// 修剪：超过 token TTL 的吊销记录没有意义（token 本来就过期了）。
+	// 정리: token TTL을 초과한 폐기 기록은 의미가 없다(token은 이미 만료됨).
 	cutoff := time.Now().Add(-jwtTTL).Unix()
 	kept := list[:0]
 	for _, e := range list {
@@ -121,8 +121,8 @@ func parseRevokedJtis(raw string) []revokedJti {
 	return kept
 }
 
-// parseTokenClaims 签名校验通过后取回 claims（iat/jti），供吊销检查与会话标识。
-// 注意 jwt v5 Parse 的 Claims 落成 MapClaims（不是签发用的 RegisteredClaims）。
+// parseTokenClaims는 서명 검증 통과 후 claims(iat/jti)를 가져와 폐기 검사와 세션 식별에 사용합니다.
+// 주의: jwt v5 Parse의 Claims는 MapClaims로 됩니다(발급용 RegisteredClaims가 아님).
 func parseTokenClaims(tokenStr string, key []byte) (iat int64, jti string, ok bool) {
 	t, err := parseJWT(tokenStr, key)
 	if err != nil {
@@ -139,9 +139,9 @@ func parseTokenClaims(tokenStr string, key []byte) (iat int64, jti string, ok bo
 	return iat, jti, true
 }
 
-// POST /api/sessions/revoke-all — 吊销当前所有已签发会话（含调用者自己）。
-// 写哨兵时间戳，iat 早于它的 token 在 requireAuth 全部被拒。旧 token 没有 jti
-// 也能被哨兵覆盖。管理面危险操作，要求显式 confirm 标志（审计 B1 二次确认）。
+// POST /api/sessions/revoke-all — 현재 발급된 모든 세션을 폐기합니다(호출자 자신 포함).
+// 센티널 타임스탬프를 기록하며, iat가 이보다 이른 token은 requireAuth에서 모두 거부된다. 기존 token에는 jti가 없다.
+// 센티널로 덮어쓸 수도 있습니다. 관리면의 위험 작업으로 명시적 confirm 플래그를 요구합니다(감사 B1 2차 확인).
 func (s *Server) sessionRevokeAll(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -171,8 +171,8 @@ func (s *Server) sessionRevokeAll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "revoked_before": now})
 }
 
-// POST /api/sessions/revoke-current — 吊销调用方当前会话（单设备登出）。
-// 历史 token（无 jti）无法逐个吊销，提示走 revoke-all。
+// POST /api/sessions/revoke-current — 호출자의 현재 세션을 폐기합니다(단일 기기 로그아웃).
+// 기존 token(jti 없음)은 개별 폐기할 수 없으므로 revoke-all 사용을 안내합니다.
 func (s *Server) sessionRevokeCurrent(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {

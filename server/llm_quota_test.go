@@ -114,7 +114,7 @@ VALUES($1,'[test]','quota-view-profile','deepseek-v4.1-flash',1000,500,'ok'),
 	if !got.Enabled || got.Template != "sub2api" || got.Status != llmQuotaStatusOK {
 		t.Fatalf("view=%+v", got)
 	}
-	// 5h 窗口只算第一条（1000+500），7d 算两条（3000+1500）。
+	// 5h 창은 첫 번째 항목만 계산하고(1000+500), 7d는 두 항목을 계산합니다(3000+1500).
 	if got.Local.Tokens != 1500 || got.Local7d.Tokens != 4500 || got.Local7d.Calls != 2 {
 		t.Fatalf("local=%+v local7d=%+v", got.Local, got.Local7d)
 	}
@@ -182,11 +182,11 @@ func TestSaveLLMQuotaCredentialLifecycle(t *testing.T) {
 	if cfg.CredentialID == 0 || cfg.CredentialHint != "…1234" {
 		t.Fatalf("credential not stored: %+v", cfg)
 	}
-	// 明文不能出现在配置/视图里。
+	// 평문은 설정/뷰에 나타나면 안 된다.
 	if strings.Contains(cfg.CredentialHint, "access-token") {
 		t.Fatal("hint leaked token")
 	}
-	// 清空令牌。
+	// 토큰 비우기.
 	req = httptest.NewRequest(http.MethodPost, "/api/llm/profiles/1/quota", strings.NewReader(`{"clear_credential":true}`))
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec = httptest.NewRecorder()
@@ -198,7 +198,7 @@ func TestSaveLLMQuotaCredentialLifecycle(t *testing.T) {
 	if cfg.CredentialID != 0 || cfg.CredentialHint != "" {
 		t.Fatalf("credential not cleared: %+v", cfg)
 	}
-	// 未知模板拒绝。
+	// 알 수 없는 템플릿은 거부합니다.
 	req = httptest.NewRequest(http.MethodPost, "/api/llm/profiles/1/quota", strings.NewReader(`{"template":"nope"}`))
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rec = httptest.NewRecorder()

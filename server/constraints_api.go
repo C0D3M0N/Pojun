@@ -9,19 +9,19 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 总览「约束管理」的人工 CRUD 接口 + 注入范围开关的解析。操作约束(allow/deny)与 agent 侧的
-// set_constraints 工具写同一张 task_constraints 表;这里是人类在 UI 上直接增删改。约束仅是
-// 提示上下文——增删改后【不】通知 planner,下一轮规划自然读库生效(按产品决策)。每个变更 handler
-// 都走 beginTaskOperation/decInflight,避免与任务删除竞态(与目标/意图 CRUD 一致)。
+// 개요 '제약 관리'의 수동 CRUD 인터페이스 + 주입 범위 스위치 파싱. 운영 제약(allow/deny)과 agent 측의
+// set_constraints 도구는 같은 task_constraints 테이블에 씁니다; 여기서는 사람이 UI에서 직접 추가/삭제/수정합니다. 제약은 단지
+// 프롬프트 컨텍스트 — 추가/삭제/수정 후 planner에 【알리지 않음】, 다음 계획 라운드에서 자연스럽게 DB를 읽어 반영됨(제품 결정에 따름). 각 변경 handler
+// 모두 beginTaskOperation/decInflight를 거쳐 작업 삭제와의 경쟁 상태를 피합니다(목표/의도 CRUD와 일치).
 
-// 注入范围开关的 settings key,默认都开(GetBool 第二参数 = true)。
+// 주입 범위 스위치의 settings key, 기본적으로 모두 켜짐(GetBool 두 번째 인자 = true).
 const (
 	settingConstraintsInjectPlanner = "constraints_inject_planner"
 	settingConstraintsInjectWorker  = "constraints_inject_worker"
 )
 
-// constraintInjectPlanner / constraintInjectWorker 报告是否把操作约束注入对应 agent 的
-// 系统提示(默认开)。作为 resolver 传给 planner/worker,每轮读 → 改开关即时生效。
+// constraintInjectPlanner / constraintInjectWorker는 해당 agent에 작업 제약을 주입했는지 여부를 보고합니다
+// 시스템 프롬프트(기본 켜짐). resolver로 planner/worker에 전달되며, 매 라운드 읽음 → 스위치 변경 즉시 적용.
 func (s *Server) constraintInjectPlanner() bool {
 	return s.m.pg.GetBool(settingConstraintsInjectPlanner, true)
 }
@@ -30,7 +30,7 @@ func (s *Server) constraintInjectWorker() bool {
 	return s.m.pg.GetBool(settingConstraintsInjectWorker, true)
 }
 
-// listConstraints 返回本任务的全部操作约束(allow 在前、deny 在后)。
+// listConstraints는 이 작업의 모든 작업 제약을 반환합니다(allow가 앞, deny가 뒤).
 func (s *Server) listConstraints(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -45,7 +45,7 @@ func (s *Server) listConstraints(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"constraints": constraintDTOs(rows)})
 }
 
-// addConstraint 人工新增一条操作约束(kind=allow|deny)。不通知 planner。
+// addConstraint는 수동으로 작업 제약을 하나 추가합니다(kind=allow|deny). planner에 알리지 않습니다.
 func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -84,7 +84,7 @@ func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, ConstraintDTO{ID: strconv.FormatInt(id, 10), Kind: kind, Text: text, Origin: "human"})
 }
 
-// editConstraint 人工修改一条约束(kind + text)。不通知 planner。
+// editConstraint 제약 조건 하나(kind + text)를 수동으로 수정합니다. planner에 알리지 않습니다.
 func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -127,7 +127,7 @@ func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, ConstraintDTO{ID: strconv.FormatInt(cid, 10), Kind: kind, Text: text})
 }
 
-// deleteConstraint 人工删除一条约束。不通知 planner。
+// deleteConstraint는 제약 조건 하나를 수동 삭제합니다. planner에 알리지 않습니다.
 func (s *Server) deleteConstraint(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {

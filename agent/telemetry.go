@@ -1,8 +1,8 @@
 package agent
 
-// P2-3：工具调用 span。agent 级 span 在 planner/worker/mainagent 入口创建；
-// 这里包住每次 CoreTool.Call，记录工具名、错误与结果大小。默认 no-op provider
-// 时不产生任何网络/性能负担。
+// P2-3: 도구 호출 span. agent 수준 span은 planner/worker/mainagent 진입점에서 생성됩니다;
+// 여기서 매 CoreTool.Call 을 감싸 도구 이름, 오류, 결과 크기를 기록합니다. 기본 no-op provider
+// 시 네트워크/성능 부담이 전혀 없습니다.
 
 import (
 	"context"

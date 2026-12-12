@@ -16,11 +16,11 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 原生 C2 管理面。公网 beacon 端点在监听器自己的端口上，不经过 requireAuth；
-// 这里全部是管理员 JWT 接口（挂在 /api 下的 requireAuth 链）。
+// 네이티브 C2 관리면. 공인 beacon 엔드포인트는 리스너 자체 포트에 있고 requireAuth를 거치지 않습니다;
+// 여기는 전부 관리자 JWT 인터페이스이다(/api 아래의 requireAuth 체인에 연결됨).
 //
-// 公开版审批边界：植入体注册是 pending，管理员通过
-// POST /api/c2n/sessions/{id}/approve 批准/拒绝；拒绝置终态并写事件。
+// 공개 버전 승인 경계: 임플란트 등록은 pending이며, 관리자가 승인
+// POST /api/c2n/sessions/{id}/approve 승인/거부; 거부 시 종료 상태로 설정하고 이벤트를 기록합니다.
 
 func c2RandHex(n int) string {
 	b := make([]byte, n)
@@ -219,8 +219,8 @@ func (s *Server) c2ListSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"sessions": rows})
 }
 
-// c2SessionApprove 批准/拒绝一条待审批的植入体会话（公开版审批边界）。
-// 拒绝置终态 rejected 并丢弃会话密钥，不留假回执；两者都写 approval 事件。
+// c2SessionApprove는 승인 대기 중인 임플란트 세션 하나를 승인/거부함(공개판 승인 경계).
+// 거부 시 최종 상태를 rejected로 두고 세션 키를 버리며 가짜 영수증을 남기지 않음; 둘 다 approval 이벤트에 기록함.
 func (s *Server) c2SessionApprove(w http.ResponseWriter, r *http.Request) {
 	if s.c2native == nil {
 		writeErr(w, http.StatusServiceUnavailable, "네이티브 C2가 초기화되지 않았습니다")
@@ -321,8 +321,8 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Approve {
-		// 拒绝必须把任务推出 pending：beacon 只取 pending+approved，留着 pending
-		// 会让它永远挂在待办列表里，也等于默认可被再次批准。置终态并写事件留痕。
+		// 거부는 작업을 반드시 pending에서 빼내야 함: beacon은 pending+approved만 가져오므로 pending에 남으면 안 됨
+		// 영원히 할 일 목록에 남게 하며, 기본적으로 다시 승인될 수 있음을 의미합니다. 최종 상태로 설정하고 이벤트를 기록해 흔적을 남깁니다.
 		sessID, listenerID, err := s.m.pg.RejectC2Task(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeErr(w, http.StatusConflict, "작업이 더 이상 승인 대기 상태가 아닙니다")
@@ -346,7 +346,7 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, "api", err)
 		return
 	}
-	// 与拒绝分支对称：批准也写 approval 事件。
+	// 거부 분기와 대칭: 승인도 approval 이벤트를 기록한다.
 	_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: listenerID, SessionID: sessID,
 		Level: "info", Category: "approval", Message: fmt.Sprintf("작업 #%d 승인됨", id)})
 	writeJSON(w, 200, map[string]any{"ok": true, "approval_status": "approved"})

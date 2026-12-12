@@ -18,11 +18,11 @@ import (
 	"github.com/chu0119/pojun/intercept"
 )
 
-// 真实 OpenAPI 3 契约样本（结构照 Swagger/OpenAPI 3 规范写）。
+// 실제 OpenAPI 3 계약 샘플(Swagger/OpenAPI 3 규격에 맞춰 구조 작성).
 //
-// 用真实结构而不是"好看的"样本：解析器要处理的是规范里的实际形态——
-// parameters 在操作级和 path 级都有、requestBody 在 content 下、
-// security 在操作级覆盖全局。
+// "보기 좋은" 샘플이 아니라 실제 구조를 사용하세요: 파서가 처리해야 하는 것은 명세의 실제 형태입니다—
+// parameters는 operation 레벨과 path 레벨 모두에 존재하고, requestBody는 content 아래에 있으며,
+// security는 작업 수준에서 전역 설정을 덮어씁니다.
 const openapi3Sample = `{
   "openapi": "3.0.0",
   "info": {"title": "Demo API", "version": "1.0.0"},
@@ -82,7 +82,7 @@ const openapi3Sample = `{
   }
 }`
 
-// 解析器要能读出接口清单、参数、必填标记。
+// 파서는 인터페이스 목록, 파라미터, 필수 표시를 읽어낼 수 있어야 합니다.
 func TestContractScriptParsesOpenAPI3(t *testing.T) {
 	python := pythonCommand(t)
 	dir := t.TempDir()
@@ -113,7 +113,7 @@ func TestContractScriptParsesOpenAPI3(t *testing.T) {
 		t.Fatalf("endpoints 应有 5 条，实际 %d", len(eps))
 	}
 
-	// 按 path+method 找具体接口。
+	// path+method로 구체적인 인터페이스를 찾습니다.
 	find := func(path, method string) map[string]any {
 		for _, e := range eps {
 			em, _ := e.(map[string]any)
@@ -124,7 +124,7 @@ func TestContractScriptParsesOpenAPI3(t *testing.T) {
 		return nil
 	}
 
-	// GET /api/users：query 参数 + 必填标记。
+	// GET /api/users: query 매개변수 + 필수 표시.
 	e := find("/api/users", "GET")
 	if e == nil {
 		t.Fatal("应找到 GET /api/users")
@@ -147,7 +147,7 @@ func TestContractScriptParsesOpenAPI3(t *testing.T) {
 		t.Error("应识别出 size 参数")
 	}
 
-	// path 级参数要合并进操作（/api/users/{id} 的 id）。
+	// path 수준 매개변수는 작업에 병합해야 합니다(/api/users/{id}의 id).
 	e2 := find("/api/users/{id}", "GET")
 	if e2 == nil {
 		t.Fatal("应找到 GET /api/users/{id}")
@@ -157,27 +157,27 @@ func TestContractScriptParsesOpenAPI3(t *testing.T) {
 		t.Errorf("path 级参数应合并进操作，实际 %d 个", len(p2))
 	}
 
-	// 全局 security 生效 → 需要鉴权。
+	// 전역 security 적용 → 인증 필요.
 	if e["auth_required"] != true {
 		t.Error("全局 security 生效时该接口应需鉴权")
 	}
-	// 操作级 security: [] → 显式公开。
+	// 작업 수준 security: [] → 명시적 공개.
 	if e2["auth_required"] != false {
 		t.Error("操作级 security:[] 表示公开，不应标为需鉴权")
 	}
-	// 需要鉴权的接口要单独列出（越权挖掘的入口）。
+	// 인증이 필요한 인터페이스는 별도로 나열해야 합니다(권한 우회 탐색의 진입점).
 	authEps, _ := out["auth_endpoints"].([]any)
 	if len(authEps) != 4 {
 		t.Errorf("需鉴权接口应为 4 条（/api/health 不需要），实际 %d", len(authEps))
 	}
-	// 鉴权方式要列出来。
+	// 인증 방식을 나열해야 합니다.
 	schemes, _ := out["auth_schemes"].([]any)
 	if len(schemes) != 2 {
 		t.Errorf("应列出 2 种鉴权方式，实际 %v", schemes)
 	}
 }
 
-// Swagger 2.0 也要能读（它的 parameters 在顶层、definitions 不叫 components）。
+// Swagger 2.0도 읽을 수 있어야 합니다(parameters는 최상위에 있고, definitions는 components라고 부르지 않습니다).
 func TestContractScriptParsesSwagger2(t *testing.T) {
 	python := pythonCommand(t)
 	dir := t.TempDir()
@@ -217,7 +217,7 @@ func TestContractScriptParsesSwagger2(t *testing.T) {
 	if n, _ := out["api_count"].(float64); n != 1 {
 		t.Errorf("接口数应为 1，实际 %v", out["api_count"])
 	}
-	// Swagger 2.0 的参数在顶层（不在 schema 里），类型要能取到。
+	// Swagger 2.0의 파라미터는 최상위에 있으며(schema 안에 없음), 타입을 가져올 수 있어야 합니다.
 	eps, _ := out["endpoints"].([]any)
 	e, _ := eps[0].(map[string]any)
 	params, _ := e["params"].([]any)
@@ -233,7 +233,7 @@ func TestContractScriptParsesSwagger2(t *testing.T) {
 	}
 }
 
-// Postman collection 做尽力解析。
+// Postman collection은 최선 노력으로 파싱합니다.
 func TestContractScriptParsesPostman(t *testing.T) {
 	python := pythonCommand(t)
 	dir := t.TempDir()
@@ -264,7 +264,7 @@ func TestContractScriptParsesPostman(t *testing.T) {
 	}
 	eps, _ := out["endpoints"].([]any)
 	e, _ := eps[0].(map[string]any)
-	// 查询串要去掉。
+	// 쿼리 문자열은 제거해야 합니다.
 	if e["path"] != "/api/user/1" {
 		t.Errorf("路径应去掉查询串，实际 %v", e["path"])
 	}
@@ -273,7 +273,7 @@ func TestContractScriptParsesPostman(t *testing.T) {
 	}
 }
 
-// 非 JSON（如 YAML 契约）要如实报错，不能假装解析成功。
+// JSON이 아니면(예: YAML 계약) 그대로 오류를 보고해야 하고, 파싱에 성공한 척해서는 안 된다.
 func TestContractScriptReportsNonJSON(t *testing.T) {
 	python := pythonCommand(t)
 	dir := t.TempDir()
@@ -301,7 +301,7 @@ func TestContractScriptReportsNonJSON(t *testing.T) {
 	}
 }
 
-// 工具行为：URL 模式要有工作目录；命令要探测契约路径；契约文件落工作目录。
+// 도구 동작: URL 모드는 작업 디렉터리가 있어야 함; 명령은 계약 경로를 탐지해야 함; 계약 파일은 작업 디렉터리에 저장됨.
 func TestApiContractTool(t *testing.T) {
 	dir := t.TempDir()
 	ts := &ToolSet{}
@@ -321,13 +321,13 @@ func TestApiContractTool(t *testing.T) {
 	if cmd == "" {
 		t.Fatalf("应返回命令，实际 %v", out)
 	}
-	// 常见契约路径要出现在探测列表里。
+	// 흔한 계약 경로는 프로브 목록에 포함되어야 합니다.
 	for _, p := range []string{"/openapi.json", "/v3/api-docs", "/swagger.json"} {
 		if !strings.Contains(cmd, p) {
 			t.Errorf("命令应探测 %s: %s", p, cmd)
 		}
 	}
-	// 契约文件落在工作目录，不是固定 /tmp 路径。
+	// 계약 파일은 고정 /tmp 경로가 아닌 작업 디렉터리에 저장됩니다.
 	if !strings.Contains(cmd, "api_contract.json") {
 		t.Errorf("命令应引用契约文件: %s", cmd)
 	}
@@ -336,7 +336,7 @@ func TestApiContractTool(t *testing.T) {
 			t.Errorf("中间产物不应落在固定路径 %s: %s", fixed, cmd)
 		}
 	}
-	// 脚本要已写出。
+	// 스크립트는 이미 작성되어 있어야 합니다.
 	scriptPath, _ := out["script_path"].(string)
 	if scriptPath == "" {
 		t.Fatal("应返回脚本路径")
@@ -346,7 +346,7 @@ func TestApiContractTool(t *testing.T) {
 	}
 }
 
-// 没有工作目录时要明确报错并给替代方案。
+// 작업 디렉터리가 없으면 명확히 오류를 내고 대안을 제시해야 합니다.
 func TestApiContractToolRequiresWorkingDir(t *testing.T) {
 	ts := &ToolSet{}
 	tool := ts.apiContractTool()
@@ -363,7 +363,7 @@ func TestApiContractToolRequiresWorkingDir(t *testing.T) {
 	}
 }
 
-// base_url 非法要报错。
+// base_url이 잘못되면 오류를 내야 합니다.
 func TestApiContractToolValidatesURL(t *testing.T) {
 	ts := &ToolSet{}
 	tool := ts.apiContractTool()
@@ -380,7 +380,7 @@ func TestApiContractToolValidatesURL(t *testing.T) {
 	}
 }
 
-// 自定义路径：不给就用默认清单，给了就用自定义的。
+// 사용자 지정 경로: 주지 않으면 기본 목록, 주면 사용자 지정 목록을 사용합니다.
 func TestResolveContractPaths(t *testing.T) {
 	if len(resolveContractPaths("")) != len(contractPaths) {
 		t.Error("不给自定义路径时应用默认清单")
@@ -394,7 +394,7 @@ func TestResolveContractPaths(t *testing.T) {
 	}
 }
 
-// 工具要注册到三个工具集。
+// 도구는 세 개의 도구 세트에 등록해야 합니다.
 func TestApiContractRegisteredInAllToolSets(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	has := func(list []actool.CoreTool) bool {
@@ -416,8 +416,8 @@ func TestApiContractRegisteredInAllToolSets(t *testing.T) {
 	}
 }
 
-// 端到端：真起一个提供 OpenAPI 契约的 HTTP 服务，
-// 跑「工具 → 命令 → 真实 curl → 真实解析脚本」完整链路。
+// 엔드투엔드: OpenAPI 계약을 제공하는 HTTP 서비스를 실제로 띄우고,
+// '도구 → 명령 → 실제 curl → 실제 파싱 스크립트' 전체 흐름을 실행합니다.
 func TestApiContractEndToEndWithRealServer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -452,7 +452,7 @@ func TestApiContractEndToEndWithRealServer(t *testing.T) {
 	}
 	t.Logf("cmd = %s", cmd)
 
-	// 真跑这条命令（用 bash，因为生产环境是 Linux 的 bash -c）。
+	// 이 명령을 실제로 실행합니다(bash 사용, 운영 환경은 Linux의 bash -c이므로).
 	sh, err := exec.LookPath("bash")
 	if err != nil {
 		sh, err = exec.LookPath("sh")
@@ -468,7 +468,7 @@ func TestApiContractEndToEndWithRealServer(t *testing.T) {
 	}
 	t.Logf("output = %s", string(raw))
 
-	// 解析脚本的 JSON 输出（命令前半段是探测，会先打印 CONTRACT 行）。
+	// 스크립트의 JSON 출력을 파싱합니다(명령 앞부분은 탐지이며 먼저 CONTRACT 줄을 출력합니다).
 	text := string(raw)
 	idx := strings.Index(text, "{")
 	if idx < 0 {
@@ -488,7 +488,7 @@ func TestApiContractEndToEndWithRealServer(t *testing.T) {
 	if len(authEps) != 4 {
 		t.Errorf("需鉴权接口应为 4 条，实际 %d", len(authEps))
 	}
-	// 契约文件应落在工作目录。
+	// 계약 파일은 작업 디렉터리에 있어야 합니다.
 	if _, err := os.Stat(filepath.Join(dir, "api_contract.json")); err != nil {
 		t.Errorf("契约文件应落在工作目录: %v", err)
 	}
@@ -496,10 +496,10 @@ func TestApiContractEndToEndWithRealServer(t *testing.T) {
 
 // --- user_agent（issue #41）---
 
-// buildContractCmd 的 UA golden：空值必须与改动前逐字节一致；非空时条件追加 -A。
+// buildContractCmd의 UA golden: 빈 값은 변경 전과 바이트 단위로 일치해야 하며, 비어 있지 않을 때는 조건부로 -A를 추가합니다.
 //
-// 期望串是**手工按改动前的格式串拼出来的**（不是调 buildContractCmd 生成），
-// 这样格式串漂移（比如 -A 挪进 -o 之后、--max-time 位置变了）会直接红。
+// 기대 문자열은 **변경 전 형식 문자열에 맞춰 수동으로 조립된 것**입니다(buildContractCmd를 호출해 생성한 것이 아님).
+// 이렇게 하면 포맷 문자열 드리프트(예: -A가 -o 뒤로 이동, --max-time 위치 변경)가 바로 빨간불이 됨.
 func TestApiContractUserAgentCommand(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, contractScriptName)
@@ -519,21 +519,21 @@ func TestApiContractUserAgentCommand(t *testing.T) {
 	}
 
 	got := buildContractCmd(base, paths, script, dir, "MyUA/1.0")
-	// -A 必须紧跟 -sS（curl 选项语义最窄、且没有 @file 读取），在 -o 之前。
+	// -A는 반드시 -sS 바로 뒤에 와야 하며(curl 옵션 의미가 가장 좁고 @file 읽기가 없음), -o 앞에 있어야 합니다.
 	if !strings.Contains(got, "curl -sS -A 'MyUA/1.0' -o") {
 		t.Fatalf("非空 UA 应在 -sS 后追加 -A: %s", got)
 	}
-	// 只给探测 curl 加 -A；解析脚本那半段不该出现 UA。
+	// 탐지 curl에만 -A를 추가한다; 파싱 스크립트 쪽 절반에는 UA가 나타나면 안 된다.
 	if strings.Count(got, "-A 'MyUA/1.0'") != 1 {
 		t.Fatalf("-A 应恰好出现一次: %s", got)
 	}
-	// %%{http_code} 仍渲染为 %{http_code}，--max-time 位置不变。
+	// %%{http_code}는 여전히 %{http_code}로 렌더링되고, --max-time 위치는 바뀌지 않는다.
 	if !strings.Contains(got, `-w '%{http_code}' --max-time 20`) {
 		t.Fatalf("%%{http_code} 渲染或 --max-time 位置漂移: %s", got)
 	}
 
-	// UA 里的 % 系列必须是 Sprintf 参数原样保留——不能被格式串二次解释。
-	//（-w '%{http_code}' 那份是命令本身的格式占位，与 UA 里的字面量并存是合法形态。）
+	// UA의 % 계열은 Sprintf 인자로 그대로 보존해야 합니다——포맷 문자열로 두 번 해석되어서는 안 됩니다.
+	//(-w '%{http_code}' 부분은 명령 자체의 형식 자리표시자이며, UA의 리터럴과 공존하는 것은 합법적인 형태이다.)
 	tricky := "%s %d %{http_code} %%"
 	gotTricky := buildContractCmd(base, []string{"/openapi.json"}, script, dir, tricky)
 	if !strings.Contains(gotTricky, "'"+tricky+"'") {
@@ -541,7 +541,7 @@ func TestApiContractUserAgentCommand(t *testing.T) {
 	}
 }
 
-// 工具面：非空 UA 进命令；CRLF（JSON 转义形式）被拒且不落脚本。
+// 도구 측: 비어 있지 않은 UA는 명령에 들어가고, CRLF(JSON 이스케이프 형식)는 거부되며 스크립트에 기록되지 않습니다.
 func TestApiContractUserAgentTool(t *testing.T) {
 	dir := t.TempDir()
 	ts := &ToolSet{}
@@ -580,8 +580,8 @@ func TestApiContractUserAgentTool(t *testing.T) {
 		t.Fatalf("命令应含 -A 'MyUA/1.0': %s", out["run_with_bash"])
 	}
 
-	// 非法值：报错、不落脚本——normalize 在 WriteContractScript 之前，
-	// 换全新目录才能断言「脚本不存在」。
+	// 잘못된 값: 오류를 보고하고 스크립트를 남기지 않음 — normalize는 WriteContractScript 이전에,
+	// 완전히 새로운 디렉터리로 바꿔야만 '스크립트가 존재하지 않음'을 단언할 수 있습니다.
 	badDir := t.TempDir()
 	badTS := &ToolSet{}
 	badTool := badTS.apiContractTool()
@@ -606,7 +606,7 @@ func TestApiContractUserAgentTool(t *testing.T) {
 	}
 }
 
-// E2E：真跑命令，目标侧收到的 UA——默认是 curl 自报的默认 UA，传入后是自定义值。
+// E2E: 실제 명령을 실행하며, 대상 측이 받는 UA——기본값은 curl이 스스로 보고하는 기본 UA이고, 전달하면 사용자 지정 값입니다.
 func TestApiContractUserAgentEndToEnd(t *testing.T) {
 	uaCh := make(chan string, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

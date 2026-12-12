@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// 暂停清理必须等待在途 job_start 完成登记，然后把它杀掉（issue #18）。
+// 일시 중지 정리는 진행 중인 job_start의 등록 완료를 기다린 후 이를 종료해야 합니다(issue #18).
 func TestPauseCleanupWaitsForInFlightJobStart(t *testing.T) {
 	base := t.TempDir()
 	taskDir := filepath.Join(base, "tasks", "1")
@@ -37,12 +37,12 @@ func TestPauseCleanupWaitsForInFlightJobStart(t *testing.T) {
 	}()
 
 	<-launched
-	cancel() // 暂停：取消执行上下文
+	cancel() // 일시 정지: 실행 컨텍스트 취소
 
 	cleanDone := make(chan int, 1)
 	go func() { cleanDone <- KillJobsForTaskDir(taskDir) }()
 
-	// 在途 job_start 还没登记完成，清理必须被生命周期写锁挡住。
+	// 진행 중인 job_start가 아직 완료 등록되지 않았으므로 정리는 라이프사이클 쓰기 잠금으로 막아야 합니다.
 	select {
 	case n := <-cleanDone:
 		t.Fatalf("清理在 job_start 登记完成前就返回了 killed=%d", n)
@@ -73,7 +73,7 @@ func TestPauseCleanupWaitsForInFlightJobStart(t *testing.T) {
 	}
 }
 
-// 上下文已取消时直接拒绝启动作业，不留下脚本/进程。
+// 컨텍스트가 취소된 경우 작업 시작을 바로 거부하고 스크립트/프로세스를 남기지 않습니다.
 func TestJobStartRejectsCanceledContext(t *testing.T) {
 	taskDir := filepath.Join(t.TempDir(), "tasks", "1")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {

@@ -1,12 +1,12 @@
 package server
 
-// issue #110：超时任务无法重新开始，只能新开任务关联旧任务。
-// 本文件覆盖 POST /api/tasks/{id}/restart 的往返行为：
-//   - timeout 任务重启成功（状态/时钟/挂起标记复位、描述与 fact 记录重启历史）
-//   - 残留 running 意图复位为 open
-//   - 重启后 Engine 循环与 deadline 协调器重新登记（engine.Run 生效）
-//   - 非 timeout 状态拒绝（幂等：重复点击无副作用）
-//   - done 任务不受影响（默认行为零变化）
+// issue #110: 타임아웃된 작업은 다시 시작할 수 없으며, 새 작업을 열어 이전 작업과 연결하는 것만 가능합니다.
+// 이 파일은 POST /api/tasks/{id}/restart의 왕복 동작을 다룹니다:
+//   - timeout 작업 재시작 성공(상태/시계/일시정지 플래그 초기화, 설명과 fact에 재시작 이력 기록)
+//   - 남아 있는 running 의도를 open으로 재설정
+//   - 재시작 후 Engine 루프와 deadline 코디네이터가 다시 등록됨(engine.Run 적용)
+//   - timeout이 아닌 상태는 거부한다(멱등: 반복 클릭은 부작용 없음)
+//   - done 작업은 영향을 받지 않음(기본 동작 변화 없음)
 
 import (
 	"encoding/json"
@@ -27,8 +27,8 @@ func restartRequest(s *Server, taskID string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// mustSeedTimeoutTask 造一个「跑过、盖过章、因超时结束」的任务现场：
-// stamp 预算 → 记录 7 轮进度 → 留一条 running 意图 → 落 timeout 终态。
+// mustSeedTimeoutTask는 '실행되었고, 도장이 찍혔고, 타임아웃으로 종료된' 작업 현장을 만든다:
+// stamp 예산 → 7라운드 진행 기록 → running 의도 하나 남김 → timeout 종료 상태로 전환.
 func mustSeedTimeoutTask(t *testing.T, m *Manager, timeoutSeconds int) *Task {
 	t.Helper()
 	task, err := m.CreateTask("timeout restart roundtrip", "continue where the previous life stopped", nil, timeoutSeconds, 0)
@@ -68,7 +68,7 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 
 	task := mustSeedTimeoutTask(t, m, 120)
 	s := newAdmissionTestServer(m, nil)
-	// 模拟上一世留下的 Engine 残留：收尾闸门、旧 deadline、已盖章、协调器标记。
+	// 이전 세대가 남긴 Engine 잔여물 시뮬레이션: 마무리 게이트, 이전 deadline, 이미 스탬프됨, 코디네이터 마크.
 	s.engine.settling.Store(task.ID, true)
 	s.engine.deadline.Store(task.ID, task.lifecycleSnapshot().DeadlineAt)
 	s.engine.stamped.Store(task.ID, true)
@@ -97,7 +97,7 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 		t.Fatalf("restart payload=%+v, want reset_intents=1 timeout_seconds=120", payload)
 	}
 
-	// DB 复位契约：终态回 running、三个时钟清零、挂起标记全清、exploration_id 保留。
+	// DB 리셋 계약: 최종 상태는 running으로 복귀, 세 시계는 0으로 초기화, 보류 표시는 모두 해제, exploration_id는 유지.
 	stored, err := m.pg.GetTask(mustTaskID(t, task.ID))
 	if err != nil {
 		t.Fatal(err)
@@ -114,14 +114,14 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 	if stored.ExplorationID != expIDBefore {
 		t.Fatalf("exploration changed: before=%d after=%d", expIDBefore, stored.ExplorationID)
 	}
-	// 超时原因保留：旧预算与已完成轮数写进描述。
+	// 타임아웃 원인 유지: 이전 예산과 완료된 라운드 수를 설명에 기록합니다.
 	if !strings.Contains(stored.Description, "【超时重启】") ||
 		!strings.Contains(stored.Description, "7 轮规划") ||
 		!strings.Contains(stored.Description, "timeout_seconds=120 秒") {
 		t.Fatalf("description missing restart history: %q", stored.Description)
 	}
 
-	// 图谱侧：重启 fact 已挂在任务根下，exploration_id 不变（不清图）。
+	// 그래프 측: 재시작 fact는 이미 작업 루트 아래에 연결됨, exploration_id 변경 없음(그래프 정리 안 함).
 	foundRestartFact := false
 	facts, err := task.Store.ListByKind(db.KindFact, 10000)
 	if err != nil {
@@ -136,7 +136,7 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 		t.Fatal("restart fact node was not written to the exploration graph")
 	}
 
-	// 残留意图复位为 open，worker 可重新认领。
+	// 잔여 의도를 open으로 재설정하면 worker가 다시 인계받을 수 있습니다.
 	node, err := task.Store.GetNode(mustIntentID(t, task, "stuck by settle"))
 	if err != nil || node == nil {
 		t.Fatalf("read back intent: node=%v err=%v", node, err)
@@ -145,7 +145,7 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 		t.Fatalf("residual running intent not reset: state=%q", node.State)
 	}
 
-	// 内存态与 Engine 闸门：状态同步为 running、旧闸门全清、循环与协调器重新登记。
+	// 메모리 상태와 Engine 게이트: 상태를 running으로 동기화하고 기존 게이트를 모두 지우며 루프와 코디네이터를 재등록합니다.
 	state := task.lifecycleSnapshot()
 	if state.Status != "running" || state.FirstRunAt != 0 || state.DeadlineAt != 0 || state.CompletedAt != 0 {
 		t.Fatalf("memory lifecycle not reset: %+v", state)
@@ -168,7 +168,7 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 	if reason, _ := task.peekSettle(); reason != "" {
 		t.Fatalf("restart retained stale pending settle %q", reason)
 	}
-	// 重新盖章应得到「从现在起算」的全新预算。
+	// 재도장은 「지금부터」 새로 산정된 예산을 받아야 한다.
 	dl, err := m.StampTaskFirstRun(task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestRestartTimeoutTaskRoundTrip(t *testing.T) {
 		t.Fatalf("re-stamp returned no deadline: %d", dl)
 	}
 
-	// 幂等：任务已 running，重复重启必须被拒绝且无副作用。
+	// 멱등성: 작업이 이미 running이면 반복 재시작은 거부되어야 하며 부작용이 없어야 합니다.
 	rec = restartRequest(s, task.ID)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate restart status=%d body=%s, want 409", rec.Code, rec.Body.String())
@@ -226,7 +226,7 @@ func TestRestartPreservesGraphAndFindings(t *testing.T) {
 	defer m.Close()
 
 	task := mustSeedTimeoutTask(t, m, 60)
-	// 一条已确认的 fact（模拟上一世的产出）。
+	// 확인된 fact 한 건(이전 세대의 산출물을 모사).
 	if _, err := task.Store.AddNode(db.KindFact, map[string]any{"summary": "上一年代的产出"}, 0, "confirmed", "worker", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestRestartPreservesGraphAndFindings(t *testing.T) {
 	}
 }
 
-// mustIntentID 按摘要找到测试意图的节点 id。
+// mustIntentID는 요약으로 테스트 의도의 노드 id를 찾음.
 func mustIntentID(t *testing.T, task *Task, summary string) int64 {
 	t.Helper()
 	intents, err := task.Store.ListByKind(db.KindIntent, 10000)

@@ -9,13 +9,13 @@ import (
 	"github.com/chu0119/pojun/pricing"
 )
 
-// estimateUSDCost 按模型名估算一次用量成本；定价表在 pricing 包（server 与
-// 离线评测 harness 共用同一份，避免两边算出的成本对不上）。
+// estimateUSDCost는 모델명으로 1회 사용 비용을 추정; 가격표는 pricing 패키지에 있음(server와
+// 오프라인 평가 harness가 동일한 사본을 공유하여 양쪽에서 계산한 비용이 어긋나지 않도록 한다).
 func estimateUSDCost(model string, inTok, outTok int) (usd float64, known bool) {
 	return pricing.Estimate(model, int64(inTok), int64(outTok))
 }
 
-// profileCost 是按 profile 聚合的成本视图。
+// profileCost는 profile별로 집계된 비용 뷰입니다.
 type profileCost struct {
 	ProfileName  string  `json:"profile_name"`
 	Calls        int     `json:"calls"`
@@ -24,9 +24,9 @@ type profileCost struct {
 	CostUSD      float64 `json:"cost_usd"`
 }
 
-// pgUsageCost 返回成本估算。?task=<id> 时返回该任务（按模型分别定价）；
-// 否则返回全站按 profile 聚合 + 总计。所有金额都是"内置参考价估算"，响应里
-// 原样带 unpriced_models 让前端提示哪些模型无法定价（而不是把它们算成免费）。
+// pgUsageCost는 비용 추정치를 반환합니다. ?task=<id>일 때 해당 작업을 반환합니다(모델별로 각각 가격 책정);
+// 그렇지 않으면 전체 사이트를 profile 기준으로 집계한 값 + 총계를 반환합니다. 모든 금액은 '내장 참고가 추정치'이며, 응답에는
+// unpriced_models를 그대로 포함해 프런트엔드가 어떤 모델의 가격을 책정할 수 없는지 알리도록 합니다(무료로 계산하지 않도록).
 func (s *Server) pgUsageCost(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {

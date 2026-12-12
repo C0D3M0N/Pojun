@@ -12,10 +12,10 @@ import (
 	"github.com/chu0119/pojun/intercept"
 )
 
-// scriptedProvider 按脚本返回内容，并记录每次调用的 MaxTokens。
+// scriptedProvider는 스크립트대로 내용을 반환하고, 매 호출의 MaxTokens를 기록한다.
 type scriptedProvider struct {
 	calls []int
-	// replies[i] 是第 i 次调用的回复文本；用完后重复最后一个。
+	// replies[i]는 i번째 호출의 응답 텍스트이며, 소진 후에는 마지막 것을 반복합니다.
 	replies []string
 }
 
@@ -56,12 +56,12 @@ func (p *scriptedProvider) Complete(ctx context.Context, req llm.CompletionReque
 	return msg, "end_turn", llm.Usage{OutputTokens: 100}, nil
 }
 
-// 裁决的输出预算必须给足，并且空回复时**升预算重试**。
+// 판정의 출력 예산은 충분히 주어야 하며, 빈 응답일 때는 **예산을 올려 재시도**해야 합니다.
 //
-// 回归背景：思考型模型(MiniMax-M3.1 等强制 adaptive thinking)的思考与正文
-// 共用同一份 max_tokens。生产环境实测：长命令(几百到上千字符的 shell 脚本)
-// 在 2048 预算下思考烧光、正文为空，裁决记录里表现为「原始回复 ""」——
-// 用户看到的就是"审批结果没有内容"。给足预算 + 升预算重试才能根治。
+// 회귀 배경: 사고형 모델(MiniMax-M3.1 등 adaptive thinking 강제)의 사고와 본문
+// 동일한 max_tokens를 공유함. 프로덕션 환경 실측: 긴 명령(수백~수천 자의 shell 스크립트)
+// 2048 예산에서 사고가 모두 소진되어 본문이 비면, 판정 기록에는 '원본 응답 ""'으로 나타납니다—
+// 사용자가 보는 것은 "승인 결과에 내용이 없음"입니다. 충분한 예산 + 예산을 올려 재시도해야 근본 해결됩니다.
 func TestJudgeBudgetEscalatesOnEmptyReply(t *testing.T) {
 	p := &scriptedProvider{replies: []string{"", "", `{"decision":"allow","comment":"实际操作：读文件；成功后的后果：无变化；命中规则：A1"}`}}
 	text, err := streamCollectText(context.Background(), p, "sys", "user")
@@ -74,7 +74,7 @@ func TestJudgeBudgetEscalatesOnEmptyReply(t *testing.T) {
 	if len(p.calls) < 2 {
 		t.Fatalf("空回复应触发重试,实际调用 %d 次", len(p.calls))
 	}
-	// 每次重试的预算都要更大
+	// 재시도할 때마다 예산이 더 커야 합니다
 	for i := 1; i < len(p.calls); i++ {
 		if p.calls[i] <= p.calls[i-1] {
 			t.Errorf("第 %d 次重试预算 %d 未大于上次 %d", i, p.calls[i], p.calls[i-1])
@@ -82,8 +82,8 @@ func TestJudgeBudgetEscalatesOnEmptyReply(t *testing.T) {
 	}
 }
 
-// 第一次就给的预算必须足够大——绝大多数命令在这一档就该成功，
-// 不该靠重试兜底（重试要多花一轮往返）。
+// 처음부터 주는 예산은 충분히 커야 합니다——대부분의 명령은 이 단계에서 성공해야 하며,
+// 재시도로 안전망을 삼지 말아야 함(재시도는 왕복 한 번을 더 소모).
 func TestJudgeFirstBudgetIsGenerous(t *testing.T) {
 	if judgeMaxTokens < 16384 {
 		t.Errorf("裁决首次预算 %d 太小：思考型模型在长命令上会思考烧光", judgeMaxTokens)
@@ -100,7 +100,7 @@ func TestJudgeFirstBudgetIsGenerous(t *testing.T) {
 	}
 }
 
-// 全部重试都空时，返回空串而不是报错（由上层按失败策略处理）。
+// 모든 재시도가 비어 있으면 오류 대신 빈 문자열을 반환합니다(상위 계층에서 실패 정책에 따라 처리).
 func TestJudgeAllEmptyReturnsEmptyWithoutError(t *testing.T) {
 	p := &scriptedProvider{replies: []string{""}}
 	text, err := streamCollectText(context.Background(), p, "sys", "user")
@@ -115,34 +115,34 @@ func TestJudgeAllEmptyReturnsEmptyWithoutError(t *testing.T) {
 	}
 }
 
-// ctx 取消后不再重试（重试要挤在同一个超时窗口里，不能把时间耗在注定失败的调用上）。
+// ctx 취소 후에는 재시도하지 않습니다(재시도는 동일한 타임아웃 창 안에 몰아야 하며, 실패가 확정된 호출에 시간을 낭비할 수 없습니다).
 func TestJudgeStopsRetryingWhenContextDone(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &scriptedProvider{replies: []string{""}}
-	// 第一次调用后取消
+	// 첫 호출 후 취소
 	go func() {
 		time.Sleep(20 * time.Millisecond)
 		cancel()
 	}()
 	_, _ = streamCollectText(ctx, p, "sys", "user")
-	// 不做精确断言：只要求调用次数有限（不会无限重试）
+	// 정확한 단언은 하지 않는다: 호출 횟수가 유한하기만 요구한다(무한 재시도하지 않음).
 	if len(p.calls) > 8 {
 		t.Errorf("取消后调用次数 %d 过多", len(p.calls))
 	}
 }
 
-// 裁决超时默认 180 秒：思考型模型的裁决耗时随命令长度而变，长命令明显更久，
-// 而且正文为空时要升预算重试（重试挤在同一个窗口内）。
+// 판정 타임아웃 기본값은 180초: 사고형 모델의 판정 소요 시간은 명령 길이에 따라 달라지며, 긴 명령은 확실히 더 오래 걸린다,
+// 또한 본문이 비어 있으면 예산을 늘려 재시도해야 합니다(재시도는 같은 윈도우에 몰립니다).
 func TestJudgeTimeoutAllowsEscalation(t *testing.T) {
 	if intercept.DefaultJudgeTimeoutSeconds() < 150 {
 		t.Errorf("裁决超时 %ds 太短：升预算重试挤不进窗口", intercept.DefaultJudgeTimeoutSeconds())
 	}
 }
 
-// 确认裁决请求确实带上了 session header（opencode zen 缺它直接 400）。
+// 판정 요청에 실제로 session header가 포함되었는지 확인하세요(opencode zen은 이것이 없으면 바로 400).
 func TestJudgeRequestKeepsSessionHeader(t *testing.T) {
-	// 通过真实 provider 构造路径验证 header 注入：这里只做形状断言，
-	// 真正的 header 由 agent.Config.NewProvider 的 transport 负责。
+	// 실제 provider 구성 경로로 header 주입을 검증합니다: 여기서는 형태 단언만 하며,
+	// 실제 header는 agent.Config.NewProvider의 transport가 담당한다.
 	var raw map[string]any
 	_ = json.Unmarshal([]byte(`{"decision":"allow"}`), &raw)
 	if raw["decision"] != "allow" {

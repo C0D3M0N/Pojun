@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestHostEnvSeedBindingOnlyHostfix（issue #104）：宿主环境三件默认只绑 hostfix。
-// 主对话/任务 agent 的 seed 里没有它们——范围收敛代替审批门的落点。
+// TestHostEnvSeedBindingOnlyHostfix(issue #104): 호스트 환경 세 항목 기본값은 hostfix에만 바인딩됩니다.
+// 메인 대화/작업 agent의 seed에는 이것들이 없습니다—범위 수렴이 승인 게이트를 대신하는 지점입니다.
 func TestHostEnvSeedBindingOnlyHostfix(t *testing.T) {
 	var inv, inst, job *ToolSeed
 	for _, s := range BuiltinToolSeeds() {
@@ -31,8 +31,8 @@ func TestHostEnvSeedBindingOnlyHostfix(t *testing.T) {
 	}
 }
 
-// TestHostEnvToolsGuardWithoutCallbacks：无回调时（seed 壳 / 任务级 ToolSet）
-// 调用必须给可操作错误，而不是 panic 或假成功。
+// TestHostEnvToolsGuardWithoutCallbacks: 콜백이 없을 때(seed 셸 / 작업 수준 ToolSet)
+// 호출은 반드시 조치 가능한 오류를 내야 하며, panic이나 가짜 성공이어서는 안 된다.
 func TestHostEnvToolsGuardWithoutCallbacks(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	for _, tool := range ts.HostEnvTools() {
@@ -47,7 +47,7 @@ func TestHostEnvToolsGuardWithoutCallbacks(t *testing.T) {
 	}
 }
 
-// TestHostEnvToolsWithCallbacks：回调注入后三件工具走通（stub 不碰 hostd）。
+// TestHostEnvToolsWithCallbacks: 콜백 주입 후 세 도구가 정상 동작(stub은 hostd를 건드리지 않음).
 func TestHostEnvToolsWithCallbacks(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	ts.SetHostEnv(&HostEnvCallbacks{
@@ -98,7 +98,7 @@ func TestHostEnvToolsWithCallbacks(t *testing.T) {
 	}
 }
 
-// TestHostEnvInstallCaps：超上限拒绝——模型乱来的第一道闸（在回调之前生效）。
+// TestHostEnvInstallCaps: 상한 초과 거부 — 모델이 제멋대로 하는 걸 막는 첫 번째 관문(콜백 전에 적용).
 func TestHostEnvInstallCaps(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	ts.SetHostEnv(&HostEnvCallbacks{

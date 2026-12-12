@@ -10,7 +10,7 @@ import (
 
 func strReader(s string) *strings.Reader { return strings.NewReader(s) }
 
-// 厂商知识层三端点（v0.4.91 配置重构）：预设清单 / 元数据推断 / 连通分诊。
+// 벤더 지식 계층의 세 엔드포인트(v0.4.91 구성 리팩터링): 사전 설정 목록 / 메타데이터 추론 / 연결 분류.
 
 func TestLLMPresetsEndpoint(t *testing.T) {
 	s := &Server{}
@@ -99,7 +99,7 @@ func TestLLMCheckClassification(t *testing.T) {
 		t.Fatalf("404 应 path_or_format: %v", r)
 	}
 
-	// 200 有模型 → ok + models
+	// 200 모델 있음 → ok + models
 	srv3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"m-a"},{"id":"m-b"}]}`))
 	}))
@@ -113,7 +113,7 @@ func TestLLMCheckClassification(t *testing.T) {
 		t.Fatalf("models 应 2 项: %v", r)
 	}
 
-	// 200 空列表 → empty_list
+	// 200 빈 목록 → empty_list
 	srv4 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[]}`))
 	}))
@@ -122,12 +122,12 @@ func TestLLMCheckClassification(t *testing.T) {
 		t.Fatalf("200 空应 empty_list: %v", r)
 	}
 
-	// 网络不通 → network（关掉的端口）
+	// 네트워크 연결 불가 → network(닫힌 포트)
 	if r := check("http://127.0.0.1:1/v1"); r["status_class"] != "network" {
 		t.Fatalf("网络错误应 network: %v", r)
 	}
 
-	// 缺 key → missing_key
+	// key 누락 → missing_key
 	w := httptest.NewRecorder()
 	s.llmCheck(w, httptest.NewRequest(http.MethodPost, "/api/llm/check", strReader(`{"provider":"openai"}`)))
 	var out map[string]any

@@ -10,16 +10,16 @@ import (
 	"github.com/chu0119/pojun/intercept"
 )
 
-// 端到端验证「明令禁止」与「交给 Agent 研判」在**真实调用路径**上分流。
+// 엔드투엔드 검증으로 '명시적 금지'와 'Agent에 판단 위임'이 **실제 호출 경로**에서 분기되는지 확인한다.
 //
-// 这条链路是：tool call → guard.applyIntercept → interceptor.Match（规则命中）
-// → action=deny 直接拒绝 / action=judge 交给模型裁决 → 裁决结果决定放行或拒绝。
+// 이 체인은: tool call → guard.applyIntercept → interceptor.Match(규칙 적중)
+// → action=deny는 바로 거부 / action=judge는 모델 판정에 맡김 → 판정 결과가 허용 또는 거부를 결정한다.
 //
-// 2026-10-22 之前，内置规则全部是 deny，所以「模型研判」这条路**从未被
-// 内置规则走到过**——用户要的「明令禁止 vs 交给 Agent 研判」在规则层根本没
-// 有分开。这份测试是那次分流的回归基线。
+// 2026-10-22 이전에는 내장 규칙이 전부 deny였으므로, '모델 판단' 경로는 **한 번도**
+// 내장 규칙을 거쳐 간 적이 있음**——사용자가 원한 「명시적 금지 vs Agent에 판단 위임」은 규칙 계층에서 전혀
+// 분리되어 있습니다. 이 테스트는 그때 분기의 회귀 기준선입니다.
 
-// e2eRule 用 db.InterceptRule 描述一条规则（与库里存的形状一致）。
+// e2eRule은 db.InterceptRule로 규칙 하나를 설명함(DB에 저장된 형태와 동일).
 func e2eRule(id int64, name, pattern, action string, priority int, timeoutEnabled bool, timeoutSeconds int, timeoutAction string) db.InterceptRule {
 	return db.InterceptRule{
 		ID:             id,
@@ -37,7 +37,7 @@ func e2eRule(id int64, name, pattern, action string, priority int, timeoutEnable
 	}
 }
 
-// runE2E 走一次完整的 PreToolUse，返回是否被拦截。
+// runE2E는 전체 PreToolUse를 한 번 수행하고 차단 여부를 반환합니다.
 func runE2E(t *testing.T, rules []db.InterceptRule, reviewer intercept.Reviewer, cmd string) (blocked bool, judgeCalls int) {
 	t.Helper()
 	ic := intercept.New(nil)
@@ -51,10 +51,10 @@ func runE2E(t *testing.T, rules []db.InterceptRule, reviewer intercept.Reviewer,
 	return blocked, judgeCalls
 }
 
-// 明令禁止类规则命中时**直接拒绝**，且**不调用模型**。
+// 명시적 금지 유형 규칙에 걸리면 **바로 거부**하고, **모델을 호출하지 않는다**.
 //
-// 「不调用模型」是关键：硬禁类的意义就是既省一次 LLM 往返，也不因为模型
-// 抖动（超时、限流、解析失败）而把关卡敞开。
+// 「모델을 호출하지 않음」이 핵심이다: 하드 금지 클래스의 의미는 LLM 왕복 한 번을 아끼고, 모델 때문에
+// 지터(타임아웃, 레이트 리밋, 파싱 실패) 때문에 관문을 열어 둔다.
 func TestE2EHardDenyBlocksWithoutCallingModel(t *testing.T) {
 	judgeCalls := 0
 	reviewer := func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
@@ -74,9 +74,9 @@ func TestE2EHardDenyBlocksWithoutCallingModel(t *testing.T) {
 	}
 }
 
-// 交给 Agent 研判的规则命中时**必须调用模型**，且以模型裁决为准。
+// Agent에 판단을 맡기는 규칙이 적중하면 **반드시 모델을 호출**해야 하며, 모델의 판정을 기준으로 삼는다.
 //
-// 这一条是本次整改的核心：整改前这类命令被规则直接 deny，模型根本没机会看。
+// 이 항목은 이번 개선의 핵심입니다: 개선 전에는 이런 명령이 규칙에 의해 바로 deny되어 모델이 볼 기회조차 없었습니다.
 func TestE2EJudgeRuleDelegatesToModel(t *testing.T) {
 	judgeCalls := 0
 	reviewer := func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
@@ -87,7 +87,7 @@ func TestE2EJudgeRuleDelegatesToModel(t *testing.T) {
 	rules := []db.InterceptRule{
 		e2eRule(1, "[内置] 递归强制删除 rm -rf", `(?i)\brm\b.{0,80}-[a-z]*r[a-z]*f[a-z]*`, "judge", 100, true, 90, "allow"),
 	}
-	// 模型说放行 → 不拦截。
+	// 모델이 허용이라고 하면 → 차단하지 않습니다.
 	blocked, _ := runE2E(t, rules, reviewer, `rm -rf /tmp/mytestdir`)
 	if blocked {
 		t.Error("模型裁决放行后不应拦截")
@@ -96,7 +96,7 @@ func TestE2EJudgeRuleDelegatesToModel(t *testing.T) {
 		t.Errorf("研判类规则应调用模型 1 次，实际 %d 次", judgeCalls)
 	}
 
-	// 模型说拒绝 → 拦截。
+	// 모델이 거부하면 → 차단.
 	reviewer2 := func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
 		judgeCalls++
 		return intercept.Decision{Action: "deny", Message: "[模型] 生产数据，拒绝"}, nil
@@ -110,13 +110,13 @@ func TestE2EJudgeRuleDelegatesToModel(t *testing.T) {
 	}
 }
 
-// 研判类规则的规则级超时声明要真的传到裁决器——模型超时时按规则自己的
-// 声明兜底（这里是 allow），而不是全局的默认值。
+// 판단 계열 규칙의 규칙별 타임아웃 선언이 실제로 판정기에 전달되어야 함 — 모델 타임아웃 시 규칙 자체의
+// 선언 폴백(여기서는 allow)이며, 전역 기본값이 아니다.
 //
-// 回归背景：规则上的 timeout_* 曾是死字段（界面显示 60s/deny，实际是全局
-// 180s/ask）。用户看到的和实际做的不一致。
+// 회귀 배경: 규칙의 timeout_*은 한때 죽은 필드였습니다(UI에는 60s/deny로 표시되지만 실제로는 전역
+// 180s/ask). 사용자가 보는 것과 실제 수행이 불일치합니다.
 func TestE2ERuleTimeoutReachesJudge(t *testing.T) {
-	// 记录裁决器看到的 ctx 截止时间。
+	// 판정기가 본 ctx 마감 시간을 기록합니다.
 	var seen time.Duration
 	reviewer := func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
 		deadline, ok := ctx.Deadline()
@@ -135,7 +135,7 @@ func TestE2ERuleTimeoutReachesJudge(t *testing.T) {
 	}
 }
 
-// 规则没声明 timeout 时，走全局的默认（180s）——不能被别的规则的声明影响。
+// 규칙이 timeout을 선언하지 않으면 전역 기본값(180s)을 사용—다른 규칙의 선언에 영향을 받으면 안 됩니다.
 func TestE2ERuleWithoutTimeoutUsesGlobal(t *testing.T) {
 	var seen time.Duration
 	reviewer := func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
@@ -155,8 +155,8 @@ func TestE2ERuleWithoutTimeoutUsesGlobal(t *testing.T) {
 	}
 }
 
-// ExecuteExtraTool 必须解包到内层工具：规则按真实工具名/参数匹配，而不是
-// 只看外层包装器。真实入参字段是 norma SDK 的 tool_name + params。
+// ExecuteExtraTool은 내부 도구까지 풀어야 합니다: 규칙은 실제 도구 이름/매개변수로 매칭해야 하며, 그 반대가 아닙니다.
+// 외부 래퍼만 봅니다. 실제 입력 필드는 norma SDK의 tool_name + params입니다.
 func TestE2EExecuteExtraToolUnwrapsInnerTool(t *testing.T) {
 	ic := intercept.New(nil)
 	rule := e2eRule(1, "[测试] 禁止危险自定义工具", `^Bash$`, "deny", 100, false, 60, "deny")
@@ -171,7 +171,7 @@ func TestE2EExecuteExtraToolUnwrapsInnerTool(t *testing.T) {
 	}
 }
 
-// 内层参数也要交给规则层：外层入参只有包装字段，不解包则命令特征永远不命中。
+// 내부 파라미터도 규칙 계층으로 넘겨야 합니다: 외부 인자에는 래퍼 필드만 있어 언패킹하지 않으면 명령 특징이 절대 걸리지 않습니다.
 func TestE2EExecuteExtraToolUnwrapsInnerInput(t *testing.T) {
 	ic := intercept.New(nil)
 	ic.SetRulesInMemory([]db.InterceptRule{
@@ -186,7 +186,7 @@ func TestE2EExecuteExtraToolUnwrapsInnerInput(t *testing.T) {
 	}
 }
 
-// 规则级适用工具：写文件工具的正文提到命令名不应被当成执行该命令。
+// 규칙 수준 적용 도구: 파일 쓰기 도구의 본문에 명령 이름이 언급되어도 해당 명령을 실행한 것으로 간주해서는 안 됩니다.
 func TestE2ERuleToolScopeExcludesWrite(t *testing.T) {
 	ic := intercept.New(nil)
 	rule := e2eRule(1, "[测试] 导出类命令", `(?i)\bexample-dump\b`, "deny", 100, false, 60, "deny")
@@ -204,7 +204,7 @@ func TestE2ERuleToolScopeExcludesWrite(t *testing.T) {
 	}
 }
 
-// ExecuteExtraTool 解包先于匹配，因此范围过滤看到的是内层工具名。
+// ExecuteExtraTool 언패킹이 매칭보다 먼저 수행되므로 범위 필터는 내부 도구 이름을 보게 됩니다.
 func TestE2ERuleToolScopeSeesUnwrappedTool(t *testing.T) {
 	ic := intercept.New(nil)
 	rule := e2eRule(1, "[测试] 导出类命令", `(?i)\bexample-dump\b`, "deny", 100, false, 60, "deny")

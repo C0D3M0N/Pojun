@@ -66,16 +66,16 @@ type Server struct {
 	keyDir   string       // directory holding jwt.key (next to the executable)
 	dataDir  string       // browsable workspace root
 	jwtKey   atomic.Value // HS256 signing key ([]byte); replaceable to revoke sessions
-	// revokeCache 是会话吊销状态（审计 B1）：哨兵 iat + jti 集合的内存缓存，
-	// 30s TTL 从 settings 刷新；首次使用时惰性初始化。
+	// revokeCache는 세션 폐기 상태(감사 B1): 센티널 iat + jti 집합의 메모리 캐시,
+	// 30s TTL은 settings에서 갱신되며, 처음 사용할 때 지연 초기화됩니다.
 	revokeCache     *revocationCache
 	revokeCacheOnce sync.Once
-	// visionProbing 去重同一配置的自动视觉探测：连点保存/多标签页同时保存时，
-	// 只发一次图片请求。key=profile id，value 为空占位。
+	// visionProbing은 같은 구성의 자동 비전 프로빙을 중복 제거합니다: 저장을 연달아 누르거나 여러 탭에서 동시에 저장할 때,
+	// 이미지 요청을 한 번만 보냅니다. key=profile id, value는 빈 자리표시자입니다.
 	visionProbing sync.Map
 
-	// 文档预览（v0.4.21）：Office/PDF 取样转图片，单 worker 串行（LibreOffice
-	// 的 UserInstallation 不能并发），queue 只放 artifact id。
+	// 문서 미리보기(v0.4.21): Office/PDF 샘플을 이미지로 변환, 단일 worker 직렬(LibreOffice
+	// 의 UserInstallation 은 동시 실행할 수 없음), queue 에는 artifact id 만 넣습니다.
 	previewOnce    sync.Once
 	previewQ       chan int64
 	previewStop    chan struct{}
@@ -87,22 +87,22 @@ type Server struct {
 	// lm is the process-wide callback listener. It is initialized lazily so an
 	// installation that never needs a callback opens no extra socket or goroutine.
 	listenOnce sync.Once
-	// baseGOMAXPROCS 是进程启动时 Go 运行时的 P 数（Go 1.25+ 默认按 cgroup
-	// 配额计算）。关闭资源自适应时恢复到它，而不是硬写 runtime.NumCPU。
+	// baseGOMAXPROCS는 프로세스 시작 시 Go 런타임의 P 수입니다(Go 1.25+ 기본값은 cgroup 기준
+	// 쿼터 계산). 리소스 적응을 끌 때는 runtime.NumCPU를 강제로 쓰는 대신 해당 값으로 복원한다.
 	baseGOMAXPROCS int
-	// baseMemLimit 是进程启动时的 Go 堆上限（含 GOMEMLIMIT 环境变量）。关闭
-	// 资源自适应时恢复它，不能一律写成 MaxInt64——那会悄悄吃掉用户的 GOMEMLIMIT。
+	// baseMemLimit는 프로세스 시작 시의 Go 힙 상한입니다(GOMEMLIMIT 환경 변수 포함). 비활성화
+	// 리소스 적응 시에는 이를 복원해야 하며, 일괄 MaxInt64로 쓰면 안 됩니다——그러면 사용자의 GOMEMLIMIT을 조용히 잠식합니다.
 	baseMemLimit int64
-	// listeners 是红队回连接收器管理器（listener 包）：接住反弹 shell/OOB 回连
-	// 并留证。绑定端口无需特权（1024+），不经 hostd。
+	// listeners는 레드팀 콜백 수신기 관리자(listener 패키지): 리버스 shell/OOB 콜백을 받아냄
+	// 그리고 증거를 남깁니다. 포트 바인딩은 권한이 필요 없으며(1024+), hostd를 거치지 않습니다.
 	listeners *listener.Manager
-	// c2native 是原生 C2 管理器（c2/native 包）：HTTP Beacon 监听器 + 脚本植入体。
-	// 植入体注册必须人工审批；未初始化（无 PG/vault）时所有 C2 API 返回 503，
-	// 默认行为零变化。
+	// c2native는 네이티브 C2 관리자(c2/native 패키지): HTTP Beacon 리스너 + 스크립트 임플랜트.
+	// 임플란트 등록은 수동 승인이 필요합니다; 초기화되지 않은 경우(PG/vault 없음) 모든 C2 API는 503을 반환합니다,
+	// 기본 동작은 전혀 변경되지 않음.
 	c2native *c2native.Manager
-	// vault 是凭据保险库（加密存储 SSH 跳板密码/私钥等）。
+	// vault는 자격 증명 보관소입니다(SSH 점프 호스트 비밀번호/개인 키 등을 암호화 저장).
 	vault *vault.Store
-	// egress 是 SSH 跳板管理器：本地 SOCKS5 → 跳板机出网，出口地址直接入代理池。
+	// egress는 SSH 점프 호스트 관리자입니다: 로컬 SOCKS5 → 점프 호스트를 통해 외부로 나가며, 출구 주소는 곧바로 프록시 풀에 들어갑니다.
 	egress *egress.Manager
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
@@ -137,11 +137,11 @@ type Server struct {
 	chatCancel map[string]context.CancelCauseFunc
 
 	// triggerQ buffers P3 trigger fires PER AGENT. A per-agent "pump" launches runs up
-	// to a concurrency limit derived from the agent's策略: serial → limit 1 (+ optional
+	// 에이전트의 정책에서 파생된 동시성 한도로: serial → limit 1 (+ optional
 	// merge); parallel → limit = trigger_max_parallel (0=∞), no merge. triggerActive
 	// counts in-flight runs per agent (replaces a boolean drain flag); a run's
 	// completion decrements it and re-pumps to fill the freed slot. triggerCfg caches
-	// the agent's last-read策略 so the pump never queries the DB while holding queueMu.
+	// agent의 last-read 전략이므로 pump는 queueMu를 보유한 동안 DB를 조회하지 않는다.
 	// Distinct agents always run concurrently. Queue is in-memory (matches chatBusy); a
 	// restart drops pending fires — the scheduler re-fires from watermarks next tick.
 	queueMu       sync.Mutex
@@ -168,7 +168,7 @@ type Server struct {
 	provByProfile map[provKey]*provEntry
 	provCacheGen  uint64
 
-	// llmHealth is the process-wide circuit-breaker state for LLM failover (轮询).
+	// llmHealth는 LLM 페일오버(폴링)를 위한 프로세스 전역 회로 차단기 상태입니다.
 	// It deliberately lives OUTSIDE the provider caches: rebuilding the chain
 	// (saving an unrelated profile, flipping a setting) must not erase what we
 	// learned about which backends are out of credit / rate-limited.
@@ -186,11 +186,11 @@ type Server struct {
 	archiveWG   sync.WaitGroup
 	side        *sideQuestionState
 
-	// 内置 HTTPS 与证书管理：证书管理器、当前是否以 TLS 监听、ACME 取消句柄。
+	// 내장 HTTPS 및 인증서 관리: 인증서 관리자, 현재 TLS로 수신 중인지 여부, ACME 취소 핸들.
 	tlsMgr         *tlsmgr.Manager
 	tlsActive      atomic.Bool
-	tlsRuntimeAddr atomic.Value // string：当前进程实际监听的地址
-	tlsAddrSaved   atomic.Bool  // 设置表里是否有 tls_https_addr（有则优先于 -addr）
+	tlsRuntimeAddr atomic.Value // string: 현재 프로세스가 실제로 수신 대기하는 주소
+	tlsAddrSaved   atomic.Bool  // 설정 테이블에 tls_https_addr이 있는지 여부(있으면 -addr보다 우선)
 	tlsMu          sync.Mutex
 	tlsCancel      context.CancelFunc
 }
@@ -222,10 +222,10 @@ type chatAgentKey struct {
 type triggeredRun struct {
 	agentKey  string
 	title     string
-	message   string // 事件正文(触发语 + 工具/入参/返回等);不含任务描述/目标头
+	message   string // 이벤트 본문(트리거 문구 + 도구/입력 인자/반환 등); 작업 설명/목표 헤더는 포함하지 않습니다.
 	taskID    int64  // source task for finding/goal triggers; 0 for interval/none
-	taskDesc  string // 任务描述(任务级,同任务相同);合并时只渲染一次
-	taskGoal  string // 任务目标(任务级,同任务相同);合并时只渲染一次
+	taskDesc  string // 작업 설명(작업 수준, 같은 작업에서는 동일); 병합 시 한 번만 렌더링
+	taskGoal  string // 작업 목표(작업 수준, 동일 작업에서 동일); 병합 시 한 번만 렌더링
 	mergeable bool   // true for finding/goal event triggers (merge by taskID)
 }
 
@@ -233,7 +233,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// Server owns a cancelable child of the caller's context so Shutdown can stop
 	// every loop New starts even when the caller passed context.Background().
 	ctx, cancel := context.WithCancel(ctx)
-	telemetry.Init(ctx) // OTLP 仅在显式 OTEL_TRACES_EXPORTER=otlp/endpoint 时启用
+	telemetry.Init(ctx) // OTLP는 명시적 OTEL_TRACES_EXPORTER=otlp/endpoint일 때만 활성화됩니다
 	key, err := loadOrCreateJWTKey(keyDir, dataDir)
 	if err != nil {
 		log.Fatalf("[auth] JWT key: %v", err)
@@ -245,22 +245,22 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		provByProfile:  map[provKey]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1)}
 	s.jwtKey.Store(key)
-	// 资源自适应在设置页开启时可能修改 GOMAXPROCS/GOMEMLIMIT；先记下进程
-	// 启动值（Go 1.25+ 默认按 cgroup 配额算），关闭时才能原样恢复。
+	// 설정 페이지에서 리소스 적응을 켜면 GOMAXPROCS/GOMEMLIMIT가 수정될 수 있습니다. 먼저 프로세스를 기록하세요
+	// 시작 값(Go 1.25+는 기본적으로 cgroup 할당량 기준으로 계산), 종료 시에만 원래대로 복원할 수 있습니다.
 	s.captureBaseRuntime()
-	// 证书管理器必须早于路由注册：设置页与监听都依赖它。失败只记录，不阻塞启动。
+	// 인증서 관리자는 라우트 등록보다 먼저여야 합니다: 설정 페이지와 리스닝 모두 이에 의존합니다. 실패는 기록만 하고 시작을 막지 않습니다.
 	s.initTLS()
-	llmpresets.InitCache(dataDir) // 厂商模型元数据缓存（7 天 TTL，失败静默用内嵌快照）
-	// OPSEC 身份环境目录（.curlrc/_curlrc，CURL_HOME 兜底）：失败只记日志，
-	// 身份注入的其余两层（guard 命令改写/HTTP transport）不依赖它。
+	llmpresets.InitCache(dataDir) // 벤더 모델 메타데이터 캐시(7일 TTL, 실패 시 조용히 내장 스냅샷 사용)
+	// OPSEC ID 환경 디렉터리(.curlrc/_curlrc, CURL_HOME 폴백): 실패 시 로그만 기록,
+	// 신원 주입의 나머지 두 계층(guard 명령 재작성/HTTP transport)은 그것에 의존하지 않습니다.
 	if err := opsec.EnsureIdentityHome(filepath.Join(dataDir, "identity")); err != nil {
 		log.Printf("[opsec] 신원 환경 디렉터리 초기화 실패: %v", err)
 	}
 	s.listeners = listener.NewManager()
 	agent.SetListenerManager(s.listeners)
-	// 带外回调检测（OAST）：manager 启动时按 config 开启（只绑 loopback），
-	// 这里把实例注入 agent 工具层；nil（未启用/启动失败）时 oast_token/
-	// oast_poll 调用返回未启用错误。
+	// 대역 외 콜백 탐지(OAST): manager 시작 시 config에 따라 활성화됩니다(loopback에만 바인딩),
+	// 여기서 인스턴스를 agent 도구 계층에 주입합니다; nil(미활성화/시작 실패)일 때 oast_token/
+	// oast_poll 호출이 미활성화 오류를 반환합니다.
 	agent.SetOAST(m.OAST())
 	s.egress = egress.NewManager()
 	if m.pg != nil {
@@ -269,14 +269,14 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		} else {
 			s.vault = vs
 		}
-		// 原生 C2（脚本植入体）：依赖 PG（监听器/会话/任务）与 vault（bootstrap
-		// secret 加密存储）。任一不可用则保持 nil——所有 C2 API/工具返回「未启用」，
-		// 未配置时不产生任何端口、goroutine 或行为变化。
+		// 네이티브 C2(스크립트 임플란트): PG(리스너/세션/작업)와 vault(bootstrap
+		// secret 암호화 저장). 하나라도 사용 불가면 nil을 유지합니다—모든 C2 API/도구는 '미활성'을 반환하며,
+		// 설정하지 않으면 포트, goroutine 또는 동작 변화가 전혀 발생하지 않습니다.
 		if s.vault != nil {
 			s.c2native = c2native.New(m.pg, s.c2SecretResolver)
 			agent.SetNativeC2Store(s)
 			agent.SetPayloadLabStore(s)
-			// 恢复上次运行中的监听器（error 状态也重试），并启动心跳过期巡检。
+			// 지난 실행의 리스너를 복구하고(error 상태도 재시도), 하트비트 만료 점검을 시작한다.
 			s.goBackground(func() { s.c2native.ResumeRunning(s.ctx) })
 		}
 	}
@@ -285,8 +285,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		return agent.ConnectBack{Mode: cb.Mode, LHOST: cb.LHOST, LPORT: cb.LPORT, Via: cb.Via}
 	})
 	s.initSideQuestions()
-	// 审计 B2：未初始化实例生成一次性 setup token（data/setup-token，0600）并打进
-	// 启动日志——公网部署后、管理员完成 /setup 之前，未认证者不能抢占 /api/auth/init。
+	// 감사 B2: 미초기화 인스턴스가 일회성 setup token(data/setup-token, 0600)을 생성해 삽입
+	// 시작 로그——공인망 배포 후, 관리자가 /setup을 완료하기 전에는 미인증자가 /api/auth/init을 선점할 수 없습니다.
 	if m.pg != nil {
 		if hash, _, gerr := m.pg.GetSetting(authPassKey); gerr == nil && hash == "" {
 			if tok, tpath, terr := ensureSetupToken(dataDir); terr == nil {
@@ -294,8 +294,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 		}
 	}
-	// 熔断阈值/冷却是失败路径上的热参数，启动时把全局重试策略推给 Registry 一次；
-	// 之后每次保存策略再推一次（saveLLMRetryPolicy）。
+	// 서킷 브레이커 임계값/쿨다운은 실패 경로의 핫 파라미터이므로, 시작 시 전역 재시도 정책을 Registry에 한 번 푸시한다;
+	// 이후 정책을 저장할 때마다 다시 한 번 푸시합니다(saveLLMRetryPolicy).
 	s.applyRetryPolicy()
 	// Every task uses a stable task router. An empty explicit chain is resolved by
 	// that router through Agent bindings and then the global provider, so adding a
@@ -314,7 +314,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		defer s.cfgMu.Unlock()
 		return s.llmOn
 	})
-	// Wire DB-stored prompt templates into the agents (新版方案 §3.3 / §5a). With no
+	// DB에 저장된 프롬프트 템플릿을 에이전트에 연결합니다(새 버전 방안 §3.3 / §5a). With no
 	// override row, agents keep their built-in defaults — behavior is unchanged.
 	if m.pg != nil {
 		agent.PromptOverride = func(key string) (string, bool) {
@@ -359,10 +359,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
-		wireAgentAugment(m.pg, s.skillDir, s.hostTools)        // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
-		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir)) // CWE→方法论 skill 联动（漏洞情报工具输出 related_skills）
-		// 知识库：检索/采纳工具共享同一 store；内容包按 id+version 幂等播种。
-		// 单个包损坏只记日志、不阻断启动（skills 目录可由用户自行扩展）。
+		wireAgentAugment(m.pg, s.skillDir, s.hostTools)        // 표시되는 skills/MCP + 트래픽/오케스트레이션 host 도구를 agent 도구 세트에 결합합니다.
+		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir)) // CWE→방법론 skill 연동(취약점 인텔리전스 도구가 related_skills 출력)
+		// 지식베이스: 검색/채택 도구가 같은 store를 공유; 콘텐츠 팩은 id+version으로 멱등 시딩.
+		// 단일 패키지 손상은 로그만 기록하고 시작을 막지 않습니다(skills 디렉터리는 사용자가 직접 확장할 수 있습니다).
 		agent.SetKBStore(m.pg.KB())
 		if seeded, skipped, errs := m.pg.SeedKBPacks(s.skillDir); seeded > 0 || skipped > 0 || len(errs) > 0 {
 			log.Printf("[kb] 콘텐츠 팩 시딩: 신규 %d, 기존 건너뜀 %d, 실패 %d", seeded, skipped, len(errs))
@@ -370,7 +370,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 				log.Printf("[kb] 콘텐츠 패키지 실패: %v", err)
 			}
 		}
-		// 存量行（v2 之前导入/同步）search_text 为空时在检索里不可见；异步回填。
+		// 기존 행(v2 이전 가져오기/동기화)은 search_text가 비어 있으면 검색에서 보이지 않습니다. 비동기로 채웁니다.
 		s.goBackground(func() {
 			n, err := m.pg.KB().BackfillDerived(s.ctx)
 			if err != nil {
@@ -378,24 +378,24 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 		})
 		domainReg := buildDomainReg(s, m.Assets())
-		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
-		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
-		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
+		wireTools(m.pg, domainReg) // 내장 도구 표: agent 기준 필터링 + 설명/schema 덮어쓰기 + 기본값 주입
+		seedPrompts(m.pg)          // 내장 agent 기본 프롬프트 본문을 agent_prompts에 시딩한다(비어 있을 때만)
+		s.seedOrchestrationTools() // P2 교차 작업 오케스트레이션 도구를 tools 테이블에 seed합니다(agent별 바인딩 가능).
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
 		}
 		s.goBackground(func() { s.evidenceStore().RunGC(s.ctx) })
-		s.goBackground(s.recoverPendingPreviews)              // 文档预览：恢复上次未完成的队列（v0.4.23）
-		s.goBackground(s.recoverEmptyFindingReports)          // 空报告巡检：重启/崩溃后补写被中断的报告（v0.4.63）
-		s.seedPythonInterpreter()                             // 自定义脚本工具:开机检测 python 解释器入库(仅空时)
-		s.goBackground(func() { newScheduler(s).Run(s.ctx) }) // P3 触发器调度(定时/finding/目标事件),仅自定义 agent
-		// 漏洞 IM 推送投递引擎。与 Scheduler 并列但独立：推送的实时性要求(3s)
-		// 与触发器的业务节奏不同，且两者失败互不牵连——推送卡住不该影响 agent 触发。
+		s.goBackground(s.recoverPendingPreviews)              // 문서 미리보기: 지난번 미완료 큐 복구 (v0.4.23)
+		s.goBackground(s.recoverEmptyFindingReports)          // 빈 보고서 점검: 재시작/크래시 후 중단된 보고서를 보완 작성(v0.4.63)
+		s.seedPythonInterpreter()                             // 사용자 지정 스크립트 도구: 부팅 시 python 인터프리터 감지 후 DB에 등록(비어 있을 때만)
+		s.goBackground(func() { newScheduler(s).Run(s.ctx) }) // P3 트리거 스케줄링(정기/finding/대상 이벤트), 사용자 지정 agent 전용
+		// 취약점 IM 푸시 전송 엔진. Scheduler와 병렬이지만 독립적: 푸시 실시간성 요구(3s)
+		// 트리거의 비즈니스 리듬과 다르고, 둘의 실패도 서로 얽히지 않습니다——푸시가 막혀도 agent 트리거에 영향을 주면 안 됩니다.
 		s.goBackground(func() { newNotifier(s).Run(s.ctx) })
 		s.startCleanupWorker(s.ctx)
 		s.startTrafficRetentionWorker()
-		s.startVisionProbeBackfill()   // 视觉探测缓存：启动 20s 后为存量配置补测一次
-		s.goBackground(s.llmQuotaLoop) // LLM 额度卡片：按到期配置定时查询（只读展示）
+		s.startVisionProbeBackfill()   // 시각 탐지 캐시: 시작 20s 후 기존 구성에 대해 한 번 보충 테스트
+		s.goBackground(s.llmQuotaLoop) // LLM 할당량 카드: 만료 구성에 따라 정기 조회(읽기 전용 표시)
 		// Verify every enabled MCP at startup (connection + tools/list), recording
 		// last_ok/last_error/latency for the UI. Async so it never blocks startup.
 		s.goBackground(s.checkMCPHealthOnStartup)
@@ -417,18 +417,18 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	} else {
 		log.Printf("[engine] no LLM provider configured — engine idle until set via /api/llm or env")
 	}
-	// 资源自适应：读到数据库后按设置生成计划（默认关闭 = 只探测、不改变任何
-	// 运行时行为）。放在恢复任务运行时之前，保证恢复的任务看到的是最终 plan。
+	// 리소스 적응: DB를 읽은 후 설정에 따라 계획을 생성합니다(기본 비활성 = 탐지만 수행, 아무것도 변경하지 않음
+	// 런타임 동작). 복구 작업 런타임 전에 배치하여, 복구된 작업이 최종 plan을 보도록 보장합니다.
 	s.applyResourcePlan()
 	s.restoreTaskRuntimes()
 	s.startPeakValleyScheduler(ctx)
 	s.goBackground(s.reconcileConcurrency)
 	s.startTaskArchiveWorker()
-	// 让特权安装助手跟上主程序版本：它装在 root 拥有的 /usr/local/bin，
-	// 主服务写不进去，只能由它自己换装——这里只负责发现版本不一致并通知。
+	// 특권 설치 도우미가 메인 프로그램 버전을 따라가게 하세요: root 소유의 /usr/local/bin에 설치됩니다,
+	// 주 서비스는 쓸 수 없고 스스로 교체해야 합니다—여기서는 버전 불일치를 발견하고 알리는 일만 합니다.
 	s.StartHostdReconcile()
-	s.wireInterceptReviewer() // LLM 兜底审批:未命中拦截规则的命令交给模型判定
-	// 每小时重算一次，跟上扩容/容器限额调整；只重算计划，不写系统配置。
+	s.wireInterceptReviewer() // LLM 폴백 승인: 차단 규칙에 걸리지 않은 명령은 모델이 판단하도록 위임
+	// 매시간 한 번 재계산하여 확장/컨테이너 한도 조정을 따라가며, 계획만 재계산하고 시스템 설정은 쓰지 않습니다.
 	s.goBackground(func() { s.resourceLoop(ctx) })
 	return s
 }
@@ -475,7 +475,7 @@ func (s *Server) Close() {
 	if s == nil {
 		return
 	}
-	// 原生 C2 监听器：停掉全部 HTTP beacon 并把会话置 offline（幂等）。
+	// 네이티브 C2 리스너: 모든 HTTP beacon을 중지하고 세션을 offline으로 전환합니다(멱등).
 	if s.c2native != nil {
 		s.c2native.StopAll()
 	}
@@ -497,13 +497,13 @@ func (s *Server) restoreTaskRuntimes() {
 		if lifecycle.Paused || lifecycle.PeakHold {
 			s.engine.Pause(t.ID, agent.AbortPausedOnReload)
 		}
-		// 任务级超时:为每个未终态、带 timeout 的任务起 deadline 协调器,独立于 planner/worker
-		// loop——非活跃任务重启后也能在到点后被收尾(deadline 已过则立即走收尾时序)。
+		// 작업 수준 타임아웃: 미종료·timeout 작업마다 deadline 조정자 기동, planner/worker와 독립
+		// loop——비활성 작업도 재시작 후 정해진 시점에 마무리될 수 있다(deadline이 지났으면 즉시 마무리 시퀀스로 간다).
 		if !isTerminalStatus(lifecycle.Status) {
 			s.engine.startDeadlineCoordinator(s.ctx, t)
 		}
 	}
-	// #99：重启后自动恢复运行中任务（auto_resume_on_restart，默认 true）。
+	// #99: 재시작 후 실행 중인 작업을 자동 복구합니다(auto_resume_on_restart, 기본 true).
 	s.autoResumeRunningTasks()
 	// Restore every task that had already been admitted before shutdown. Starting
 	// only the active UI task left other non-queued tasks counted as concurrency
@@ -534,9 +534,9 @@ func (s *Server) agentMaxTurns(key string) int {
 // agent key (0 = unlimited; 1200 fallback when no DB or no row, matching the
 // seed default and upstream POJUN-upstream).
 //
-// 兜底值跟着种子默认走（1200），不是 3600：DB 读不出来时回落到一个**长** run
-// 会让所有意图一起变慢（2026-10-21 实测 3600s 时 4 个意图跑满一小时、
-// 4.1 小时机时零产出）。宁可短。
+// 폴백 값은 시드 기본값(1200)을 따르며 3600이 아님: DB를 읽을 수 없을 때 **긴** run으로 폴백
+// 모든 인텐트가 함께 느려진다(2026-10-21 실측, 3600s일 때 인텐트 4개가 한 시간을 꽉 채우고,
+// 4.1시간 컴퓨팅 시간에 결과 0). 짧은 쪽이 낫습니다.
 func (s *Server) agentRunSeconds(key string) int {
 	if s == nil || s.m == nil || s.m.pg == nil {
 		return 1200
@@ -580,12 +580,12 @@ func (s *Server) saveLLMConfig(cfg agent.Config) error {
 	// (anthropic / openai / openai-responses), matching the DB CHECK constraint.
 	format := cfg.Provider()
 	var id int64
-	// 这个 legacy 端点的请求体不含轮询/收发/输出上限参数,故把库里已存的值原样带回 —
-	// 否则每次保存都会把 profile 的 priority、pool_exclude、streaming 以及输出上限
-	// (max_tokens / max_tokens_field)悄悄重置成零值。
+	// 이 legacy 엔드포인트의 요청 본문에는 폴링/송수신/출력 상한 파라미터가 없으므로, DB에 저장된 값을 그대로 반환합니다 —
+	// 그렇지 않으면 저장할 때마다 profile의 priority, pool_exclude, streaming 및 출력 상한이
+	// (max_tokens / max_tokens_field)가 조용히 0 값으로 재설정됩니다.
 	var priority int
 	var poolExclude bool
-	streaming := true // 旧库/新建默认流式
+	streaming := true // 기존 DB/신규 생성 기본 스트리밍
 	var maxTokens int
 	var maxTokensField string
 	var sessionHeaderKey string
@@ -620,7 +620,7 @@ func (s *Server) saveLLMConfig(cfg agent.Config) error {
 	if err := s.m.pg.SetActiveProfile(newID); err != nil {
 		return err
 	}
-	// legacy 端点同样触发自动视觉探测（仅当视觉仍是「自动」档）。
+	// legacy 엔드포인트도 자동 비전 탐지를 트리거합니다(비전이 여전히 '자동' 모드일 때만).
 	s.scheduleVisionProbe(newID)
 	return nil
 }
@@ -691,9 +691,9 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	s.cfgMu.Lock()
 	s.llmDirect = prov
 	s.cfgMu.Unlock()
-	// LLM 轮询(默认关):把激活配置包进故障转移链,当前配置不可用时自动切下一个。
-	// 只影响「走全局激活配置」的这条路径——agent 绑定 / 任务 pin 的走 providerForProfile,
-	// 默认仍然独占该配置(见 poolForBinding)。关闭或无备选时返回原 provider,行为不变。
+	// LLM 폴링(기본 꺼짐): 활성 구성을 페일오버 체인에 넣어 현재 구성이 사용 불가능하면 자동으로 다음 구성으로 전환합니다.
+	// 「전역 활성화 구성 사용」 경로에만 영향을 줍니다——agent 바인딩 / 작업 pin은 providerForProfile을 사용합니다,
+	// 기본적으로 여전히 해당 구성을 독점합니다(poolForBinding 참고). 닫히거나 대안이 없으면 원래 provider를 반환하며 동작은 변하지 않습니다.
 	if act, err := s.m.pg.ActiveProfile(); err == nil && act != nil {
 		prov = s.poolForActive(act.ID, prov, cfg)
 	}
@@ -709,7 +709,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	// own via agentsForTask (task-routed), so nothing is constructed for it here.
 	s.cfgMu.Lock()
 	// chat agent serves MANY custom agents by key → it holds the GLOBAL opts
-	// (backend/key) and gates Enabled per-conversation-agent at Chat time. 对话始终用激活配置。
+	// (backend/key) and gates Enabled per-conversation-agent at Chat time. 대화는 항상 활성 구성을 사용합니다.
 	s.chatAgent = agent.NewChatAgent(prov, cfg.Model, s.m.dir, tx, win) // chat page runner
 	s.chatAgent.SetVision(func() bool { return cfg.Vision })
 	s.chatAgent.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
@@ -717,7 +717,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	s.chatAgent.SetGuard(s.chatGuard())
 	s.chatAgent.SetNonStreaming(nonStreamingResolver(cfg))
 	s.chatAgent.SetMaxTokens(maxTokensResolver(cfg))
-	s.chatAgent.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(每 run 读)
+	s.chatAgent.SetNoaEnabled(s.m.NoaCompactionEnabled) // 실험 기능: noa 컨텍스트 압축(run마다 읽음)
 	s.llmProv = prov
 	s.llmCfg = cfg
 	s.llmOn = true
@@ -782,7 +782,7 @@ func (s *Server) effectiveProfileForAgent(agentKey string, pinID *int64) *int64 
 // binding or this conversation's chosen profile first, the global active config
 // only as a fallback. Both the send precheck and the background runner MUST use
 // this — resolving differently in the two paths is how a conversation that had
-// picked a valid profile still got rejected with "LLM 未配置" when no global
+// picked a valid profile still got rejected with "LLM 미구성" when no global
 // config was active.
 func (s *Server) resolveChatAgent(c *db.Conversation) *agent.ChatAgent {
 	ca := s.chatAgentRef()
@@ -876,8 +876,8 @@ func (s *Server) providerForProfileEffort(p *db.LLMProfile, effort, agentKey str
 	// Wrap with recorder, tagged with the effective effort so the LLM record shows
 	// what was actually sent (the profile value or an agent override).
 	prov = llmrec.Wrap(prov, s.m.PG(), cfg.Model, p.Name, cfg.ThinkingType, cfg.ReasoningEffort, s.m.LLMRecordEnabled, s.m.LLMRecordBodyMode)
-	// 视觉守卫再包一层（幂等）：让审计记录看到的是剥离/限量后的请求，而不是
-	// 带着 base64 的原请求（NewProvider 内层那次服务直连调用方）。
+	// 비주얼 가드를 한 겹 더 감싼다(멱등): 감사 기록이 보는 것이 제거/제한된 후의 요청이 되게 한다, ...이 아니라.
+	// base64가 포함된 원본 요청(NewProvider 내부 계층에서 서비스가 호출자에 직접 연결한 경우).
 	prov = agent.VisionGuard(prov, cfg.Vision)
 	prov = bindSideProvider(prov, cfg, p.ID, p.Name, agentKey)
 	s.provCacheMu.Lock()
@@ -918,7 +918,7 @@ func (s *Server) chatAgentForProfile(agentKey string, id int64) *agent.ChatAgent
 	ca.SetGuard(s.chatGuard())
 	ca.SetNonStreaming(nonStreamingResolver(cfg))
 	ca.SetMaxTokens(maxTokensResolver(cfg))
-	ca.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(每 run 读)
+	ca.SetNoaEnabled(s.m.NoaCompactionEnabled) // 실험 기능: noa 컨텍스트 압축(run마다 읽음)
 	s.profMu.Lock()
 	if ex := s.profChatAgents[key]; ex != nil { // lost the race → keep the winner
 		ca = ex
@@ -959,7 +959,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
 
-	// 会话管理（审计 B1）— 默认走全局 JWT 鉴权 + 吊销检查
+	// 세션 관리(감사 B1) — 기본적으로 전역 JWT 인증 + 폐기 검사 사용
 	mux.HandleFunc("POST /api/sessions/revoke-all", s.sessionRevokeAll)
 	mux.HandleFunc("POST /api/sessions/revoke-current", s.sessionRevokeCurrent)
 
@@ -969,8 +969,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/logs/history", s.getLogsHistory)
 	mux.HandleFunc("GET /api/logs/stream", s.streamLogs)
 
-	// 页面一键更新。走的是默认的 JWT 鉴权（auth.go 只放行 /api/auth/* 和
-	// /api/health），所以这几个改动程序自身的接口天然需要登录。
+	// 페이지 원클릭 업데이트. 기본 JWT 인증을 사용합니다(auth.go는 /api/auth/*와
+	// /api/health), 따라서 프로그램 자체를 변경하는 이 인터페이스들은 자연히 로그인이 필요합니다.
 	mux.HandleFunc("GET /api/update/check", s.updateCheck)
 	mux.HandleFunc("POST /api/update/apply", s.updateApply)
 	mux.HandleFunc("POST /api/update/rollback", s.updateRollback)
@@ -989,12 +989,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/task-templates/{id}", s.pgUpdateTaskTemplate)
 	mux.HandleFunc("DELETE /api/task-templates/{id}", s.pgDeleteTaskTemplate)
 	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
-	mux.HandleFunc("GET /api/tasks/{id}/egress", s.taskEgress)                     // issue #39：只读出口回执
+	mux.HandleFunc("GET /api/tasks/{id}/egress", s.taskEgress)                     // issue #39: 읽기 전용 이그레스 영수증
 	mux.HandleFunc("GET /api/tasks/{id}/program-profile", s.getTaskProgramProfile) // v0.4.112
 	mux.HandleFunc("PUT /api/tasks/{id}/program-profile", s.putTaskProgramProfile) // v0.4.112
 	mux.HandleFunc("PATCH /api/tasks/{id}", s.updateTaskMetadata)
 	mux.HandleFunc("PATCH /api/tasks/{id}/category", s.updateTaskCategory)
-	// 任务级资产拦截/允许规则
+	// 작업 수준 자산 차단/허용 규칙
 	mux.HandleFunc("GET /api/tasks/{id}/intercept-rules", s.taskInterceptListRules)
 	mux.HandleFunc("POST /api/tasks/{id}/intercept-rules", s.taskInterceptCreateRule)
 	mux.HandleFunc("PUT /api/tasks/{id}/intercept-rules/{rid}", s.taskInterceptUpdateRule)
@@ -1006,7 +1006,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/plan-review", s.planReviewGet)
 	mux.HandleFunc("POST /api/tasks/{id}/plan-review", s.planReviewCreate)
 
-	// WebShell 台账（S2）：手工登记/执行/探活/编辑/审计；全部走默认 JWT 鉴权。
+	// WebShell 대장(S2): 수동 등록/실행/생존 확인/편집/감사, 전부 기본 JWT 인증 사용.
 	mux.HandleFunc("GET /api/webshells", s.listWebshells)
 	mux.HandleFunc("POST /api/webshells", s.createWebshell)
 	mux.HandleFunc("POST /api/webshells/probe-all", s.probeAllWebshells)
@@ -1025,14 +1025,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/task-archives/{id}", s.queueTaskArchiveDelete)
 	mux.HandleFunc("POST /api/task-archives/delete/batch", s.deleteTaskArchivesBatch)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.taskCoverage)
-	mux.HandleFunc("GET /api/tasks/{id}/retest-candidates", s.taskRetestCandidates) // 批量复测候选+最新复测状态（v0.4.27）
+	mux.HandleFunc("GET /api/tasks/{id}/retest-candidates", s.taskRetestCandidates) // 일괄 재테스트 후보 + 최신 재테스트 상태(v0.4.27)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
 	mux.HandleFunc("GET /api/tasks/{id}/intent-assets", s.taskIntentAssets)
 
-	// 工作空间文件管理器（针对 workDir）
+	// 워크스페이스 파일 관리자(workDir 대상)
 	mux.HandleFunc("GET /api/workspace/list", s.wsList)
 	mux.HandleFunc("GET /api/workspace/read", s.wsRead)
 	mux.HandleFunc("POST /api/workspace/write", s.wsWrite)
@@ -1043,23 +1043,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/scope", s.taskScopeList)
 	mux.HandleFunc("POST /api/tasks/{id}/scope", s.taskScopeAdd)
 	mux.HandleFunc("DELETE /api/tasks/{id}/scope/{sid}", s.taskScopeDelete)
-	mux.HandleFunc("GET /api/tasks/{id}/goals", s.listGoals)                       // 目标管理:列出本任务全部目标
-	mux.HandleFunc("POST /api/tasks/{id}/goals", s.addGoal)                        // 目标管理:人工新增目标(复活任务)
-	mux.HandleFunc("PATCH /api/tasks/{id}/goals/{gid}", s.editGoal)                // 目标管理:修改目标(复活任务)
-	mux.HandleFunc("DELETE /api/tasks/{id}/goals/{gid}", s.deleteGoal)             // 目标管理:硬删除目标(不复活)
-	mux.HandleFunc("GET /api/tasks/{id}/constraints", s.listConstraints)           // 约束管理:列出本任务操作约束
-	mux.HandleFunc("POST /api/tasks/{id}/constraints", s.addConstraint)            // 约束管理:新增约束(不通知 planner)
-	mux.HandleFunc("PATCH /api/tasks/{id}/constraints/{cid}", s.editConstraint)    // 约束管理:修改约束
-	mux.HandleFunc("DELETE /api/tasks/{id}/constraints/{cid}", s.deleteConstraint) // 约束管理:删除约束
+	mux.HandleFunc("GET /api/tasks/{id}/goals", s.listGoals)                       // 목표 관리: 이 작업의 모든 목표를 나열합니다
+	mux.HandleFunc("POST /api/tasks/{id}/goals", s.addGoal)                        // 목표 관리: 수동으로 목표 추가(작업 부활)
+	mux.HandleFunc("PATCH /api/tasks/{id}/goals/{gid}", s.editGoal)                // 타깃 관리: 타깃 수정(작업 부활)
+	mux.HandleFunc("DELETE /api/tasks/{id}/goals/{gid}", s.deleteGoal)             // 대상 관리: 대상 하드 삭제(부활 안 함)
+	mux.HandleFunc("GET /api/tasks/{id}/constraints", s.listConstraints)           // 제약 관리: 이 작업의 작업 제약을 나열
+	mux.HandleFunc("POST /api/tasks/{id}/constraints", s.addConstraint)            // 제약 관리: 제약 추가(planner에 알리지 않음)
+	mux.HandleFunc("PATCH /api/tasks/{id}/constraints/{cid}", s.editConstraint)    // 제약 관리: 제약 수정
+	mux.HandleFunc("DELETE /api/tasks/{id}/constraints/{cid}", s.deleteConstraint) // 제약 관리: 제약 삭제
 	mux.HandleFunc("POST /api/tasks/{id}/control", s.control)
-	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)     // 超时任务重启（issue #110：timeout → running 续跑）
-	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot) // 一键自主推进（开关 + 可选恢复）
+	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)     // 시간 초과 작업 재시작(issue #110: timeout → running 이어서 실행)
+	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot) // 원클릭 자율 진행(스위치 + 선택적 복구)
 	mux.HandleFunc("PUT /api/tasks/{id}/llm", s.updateTaskLLMProfiles)
 	mux.HandleFunc("GET /api/tasks/{id}/llm/resolution", s.taskLLMResolutionHandler)
 	mux.HandleFunc("POST /api/tasks/{id}/intents/{iid}/control", s.controlIntent)
 	mux.HandleFunc("POST /api/tasks/{id}/intents/{iid}/messages", s.sendWorkerMessage)
-	mux.HandleFunc("POST /api/tasks/{id}/intents/{iid}/rerun", s.rerunIntent)    // 重跑单条 blocked/exhausted/stopped 意图
-	mux.HandleFunc("POST /api/tasks/{id}/intents/rerun-blocked", s.rerunBlocked) // 批量重跑本任务全部 blocked 意图
+	mux.HandleFunc("POST /api/tasks/{id}/intents/{iid}/rerun", s.rerunIntent)    // blocked/exhausted/stopped 의도 하나를 재실행
+	mux.HandleFunc("POST /api/tasks/{id}/intents/rerun-blocked", s.rerunBlocked) // 이 작업의 모든 blocked 의도를 일괄 재실행
 	mux.HandleFunc("POST /api/active", s.setActive)
 
 	mux.HandleFunc("GET /api/version", s.version)
@@ -1108,25 +1108,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/tokens", s.tokenStats)
 	mux.HandleFunc("GET /api/tokens/daily", s.tokenDailyStats)
 	mux.HandleFunc("GET /api/tokens/conversations", s.conversationTokens)
-	mux.HandleFunc("GET /api/tokens/usage", s.pgUsageStats)            // 全局 llm_usage 聚合（仪表盘新版视图）
-	mux.HandleFunc("GET /api/tokens/cost", s.pgUsageCost)              // 成本估算（内置参考价，?task= 看单任务）
-	mux.HandleFunc("POST /api/tasks/{id}/auth-check", s.taskAuthCheck) // 登录凭据自检（真实发一次登录请求）
-	// 任务级多角色凭据池（#24）：秘密只进 DB；列表只回 has_* 标记。
+	mux.HandleFunc("GET /api/tokens/usage", s.pgUsageStats)            // 전역 llm_usage 집계(대시보드 신버전 뷰)
+	mux.HandleFunc("GET /api/tokens/cost", s.pgUsageCost)              // 비용 추정(내장 참고 가격, ?task=로 단일 작업 확인)
+	mux.HandleFunc("POST /api/tasks/{id}/auth-check", s.taskAuthCheck) // 로그인 자격 증명 자체 점검(실제 로그인 요청을 한 번 전송)
+	// 작업 수준 다중 역할 자격 증명 풀(#24): 비밀은 DB에만 저장하고; 목록에는 has_* 표시만 반환한다.
 	mux.HandleFunc("GET /api/tasks/{id}/credentials", s.pgTaskCredentials)
 	mux.HandleFunc("POST /api/tasks/{id}/credentials", s.pgCreateTaskCredential)
 	mux.HandleFunc("PUT /api/tasks/{id}/credentials/{cid}", s.pgUpdateTaskCredential)
 	mux.HandleFunc("DELETE /api/tasks/{id}/credentials/{cid}", s.pgDeleteTaskCredential)
 	mux.HandleFunc("POST /api/tasks/{id}/credentials/{cid}/check", s.pgCheckTaskCredential)
-	// 证据附件（v0.5.0）：列表 / 单文件下载 / 证据包 zip。
+	// 증거 첨부(v0.5.0): 목록 / 단일 파일 다운로드 / 증거 패키지 zip.
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.listTaskArtifacts)
-	mux.HandleFunc("PATCH /api/tasks/{id}/artifacts/{aid}", s.patchTaskArtifact)    // 改归属（任务级 ↔ 漏洞）
-	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{aid}", s.deleteTaskArtifact)  // 删除附件（#50：释放配额）
-	mux.HandleFunc("POST /api/tasks/{id}/artifacts/scan", s.scanTaskArtifacts)      // 历史目录补登记
-	mux.HandleFunc("POST /api/tasks/{id}/artifacts/auto-bind", s.autoBindArtifacts) // 智能关联（v0.4.42）
+	mux.HandleFunc("PATCH /api/tasks/{id}/artifacts/{aid}", s.patchTaskArtifact)    // 귀속 변경(작업 수준 ↔ 취약점)
+	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{aid}", s.deleteTaskArtifact)  // 첨부 파일 삭제(#50: 할당량 해제)
+	mux.HandleFunc("POST /api/tasks/{id}/artifacts/scan", s.scanTaskArtifacts)      // 이력 디렉터리 보충 등록
+	mux.HandleFunc("POST /api/tasks/{id}/artifacts/auto-bind", s.autoBindArtifacts) // 지능형 연관(v0.4.42)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/export", s.exportTaskArtifacts)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{aid}", s.serveTaskArtifact)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{aid}/preview/{page}", s.serveArtifactPreview)
-	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{aid}/data-preview", s.serveArtifactDataPreview) // 数据文件在线查看（v0.4.41）
+	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{aid}/data-preview", s.serveArtifactDataPreview) // 데이터 파일 온라인 보기(v0.4.41)
 	mux.HandleFunc("POST /api/tasks/{id}/artifacts/{aid}/preview", s.regenerateArtifactPreview)
 
 	mux.HandleFunc("GET /api/audit", s.getAudit)
@@ -1143,21 +1143,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/traffic/exchange", s.getTrafficExchange)
 	mux.HandleFunc("GET /api/traffic/blob", s.getTrafficBlob)
 	mux.HandleFunc("GET /api/commands", s.pgListCommands)
-	mux.HandleFunc("GET /api/commands/stats", s.pgToolStats) // 按工具聚合调用次数
+	mux.HandleFunc("GET /api/commands/stats", s.pgToolStats) // 도구별 호출 횟수 집계
 	mux.HandleFunc("GET /api/llm/records", s.pgListLLMRecords)
 	mux.HandleFunc("DELETE /api/llm/records", s.pgDeleteLLMRecords)
 	mux.HandleFunc("GET /api/llm/records/tasks", s.pgLLMTasks)
-	mux.HandleFunc("GET /api/llm/records/by-model", s.pgTokenByModel) // 按模型聚合本任务 token 用量
+	mux.HandleFunc("GET /api/llm/records/by-model", s.pgTokenByModel) // 모델별로 이 작업의 token 사용량을 집계
 	mux.HandleFunc("GET /api/llm/records/{id}", s.pgGetLLMRecord)
-	// 诊断包：GET 下载 zip（设置/任务/意图/轨迹/日志/流量/代理运行态；不含流量正文与凭据）
+	// 진단 패키지: GET으로 zip 다운로드(설정/작업/의도/궤적/로그/트래픽/프록시 실행 상태; 트래픽 본문과 자격 증명 미포함)
 	mux.HandleFunc("GET /api/diagnostics/export", s.handleDiagnosticsExport)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
-	// 资源自适应：容量/计划/依据、自动/手动、阈值与手工覆盖。
+	// 리소스 적응: 용량/계획/근거, 자동/수동, 임계값 및 수동 재정의.
 	mux.HandleFunc("GET /api/resource", s.resourceGet)
 	mux.HandleFunc("PUT /api/resource", s.resourcePut)
 	mux.HandleFunc("POST /api/resource/retune", s.resourceRetune)
-	// 内置 HTTPS 与证书管理。
+	// 내장 HTTPS 및 인증서 관리.
 	mux.HandleFunc("GET /api/tls/status", s.tlsStatus)
 	mux.HandleFunc("PUT /api/tls/settings", s.tlsSaveSettings)
 	mux.HandleFunc("POST /api/tls/import", s.tlsImport)
@@ -1166,8 +1166,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tls/acme/cancel", s.tlsACMECancel)
 	mux.HandleFunc("GET /api/tls/ca.pem", s.tlsCA)
 	mux.HandleFunc("POST /api/tls/restart", s.tlsRestart)
-	// 漏洞 IM 推送。渠道是「多实例 + 各自过滤规则」的资源，因此独立成一组
-	// REST 接口，而不是塞进扁平的 /api/settings 键值里。
+	// 취약점 IM 푸시. 채널은 '다중 인스턴스 + 개별 필터 규칙' 리소스이므로 별도 그룹으로 분리
+	// REST 인터페이스이며, 평평한 /api/settings 키-값에 넣는 것이 아닙니다.
 	mux.HandleFunc("GET /api/notify/meta", s.notifyMeta)
 	mux.HandleFunc("GET /api/notify/channels", s.notifyListChannels)
 	mux.HandleFunc("POST /api/notify/channels", s.notifyCreateChannel)
@@ -1181,7 +1181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/vulnintel/sync", s.vulnintelSyncNow)
 	mux.HandleFunc("POST /api/vulnintel/sync/cancel", s.vulnintelSyncCancel)
 	mux.HandleFunc("POST /api/vulnintel/probe", s.vulnintelProbe)
-	// 知识库（KB v2）：管理页列表/统计/facets + 检索质量摘要。
+	// 지식 베이스(KB v2): 관리 페이지 목록/통계/facets + 검색 품질 요약.
 	mux.HandleFunc("GET /api/knowledge", s.kbList)
 	mux.HandleFunc("POST /api/knowledge", s.kbCreate)
 	mux.HandleFunc("GET /api/knowledge/stats", s.kbStats)
@@ -1201,7 +1201,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/proxypool/mihomo/start", s.proxyPoolMihomoStart)
 	mux.HandleFunc("POST /api/proxypool/mihomo/delays", s.proxyPoolMihomoDelays)
 	mux.HandleFunc("POST /api/proxypool/mihomo/stop", s.proxyPoolMihomoStop)
-	// SSH 跳板出口：登记跳板 → 本地 SOCKS5 → 入口地址入代理池。
+	// SSH 점프 호스트 출구: 점프 호스트 등록 → 로컬 SOCKS5 → 진입 주소를 프록시 풀에 추가.
 	mux.HandleFunc("GET /api/egress/ssh", s.listSSHProviders)
 	mux.HandleFunc("POST /api/egress/ssh", s.createSSHProvider)
 	mux.HandleFunc("DELETE /api/egress/ssh/{id}", s.deleteSSHProvider)
@@ -1215,7 +1215,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/findings/{id}/regression", s.findingRegression)
 	mux.HandleFunc("POST /api/findings/{id}/regression/check", s.checkFindingRegression)
 	mux.HandleFunc("GET /api/tools/inventory", s.toolsInventory)
-	// 宿主环境:体检(含一键安装可用性)+ 一键安装(经特权助手 pojun-hostd)
+	// 호스트 환경: 점검(원클릭 설치 가능성 포함) + 원클릭 설치(권한 도우미 pojun-hostd 경유)
 	mux.HandleFunc("GET /api/hostenv/status", s.hostenvStatus)
 	mux.HandleFunc("PUT /api/hostenv/sources", s.hostenvSaveSources)
 	mux.HandleFunc("GET /api/c2/config", s.c2ConfigGet)
@@ -1224,8 +1224,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/listeners", s.listenerStart)
 	mux.HandleFunc("GET /api/listeners/{name}", s.listenerSessions)
 	mux.HandleFunc("POST /api/listeners/{name}/stop", s.listenerStop)
-	// 原生 C2（脚本植入体）：监听器/载荷/会话/任务/审批/事件。beacon 端点不在
-	// 这组路由里（监听器自己监听的端口），此处全部是管理员 JWT 接口。
+	// 네이티브 C2(스크립트 임플란트): 리스너/페이로드/세션/작업/승인/이벤트. beacon 엔드포인트는 없음
+	// 이 라우트 그룹(리스너가 직접 수신하는 포트)에서 여기는 모두 관리자 JWT 인터페이스다.
 	mux.HandleFunc("GET /api/c2n/listeners", s.c2ListListeners)
 	mux.HandleFunc("POST /api/c2n/listeners", s.c2CreateListener)
 	mux.HandleFunc("POST /api/c2n/listeners/{id}/start", s.c2StartListener)
@@ -1239,7 +1239,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/c2n/tasks/{id}/approve", s.c2TaskApprove)
 	mux.HandleFunc("POST /api/c2n/tasks/{id}/cancel", s.c2TaskCancel)
 	mux.HandleFunc("GET /api/c2n/events", s.c2ListEvents)
-	// Payload Lab：模板/编码/哈希/自检；只生成文件，不执行、不自动投递。
+	// Payload Lab: 템플릿/인코딩/해시/자체 검사; 파일만 생성하고 실행하거나 자동 전송하지 않음.
 	mux.HandleFunc("GET /api/payload-lab/templates", s.payloadLabTemplates)
 	mux.HandleFunc("POST /api/payload-lab/build", s.payloadLabBuild)
 	mux.HandleFunc("GET /api/payload-lab/builds", s.payloadLabBuilds)
@@ -1250,17 +1250,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hostenv/jobs/{id}", s.hostenvJob)
 	mux.HandleFunc("POST /api/hostenv/jobs/{id}/cancel", s.hostenvCancel)
 	mux.HandleFunc("POST /api/hostenv/proxy-check", s.hostenvProxyCheck)
-	// AI 环境修复（issue #104）：全局 hostfix 会话的幂等入口；消息发送复用
-	// /api/conversations/{id}/messages 既有链路。
+	// AI 환경 복구(issue #104): 전역 hostfix 세션의 멱등 진입점; 메시지 전송 재사용
+	// /api/conversations/{id}/messages 기존 경로.
 	mux.HandleFunc("GET /api/hostenv/fix", s.hostFixGet)
 	mux.HandleFunc("POST /api/hostenv/fix", s.hostFixCreate)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
-	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 方式1 文件上传:落到会话/任务工作目录 uploads/
+	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 방식1 파일 업로드: 세션/태스크 작업 디렉터리 uploads/에 저장
 	mux.HandleFunc("GET /api/tasks/{id}/chat/status", s.taskChatStatus)
 	mux.HandleFunc("POST /api/tasks/{id}/chat/stop", s.stopChat)
 
-	// --- 管理后台 API (PostgreSQL 数据源; 新版数据库与管理后台方案) ---
+	// --- 관리 백엔드 API (PostgreSQL 데이터 소스; 신버전 데이터베이스 및 관리 백엔드 방안) ---
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.pgDeleteTask)
 	// Agents
 	// conversations (chat page)
@@ -1304,7 +1304,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/agents/{key}/llm-route", s.pgAgentLLMRoute)
 	mux.HandleFunc("GET /api/agents/{key}/visibility", s.pgGetAgentVisibility)
 	mux.HandleFunc("PUT /api/agents/{key}/visibility", s.pgSetAgentVisibility)
-	// 内置工具目录（描述/参数默认值可改、按 agent 绑定；key 与 handler 在代码层）
+	// 내장 도구 카탈로그(설명/매개변수 기본값은 변경 가능, agent별 바인딩; key와 handler는 코드 계층에 있음)
 	mux.HandleFunc("GET /api/tools", s.pgListTools)
 	mux.HandleFunc("PUT /api/tools/{key}", s.pgUpdateTool)
 	mux.HandleFunc("POST /api/tools/custom", s.pgCreateCustomTool)
@@ -1319,19 +1319,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/mcp/{id}", s.pgDeleteMCP)
 	mux.HandleFunc("GET /api/mcp/{id}/tools", s.pgMCPTools)
 	mux.HandleFunc("POST /api/mcp/{id}/refresh", s.pgRefreshMCP)
-	// 资产同步 — ScopeSentry 数据源
+	// 자산 동기화 — ScopeSentry 데이터 소스
 	mux.HandleFunc("GET /api/sync/scopesentry/status", s.syncSSStatus)
 	mux.HandleFunc("POST /api/sync/scopesentry/datasource", s.syncSSDatasource)
 	mux.HandleFunc("GET /api/sync/scopesentry/projects", s.syncSSProjects)
 	mux.HandleFunc("GET /api/sync/scopesentry/tasks", s.syncSSTasks)
 	mux.HandleFunc("POST /api/sync/scopesentry/sync", s.syncSSRun)
-	// Skill CRUD (文件系统)
+	// Skill CRUD (파일 시스템)
 	mux.HandleFunc("GET /api/skills", s.fsListSkills)
 	mux.HandleFunc("POST /api/skills", s.fsCreateSkill)
 	mux.HandleFunc("POST /api/skills/upload", s.fsUploadSkill)
 	mux.HandleFunc("DELETE /api/skills/{name}", s.fsDeleteSkill)
-	mux.HandleFunc("GET /api/skills/missing", s.fsMissingSkills)   // 未命中(想调但不存在)的 skill 名
-	mux.HandleFunc("GET /api/skills/{name}/usage", s.fsSkillUsage) // 单个 skill 的最近调用
+	mux.HandleFunc("GET /api/skills/missing", s.fsMissingSkills)   // 미스(호출하려 했지만 존재하지 않음)된 skill 이름
+	mux.HandleFunc("GET /api/skills/{name}/usage", s.fsSkillUsage) // 단일 skill의 최근 호출
 	mux.HandleFunc("PUT /api/skills/{name}/meta", s.fsUpdateSkillMeta)
 	mux.HandleFunc("POST /api/skills/{name}/dirs", s.fsCreateDir)
 	mux.HandleFunc("GET /api/skills/{name}/files", s.fsListFiles)
@@ -1339,13 +1339,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/skills/{name}/files/{file...}", s.fsReadFile)
 	mux.HandleFunc("PUT /api/skills/{name}/files/{file...}", s.fsWriteFile)
 	mux.HandleFunc("DELETE /api/skills/{name}/files/{file...}", s.fsDeletePath)
-	// MCP 资源侧可见性（更具体的 skill 路由会优先匹配）
+	// MCP 리소스 측 가시성(더 구체적인 skill 라우트가 우선 매칭됨)
 	mux.HandleFunc("GET /api/visibility/{kind}/{id}", s.pgResourceVisibility)
 	mux.HandleFunc("POST /api/visibility/toggle", s.pgToggleVisibility)
-	// Skill 可见性（按名称，更具体，优先于上面的通配路由）
+	// Skill 가시성(이름 기준, 더 구체적이며 위의 와일드카드 라우팅보다 우선)
 	mux.HandleFunc("GET /api/visibility/skill/{name}", s.pgSkillVisibility)
 	mux.HandleFunc("POST /api/visibility/skill/toggle", s.pgToggleSkillVisibility)
-	// LLM 多 profile
+	// LLM 다중 profile
 	mux.HandleFunc("GET /api/llm/profiles", s.pgListProfiles)
 	mux.HandleFunc("POST /api/llm/profiles", s.pgSaveProfile)
 	mux.HandleFunc("POST /api/llm/vision-probe", s.llmVisionProbe)
@@ -1356,27 +1356,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/llm/pool", s.pgLLMPoolStatus)
 	mux.HandleFunc("POST /api/llm/pool/reset", s.pgLLMPoolReset)
 	mux.HandleFunc("POST /api/llm/models", s.pgListModels)
-	// LLM 额度卡片（v0.11 移植）：只读展示供应商套餐/余额；查询失败只影响卡片文案。
+	// LLM 쿼터 카드(v0.11 이식): 공급자 플랜/잔액을 읽기 전용으로 표시하며, 조회 실패는 카드 문구에만 영향을 준다.
 	mux.HandleFunc("GET /api/llm/quotas", s.listLLMQuotas)
 	mux.HandleFunc("POST /api/llm/quotas/refresh", s.refreshAllLLMQuotas)
 	mux.HandleFunc("POST /api/llm/profiles/{id}/quota", s.saveLLMQuota)
 	mux.HandleFunc("POST /api/llm/profiles/{id}/quota/refresh", s.refreshLLMQuotaHandler)
-	// 厂商知识层（v0.4.91 配置重构，只读增量）：预设清单 / 模型元数据推断 / 连通分诊
+	// 벤더 지식 계층(v0.4.91 구성 리팩터링, 읽기 전용 증분): 프리셋 목록 / 모델 메타데이터 추론 / 연결 트리아지
 	mux.HandleFunc("GET /api/llm/presets", s.llmPresets)
 	mux.HandleFunc("GET /api/llm/model-meta", s.llmModelMeta)
 	mux.HandleFunc("POST /api/llm/check", s.llmCheck)
-	// Base URL 归一提示与自动探测（保存前即时提示 / 保存后实测并写回）。
+	// Base URL 정규화 안내 및 자동 탐지(저장 전 즉시 안내 / 저장 후 실측하여 다시 기록).
 	mux.HandleFunc("POST /api/llm/url-hint", s.llmURLHint)
 	mux.HandleFunc("POST /api/llm/probe", s.llmProbe)
 
-	// 拦截规则管理
+	// 차단 규칙 관리
 	mux.HandleFunc("GET /api/intercept/rules", s.interceptListRules)
 	mux.HandleFunc("POST /api/intercept/rules", s.interceptCreateRule)
 	mux.HandleFunc("PUT /api/intercept/rules/{id}", s.interceptUpdateRule)
 	mux.HandleFunc("DELETE /api/intercept/rules/{id}", s.interceptDeleteRule)
 	mux.HandleFunc("POST /api/intercept/rules/{id}/toggle", s.interceptToggleRule)
 
-	// 资产拦截规则管理（全局黑名单：域名/IP/URL/CIDR）
+	// 자산 차단 규칙 관리(전역 블랙리스트: 도메인/IP/URL/CIDR)
 	mux.HandleFunc("GET /api/asset-intercept/rules", s.assetInterceptListRules)
 	mux.HandleFunc("POST /api/asset-intercept/rules", s.assetInterceptCreateRule)
 	mux.HandleFunc("PUT /api/asset-intercept/rules/{id}", s.assetInterceptUpdateRule)
@@ -1394,7 +1394,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/intercept/tool-config", s.interceptSetToolConfig)
 	mux.HandleFunc("GET /api/intercept/judge", s.interceptGetJudgeConfig)
 	mux.HandleFunc("PUT /api/intercept/judge", s.interceptSetJudgeConfig)
-	mux.HandleFunc("GET /api/intercept/judge/usage", s.interceptJudgeUsage) // 兜底审批累计 token 用量
+	mux.HandleFunc("GET /api/intercept/judge/usage", s.interceptJudgeUsage) // 폴백 승인 누적 token 사용량
 
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the
@@ -1412,15 +1412,15 @@ func (s *Server) Handler() http.Handler {
 
 // --- handlers ---
 
-// health 是**未鉴权**探活端点， deliberately 不携带任何身份信息——
-// 公网部署时 service 名与精确版本号是最容易被测绘引擎（FOFA/shodan 类）
-// 当作 body 指纹的内容。版本查询走鉴权的 /api/version。
+// health는 **인증되지 않은** 활성 상태 확인 엔드포인트이며, 의도적으로 어떤 신원 정보도 담지 않는다—
+// 공인망 배포 시 service 이름과 정확한 버전 번호는 매핑 엔진(FOFA/shodan류)에 가장 쉽게
+// body 지문으로 취급하는 내용입니다. 버전 조회는 인증이 필요한 /api/version을 통해 수행됩니다.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "status": "ok"})
 }
 
-// version 是鉴权的版本查询（更新卡轮询换装完成用）。web_build 是内嵌前端的
-// 内容摘要：同一后端版本重新构建前端时它也会变，更新卡与页面自检都以它为准。
+// version은 인증된 버전 조회입니다(업데이트 카드가 교체 완료를 폴링하는 데 사용). web_build는 내장 프런트엔드의
+// 콘텐츠 다이제스트: 같은 백엔드 버전에서 프런트엔드를 다시 빌드해도 바뀌며, 업데이트 카드와 페이지 자체 점검 모두 이 값을 기준으로 한다.
 func (s *Server) version(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"service": "pojun", "version": BuildVersion, "web_build": BuildWeb})
 }
@@ -1581,18 +1581,18 @@ func (s *Server) setActive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// resume the engine for the opened task (idempotent — no-op if already running).
-	// 排队中的任务:仅设为活跃可查看,不启动引擎(维持并发上限,由 reconcile 补位)。
+	// 대기 중인 작업: 활성으로만 설정해 조회 가능, 엔진은 시작하지 않음(동시성 상한 유지, reconcile이 보충).
 	if t, ok := s.m.Task(req.ID); ok && !t.lifecycleSnapshot().Queued {
 		s.engine.Run(s.ctx, t)
 	}
 	writeJSON(w, 200, map[string]any{"active": req.ID})
 }
 
-// taskAutopilot 开启/关闭单任务的「自主推进」。
+// taskAutopilot은 단일 작업의 '자율 진행'을 켜고/끕니다.
 //
-// enabled=true + resume=true 就是「一键推进」：暂停/排队中的任务会被立即恢复并唤醒
-// planner；已经结束的任务拒绝（要先复跑意图或新增目标把它救活），避免界面暗示一个
-// 已经收尾的任务还能被这个按钮续命。
+// enabled=true + resume=true는 곧 「원클릭 진행」입니다: 일시 중지/대기 중인 작업이 즉시 복구되고 깨어납니다
+// planner; 이미 종료된 작업은 거부합니다(먼저 의도를 다시 실행하거나 새 목표를 추가해 되살려야 함). UI가 하나의 ...을 암시하지 않도록
+// 이미 마무리된 작업도 이 버튼으로 수명을 연장할 수 있습니다.
 func (s *Server) taskAutopilot(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	t, ok := s.m.Task(id)
@@ -1631,7 +1631,7 @@ func (s *Server) taskAutopilot(w http.ResponseWriter, r *http.Request) {
 				resumed = true
 				status = updated.lifecycleSnapshot().Status
 			}
-			updated.Notify() // 唤醒 planner 立刻按自主推进模式规划
+			updated.Notify() // planner를 깨워 즉시 자율 진행 모드로 계획
 		}
 	}
 	writeJSON(w, 200, map[string]any{
@@ -1687,8 +1687,8 @@ func (s *Server) controlIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Action string `json:"action"`
-		Reason string `json:"reason"` // cancel(删除)时必填:删除原因
-		Mode   string `json:"mode"`   // cancel 专用:soft(默认,假删除)| hard(真删除,级联移除独占子孙)
+		Reason string `json:"reason"` // cancel(삭제) 시 필수: 삭제 사유
+		Mode   string `json:"mode"`   // cancel 전용: soft(기본, 가짜 삭제) | hard(실제 삭제, 배타적 하위 항목까지 연쇄 제거)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
@@ -1707,9 +1707,9 @@ func (s *Server) controlIntent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-// rerunIntent 重跑一条没跑成功的意图(blocked/exhausted/stopped):把它置回 open,worker
-// 会重新认领、从头再跑(已写回图谱的 fact/finding/asset 保留);若任务已终态/暂停则顺带复活。
-// 用于「出错的 work 点击继续运行」——网络/LLM 抖动导致 blocked 后可一键重试。
+// rerunIntent는 성공하지 못한 의도(blocked/exhausted/stopped)를 재실행합니다: 이를 open으로 되돌리고 worker
+// 다시 클레임하고 처음부터 다시 실행합니다(그래프에 이미 기록된 fact/finding/asset은 유지); 작업이 이미 종료 상태/일시정지라면 함께 되살립니다.
+// 「오류 난 work에서 계속 실행 클릭」에 사용——네트워크/LLM 흔들림으로 blocked 된 후 원클릭 재시도 가능.
 func restoreRerunIntent(t *Task, before *db.Node) error {
 	if t == nil || before == nil {
 		return fmt.Errorf("missing intent rollback snapshot")
@@ -1762,8 +1762,8 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": iid, "queued": queued})
 }
 
-// rerunBlocked 批量重跑本任务全部 blocked 意图(适合一次网络/LLM 断连导致多条 blocked 后
-// 一键全部重试),置回 open 并复活任务;返回重开的条数。
+// rerunBlocked는 이 작업의 모든 blocked 의도를 일괄 재실행한다(한 번의 네트워크/LLM 단절로 여러 blocked가 발생한 뒤에 적합
+// 원클릭 전체 재시도), open으로 되돌려 작업을 부활시킴; 다시 연 항목 수를 반환.
 func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -1901,10 +1901,10 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		APIKey           string `json:"api_key"`
 		ThinkingType     string `json:"thinking_type"`
 		ReasoningEffort  string `json:"reasoning_effort"`
-		ProfileID        *int64 `json:"profile_id"`         // 测已存 profile 时传入：api_key 为空则用它存的 key
-		Streaming        *bool  `json:"streaming"`          // 省略=流式，与保存 profile 时同一套默认
-		SessionHeaderKey string `json:"session_header_key"` // 非空=测试时也带该自定义会话头，值为一次性随机 session id
-		UserAgent        string `json:"user_agent"`         // 非空=测试请求也用这个 UA；空=该 profile 存的值/默认
+		ProfileID        *int64 `json:"profile_id"`         // 저장된 profile 테스트 시 전달: api_key가 비어 있으면 저장된 key를 사용합니다.
+		Streaming        *bool  `json:"streaming"`          // 생략=스트리밍, profile 저장 시와 같은 기본값
+		SessionHeaderKey string `json:"session_header_key"` // 비어 있지 않음 = 테스트 시에도 해당 사용자 정의 세션 헤더를 포함하며, 값은 일회성 무작위 session id
+		UserAgent        string `json:"user_agent"`         // 비어 있지 않음=테스트 요청도 이 UA를 사용; 비어 있음=해당 profile에 저장된 값/기본값
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -1915,21 +1915,21 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	// reasoning_effort/thinking field fails the test too (no false "test ok, run 400").
 	cfg.ThinkingType = req.ThinkingType
 	cfg.ReasoningEffort = req.ReasoningEffort
-	// 同理，收发模式也照该 profile 的选择来：只支持其中一种通道的端点必须在这里就
-	// 暴露，而不是等会话里才发现"测试通过的配置根本跑不动"。
+	// 마찬가지로 송수신 모드도 해당 profile의 선택을 따릅니다. 채널 중 하나만 지원하는 엔드포인트는 여기서 이미 ...
+	// 노출한다. 세션에서야 "테스트를 통과한 설정이 전혀 동작하지 않는다"를 발견하는 것이 아니라.
 	if req.Streaming != nil {
 		cfg.Stream = *req.Streaming
 	}
-	// 自定义会话头名照该配置来：非空则测试请求也发这个头(值为一次性随机 session id，
-	// 见 TestConnection)。opencode zen 等强制要求 x-opencode-session 的端点，缺了它
-	// 直接 400，必须在测试路径上也带上，否则"对话通、测试 400"。
+	// 사용자 지정 세션 헤더 이름은 해당 구성에 따른다: 비어 있지 않으면 테스트 요청도 이 헤더를 보낸다(값은 일회성 랜덤 session id,
+	// TestConnection 참조). opencode zen 등 x-opencode-session을 강제 요구하는 엔드포인트는 이것이 없으면
+	// 바로 400이며 테스트 경로에도 반드시 포함해야 합니다. 그렇지 않으면 '대화는 되지만 테스트는 400'이 됩니다.
 	cfg.SessionHeaderKey = req.SessionHeaderKey
-	// User-Agent 也照该配置来：测试请求必须和真实运行完全一致，否则会出现
-	// 「测试通过、跑任务 403」——被 WAF 拦默认 UA 的场景正是本字段要解决的。
+	// User-Agent도 해당 설정을 따릅니다: 테스트 요청은 실제 실행과 완전히 일치해야 하며, 그렇지 않으면 발생합니다
+	// 「테스트는 통과하지만 작업 실행은 403」——WAF가 기본 UA를 막는 시나리오가 바로 이 필드가 해결하려는 것입니다.
 	cfg.UserAgent = req.UserAgent
-	// API Key 解析优先级：表单输入 > 指定 profile 存的 key > 全局配置的 key。
-	// 已存 profile 的 key 不回传浏览器，所以测试已存配置时表单为空，需从 DB 取。
-	// 会话头名/UA 同理：表单未带时用已存 profile 的值兜底。
+	// API Key 확인 우선순위: 폼 입력 > 지정 profile에 저장된 key > 전역 설정의 key.
+	// 저장된 profile의 key는 브라우저로 다시 전송되지 않으므로, 저장된 설정을 테스트할 때 폼이 비어 있으며 DB에서 가져와야 한다.
+	// 세션 헤더 이름/UA도 마찬가지: 폼에 없으면 저장된 profile 값을 기본값으로 사용한다.
 	if req.ProfileID != nil && (cfg.APIKey == "" || cfg.SessionHeaderKey == "" || cfg.UserAgent == "") {
 		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
 			if cfg.APIKey == "" {
@@ -1952,15 +1952,15 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "API Key가 제공되지 않았습니다"})
 		return
 	}
-	// 重试参数【不】带进连接测试:测试有 30s 硬超时,把配置的重试次数/长间隔叠上去
-	// 只会让一个本来能用的端点测成"超时失败"。测试看的是"这个端点通不通",重试节奏
-	// 是跑起来之后的事。
+	// 재시도 파라미터는 연결 테스트에 【넣지 않음】: 테스트에는 30s 하드 타임아웃이 있어 설정된 재시도 횟수/긴 간격을 더하면
+	// 원래 사용 가능한 엔드포인트를 "시간 초과 실패"로 측정하게 만들 뿐입니다. 테스트가 보는 것은 "이 엔드포인트가 통하는지"이며, 재시도 리듬
+	// 실행한 뒤의 일입니다.
 	lat, reply, err := agent.TestConnection(r.Context(), cfg)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	// 回传模型实际回复，让"测试通过"有据可查：看得见它确实说了话，而不只是 HTTP 200。
+	// 모델의 실제 응답을 반환하여 "테스트 통과"에 근거를 남깁니다: 실제로 말한 것을 볼 수 있고, 단지 HTTP 200만이 아닙니다.
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "latency_ms": lat.Milliseconds(), "model": cfg.Model, "reply": truncateReply(reply),
 	})
@@ -1978,12 +1978,12 @@ func truncateReply(s string) string {
 	return string(r[:max]) + "…"
 }
 
-// maxTaskTextLen 限制任务描述/目标的长度。两者都会进入 planner/worker 的提示前缀，
-// 任务列表接口也原样返回；没有上限时 1 MiB 的描述能直接入库（本地靶场实测
-// POST /api/tasks 返回 201，随后每一轮都按这个长度烧 token）。
+// maxTaskTextLen은 작업 설명/목표의 길이를 제한. 둘 다 planner/worker의 프롬프트 접두사에 들어감,
+// 작업 목록 API도 그대로 반환되며, 상한이 없으면 1 MiB 설명이 바로 DB에 들어갈 수 있음(로컬 랩 실측
+// POST /api/tasks는 201을 반환하고, 이후 매 라운드마다 이 길이만큼 token을 소모).
 const maxTaskTextLen = 64 << 10
 
-// validateTaskText 校验描述/目标长度，字段名用于错误文案。
+// validateTaskText는 설명/목표 길이를 검증하며, 필드명은 오류 문구에 사용된다.
 func validateTaskText(field, v string) error {
 	if len(v) > maxTaskTextLen {
 		return fmt.Errorf("%s이(가) 너무 깁니다(최대 %d바이트)", field, maxTaskTextLen)
@@ -1992,22 +1992,22 @@ func validateTaskText(field, v string) error {
 }
 
 type createTaskReq struct {
-	Name                 string   `json:"name,omitempty"` // 可选任务名称;省略/空=未命名
+	Name                 string   `json:"name,omitempty"` // 선택적 작업 이름; 생략/빈 값=이름 없음
 	CategoryID           *int64   `json:"category_id,omitempty"`
 	Description          string   `json:"description"`
 	Goal                 string   `json:"goal"`
-	LLMProfileID         *int64   `json:"llm_profile_id,omitempty"`    // 指定运行本任务的 LLM 配置;省略/null=用激活配置
-	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"`   // 有序任务级配置链;第一项初始生效
-	SourceTaskIDs        []string `json:"source_task_ids,omitempty"`   // 仅直接、只读继承的来源任务
-	CompanyIDs           []int64  `json:"company_ids,omitempty"`       // 关联企业范围并快照关联当前企业资产;不复制资产或强制生成意图
-	TimeoutSeconds       int      `json:"timeout_seconds"`             // 任务级超时(秒);0/省略=不限时
-	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner 心跳触发间隔(秒);0/省略=默认600(10min);下限=默认=600,低于自动抬到600
-	SeedFirstIntent      *bool    `json:"seed_first_intent,omitempty"` // 创建时直接下发一条种子意图(内容=描述+目标),让 worker 免等首轮 planner 直接开跑;省略/null=默认关闭,走标准先规划再执行。显式传 true 才开(CTF 常一 work 解决时可省掉开跑前的 planner 轮)。
-	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // 资产覆盖度功能;省略/null=默认开(true)。false=关闭覆盖度计算/展示/自动累积范围+隐藏 add_task_scope/list_untested_assets。company 关联不受影响。
-	// InterceptRules 任务级资产拦截/允许规则(创建时录入,存 task_intercept_rules,不进全局表)。
+	LLMProfileID         *int64   `json:"llm_profile_id,omitempty"`    // 이 작업을 실행할 LLM 구성을 지정합니다; 생략/null=활성 구성을 사용
+	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"`   // 정렬된 작업 수준 구성 체인; 첫 항목이 초기에 적용됨
+	SourceTaskIDs        []string `json:"source_task_ids,omitempty"`   // 직접적이고 읽기 전용으로 상속된 소스 작업만
+	CompanyIDs           []int64  `json:"company_ids,omitempty"`       // 기업 범위를 연결하고 현재 기업 자산의 연결 스냅샷을 생성; 자산을 복사하거나 의도를 강제 생성하지 않음
+	TimeoutSeconds       int      `json:"timeout_seconds"`             // 작업 수준 타임아웃(초); 0/생략=시간 제한 없음
+	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner 하트비트 트리거 간격(초); 0/생략=기본 600(10min); 하한=기본=600, 미만이면 자동으로 600으로 올림
+	SeedFirstIntent      *bool    `json:"seed_first_intent,omitempty"` // 생성 시 시드 의도 하나를 바로 내려(내용=설명+목표) worker가 첫 planner 라운드를 기다리지 않고 바로 시작하게 함; 생략/null=기본 비활성, 표준 '먼저 계획 후 실행' 경로. 명시적으로 true를 전달해야 켜짐(CTF에서 보통 work 하나로 해결될 때 시작 전 planner 라운드를 생략 가능).
+	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // 자산 커버리지 기능; 생략/null=기본 켜짐(true). false=커버리지 계산/표시/자동 누적 범위 끄기 + add_task_scope/list_untested_assets 숨기기. company 연결은 영향 없음.
+	// InterceptRules 작업 수준 자산 차단/허용 규칙(생성 시 입력, task_intercept_rules에 저장, 전역 테이블에는 넣지 않음).
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
-	// AuthConfig 任务级目标登录凭据（v0.4.8）：worker 先登录再测；创建后可用
-	// POST /api/tasks/{id}/auth-check 做一次登录自检。密码/TOTP 只进 DB。
+	// AuthConfig 작업 수준 대상 로그인 자격 증명(v0.4.8): worker가 먼저 로그인한 후 테스트하며, 생성 후 사용 가능
+	// POST /api/tasks/{id}/auth-check는 로그인 자체 점검을 한 번 수행합니다. 비밀번호/TOTP는 DB에만 들어갑니다.
 	AuthConfig *db.TaskAuthConfig `json:"auth_config,omitempty"`
 }
 
@@ -2095,10 +2095,10 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[task] 새 작업 #%s «%s» 대상: %s", t.ID, req.Description, req.Goal)
-	// 峰谷调度：高峰期创建的任务自动标记 peak_hold（等低谷再启动）。
+	// 피크/비피크 스케줄링: 피크 시간에 생성된 작업은 자동으로 peak_hold로 표시됩니다(비피크까지 대기 후 재시작).
 	s.applyPeakHoldToNewTask(t.ID)
-	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
-	// launchTask 内部异步,不阻塞 UI —— 目标分解在后台可见地进行。
+	// 공유 빌드 후 프로세스(seed + 시드 의도 + 백그라운드 목표 분해 + engine.Run)로, spawn_task와 같은 구간을 재사용한다.
+	// launchTask는 내부적으로 비동기라 UI를 차단하지 않습니다 —— 목표 분해는 백그라운드에서 가시적으로 진행됩니다.
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
 	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
 }
@@ -2123,8 +2123,8 @@ func (s *Server) updateTaskLLMProfiles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "task not found")
 		return
 	}
-	// 任何生命周期状态(含终态)都可以改链:任务结束后主 Agent 对话仍走这条链,
-	// 模型不可用时不换链就等于把已完成任务的交互一起锁死。
+	// 모든 수명 주기 상태(종료 상태 포함)에서 체인 변경 가능: 작업 종료 후에도 메인 Agent 대화는 이 체인을 계속 사용,
+	// 모델을 사용할 수 없을 때 체인을 교체하지 않으면 완료된 작업의 상호작용까지 함께 잠그는 셈입니다.
 	before := t.llmStateSnapshot()
 	var req struct {
 		LLMProfileIDs      []int64 `json:"llm_profile_ids"`
@@ -2173,9 +2173,9 @@ var (
 	reDomain = regexp.MustCompile(`\b((?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})(?::(\d{1,5}))?`)
 )
 
-// hostToken 把 URL 里取出的 host 截到第一个不属于主机名的字符。中文任务描述里常见
-// 「https://host（说明）」这种全角括号紧贴域名、且括号内还有字母的写法；url.Parse
-// 会把它整体当成 host，后续按该 host 建站点资产（内部版 v0.10.25 实测）。
+// hostToken은 URL에서 꺼낸 host를 호스트명이 아닌 첫 문자에서 자른다. 중국어 작업 설명에서 흔함
+// 「https://host（설명）」처럼 전각 괄호가 도메인에 바로 붙고 괄호 안에 글자도 있는 표기 방식; url.Parse
+// 전체를 host로 간주하고, 이후 해당 host 기준으로 사이트 자산을 생성한다(내부 버전 v0.10.25 실측).
 func hostToken(h string) string {
 	h = strings.ToLower(strings.TrimSpace(h))
 	cut := len(h)
@@ -2186,7 +2186,7 @@ func hostToken(h string) string {
 		cut = i
 		break
 	}
-	// 只裁掉首尾的 "." / "-"；":" 属于 IPv6，不能在两端裁（否则 "::1" 会被削成 "1"）。
+	// 앞뒤의 "." / "-"만 잘라냅니다; ":"는 IPv6에 속하므로 양끝에서 자를 수 없습니다(그렇지 않으면 "::1"이 "1"로 깎입니다).
 	return strings.Trim(h[:cut], ".-")
 }
 
@@ -2197,8 +2197,8 @@ func parseTarget(text string) (scheme, host string, port int, ok bool) {
 	if m := reURL.FindString(text); m != "" {
 		if u, err := url.Parse(m); err == nil && u.Hostname() != "" {
 			scheme = strings.ToLower(u.Scheme)
-			// 与内部版同口径：中文说明里的全角括号会黏在域名后面，不截断会拿
-			// "host（说明" 去建站点资产（内部版 v0.10.25 实测）。
+			// 내부판과 동일 기준: 중국어 설명의 전각 괄호가 도메인 뒤에 붙어, 자르지 않으면 가져옵니다.
+			// "host(설명" 으로 사이트 자산 생성(내부 버전 v0.10.25 실측).
 			host = hostToken(u.Hostname())
 			if host == "" {
 				return "", "", 0, false
@@ -2294,20 +2294,20 @@ func (s *Server) seed(t *Task, text string) {
 		}
 	}
 	log.Printf("[seed] task %s: 대상 사이트 %s", t.ID, u)
-	// 不在这里 Notify:首轮是否触发统一由 engine.Run 的 HasActiveIntent 决定(种子意图任务
-	// 跳过首轮)。seed 早于 Run 执行,若在此 Notify 会 buffered 到通道、被 plannerLoop 启动时
-	// 消费掉而绕过 Run 的门控 → 种子任务仍误触发首轮。
+	// 여기서 Notify 하지 않음: 첫 라운드 트리거 여부는 전적으로 engine.Run 의 HasActiveIntent 에 의해 결정됨(시드 의도 작업
+	// 첫 라운드 건너뜀). seed는 Run보다 먼저 실행되므로, 여기서 Notify하면 채널에 버퍼링되어 plannerLoop 시작 시
+	// 소비되어 Run의 게이팅을 우회함 → 시드 작업이 여전히 첫 라운드를 잘못 트리거합니다.
 }
 
-// seedFirstIntent writes ONE open intent (summary = 描述+目标) into the task's
+// seedFirstIntent는 열린 의도 1개(summary = 설명+목표)를 작업의
 // frontier at creation, so a worker can claim and run it immediately without first
 // waiting a planner round. Mirrors a planner top-level intent: it links from the
 // origin fact (RelDerivedFrom) so it still traces back to a fact node. Best-effort —
 // a failure just falls back to the normal planner-driven flow.
 func (s *Server) seedFirstIntent(t *Task) {
-	// v0.4.46：种子意图只适用于简单任务——描述+目标合计 ≤200 字符时才下发。
-	// 复杂任务（如渗透测试全流程描述动辄上千字）让 planner 拆解成 3-5 条具体
-	// 意图，不生成「做整个任务」的种子——否则 worker 收到等于收到整个任务。
+	// v0.4.46: 시드 의도는 간단한 작업에만 적용—설명+목표 합계가 ≤200자일 때만 전송합니다.
+	// 복잡한 작업(예: 침투 테스트 전체 과정 설명이 보통 1000자 이상)은 planner가 3-5개의 구체적인 항목으로 분해하도록 합니다.
+	// 의도이며, 「전체 작업 수행」 시드를 생성하지 않습니다——그렇지 않으면 worker가 받는 것이 전체 작업을 받는 것과 같아집니다.
 	combined := strings.TrimSpace(t.Goal + " " + t.Description)
 	if len([]rune(combined)) > 200 {
 		log.Printf("[seed] task %s: 설명+목표 합계 %d자가 200을 초과하여 시드 의도를 건너뜀(planner가 분해)", t.ID, len([]rune(combined)))
@@ -2334,8 +2334,8 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	applyTaskArchiveBlocker(&dto, archiveBlockers)
-	// 详情接口原来不填聚合字段（漏洞数/token/意图数/最近活动），与列表页对不上：
-	// 列表里有 N 个漏洞，点进去详情全是 0。列表怎么算，这里就怎么算（同源同口径）。
+	// 상세 API가 원래 집계 필드(취약점 수/token/인텐트 수/최근 활동)를 채우지 않아 목록 페이지와 맞지 않습니다:
+	// 목록에 취약점이 N개 있는데 들어가 보면 상세는 전부 0입니다. 목록에서 계산하는 방식과 똑같이 여기서도 계산합니다(같은 소스, 같은 기준).
 	if m, ok, err := s.m.PG().TaskListMetrics(t.ExpID); err == nil && ok {
 		dto.Tokens = tokenTotalDTO(m.Tokens)
 		dto.LastActivity = m.LastActivity
@@ -2368,7 +2368,7 @@ func (s *Server) taskCoverage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "asset store가 활성화되지 않았습니다.")
 		return
 	}
-	// 资产覆盖度功能关闭 → 短路返回 {enabled:false}，前端据此隐藏覆盖度卡片/进度。
+	// 자산 커버리지 기능이 꺼짐 → 단축 반환 {enabled:false}, 프런트엔드는 이에 따라 커버리지 카드/진행률을 숨깁니다.
 	if !t.CoverageEnabled {
 		writeJSON(w, 200, &db.Coverage{Enabled: false, ByType: []db.CoverageByType{}})
 		return
@@ -2383,10 +2383,10 @@ func (s *Server) taskCoverage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, cov)
 }
 
-// taskRetestCandidates 批量复测（v0.4.27）：返回本任务 status=pending 且无进行中
-// 复测的漏洞清单（默认 critical/high，可用 severities 收窄/放开）+ 全部漏洞的
-// 最新复测状态（前端据此标「已复测/未复测」）。纯读接口——真正发起复测仍走
-// 单条 POST /findings/{id}/retests（并发由前端串行控制，一次只跑一个复测会话）。
+// taskRetestCandidates 일괄 재테스트(v0.4.27): 이 작업의 status=pending이며 진행 중인 항목이 없는 것을 반환
+// 재검사 취약점 목록(기본 critical/high, severities로 범위 축소/확대 가능) + 모든 취약점의
+// 최신 재검사 상태(프론트엔드는 이에 따라 「재검사 완료/미완료」를 표시). 읽기 전용 인터페이스 — 실제 재검사 시작은 여전히
+// 단일 POST /findings/{id}/retests(동시성은 프런트엔드에서 직렬 제어, 한 번에 하나의 재테스트 세션만 실행).
 func (s *Server) taskRetestCandidates(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -2428,7 +2428,7 @@ func (s *Server) taskRetestCandidates(w http.ResponseWriter, r *http.Request) {
 }
 
 // taskCoverageGraph returns the force-directed asset coverage graph for a task:
-// all in-scope assets (每种类型) + 连接用的根域名/公司节点, each carrying tested/in_scope.
+// all in-scope assets (각 유형) + 연결에 사용되는 루트 도메인/회사 노드, each carrying tested/in_scope.
 func (s *Server) taskCoverageGraph(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -2450,7 +2450,7 @@ func (s *Server) taskCoverageGraph(w http.ResponseWriter, r *http.Request) {
 }
 
 // taskAssetRefs returns the intents / facts / findings in this task anchored to a
-// given asset id — powers the coverage-graph node drawer's「关联意图 / 关联事实」。
+// given asset id — coverage-graph node drawer의 「관련 의도 / 관련 사실」을 구동합니다.
 func (s *Server) taskAssetRefs(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -2574,13 +2574,13 @@ func (s *Server) frontier(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
-	// 无 task 参数 → 全局「发现」页：从独立 findings 表读取（任务删除后 finding 依然保留）。
-	// 带 task 参数 → 仅该任务（任务概览/发现 Tab 用），从 exploration_nodes 读（任务在则节点在）。
+	// task 인자 없음 → 전역 '발견' 페이지: 독립 findings 테이블에서 읽음(작업 삭제 후에도 finding 유지).
+	// task 파라미터 포함 → 해당 작업만(작업 개요/발견 탭용), exploration_nodes에서 읽음(작업이 있으면 노드도 있음).
 	q := r.URL.Query()
 	taskParam := q.Get("task")
 	if taskParam == "" {
-		// 带 page/limit → 服务端分页 {items,total,...}；不带 → 裸数组（dashboard 汇总用，
-		// 与 intents 端点的兼容策略一致）。筛选/排序统一下推到 SQL。
+		// page/limit 포함 → 서버 측 페이지네이션 {items,total,...}; 미포함 → 원시 배열(dashboard 요약용,
+		// intents 엔드포인트의 호환 정책과 일치합니다). 필터링/정렬은 일괄적으로 SQL로 내려갑니다.
 		if q.Get("page") == "" && q.Get("limit") == "" {
 			fs, _ := s.m.pg.ListFindings(500)
 			assets := s.resolveFindingAssets(fs)
@@ -2708,7 +2708,7 @@ func (s *Server) resolveAssetIDs(ids []int64) map[int64]*db.Asset {
 }
 
 // findingStats serves the whole-table aggregates (stat cards + vuln-class filter)
-// for the paginated 发现 page.
+// 페이지네이션된 발견 페이지용.
 func (s *Server) findingStats(w http.ResponseWriter, r *http.Request) {
 	st, err := s.m.pg.FindingStats()
 	if err != nil {
@@ -2754,13 +2754,13 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, dto)
 }
 
-// findingsExport 导出发现页的漏洞。
+// findingsExport는 발견 페이지의 취약점을 내보냅니다.
 //
-//	scope   = filtered（沿用页面筛选）| all（全部）| selected（勾选的 ids）
-//	format  = md-single（整合一份 .md）| md-zip（一漏洞一 .md,打包 zip）
+//	scope   = filtered(페이지 필터 유지) | all(전체) | selected(선택한 ids)
+//	format = md-single(.md 하나로 통합) | md-zip(취약점 하나당 .md 하나, zip으로 패키징)
 //	          | csv | json
-//	ids     = 逗号分隔的 finding id（scope=selected 时必填）
-//	筛选参数 severity/status/vulnclass/task_id/q/sort 与列表接口一致（scope=filtered 用）。
+//	ids     = 쉼표로 구분된 finding id(scope=selected일 때 필수)
+//	필터 매개변수 severity/status/vulnclass/task_id/q/sort는 목록 API와 일치합니다(scope=filtered용).
 func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	scope := q.Get("scope")
@@ -2787,7 +2787,7 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "all":
-		// 空 filter = 不加任何条件。
+		// 빈 filter = 아무 조건도 추가하지 않음.
 	case "filtered", "":
 		filter = findingFilterFromQuery(q)
 	default:
@@ -2837,7 +2837,7 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 		setDownload("application/zip", "findings-"+stamp+".zip")
 		http.ServeContent(w, r, "findings.zip", now, file)
 	case "docx-zip":
-		// 批量 Word 导出（v0.4.48）：每条漏洞生成独立 .docx 并打包 zip。
+		// 일괄 Word 내보내기(v0.4.48): 각 취약점마다 별도 .docx를 생성하고 zip으로 묶습니다.
 		for _, f := range fs {
 			fCopy := *f
 			names := s.reportAssetNames([]*db.DBFinding{&fCopy})
@@ -2997,9 +2997,9 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "bad status: "+*body.Status)
 			return
 		}
-		// 走带通知的版本：状态更新与「状态变更推送事件」在同一事务里落库，
-		// 避免出现状态已改而推送事件丢失的窗口。事件登记失败不影响状态更新，
-		// 所以只记日志、不向调用方报错。
+		// 알림 포함 버전: 상태 업데이트와 「상태 변경 푸시 이벤트」가 동일 트랜잭션에서 DB에 기록됩니다,
+		// 상태는 변경됐는데 푸시 이벤트가 유실되는 창을 피합니다. 이벤트 등록 실패는 상태 업데이트에 영향을 주지 않으며,
+		// 따라서 로그만 기록하고 호출자에게 오류를 보고하지 않습니다.
 		from, found, notified, err := s.m.pg.SetFindingStatusWithNotify(r.Context(), id, *body.Status)
 		if err != nil {
 			writeErr(w, 500, err.Error())
@@ -3246,7 +3246,7 @@ func (s *Server) explorationGraph(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"nodes": taskNodeDTOs(nodes), "edges": edgeDTOs(edges)})
 }
 
-// explorationNodes serves the 播报板: this task's own exploration nodes as a
+// explorationNodes는 브로드캐스트 보드에 제공합니다: 이 작업 자체의 exploration 노드를 as a로
 // paged time series (newest first unless ?order=asc), filterable by kind/state
 // and a payload substring. Inherited nodes are deliberately out of scope — the
 // board reports what this task is doing right now, and paging across the source
@@ -3322,7 +3322,7 @@ func (s *Server) explorationNodes(w http.ResponseWriter, r *http.Request) {
 
 // nodeAnchoredAssets resolves the exploration_anchors of the given nodes into
 // display-ready asset labels, keyed by node id. Anchors are provenance decoration
-// for the 播报板 — a failure here must not cost the caller its page, so errors are
+// for the 방송 보드 — a failure here must not cost the caller its page, so errors are
 // logged and degrade to "no assets".
 func (s *Server) nodeAnchoredAssets(t *Task, nodeIDs []int64) map[string][]FindingAssetDTO {
 	out := map[string][]FindingAssetDTO{}
@@ -4004,7 +4004,7 @@ func (s *Server) settingsPayload() map[string]any {
 	pyStored, _, _ := s.m.pg.GetSetting(settingPythonInterp)
 	concOn, concLimit := s.m.ConcurrencyLimit()
 	if concLimit == 0 {
-		concLimit = defaultConcurrencyLimit // 关闭时也回显一个合理默认值给 UI
+		concLimit = defaultConcurrencyLimit // 비활성화 시에도 UI에 합리적인 기본값을 에코합니다.
 	}
 	af := autoFinishConfigFromPG(s.m.pg)
 	apc := autopilotConfigFromPG(s.m.pg)
@@ -4031,83 +4031,83 @@ func (s *Server) settingsPayload() map[string]any {
 		"web_search_backend":            backend,
 		"brave_key_set":                 strings.TrimSpace(braveKey) != "",
 		"tavily_key_set":                strings.TrimSpace(tavilyKey) != "",
-		"web_search_proxy":              proxy,                                                     // 独立出口代理(http/https/socks5)，空=直连
-		"global_proxy":                  s.m.GlobalProxy(),                                         // 全局出口代理(http/https/socks5)，所有目标流量走它，空=直连
-		"artifact_max_count":            func() int { c, _ := s.m.pg.ArtifactQuota(); return c }(), // #45/#50 证据附件限额（生效值）
+		"web_search_proxy":              proxy,                                                     // 독립 출구 프록시(http/https/socks5), 비어 있음=직접 연결
+		"global_proxy":                  s.m.GlobalProxy(),                                         // 전역 출구 프록시(http/https/socks5), 모든 대상 트래픽이 이를 경유, 비어 있음=직접 연결
+		"artifact_max_count":            func() int { c, _ := s.m.pg.ArtifactQuota(); return c }(), // #45/#50 증거 첨부 파일 한도(적용 값)
 		"artifact_max_bytes":            func() int64 { _, b := s.m.pg.ArtifactQuota(); return b }(),
-		"install_proxy":                 s.installProxy(),            // 装机代理：用于宿主工具安装和程序更新等维护请求
-		"update_proxy":                  updateProxySaved,            // 更新专用代理（空=跟随环境变量/装机/全局）
-		"update_proxy_effective":        updateProxyEffective,        // 更新链路当前实际使用的代理（空=直连）
+		"install_proxy":                 s.installProxy(),            // 설치 에이전트: 호스트 도구 설치 및 프로그램 업데이트 등 유지보수 요청에 사용
+		"update_proxy":                  updateProxySaved,            // 업데이트 전용 프록시(비어 있음=환경 변수/설치/전역 설정을 따름)
+		"update_proxy_effective":        updateProxyEffective,        // 업데이트 체인에서 현재 실제 사용 중인 프록시(비어 있음=직접 연결)
 		"update_proxy_source":           updateProxySource,           // update/env/install/global/direct
-		"python_interpreter":            strings.TrimSpace(pyStored), // 用户/自动设的值(空=用运行时检测)
-		"workers":                       s.m.Workers(),               // 并发工作 agent 数(默认3)；对之后启动的任务生效
-		// 冷节点压缩的输出预算与墙钟上限。0 = 用默认值(32768 token / 20 分钟)。
+		"python_interpreter":            strings.TrimSpace(pyStored), // 사용자/자동 설정 값(비어 있음=런타임 감지 사용)
+		"workers":                       s.m.Workers(),               // 동시 작업 에이전트 수(기본값 3); 이후 시작되는 작업에 적용됩니다
+		// 콜드 노드 압축의 출력 예산과 wall clock 상한. 0 = 기본값 사용(32768 token / 20분).
 		"compaction_max_tokens":      s.m.CompactionTokens(),
 		"compaction_timeout_seconds": s.m.CompactionTimeout(),
 		"compaction_max_members":     s.m.CompactionMaxMembers(),
-		// B10:压缩器钉住的 LLM 配置 id。0=跟随规划器(历史行为);>0=压缩调用永远
-		// 跑在指定配置上(不参与任务链轮转)。对之后启动的任务/运行中任务的下一轮生效。
+		// B10: 압축기가 고정한 LLM 구성 id. 0=플래너를 따름(과거 동작);>0=압축 호출은 항상
+		// 지정된 구성에서 실행됩니다(작업 체인 순환에 참여하지 않음). 이후 시작되는 작업/실행 중인 작업의 다음 라운드에 적용됩니다.
 		"compactor_profile_id":     s.m.CompactorProfileID(),
-		"task_concurrency_enabled": concOn,    // 任务并发上限开关(默认关)
-		"task_concurrency_limit":   concLimit, // 同时运行任务上限(开启后默认5)
-		// 任务自动收尾（v0.5.0）：连续无新增 / 覆盖率达标 / 最大规划轮数。
+		"task_concurrency_enabled": concOn,    // 작업 동시성 상한 스위치(기본값 꺼짐)
+		"task_concurrency_limit":   concLimit, // 동시 실행 작업 상한(활성화 후 기본값 5)
+		// 작업 자동 종료(v0.5.0): 연속 신규 없음 / 커버리지 기준 충족 / 최대 기획 라운드 수.
 		"auto_finish_enabled":      af.Enabled,
 		"auto_finish_idle_rounds":  af.IdleRounds,
 		"auto_finish_min_rounds":   af.MinRounds,
 		"auto_finish_coverage_pct": af.CoveragePct,
 		"auto_finish_max_rounds":   af.MaxRounds,
-		// 派发节流（v0.4.68）：本轮新增上限阈值；串行前置闸门默认关。
+		// 발송 스로틀(v0.4.68): 이번 라운드에 상한 임계값 추가; 직렬 사전 게이트는 기본적으로 꺼짐.
 		"intent_queue_limit":   intentQueueLimitFromPG(s.m.pg),
 		"intent_requires_gate": intentRequiresGateFromPG(s.m.pg),
-		// 自主推进（v0.4.68）：默认开关 / 停滞窗口 / deadline 延长上限 / 续杯波次。
+		// 자율 진행(v0.4.68): 기본 스위치 / 정체 창 / deadline 연장 상한 / 리필 웨이브.
 		"autopilot_default":        apc.Default,
 		"autopilot_stall_minutes":  apc.StallMinutes,
 		"autopilot_max_extensions": apc.MaxExtensions,
 		"autopilot_extend_waves":   autopilotExtendWavesFromPG(s.m.pg),
-		// 意图级软预算（v0.4.28）：单意图 token 到顶注入收尾提醒（不杀进程）。
+		// 의도 수준 소프트 예산(v0.4.28): 단일 의도 token이 상한에 도달하면 마무리 알림을 주입(프로세스 종료 없음).
 		"intent_budget_enabled":   ib.Enabled,
 		"intent_budget_tokens":    ib.Tokens,
-		"intent_budget_minutes":   ib.Minutes,                   // v0.4.92：墙钟预算（0=关）
-		"playbook_inject_enabled": playbookInjectFromPG(s.m.pg), // v0.4.94 经验层
+		"intent_budget_minutes":   ib.Minutes,                   // v0.4.92: 벽시계 예산(0=끔)
+		"playbook_inject_enabled": playbookInjectFromPG(s.m.pg), // v0.4.94 경험 계층
 		"variant_intents_enabled": variantIntentsFromPG(s.m.pg),
 		"intent_budget_mode":      map[bool]string{true: "hard", false: "soft"}[ib.HardMode],
-		// 任务级预算（v0.4.101）：0=不限；80% 预警、100% 收尾。
+		// 작업 수준 예산(v0.4.101): 0=무제한; 80% 경고, 100% 마무리.
 		"task_budget_tokens":   tb.Tokens,
 		"task_budget_usd":      tb.USD,
 		"task_budget_minutes":  tb.Minutes,
 		"task_budget_warn_pct": tb.WarnPct,
-		// 证据逐字回验（v0.4.29）：off|warn|block，默认 warn。
+		// 증거 문자 단위 재검증(v0.4.29): off|warn|block, 기본값 warn.
 		"finding_evidence_verify":     evidenceVerifyModeFromPG(s.m.pg).String(),
 		"tool_output_injection_guard": injectionGuardFromPG(s.m.pg),
-		// LLM 轮询(故障转移)。默认关；开启后走全局激活配置的 agent 在当前配置不可用时
-		// 自动切到下一个配置。bind_fallback 仅在轮询开启时有意义(默认关)。
+		// LLM 폴링(장애 조치). 기본값은 꺼짐; 활성화하면 전역 활성 구성의 agent가 현재 구성 사용 불가 시
+		// 자동으로 다음 구성으로 전환한다. bind_fallback은 폴링이 켜져 있을 때만 의미가 있다(기본값 꺼짐).
 		"llm_pool_enabled":       s.m.LLMPoolEnabled(),
 		"llm_pool_bind_fallback": s.m.LLMPoolBindFallback(),
-		// 操作约束注入范围(默认都开):把本任务的 allow/deny 约束拼进对应 agent 的系统提示。
+		// 작업 제약 주입 범위(기본값 모두 켜짐): 이 작업의 allow/deny 제약을 해당 agent의 시스템 프롬프트에 붙입니다.
 		"constraints_inject_planner": s.constraintInjectPlanner(),
 		"constraints_inject_worker":  s.constraintInjectWorker(),
-		// 实验功能:noa 模型驱动上下文压缩(默认关)。开启后平台接入的四类 agent 由 noa
-		// 接管上下文压缩,取代内置 compaction;每 run 读一次,对之后启动的 run 生效。
+		// 실험 기능: noa 모델 기반 컨텍스트 압축(기본 꺼짐). 활성화하면 플랫폼에 연결된 네 가지 agent가 noa에 의해
+		// 컨텍스트 압축을 담당해 내장 compaction을 대체합니다. run마다 한 번 읽고 이후 시작되는 run에 적용됩니다.
 		"noa_compaction": s.m.NoaCompactionEnabled(),
-		// 漏洞 IM 推送的全局项。渠道本身是独立资源，走 /api/notify/* 管理；
-		// 这里只放「作用于全部渠道」的三项。
+		// 취약점 IM 푸시의 전역 항목. 채널 자체는 독립 리소스이며 /api/notify/*로 관리한다;
+		// 여기에는 '모든 채널에 적용되는' 세 항목만 둡니다.
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
 		"notify_public_base_url":     notifyPublicBaseURL(s.m.pg),
 		"notify_digest_interval_min": notifyDigestIntervalMin(s.m.pg),
-		// 漏洞情报/回连配置(net_context 工具读取展示给 agent)
+		// 취약점 정보/역연결 구성(net_context 도구가 읽어 agent에게 표시)
 		"egress_hint":     egressHint(s.m.pg),
 		"egress_port_map": egressPortMap(s.m.pg),
 	}
 }
 
-// notifyPublicBaseURL 读推送回链用的外部地址。
+// notifyPublicBaseURL은 푸시 콜백에 사용할 외부 주소를 읽습니다.
 func notifyPublicBaseURL(pg *db.DB) string {
 	v, _, _ := pg.GetSetting(settingNotifyPublicBaseURL)
 	return v
 }
 
-// notifyDigestIntervalMin 读汇总周期（分钟），非法或未配置时回落到默认值。
-// 回显默认值而不是空串，UI 才能把当前生效值填进输入框。
+// notifyDigestIntervalMin은 요약 주기(분)를 읽으며, 잘못되었거나 설정되지 않은 경우 기본값으로 대체됩니다.
+// 빈 문자열 대신 기본값을 반환해야 UI가 현재 적용 중인 값을 입력란에 채울 수 있습니다.
 func notifyDigestIntervalMin(pg *db.DB) int {
 	v, ok, _ := pg.GetSetting(settingNotifyDigestMinutes)
 	if !ok {
@@ -4147,13 +4147,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		AutoResumeRestart    *bool   `json:"auto_resume_on_restart"`
 		TrafficMode          *string `json:"traffic_mode"` // off/evidence/full
 		TrafficRetentionDays *int    `json:"traffic_retention_days"`
-		// 证据模式短窗口与容量上限；LLM 审计留存（0=关闭）。
+		// 증거 모드의 짧은 윈도와 용량 상한; LLM 감사 보관(0=끔).
 		TrafficEvidenceHours *int    `json:"traffic_evidence_window_hours"`
 		TrafficEvidenceMaxGB *int    `json:"traffic_evidence_max_gb"`
 		StorageLLMKeepDays   *int    `json:"storage_llm_keep_days"`
 		StorageLLMMaxRows    *int    `json:"storage_llm_max_rows"`
 		AgentTrafficBinding  *bool   `json:"agent_traffic_binding"`
-		LLMRecord            *bool   `json:"llm_record"` // LLM 录制开关（默认关）；即时生效，无需重建 agent
+		LLMRecord            *bool   `json:"llm_record"` // LLM 기록 토글(기본 꺼짐); 즉시 적용되며 agent를 다시 빌드할 필요 없음
 		LLMRecordBodyMode    *string `json:"llm_record_body_mode"`
 		// Web search. WebSearchEnabled/Backend toggle the tool + backend; BraveKey/TavilyKey
 		// are optional — omit (null) to leave a stored key untouched, send "" to clear.
@@ -4161,79 +4161,79 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		WebSearchBackend *string `json:"web_search_backend"`
 		BraveKey         *string `json:"brave_search_api_key"`
 		TavilyKey        *string `json:"tavily_search_api_key"`
-		WebSearchProxy   *string `json:"web_search_proxy"`   // 独立出口代理(http/https/socks5)；null=不改，""=清空
-		GlobalProxy      *string `json:"global_proxy"`       // 全局出口代理(http/https/socks5)；null=不改，""=清空(直连)
-		InstallProxy     *string `json:"install_proxy"`      // 装机代理：null=不改，""=清空设置。不触发 agent 重建
-		UpdateProxy      *string `json:"update_proxy"`       // 更新专用代理；null=不改，""=清除并继承环境变量/装机/全局代理
-		UpdateMirrors    *string `json:"update_mirrors"`     // 更新镜像前缀候选（逗号/换行分隔）；null=不改，""=清空只用内置探测表
-		PythonInterp     *string `json:"python_interpreter"` // 自定义脚本工具的 python 解释器路径
-		Workers          *int    `json:"workers"`            // 并发工作 agent 数(>0)；对之后启动的任务生效
-		// 冷节点压缩的输出预算与墙钟上限。null=不改，<=0=恢复默认。
-		// 见 agent.Compactor.outTokens:思考型模型的思考长度随 max_tokens 预算
-		// 线性膨胀,预算给小了模型会一直想、正文一个字都吐不出来。
+		WebSearchProxy   *string `json:"web_search_proxy"`   // 독립 출구 프록시(http/https/socks5)；null=변경 안 함, ""=비우기
+		GlobalProxy      *string `json:"global_proxy"`       // 전역 출구 프록시(http/https/socks5); null=변경 안 함, ""=비우기(직접 연결)
+		InstallProxy     *string `json:"install_proxy"`      // 설치 에이전트: null=변경 안 함, ""=설정 지우기. agent 재생성을 트리거하지 않음
+		UpdateProxy      *string `json:"update_proxy"`       // 전용 프록시 업데이트; null=변경 안 함, ""=지우고 환경 변수/시스템/전역 프록시 상속
+		UpdateMirrors    *string `json:"update_mirrors"`     // 이미지 접두사 후보 업데이트(쉼표/줄바꿈 구분); null=변경 안 함, ""=비우고 내장 프로브 테이블만 사용
+		PythonInterp     *string `json:"python_interpreter"` // 사용자 정의 스크립트 도구의 python 인터프리터 경로
+		Workers          *int    `json:"workers"`            // 동시 작업 에이전트 수(>0); 이후 시작되는 작업에 적용
+		// 콜드 노드 압축의 출력 예산과 벽시계 상한. null=변경 안 함, <=0=기본값 복원.
+		// agent.Compactor.outTokens 참고: 사고형 모델의 사고 길이는 max_tokens 예산에 따라
+		// 선형 팽창, 예산이 작으면 모델이 계속 생각만 하고 본문은 한 글자도 출력하지 못합니다.
 		CompactionMaxTokens  *int `json:"compaction_max_tokens"`
 		CompactionTimeoutSec *int `json:"compaction_timeout_seconds"`
 		CompactionMaxMembers *int `json:"compaction_max_members"`
-		// B10:压缩器钉住的 LLM 配置 id。null=不改；<=0=清空(恢复跟随规划器)；
-		// >0=钉住该 id。生效时机：对运行中任务的下一轮(重建 bundle)与之后的新任务。
+		// B10: 압축기가 고정한 LLM 설정 id. null=변경 안 함; <=0=비우기(플래너 따라가기로 복원);
+		// >0=해당 id 고정. 적용 시점: 실행 중인 작업의 다음 라운드(bundle 재생성)와 이후 새 작업.
 		CompactorProfile *int64 `json:"compactor_profile_id"`
-		// 任务并发上限:同时「运行中」的任务数上限。关闭=不限;开启后新建任务超限则排队,有空位自动启动。
+		// 작업 동시성 상한: 동시에 '실행 중'인 작업 수 상한. 끄기=무제한; 켜면 새 작업이 초과 시 대기열에 들어가고 빈 자리가 생기면 자동 시작.
 		ConcurrencyEnabled *bool `json:"task_concurrency_enabled"`
 		ConcurrencyLimit   *int  `json:"task_concurrency_limit"`
-		// 任务自动收尾（v0.5.0）：连续 N 轮零新增 / 覆盖率阈值 / 最大规划轮数。
+		// 작업 자동 마무리(v0.5.0): 연속 N 라운드 신규 0 / 커버리지 임계값 / 최대 계획 라운드 수.
 		AutoFinishEnabled    *bool `json:"auto_finish_enabled"`
 		AutoFinishIdleRounds *int  `json:"auto_finish_idle_rounds"`
 		AutoFinishMinRounds  *int  `json:"auto_finish_min_rounds"`
 		AutoFinishCoverage   *int  `json:"auto_finish_coverage_pct"`
 		AutoFinishMaxRounds  *int  `json:"auto_finish_max_rounds"`
-		// 意图级软预算（v0.4.28）：单意图 token 上限，500k–20M。
+		// 의도 수준 소프트 예산(v0.4.28): 단일 의도 token 상한, 500k–20M.
 		IntentBudgetEnabled *bool   `json:"intent_budget_enabled"`
 		IntentBudgetTokens  *int    `json:"intent_budget_tokens"`
-		IntentBudgetMinutes *int    `json:"intent_budget_minutes"`   // v0.4.92：0=关，1-240
-		PlaybookInject      *bool   `json:"playbook_inject_enabled"` // v0.4.94 经验层开关
+		IntentBudgetMinutes *int    `json:"intent_budget_minutes"`   // v0.4.92: 0=끔, 1-240
+		PlaybookInject      *bool   `json:"playbook_inject_enabled"` // v0.4.94 경험 계층 스위치
 		VariantIntents      *bool   `json:"variant_intents_enabled"`
 		IntentBudgetMode    *string `json:"intent_budget_mode"` // soft|hard
-		// 任务级预算（v0.4.101）：0/null=不限；80% 预警、100% 收尾。
+		// 작업 수준 예산(v0.4.101): 0/null=무제한; 80% 경고, 100% 마무리.
 		TaskBudgetTokens  *int64   `json:"task_budget_tokens"`
 		TaskBudgetUSD     *float64 `json:"task_budget_usd"`
 		TaskBudgetMinutes *int     `json:"task_budget_minutes"`
 		TaskBudgetWarnPct *int     `json:"task_budget_warn_pct"`
-		// 证据附件限额（#45/#50）：null=不改；<=0=恢复默认（300 件 / 500MB）。
+		// 증거 첨부 한도(#45/#50): null=변경 안 함; <=0=기본값 복원(300건 / 500MB).
 		ArtifactMaxCount *int   `json:"artifact_max_count"`
 		ArtifactMaxBytes *int64 `json:"artifact_max_bytes"`
-		// 授权边界守卫与跨任务去重（v0.4.63）。
+		// 권한 경계 가드와 작업 간 중복 제거(v0.4.63).
 		ScopeWriteGuard      *bool `json:"scope_write_guard"`
 		ScopeInheritWrites   *bool `json:"scope_inherit_writes"`
 		NotifyCrossTaskDedup *bool `json:"notify_cross_task_dedup"`
-		// 纵深缺口提醒（v0.4.63）。
+		// 심층 방어 공백 알림(v0.4.63).
 		DepthNudgeEnabled *bool `json:"depth_nudge_enabled"`
-		// 自主推进（v0.4.68）：默认开关 / 停滞窗口 / deadline 延长上限 / 续杯波次。
+		// 자율 진행(v0.4.68): 기본 스위치 / 정체 창 / deadline 연장 상한 / 리필 웨이브.
 		AutopilotDefault       *bool `json:"autopilot_default"`
 		AutopilotStallMinutes  *int  `json:"autopilot_stall_minutes"`
 		AutopilotMaxExtensions *int  `json:"autopilot_max_extensions"`
 		AutopilotExtendWaves   *int  `json:"autopilot_extend_waves"`
-		// 派发节流（v0.4.68）。
+		// 디스패치 스로틀(v0.4.68).
 		IntentQueueLimit   *int  `json:"intent_queue_limit"`
 		IntentRequiresGate *bool `json:"intent_requires_gate"`
-		// 证据逐字回验（v0.4.29）：off|warn|block；工具输出注入告警开关。
+		// 증거 문자 단위 재검증(v0.4.29): off|warn|block; 도구 출력 주입 경고 스위치.
 		EvidenceVerify *string `json:"finding_evidence_verify"`
 		InjectionGuard *bool   `json:"tool_output_injection_guard"`
-		// LLM 轮询(故障转移)开关 + 「绑定配置失败也兜底回轮询链」开关。两者都需要
-		// 重建 provider 链才生效，走下面的 changed → applyLLM 路径。
+		// LLM 폴링(장애 조치) 스위치 + 「바인딩 구성 실패 시에도 폴백으로 폴링 체인에 복귀」 스위치. 둘 다 필요합니다
+		// provider 체인을 재구성해야 적용되며, 아래의 changed → applyLLM 경로를 탑니다.
 		LLMPoolEnabled      *bool `json:"llm_pool_enabled"`
 		LLMPoolBindFallback *bool `json:"llm_pool_bind_fallback"`
-		// 操作约束注入范围开关(默认都开);即时生效(planner/worker 每轮读),无需重建 agent。
+		// 작업 제약 주입 범위 스위치(기본값 모두 켜짐); 즉시 적용(planner/worker가 매 라운드 읽음), agent 재생성 불필요.
 		ConstraintsInjectPlanner *bool `json:"constraints_inject_planner"`
 		ConstraintsInjectWorker  *bool `json:"constraints_inject_worker"`
-		// 实验功能:noa 上下文压缩开关(默认关);每 run 读,对之后启动的 run 生效,无需重建 agent。
+		// 실험 기능:noa 컨텍스트 압축 스위치(기본 꺼짐); run마다 읽으며 이후 시작된 run에 적용되고 agent를 재빌드할 필요 없음.
 		NoaCompaction *bool `json:"noa_compaction"`
-		// 漏洞 IM 推送的全局项。三者都由投递引擎每轮读一次，改完即时生效，
-		// 不需要重建 agent 或重启。
+		// 취약점 IM 푸시의 전역 항목입니다. 세 가지 모두 전달 엔진이 매 라운드 한 번씩 읽으므로, 수정하면 즉시 적용됩니다,
+		// agent를 다시 빌드하거나 재시작할 필요 없음.
 		NotifyEnabled    *bool   `json:"notify_enabled"`
 		NotifyBaseURL    *string `json:"notify_public_base_url"`
 		NotifyDigestMins *int    `json:"notify_digest_interval_min"`
-		// 漏洞情报/回连:对外可达地址说明与端口映射说明(自由文本,net_context
-		// 工具读取展示给 agent)。null=不改,空串=清空。
+		// 취약점 정보/역연결: 외부 접근 가능 주소 설명과 포트 매핑 설명(자유 텍스트, net_context
+		// 도구가 읽어 agent에 표시). null=변경 안 함, 빈 문자열=비움.
 		EgressHint    *string `json:"egress_hint"`
 		EgressPortMap *string `json:"egress_port_map"`
 	}
@@ -4254,13 +4254,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.NoaCompaction != nil {
-		// 每 run 读的解析器,切换即时对之后启动的 run 生效,无需 applyLLM 重建。
+		// 각 run이 읽는 파서는 전환이 이후 시작되는 run에 즉시 적용되며 applyLLM 재구성이 필요 없습니다.
 		if err := s.m.SetNoaCompaction(*req.NoaCompaction); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 	}
-	// 推送全局项:投递引擎每轮重新读取,所以即时生效、无需重启。
+	// 전역 항목 푸시: 전달 엔진이 매 라운드 다시 읽으므로 즉시 적용되고 재시작이 필요 없습니다.
 	if req.EgressHint != nil {
 		if err := s.m.pg.SetSetting("egress_hint", strings.TrimSpace(*req.EgressHint)); err != nil {
 			writeErr(w, 500, err.Error())
@@ -4280,8 +4280,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.NotifyBaseURL != nil {
-		// 统一裁掉尾部斜杠:回链拼接用的是 fmt.Sprintf("%s/function/..."),
-		// 留着尾部斜杠会产出 "//function/..." 这种双斜杠路径。
+		// 끝의 슬래시를 일괄 제거: 백링크 연결에는 fmt.Sprintf("%s/function/..."),
+		// 끝의 슬래시를 남기면 "//function/..." 같은 이중 슬래시 경로가 생성됩니다.
 		base := trimTrailingSlash(strings.TrimSpace(*req.NotifyBaseURL))
 		if base != "" && !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
 			writeErr(w, 400, "콜백 주소는 http:// 또는 https://로 시작해야 합니다")
@@ -4293,7 +4293,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.NotifyDigestMins != nil {
-		// 下限 1 分钟:更短的周期等于实时推送,那样应该直接把渠道改成 realtime 模式。
+		// 하한 1분: 더 짧은 주기는 실시간 푸시와 같으므로, 그럴 때는 채널을 곧바로 realtime 모드로 바꿔야 함.
 		if *req.NotifyDigestMins < 1 || *req.NotifyDigestMins > 24*60 {
 			writeErr(w, 400, "집계 주기는 1분에서 1440분 사이여야 합니다")
 			return
@@ -4328,17 +4328,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.CompactorProfile != nil {
-		// 钉住的 id 不在这里校验存在性：providerForProfile 在 pin 失效时会自然
-		// 落回落链（B10 语义），误指向已删配置不会把压缩打断。前端下拉只列有效配置。
+		// 고정된 id는 여기서 존재 여부를 검증하지 않는다: providerForProfile은 pin이 무효가 되면 자연스럽게
+		// 폴백 체인(B10 의미)으로 되돌리며, 삭제된 설정을 잘못 가리켜도 압축이 중단되지 않습니다. 프런트엔드 드롭다운에는 유효한 설정만 나열됩니다.
 		if err := s.m.SetCompactorProfileID(*req.CompactorProfile); err != nil {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		// bundle 按 task 缓存，重建才会带上新 pin；重建是安全的（agent 是无状态组装器）。
+		// bundle은 task별로 캐시되며, 재빌드해야 새 pin이 포함됩니다. 재빌드는 안전합니다(agent는 상태 없는 조립기).
 		s.invalidateTaskAgents()
 	}
 	if req.ConcurrencyEnabled != nil || req.ConcurrencyLimit != nil {
-		// 部分 PUT:未给的字段用当前值兜底,避免只改一个把另一个重置。
+		// 부분 PUT: 주지 않은 필드는 현재 값으로 보완해, 하나만 변경할 때 다른 하나가 초기화되는 것을 방지합니다.
 		curOn, curLimit := s.m.ConcurrencyLimit()
 		if curLimit == 0 {
 			curLimit = defaultConcurrencyLimit
@@ -4354,10 +4354,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		// 立即协调一次:关闭时放行全部排队,调高上限时补位启动,不必等下一个 tick。
+		// 즉시 한 번 조정합니다: 비활성화 시 대기 중인 항목을 모두 통과시키고, 상한을 높이면 빈자리를 채워 시작하며, 다음 tick을 기다릴 필요가 없습니다.
 		go s.reconcileConcurrency()
 	}
-	// 任务自动收尾（v0.5.0）：即时生效，下一轮 planner 读取。
+	// 작업 자동 마무리(v0.5.0): 즉시 적용되며, 다음 라운드 planner가 읽습니다.
 	if req.AutoFinishEnabled != nil {
 		if err := s.m.pg.SetBool(settingAutoFinishEnabled, *req.AutoFinishEnabled); err != nil {
 			writeErr(w, 500, err.Error())
@@ -4442,7 +4442,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// 任务级预算（v0.4.101）：0=不限；token 最小 100k，USD 最小 0.01，分钟 1-10080。
+	// 작업 수준 예산(v0.4.101): 0=무제한, token 최소 100k, USD 최소 0.01, 분 1-10080.
 	if req.TaskBudgetTokens != nil {
 		if *req.TaskBudgetTokens != 0 && (*req.TaskBudgetTokens < 100_000 || *req.TaskBudgetTokens > 2_000_000_000) {
 			writeErr(w, 400, "task_budget_tokens는 0(제한 없음) 또는 100000–2000000000이어야 합니다")
@@ -4616,7 +4616,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.LLMRecord != nil {
-		// 录制器每次调用读取该标志，切换即时生效，无需 applyLLM 重建。
+		// 레코더가 매 호출마다 해당 플래그를 읽으므로 전환이 즉시 적용되며, applyLLM 재구축이 필요 없습니다.
 		if err := s.m.SetLLMRecordEnabled(*req.LLMRecord); err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -4697,7 +4697,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		changed = true
 	} else if req.TrafficCapture != nil {
-		// 旧客户端只有 bool：true 映射到全量，false 关闭。
+		// 구 클라이언트에는 bool만 있습니다: true는 전체로 매핑되고 false는 끕니다.
 		if err := s.m.SetTrafficEnabled(*req.TrafficCapture); err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -4752,8 +4752,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.InstallProxy != nil {
 		raw := strings.TrimSpace(*req.InstallProxy)
-		// 复用助手侧的同一套校验：只允许 http/https/socks5 且必须带 host:port，
-		// 挡掉换行/空格（该值会被拼进 apt 的 Acquire 选项）。
+		// 어시스턴트 측과 동일한 검증 재사용: http/https/socks5만 허용하며 host:port 필수,
+		// 줄바꿈/공백을 차단한다(이 값은 apt의 Acquire 옵션에 이어 붙는다).
 		clean, err := hostd.ValidateProxy(raw)
 		if err != nil {
 			writeErr(w, 400, "에이전트 설치가 유효하지 않음:"+err.Error())
@@ -4763,7 +4763,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		// 只影响后续安装动作，不改变 agent 行为，无需 applyLLM 重建。
+		// 이후 설치 동작에만 영향을 주며 에이전트 동작은 바꾸지 않으므로 applyLLM 재빌드가 필요 없습니다.
 	}
 	if req.UpdateProxy != nil {
 		if err := s.saveUpdateProxy(*req.UpdateProxy); err != nil {
@@ -4774,14 +4774,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		// 更新链路缓存已在 saveUpdateProxy 里失效；不动 agent（与目标流量无关）。
+		// 업데이트 체인 캐시는 saveUpdateProxy에서 이미 무효화되었습니다; agent는 건드리지 않습니다(대상 트래픽과 무관).
 	}
 	if req.UpdateMirrors != nil {
 		if err := s.saveUpdateMirrors(*req.UpdateMirrors); err != nil {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		// 缓存已在 saveUpdateMirrors 里失效；不动 agent（与目标流量无关）。
+		// 캐시는 saveUpdateMirrors에서 이미 무효화되었습니다; agent는 건드리지 않습니다(대상 트래픽과 무관).
 	}
 	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.WebSearchProxy != nil {
 		// Fill unspecified fields from current state so a partial PUT doesn't reset them.
@@ -4849,14 +4849,14 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 	cfg := actool.WebSearchConfig{Backend: backend, BraveAPIKey: braveKey, TavilyAPIKey: tavilyKey, Proxy: proxy}
 	// Hard cap so a slow/blocked proxy can't hang the request.
 	wall := 30 * time.Second
-	// deepseek 的凭据不在表单里，来自当前激活的 LLM 配置；同时它每次搜索都跑一次
-	// 模型推理，30s 的通用上限偏紧，单独放宽。这里不预判配置能不能用——测这一下
-	// 本来就是给用户自己确认的手段，真跑不通时下面的报错比预判更有信息量。
+	// deepseek의 자격 증명은 폼에 없고 현재 활성화된 LLM 구성에서 가져옵니다. 또한 매 검색마다 한 번씩 실행됩니다.
+	// 모델 추론의 경우 30s 일반 상한이 너무 빡빡해 별도로 완화함. 여기서 설정 사용 가능 여부를 미리 판단하지 않음——이번 테스트
+	// 애초에 사용자가 직접 확인하는 수단이며, 실제로 실행되지 않을 때 아래 오류가 예측보다 정보량이 많다.
 	probeQuery := "test"
 	if strings.TrimSpace(backend) == deepSeekWebSearchBackend {
 		cfg.DeepSeekBaseURL, cfg.DeepSeekAPIKey, cfg.DeepSeekModel = s.m.deepSeekSearchCreds()
 		wall = 120 * time.Second
-		// 搜索词由 DeepSeek 端的模型自行决定，"test" 太空泛会让它跳过搜索直接作答。
+		// 검색어는 DeepSeek 측 모델이 스스로 결정하며, "test"는 너무 막연해 검색을 건너뛰고 바로 답하게 만듭니다.
 		probeQuery = "DeepSeek company official website"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), wall)
@@ -4874,7 +4874,7 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 // mainSessions lists the task's main-agent conversation segments (newest-first) and
-// the current one. The frontend renders these as switchable sessions under 主 Agent.
+// the current one. The frontend renders these as switchable sessions under 메인 Agent.
 func (s *Server) mainSessions(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
 	if t == nil {
@@ -4924,12 +4924,12 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "작업을 삭제하는 중이라 새 메시지를 보낼 수 없습니다")
 		return
 	}
-	// 注意:任务暂停(paused)不拦截主 Agent 对话。主 Agent 编排会话独立于 planner/
-	// worker 的暂停,暂停中仍可继续对话(暂停只终止其正在进行的那一轮,见 control())。
+	// 주의: 작업 일시정지(paused)는 메인 Agent 대화를 차단하지 않습니다. 메인 Agent 오케스트레이션 세션은 planner/와 독립적입니다.
+	// worker의 일시 중지, 일시 중지 중에도 대화를 계속할 수 있습니다(일시 중지는 진행 중인 해당 라운드만 종료합니다, control() 참조).
 	var req struct {
 		Message     string           `json:"message"`
-		Attachments []chatAttachment `json:"attachments,omitempty"` // 方式1 上传的文件(路径相对任务工作目录)
-		Seg         *int             `json:"seg,omitempty"`         // 目标主会话分段;缺省=最新段
+		Attachments []chatAttachment `json:"attachments,omitempty"` // 방식 1로 업로드한 파일(경로는 태스크 작업 디렉터리 기준)
+		Seg         *int             `json:"seg,omitempty"`         // 대상 메인 세션 세그먼트; 기본값=최신 세그먼트
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -4971,7 +4971,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	segPtr := &mainSeg
 
-	// Persist + broadcast the human turn so the 主 Agent 编排会话 survives page
+	// Persist + broadcast the human turn so the 메인 Agent 오케스트레이션 세션이 페이지에서 유지되도록
 	// reloads and updates live: the conversation lives in the activity stream as
 	// worker="mainagent" (the per-task activity table, replayed via SSE). With
 	// attachments, the activity's Detail carries {text, attachments} so the transcript
@@ -5001,9 +5001,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 				s.engine.emitActivity(t, rec)
 			}
 			maTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
-			resume := func() { s.reviveTask(t) } // set_goals 新增目标 → 把任务拉回 running
-			// 把上传附件的【绝对路径】清单拼进发给 agent 的消息,它据此用 Read/Bash 打开文件。
-			// taskDir = agent 的工作目录(CWD),与 chatUpload 落盘、ensureRunDir 一致。
+			resume := func() { s.reviveTask(t) } // set_goals 새 목표 추가 → 작업을 running으로 되돌림
+			// 업로드된 첨부 파일의 【절대 경로】 목록을 agent에게 보내는 메시지에 붙여 넣으면, agent는 이를 바탕으로 Read/Bash로 파일을 엽니다.
+			// taskDir = agent의 작업 디렉터리(CWD)이며, chatUpload 기록 및 ensureRunDir과 일치합니다.
 			taskDir := filepath.Join(s.m.dir, "tasks", t.ID)
 			agentMsg := composeAgentMessage(agentMessage, req.Attachments, taskDir)
 			s.engine.BeginLLMCall(t.ID)
@@ -5071,7 +5071,7 @@ func (s *Server) stopChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"status": "stopping"})
 }
 
-// fallbackChat is the no-LLM human-steering handler: simple命令 + 态势摘要.
+// fallbackChat은 no-LLM human-steering 핸들러입니다: simple 명령 + 상황 요약.
 func (s *Server) fallbackChat(t *Task, msg string) string {
 	m := strings.TrimSpace(msg)
 	lower := strings.ToLower(m)
@@ -5102,12 +5102,12 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "no active task")
 		return
 	}
-	findings, _ := t.Store.ListByKind(db.KindFinding, 1000) // 纯漏洞（事实是独立的 KindFact，不进报告）
+	findings, _ := t.Store.ListByKind(db.KindFinding, 1000) // 순수 취약점(사실은 독립적인 KindFact이며 보고서에 포함되지 않음)
 	counts := map[string]int{}
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	for _, ty := range []string{"root_domain", "ip", "subdomain", "app", "service", "endpoint"} {
-		// 只统计本任务资产；全局计数会让多任务部署的报告数字串味
-		// （内部版 v0.10.25 同款修复）。
+		// 본 작업의 자산만 집계합니다. 전역 카운트를 쓰면 다중 작업 배포 보고서 숫자가 뒤섞입니다.
+		// (내부 버전 v0.10.25와 동일한 수정).
 		ns, _ := s.m.Assets().QueryByTask(taskID, ty, 100000, 0)
 		if len(ns) > 0 {
 			counts[ty] = len(ns)
@@ -5140,17 +5140,17 @@ func (s *Server) gc(w http.ResponseWriter, r *http.Request) {
 
 // --- utils ---
 
-// securityHeaders 替代了原来的 cors 中间件：前端与 API 同源部署，
-// Access-Control-Allow-Origin:* 在这里没有任何正当用途，只会放宽跨站读取。
-// 同时补上公网部署需要的基础安全头。
-// maxAPIBody 是已认证 JSON 请求体的默认上限（绕过 decode() 直连 NewDecoder 的
-// handler 也被它罩住）。审计 B3：无上限的 json.Decoder 会把整个 body 载入内存，
-// 认证用户单个大请求即可打爆内存。
+// securityHeaders가 기존 cors 미들웨어를 대체했습니다: 프런트엔드와 API가 동일 출처에 배포되므로,
+// Access-Control-Allow-Origin:*는 여기서 정당한 용도가 전혀 없고, 교차 사이트 읽기만 완화합니다.
+// 동시에 공인 배포에 필요한 기본 보안 헤더를 보강합니다.
+// maxAPIBody는 인증된 JSON 요청 본문의 기본 상한이다(decode()를 우회해 NewDecoder에 직접 연결하는
+// handler도 그것에 덮인다). 감사 B3: 상한 없는 json.Decoder는 전체 body를 메모리에 적재한다,
+// 인증된 사용자는 큰 요청 하나만으로 메모리를 터뜨릴 수 있습니다.
 const maxAPIBody = 32 << 20
 
-// limitRequestBody 给所有 API 请求体设上限。豁免两个自带更大 MaxBytesReader 的
-// 文件上传端点（workspace 512MB / chat 128MB）；其余文件上传（skill 20MB 等）
-// 均低于该上限，不受影响。
+// limitRequestBody는 모든 API 요청 본문에 상한을 설정한다. 더 큰 MaxBytesReader를 자체적으로 가진 두 대상은 예외.
+// 파일 업로드 엔드포인트(workspace 512MB / chat 128MB); 기타 파일 업로드(skill 20MB 등)
+// 모두 해당 상한보다 낮아 영향 없음.
 func limitRequestBody(next http.Handler) http.Handler {
 	exempt := map[string]bool{
 		"POST /api/workspace/upload": true,
@@ -5177,13 +5177,13 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		// HSTS 只在 TLS 终止（直连 TLS 或反代声明 https）且设置页开启时下发：
-		// 自签证书默认关闭，否则浏览器会在用户跳过证书告警后仍强制 HTTPS。
+		// HSTS는 TLS 종료(직접 TLS 또는 리버스 프록시에서 https 선언)와 설정 페이지 활성화 시에만 내려줍니다:
+		// 자체 서명 인증서는 기본적으로 꺼져 있습니다. 그렇지 않으면 사용자가 인증서 경고를 건너뛴 후에도 브라우저가 HTTPS를 강제합니다.
 		if tlsHSTS.Load() && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
 			h.Set("Strict-Transport-Security", "max-age=15552000; includeSubDomains")
 		}
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
-			// 认证响应与业务数据一律不落缓存/代理日志快照。
+			// 인증 응답과 업무 데이터는 캐시/프록시 로그 스냅샷에 절대 남기지 않음.
 			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
@@ -5214,7 +5214,7 @@ func atoiDefault(s string, d int) int {
 	return d
 }
 
-// zipDocxFiles 打包 stage 目录下的 .docx 文件为 zip（v0.4.48 批量 Word 导出）。
+// zipDocxFiles는 stage 디렉터리의 .docx 파일을 zip으로 패키징합니다(v0.4.48 일괄 Word 내보내기).
 func zipDocxFiles(stage, zipPath string) error {
 	zipFile, err := os.Create(zipPath)
 	if err != nil {

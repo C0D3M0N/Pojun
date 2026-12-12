@@ -1,16 +1,16 @@
 package server
 
-// 本机 Clash / mihomo 端口探测。
+// 로컬 Clash / mihomo 포트 탐지.
 //
-// 背景：用户把机场订阅导进来后，最常见的实际用法不是「把订阅里的每个节点
-// 都塞进代理池」，而是「本机已经跑着 Clash，让平台复用它的 mixed-port」。
-// 旧实现只接受用户手填的代理 URL，池里一旦是死条目（例如 127.0.0.1:12500），
-// 页面就会显示 usable=0，而真正可用的 127.0.0.1:7897 不会被自动发现。
+// 배경: 사용자가 공항 구독을 가져온 후, 가장 흔한 실제 사용법은 '구독 안의 각 노드를
+// 「모두 프록시 풀에 집어넣는」 것이 아니라 「이미 로컬에서 Clash가 실행 중이니 플랫폼이 그 mixed-port를 재사용하게 하는」 것입니다.
+// 구현은 사용자가 직접 입력한 프록시 URL만 허용했고, 풀에 죽은 항목(예: 127.0.0.1:12500)이 있으면,
+// 페이지에는 usable=0이 표시되고, 실제로 사용 가능한 127.0.0.1:7897은 자동으로 발견되지 않습니다.
 //
-// 这里做三件事：
-//  1. 扫描常见 mixed-port（7890/7891/7897/1080/…）并经代理真实请求验活；
-//  2. 把 global_proxy 若是回环地址也纳入候选；
-//  3. 启动时若池为空或全部熔断，自动把第一个可用本机端口加入池（可关）。
+// 여기서 세 가지를 합니다:
+//  1. 일반적인 mixed-port(7890/7891/7897/1080/…)를 스캔하고 프록시를 통해 실제 요청으로 활성 여부를 검증한다;
+//  2. global_proxy가 루프백 주소인 경우도 후보에 포함한다;
+//  3. 시작 시 풀이 비었거나 모두 서킷 브레이커 상태면 사용 가능한 첫 로컬 포트를 자동으로 풀에 추가(끌 수 있음).
 
 import (
 	"context"
@@ -28,8 +28,8 @@ import (
 )
 
 const (
-	settingProxyLocalPorts = "proxypool_local_ports" // 逗号分隔，覆盖默认探测端口
-	settingProxyAutoLocal  = "proxypool_auto_local"  // 默认 true：池不可用时自动接管本机 Clash
+	settingProxyLocalPorts = "proxypool_local_ports" // 쉼표로 구분, 기본 프로브 포트 재정의
+	settingProxyAutoLocal  = "proxypool_auto_local"  // 기본 true: 풀 사용 불가 시 자동으로 로컬 Clash 인수
 )
 
 var defaultLocalProxyPorts = []int{7890, 7891, 7897, 7898, 7899, 1080, 10808, 10809, 12500, 2080, 8889, 9090}
@@ -37,8 +37,8 @@ var defaultLocalProxyPorts = []int{7890, 7891, 7897, 7898, 7899, 1080, 10808, 10
 type localProxyCandidate struct {
 	URL  string `json:"url"`
 	Port int    `json:"port"`
-	// Listening 表示 TCP 端口在监听。OK 还要求经它真实出网成功：两者分开，
-	// 前端才能区分「Clash 没启动」和「内核在跑但出口节点/规则不可用」。
+	// Listening은 TCP 포트가 수신 대기 중임을 의미. OK는 이를 통해 실제 외부 네트워크 접속까지 성공해야 함: 둘은 분리,
+	// 프런트엔드에서만 ‘Clash가 시작되지 않음’과 ‘코어는 실행 중이나 출구 노드/규칙을 사용할 수 없음’을 구분할 수 있습니다.
 	Listening bool   `json:"listening"`
 	OK        bool   `json:"ok"`
 	LatencyMS int64  `json:"latency_ms"`
@@ -47,7 +47,7 @@ type localProxyCandidate struct {
 	Source    string `json:"source"` // clash-port / mihomo-managed / global-proxy / subscription-port
 }
 
-// parseLocalPorts 解析设置里的端口列表；空/非法时回退默认列表。
+// parseLocalPorts는 설정의 포트 목록을 파싱한다; 비었거나 잘못되면 기본 목록으로 폴백.
 func parseLocalPorts(raw string) []int {
 	seen := map[int]bool{}
 	out := make([]int, 0, len(defaultLocalProxyPorts))
@@ -65,8 +65,8 @@ func parseLocalPorts(raw string) []int {
 	return out
 }
 
-// localProxyPorts 读取设置里的端口列表；额外传入的端口（例如订阅 YAML 的
-// mixed-port）会合并到前面。
+// localProxyPorts는 설정에서 포트 목록을 읽는다; 추가로 전달된 포트(예: 구독 YAML의
+// mixed-port)는 앞에 병합됩니다.
 func localProxyPorts(pg interface {
 	GetSetting(string) (string, bool, error)
 }, extra ...int) []int {
@@ -88,8 +88,8 @@ func localProxyPorts(pg interface {
 	return out
 }
 
-// detectLocalProxyCandidates 并发探测一组本地端口。target 为空时读默认验活地址。
-// 只把「真的能经该端口出网」的候选标为 OK；端口关闭/代理不通都给错误原因。
+// detectLocalProxyCandidates는 로컬 포트 그룹을 병렬로 탐색합니다. target이 비어 있으면 기본 활성 확인 주소를 읽습니다.
+// '실제로 해당 포트를 통해 외부 통신이 가능한' 후보만 OK로 표시; 포트가 닫혔거나 프록시가 통하지 않으면 모두 오류 사유를 제공.
 func detectLocalProxyCandidates(ctx context.Context, pg interface {
 	GetSetting(string) (string, bool, error)
 }, extraPorts []int, target string) []localProxyCandidate {
@@ -98,7 +98,7 @@ func detectLocalProxyCandidates(ctx context.Context, pg interface {
 	}
 	ports := localProxyPorts(pg, extraPorts...)
 
-	// 去重：同一个端口只测一次。
+	// 중복 제거: 동일 포트는 한 번만 테스트합니다.
 	cands := make([]localProxyCandidate, len(ports))
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
@@ -110,7 +110,7 @@ func detectLocalProxyCandidates(ctx context.Context, pg interface {
 			defer func() { <-sem }()
 			url := fmt.Sprintf("http://127.0.0.1:%d", port)
 			c := localProxyCandidate{URL: url, Port: port, Source: "clash-port"}
-			// 先做 TCP 预检，避免对关闭端口跑完整 HTTP 超时。
+			// 먼저 TCP 사전 검사를 수행해 닫힌 포트에 전체 HTTP 타임아웃을 실행하지 않도록 합니다.
 			conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 500*time.Millisecond)
 			if err != nil {
 				c.Error = "포트가 수신 대기 중이 아님: " + err.Error()
@@ -119,8 +119,8 @@ func detectLocalProxyCandidates(ctx context.Context, pg interface {
 			}
 			_ = conn.Close()
 			c.Listening = true
-			// 主验活目标失败时用 generate_204 兜底：部分 Clash 规则会拦截 ipify，
-			// 但 204 探测仍能证明「这个端口能出网」。
+			// 주 활성 확인 대상이 실패할 때는 generate_204로 폴백: 일부 Clash 규칙이 ipify를 차단함,
+			// 하지만 204 탐지는 여전히 '이 포트로 외부 네트워크에 나갈 수 있다'는 것을 증명할 수 있습니다.
 			probes := []string{target, "http://www.gstatic.com/generate_204"}
 			var last proxyCheckResult
 			for _, probe := range probes {
@@ -146,8 +146,8 @@ func detectLocalProxyCandidates(ctx context.Context, pg interface {
 	return cands
 }
 
-// addLocalCandidates 把可用候选合并进池（已存在则启用，不覆盖用户命名/权重）。
-// 返回新增/启用的 URL 数。
+// addLocalCandidates는 사용 가능한 후보를 풀에 병합합니다(이미 존재하면 활성화하고 사용자 이름/가중치는 덮어쓰지 않음).
+// 새로 추가/활성화된 URL 수를 반환합니다.
 func addLocalCandidates(st *proxyPoolState, cands []localProxyCandidate, source string) int {
 	if st == nil {
 		return 0
@@ -182,7 +182,7 @@ func addLocalCandidates(st *proxyPoolState, cands []localProxyCandidate, source 
 	return added
 }
 
-// applyDetectedLocalProxies 是 detect + add + save + apply 的组合，API 与自动接管共用。
+// applyDetectedLocalProxies는 detect + add + save + apply의 조합이며, API와 자동 인수 양쪽에서 공용으로 사용됩니다.
 func (s *Server) applyDetectedLocalProxies(ctx context.Context, cands []localProxyCandidate) (int, error) {
 	st := s.loadProxyPool()
 	added := addLocalCandidates(st, cands, "")
@@ -195,7 +195,7 @@ func (s *Server) applyDetectedLocalProxies(ctx context.Context, cands []localPro
 	if err := s.saveProxyPool(*st); err != nil {
 		return added, err
 	}
-	// 只清除本次验活通过的条目，避免把用户池里其他死条目的熔断状态一起复活。
+	// 이번 활성 검증을 통과한 항목만 제거하여, 사용자 풀의 다른 죽은 항목의 서킷 브레이커 상태까지 함께 되살리는 것을 방지합니다.
 	if s.m != nil && s.m.traffic != nil {
 		for _, c := range cands {
 			if c.OK {
@@ -207,8 +207,8 @@ func (s *Server) applyDetectedLocalProxies(ctx context.Context, cands []localPro
 	return added, nil
 }
 
-// autoDetectLocalProxyForManager 在启动时调用：池为空或全部熔断时，自动把
-// 第一个可用本机 Clash 端口加入池。可在设置里用 proxypool_auto_local=false 关闭。
+// autoDetectLocalProxyForManager는 시작 시 호출됩니다: 풀이 비어 있거나 모두 서킷 브레이커가 열린 상태일 때 자동으로
+// 사용 가능한 첫 번째 로컬 Clash 포트가 풀에 추가됩니다. 설정에서 proxypool_auto_local=false로 비활성화할 수 있습니다.
 func autoDetectLocalProxyForManager(ctx context.Context, m *Manager) {
 	if m == nil || m.pg == nil || m.traffic == nil {
 		return
@@ -226,7 +226,7 @@ func autoDetectLocalProxyForManager(ctx context.Context, m *Manager) {
 	if m.traffic.ProxyPoolAvailable() > 0 {
 		return
 	}
-	// 把 global_proxy 如果是回环端口也纳入候选。
+	// global_proxy가 루프백 포트이면 후보에도 포함합니다.
 	extra := []int{}
 	if gp, ok, _ := m.pg.GetSetting(settingGlobalProxy); ok {
 		if u, err := traffic.ValidateProxyURL(gp); err == nil && isLoopbackHost(u.Hostname()) {
@@ -235,8 +235,8 @@ func autoDetectLocalProxyForManager(ctx context.Context, m *Manager) {
 			}
 		}
 	}
-	// 平台自管内核的端口是随机分配的，默认端口列表不可能覆盖；不带上它，
-	// 「检测本机代理」会对着正在运行的 mihomo 报「没有发现可用端口」。
+	// 플랫폼 자체 관리 커널의 포트는 무작위로 할당되므로 기본 포트 목록으로는 커버할 수 없다; 이를 포함하지 않으면,
+	// 「로컬 프록시 감지」는 실행 중인 mihomo에 대해 「사용 가능한 포트를 찾지 못했습니다」라고 보고합니다.
 	managedPort := managedMihomoPort(m)
 	if managedPort > 0 {
 		extra = append(extra, managedPort)
@@ -259,7 +259,7 @@ func autoDetectLocalProxyForManager(ctx context.Context, m *Manager) {
 		}
 	}
 	m.persistProxyBreaks()
-	// 日志只写端口/数量，不写 URL（URL 可能带凭据）。
+	// 로그에는 포트/개수만 기록하고 URL은 기록하지 않습니다(URL에 자격 증명이 포함될 수 있음).
 	ports := make([]string, 0, len(cands))
 	for _, c := range cands {
 		if c.OK {
@@ -271,7 +271,7 @@ func autoDetectLocalProxyForManager(ctx context.Context, m *Manager) {
 	}
 }
 
-// isLoopbackHost 判断 host 是否是回环地址（含 localhost）。
+// isLoopbackHost는 host가 루프백 주소인지 판단합니다(localhost 포함).
 func isLoopbackHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	if h == "localhost" {
@@ -281,7 +281,7 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// managedMihomoPort 返回平台自管 mihomo 当前监听的 mixed-port；未运行返回 0。
+// managedMihomoPort는 플랫폼이 자체 관리하는 mihomo가 현재 수신 중인 mixed-port를 반환합니다. 실행 중이 아니면 0을 반환합니다.
 func managedMihomoPort(m *Manager) int {
 	if m == nil || m.mihomo == nil {
 		return 0
@@ -293,7 +293,7 @@ func managedMihomoPort(m *Manager) int {
 	return st.Port
 }
 
-// markCandidateSource 给指定端口打来源标。端口为 0 时不做任何事。
+// markCandidateSource는 지정한 포트에 출처 표시를 추가합니다. 포트가 0이면 아무것도 하지 않습니다.
 func markCandidateSource(cands []localProxyCandidate, port int, source string) {
 	if port <= 0 {
 		return
@@ -305,7 +305,7 @@ func markCandidateSource(cands []localProxyCandidate, port int, source string) {
 	}
 }
 
-// proxyPoolDetectLocal 是 UI 的「检测本机 Clash」入口。
+// proxyPoolDetectLocal은 UI의 「로컬 Clash 감지」 진입점입니다.
 func (s *Server) proxyPoolDetectLocal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Ports  []int  `json:"ports"`

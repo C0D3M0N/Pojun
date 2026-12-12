@@ -1,6 +1,6 @@
-// Package llmpresets 是 LLM 配置的「厂商知识层」：内置厂商预设 + 模型元数据
-// （context window / 是否支持推理）的推断来源。预设与代码分离（JSON 内嵌编译，
-// 运行时可被 data 缓存覆盖），模型清单只是拉取失败时的回退候选，不是硬依赖。
+// Package llmpresets는 LLM 구성의 '벤더 지식 계층'입니다: 내장 벤더 프리셋 + 모델 메타데이터
+// (context window / 추론 지원 여부) 판단 근거. 프리셋과 코드는 분리(JSON 내장 컴파일,
+// 런타임에 data 캐시로 덮어쓸 수 있음), 모델 목록은 가져오기 실패 시의 대체 후보일 뿐 필수 의존성은 아닙니다.
 package llmpresets
 
 import (
@@ -22,57 +22,57 @@ var presetsJSON []byte
 //go:embed meta.json
 var metaJSON []byte
 
-// ModelEntry 是预设里的推荐模型条目。
+// ModelEntry는 프리셋의 추천 모델 항목입니다.
 type ModelEntry struct {
 	ID        string `json:"id"`
 	ContextK  int    `json:"context_k"`
 	Reasoning bool   `json:"reasoning,omitempty"`
-	// 模型级参数覆盖（v0.4.96，对照内部版 v0.9.64）：选中模型时优先于预设级。
+	// 모델 수준 파라미터 오버라이드(v0.4.96, 내부 버전 v0.9.64 대비): 모델 선택 시 프리셋 수준보다 우선한다.
 	MaxTokens       int    `json:"max_tokens,omitempty"`
 	MaxTokensField  string `json:"max_tokens_field,omitempty"`
 	ThinkingType    string `json:"thinking_type,omitempty"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	UserAgent       string `json:"user_agent,omitempty"`
-	// Vision 该模型是否接受图片输入：nil=未知（按模型名启发），true/false=
-	// 显式结论（压过名字启发；显式 false 用于同名不同模态的型号）。
+	// Vision 해당 모델이 이미지 입력을 받는지 여부: nil=알 수 없음(모델명 기반 휴리스틱), true/false=
+	// 명시적 결론(이름 휴리스틱보다 우선, 명시적 false는 같은 이름의 다른 모달리티 모델에 사용).
 	Vision *bool `json:"vision,omitempty"`
 }
 
-// Preset 是一条厂商预设：新建向导第一步选中的卡片。
+// Preset은 하나의 벤더 프리셋입니다: 새로 만들기 마법사 첫 단계에서 선택하는 카드입니다.
 type Preset struct {
 	ID       string       `json:"id"`
 	Name     string       `json:"name"`
 	Category string       `json:"category"` // official | aggregate | relay | local | custom
 	Format   string       `json:"format"`   // openai | anthropic | openai-responses
-	BaseURL  string       `json:"base_url"` // 空=用户自填（自定义中转）
+	BaseURL  string       `json:"base_url"` // 비어 있음=사용자 직접 입력(사용자 지정 중계)
 	AuthNote string       `json:"auth_note"`
 	Note     string       `json:"note"`
 	Models   []ModelEntry `json:"models"`
-	// 差异化 profile 参数预置（v0.4.93）：选预设即带入，用户「填 Key 即可用」
-	// 不必再进高级设置。空串=无预置（用户自填）。
-	SessionHeaderKey string `json:"session_header_key,omitempty"` // 如 opencode-go 的 x-opencode-session
-	UserAgent        string `json:"user_agent,omitempty"`         // 按客户端放行的网关用
-	MaxTokensField   string `json:"max_tokens_field,omitempty"`   // openai 格式的上限字段名预置
-	MaxTokens        int    `json:"max_tokens,omitempty"`         // 输出上限预填（Anthropic 协议必填）
-	ThinkingType     string `json:"thinking_type,omitempty"`      // 思考开关预填（GLM 等强制思考的模型）
-	ReasoningEffort  string `json:"reasoning_effort,omitempty"`   // 思考强度预填
-	// QuotaTemplate 是额度卡片的内置模板 ID（llmquota 包），空=按 base_url 自动识别。
-	// 同一 host 可能既有套餐额度又有余额（智谱），这里只给默认推荐，用户仍可改。
+	// 차별화된 profile 파라미터 프리셋(v0.4.93): 프리셋을 선택하면 바로 적용되어 사용자는 「Key만 입력하면 사용 가능」
+	// 더 이상 고급 설정에 들어갈 필요 없습니다. 빈 문자열=프리셋 없음(사용자 직접 입력).
+	SessionHeaderKey string `json:"session_header_key,omitempty"` // 예: opencode-go의 x-opencode-session
+	UserAgent        string `json:"user_agent,omitempty"`         // 클라이언트별 허용 게이트웨이용
+	MaxTokensField   string `json:"max_tokens_field,omitempty"`   // openai 형식의 상한 필드명 프리셋
+	MaxTokens        int    `json:"max_tokens,omitempty"`         // 출력 상한 사전 입력(Anthropic 프로토콜 필수)
+	ThinkingType     string `json:"thinking_type,omitempty"`      // 사고 토글 미리 채움(GLM 등 사고를 강제하는 모델)
+	ReasoningEffort  string `json:"reasoning_effort,omitempty"`   // 사고 강도 사전 입력
+	// QuotaTemplate는 할당량 카드의 내장 템플릿 ID(llmquota 패키지), 비어 있으면=base_url에 따라 자동 인식.
+	// 같은 host에 플랜 쿼터와 잔액이 모두 있을 수 있으며(즈푸), 여기서는 기본 추천만 제시하고 사용자는 계속 수정할 수 있습니다.
 	QuotaTemplate string `json:"quota_template,omitempty"`
 }
 
-// 视觉能力来源（UI 展示“这个结论是怎么来的”）。
+// 시각 능력 출처(UI에 “이 결론이 어떻게 도출됐는지” 표시).
 const (
-	VisionSourceProfile = "profile" // 用户在 LLM 配置里显式选了支持/不支持
-	VisionSourceProbe   = "probe"   // 按当前配置指纹实测得到的结论
-	VisionSourcePreset  = "preset"  // 预设模型条目的显式标记
-	VisionSourceName    = "name"    // 模型名启发
-	VisionSourceDefault = "default" // 都说不上 → 不支持（保守）
+	VisionSourceProfile = "profile" // 사용자가 LLM 구성에서 지원/미지원을 명시적으로 선택했다
+	VisionSourceProbe   = "probe"   // 현재 설정 지문 기준으로 실측한 결론
+	VisionSourcePreset  = "preset"  // 사전 설정 모델 항목의 명시적 표시
+	VisionSourceName    = "name"    // 모델명 휴리스틱
+	VisionSourceDefault = "default" // 어느 쪽도 아님 → 지원 안 함 (보수적)
 )
 
-// visionNameRules 是保守的模型名启发：只收“公认多模态”的家族。宁可漏判（用户
-// 可在配置里强制打开或用「测试视觉」确认），也不要把纯文本模型当视觉模型——
-// 那会让每次带图请求都吃一个 400。
+// visionNameRules는 보수적인 모델명 휴리스틱으로, '공인 멀티모달' 계열만 포함합니다. 놓치는 판정(사용자
+// 설정에서 강제로 켜거나 「테스트 비전」으로 확인할 수 있습니다), 텍스트 전용 모델을 비전 모델로 취급하지도 마세요 —
+// 그러면 이미지가 포함된 모든 요청이 매번 400을 받게 됩니다.
 var visionNameRules = []string{
 	"-vl", "vl-", "vision", "multimodal",
 	"claude-3", "claude-4", "claude-5",
@@ -86,7 +86,7 @@ var visionNameRules = []string{
 	"nova-pro", "nova-lite",
 }
 
-// visionNameExclusions 是名字会命中上面规则、但已知纯文本的型号。
+// visionNameExclusions는 이름이 위 규칙에 매칭되지만 이미 평문으로 알려진 모델입니다.
 var visionNameExclusions = []string{"o1-mini", "o3-mini"}
 
 // VisionFromName reports whether the model name implies image input.
@@ -106,7 +106,7 @@ func VisionFromName(model string) (supported, known bool) {
 			return true, true
 		}
 	}
-	// o1/o3/o4 全量模型支持图片（mini 已在排除表里）。
+	// o1/o3/o4 전체 모델은 이미지를 지원합니다(mini는 이미 제외 목록에 있음).
 	for _, p := range []string{"o1", "o3", "o4"} {
 		if m == p || strings.HasPrefix(m, p+"-") {
 			return true, true
@@ -176,15 +176,15 @@ func ResolveVisionStored(model, mode, probe, probeSig, sig string) (supported bo
 	return ResolveVision(model, mode)
 }
 
-// MetaEntry 是一个模型的推断元数据。
+// MetaEntry는 한 모델의 추론 메타데이터입니다.
 type MetaEntry struct {
 	ContextK  int  `json:"context_k"`
-	MaxOutput int  `json:"max_output,omitempty"` // 单位 K；0=未知
+	MaxOutput int  `json:"max_output,omitempty"` // 단위 K; 0=알 수 없음
 	Reasoning bool `json:"reasoning,omitempty"`
 }
 
-// MetaSource 说明推断结果的出处：meta=元数据表命中；preset=厂商预设模型条目
-// 命中；none=没命中（前端应让用户手填 context）。
+// MetaSource는 추론 결과의 출처를 설명합니다: meta=메타데이터 테이블 적중; preset=벤더 사전 설정 모델 항목
+// 히트; none=미히트(프런트엔드는 사용자가 context를 직접 입력하게 해야 함).
 const (
 	SourceMeta   = "meta"
 	SourcePreset = "preset"
@@ -209,16 +209,16 @@ func Get(id string) (Preset, bool) {
 	return Preset{}, false
 }
 
-// runtimeMeta 是在线刷新缓存的内存视图：model id（小写）→ 条目。
-// 刷新失败静默沿用内嵌快照——元数据只影响 context 推断的准确度，不影响功能。
+// runtimeMeta는 온라인 새로고침 캐시의 메모리 뷰입니다: model id(소문자) → 항목.
+// 새로 고침 실패 시 내장 스냅샷을 조용히 계속 사용합니다 — 메타데이터는 context 추론의 정확도에만 영향을 주고 기능에는 영향을 주지 않습니다.
 var (
 	metaMu       sync.RWMutex
 	runtimeMeta  map[string]MetaEntry
 	metaCacheTTL = 7 * 24 * time.Hour
 )
 
-// InitCache 在服务启动时调用：加载 data 缓存（未过期则用），过期则后台拉
-// models.dev/api.json 刷新并落盘。dataDir 为空跳过缓存（纯内嵌快照）。
+// InitCache는 서비스 시작 시 호출됨: data 캐시를 로드하고(만료되지 않았으면 사용), 만료되면 백그라운드에서 가져옴
+// models.dev/api.json 새로 고침 후 디스크에 기록합니다. dataDir가 비어 있으면 캐시를 건너뜁니다(순수 내장 스냅샷).
 func InitCache(dataDir string) {
 	if dataDir == "" {
 		return
@@ -234,14 +234,14 @@ func InitCache(dataDir string) {
 			metaMu.Lock()
 			runtimeMeta = snap.Models
 			metaMu.Unlock()
-			return // 缓存仍新鲜，不发起刷新
+			return // 캐시가 아직 최신이면 새로고침하지 않음
 		}
 	}
 	go refreshCache(dataDir, path)
 }
 
-// refreshCache 拉取 models.dev 全量模型数据，压平成 id→条目 落盘。
-// 任何失败都静默返回（内嵌快照兜底），不打扰服务。
+// refreshCache는 models.dev 전체 모델 데이터를 가져와 id→항목으로 평탄화하여 저장.
+// 모든 실패는 조용히 반환됨(내장 스냅샷 폴백)하며 서비스를 방해하지 않음.
 func refreshCache(dataDir, path string) {
 	body, err := fetchModelsDev()
 	if err != nil {
@@ -263,9 +263,9 @@ func refreshCache(dataDir, path string) {
 	}
 }
 
-// LookupMeta 推断模型元数据：精确命中（大小写不敏感）→ 最长前缀命中
-// （"claude-opus-4-8-20261101" 命中 "claude-opus-4-8"；带厂商前缀
-// "anthropic/claude-opus-4-5" 命中裸 id）→ 预设模型条目 → 未命中。
+// LookupMeta는 모델 메타데이터를 추론: 정확히 일치(대소문자 구분 없음) → 최장 접두사 일치
+// ("claude-opus-4-8-20261101"이 "claude-opus-4-8"에 매칭됨; 벤더 접두사 포함
+// "anthropic/claude-opus-4-5"가 bare id에 매칭됨) → 사전 설정 모델 항목 → 미매칭.
 func LookupMeta(model string) (MetaEntry, string) {
 	id := strings.ToLower(strings.TrimSpace(model))
 	if id == "" {
@@ -282,7 +282,7 @@ func LookupMeta(model string) (MetaEntry, string) {
 	if e, ok := lookupIn(embeddedMeta(), id); ok {
 		return e, SourceMeta
 	}
-	// 预设模型条目兜底（最长前缀优先，与 lookupIn 同判定）
+	// 프리셋 모델 항목 폴백(최장 접두사 우선, lookupIn과 동일 판정)
 	bestID, bestLen := "", 0
 	for _, p := range All() {
 		for _, m := range p.Models {
@@ -304,7 +304,7 @@ func LookupMeta(model string) (MetaEntry, string) {
 	return MetaEntry{}, SourceNone
 }
 
-// lookupIn 在一张元数据表里查 id：精确 → 剥厂商前缀再查 → 最长前缀命中。
+// lookupIn은 메타데이터 테이블에서 id를 조회한다: 정확히 → 벤더 접두사 제거 후 조회 → 가장 긴 접두사 일치.
 func lookupIn(m map[string]MetaEntry, id string) (MetaEntry, bool) {
 	if m == nil {
 		return MetaEntry{}, false
@@ -312,7 +312,7 @@ func lookupIn(m map[string]MetaEntry, id string) (MetaEntry, bool) {
 	if e, ok := m[id]; ok {
 		return e, true
 	}
-	// id 里带厂商前缀而表里是裸 id：取 "/" 后半段再查一次
+	// id에 벤더 접두사가 붙어 있는데 표에는 순수 id만 있음: "/" 뒤쪽 절반을 가져와 다시 조회한다
 	if i := strings.LastIndex(id, "/"); i >= 0 && i+1 < len(id) {
 		if e, ok := m[id[i+1:]]; ok {
 			return e, true
@@ -324,9 +324,9 @@ func lookupIn(m map[string]MetaEntry, id string) (MetaEntry, bool) {
 	return lookupPrefix(m, id)
 }
 
-// lookupPrefix 最长前缀命中：用户填了带日期后缀/版本尾巴的完整 id 时命中短键。
-// 边界要求：前缀后的第一个字符是 - : / 或数字（防止 "gpt-4o" 误吃 "gpt-4omni"），
-// 同长度时以 map 命中为准（最长优先已保证语义上最具体的条目胜出）。
+// lookupPrefix 최장 접두사 일치: 사용자가 날짜 접미사/버전 꼬리가 붙은 완전한 id를 입력하면 짧은 키에 일치합니다.
+// 경계 요구 사항: 접두사 뒤 첫 문자는 - : / 또는 숫자여야 합니다("gpt-4o"가 "gpt-4omni"를 잘못 삼키는 것을 방지),
+// 같은 길이일 때는 map 히트를 기준으로 합니다(최장 우선이 이미 의미상 가장 구체적인 항목이 승리하도록 보장합니다).
 func lookupPrefix(m map[string]MetaEntry, id string) (MetaEntry, bool) {
 	bestKey := ""
 	for k := range m {
@@ -343,7 +343,7 @@ func lookupPrefix(m map[string]MetaEntry, id string) (MetaEntry, bool) {
 
 func boundaryOK(id string, at int) bool {
 	if at >= len(id) {
-		return false // 纯前缀相等走精确分支，不该到这里
+		return false // 순수 접두사 일치는 정확 분기로 처리되므로 여기로 오면 안 된다
 	}
 	switch c := id[at]; {
 	case c == '-' || c == ':' || c == '/':

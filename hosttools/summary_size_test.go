@@ -6,14 +6,14 @@ import (
 	"testing"
 )
 
-// graph_overview 里带用途的工具清单不能把上下文撑爆——它每轮都进 prompt。
+// graph_overview의 용도 포함 도구 목록이 컨텍스트를 터뜨리면 안 됨——매 라운드 prompt에 들어갑니다.
 func TestSummaryStaysCompact(t *testing.T) {
 	s := Summary()
 	b, _ := json.Marshal(s)
 	if len(b) > 4000 {
 		t.Errorf("工具清单 %d 字节，太大会撑爆每轮 prompt", len(b))
 	}
-	// 每项都必须带用途（模型要知道这个工具是干嘛的）
+	// 각 항목에는 반드시 용도가 포함되어야 합니다(모델이 이 도구가 무엇을 하는지 알아야 함).
 	avail, _ := s["available"].([]string)
 	withPurpose := 0
 	for _, a := range avail {

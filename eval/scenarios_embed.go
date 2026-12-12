@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-// 内置场景随二进制分发：release zip 只带可执行文件与 skills，不会带仓库里的
-// eval/scenarios 目录；embed 之后 `pojun-maint bench score --scenario dvwa-sqli-xss`
-// 在任意部署上都能直接用，不再依赖手工上传 manifest。
+// 내장 시나리오는 바이너리와 함께 배포됩니다. release zip에는 실행 파일과 skills만 포함되며, 저장소에 있는
+// eval/scenarios 디렉터리; embed 후 `pojun-maint bench score --scenario dvwa-sqli-xss`
+// 모든 배포 환경에서 바로 사용할 수 있으며, 더 이상 수동 manifest 업로드에 의존하지 않습니다.
 //
 //go:embed scenarios/*.json
 var builtinScenarios embed.FS
 
-// BuiltinScenarioIDs 返回内置场景 ID（排序后），用于 CLI 提示。
+// BuiltinScenarioIDs는 내장 시나리오 ID를 (정렬 후) 반환하며, CLI 힌트에 사용됩니다.
 func BuiltinScenarioIDs() []string {
 	entries, err := builtinScenarios.ReadDir("scenarios")
 	if err != nil {
@@ -32,7 +32,7 @@ func BuiltinScenarioIDs() []string {
 	return ids
 }
 
-// BuiltinScenario 按 ID 读取内置场景。
+// BuiltinScenario은 ID로 내장 시나리오를 읽습니다.
 func BuiltinScenario(id string) (*Scenario, error) {
 	id = strings.TrimSuffix(strings.TrimSpace(id), ".json")
 	if id == "" || strings.ContainsAny(id, `/\`) {
@@ -52,7 +52,7 @@ func BuiltinScenario(id string) (*Scenario, error) {
 	return &sc, nil
 }
 
-// BuiltinScenarios 读取并校验全部内置场景（ID 唯一）。
+// BuiltinScenarios는 모든 내장 시나리오를 읽고 검증한다(ID 고유).
 func BuiltinScenarios() ([]*Scenario, error) {
 	ids := BuiltinScenarioIDs()
 	out := make([]*Scenario, 0, len(ids))

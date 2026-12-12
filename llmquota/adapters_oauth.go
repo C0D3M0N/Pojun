@@ -22,7 +22,7 @@ func init() {
 	})
 }
 
-// claude 的已知窗口顺序即展示顺序；未知窗口按返回顺序排在后面。
+// claude의 알려진 창 순서가 곧 표시 순서다; 알 수 없는 창은 반환 순서대로 뒤에 배치된다.
 var claudeTiers = []struct{ key, label string }{
 	{"five_hour", "5시간"},
 	{"seven_day", "매주"},
@@ -77,7 +77,7 @@ func queryClaudeOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 			}
 		}
 	}
-	// 新版模型专属周额度：limits[] kind=weekly_scoped、group=weekly、无 surface 子限额。
+	// 신형 모델 전용 주간 한도: limits[] kind=weekly_scoped, group=weekly, surface 하위 한도 없음.
 	scoped := map[string]bool{}
 	for _, raw := range arr(body["limits"]) {
 		item := obj(raw)

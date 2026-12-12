@@ -19,43 +19,43 @@ import (
 	"github.com/chu0119/pojun/intercept"
 )
 
-// 响应差分工具：把两个 HTTP 响应的**结构性差异**算出来。
+// 응답 diff 도구: 두 HTTP 응답의 **구조적 차이**를 계산한다.
 //
-// ## 为什么需要它
+// ## 왜 필요한가
 //
-// vuln-hunting 的三个核心维度靠的都是同一个动作——**对比**：
+// vuln-hunting의 세 가지 핵심 차원은 모두 같은 동작에 의존합니다 — **비교**:
 //
-//   - **越权**：拿 A 身份访问对象 X、拿 B 身份访问对象 X，比响应差异
-//     （A 拿到 200 + 数据、B 拿到 403/空 → 越权成立）
-//   - **可枚举**：对 id=1..N 逐个请求，比「存在」与「不存在」的响应差异
-//     （状态码/长度/JSON 键集合不同 → 可枚举）
-//   - **状态机**：同一接口在不同状态下调用，比响应差异（前置状态没校验）
+//   - **권한 우회**: A 신분으로 객체 X에 접근하고, B 신분으로 객체 X에 접근하여 응답 차이를 비교합니다
+//     (A가 200 + 데이터를 받고, B가 403/빈 응답을 받으면 → 권한 외 접근 성립)
+//   - **열거 가능**: id=1..N에 대해 하나씩 요청하여 '존재'와 '존재하지 않음' 응답 차이를 비교
+//     (상태 코드/길이/JSON 키 집합이 다름 → 열거 가능)
+//   - **상태 머신**: 같은 인터페이스를 서로 다른 상태에서 호출해 응답 차이를 비교(사전 상태 미검증)
 //
-// 现状是模型每次都要**手写 python 做 diff**——既要写对（JSON 键序、空值、
-// 嵌套结构、时间戳这类噪声都要滤掉），又费 token，而且写出来的东西不可复用。
+// 현재는 모델이 매번 **python으로 diff를 직접 작성**해야 한다——JSON 키 순서, 빈 값,
+// 중첩 구조, 타임스탬프 같은 노이즈는 모두 걸러야 합니다), token도 낭비되고 작성된 내용은 재사용할 수 없습니다.
 //
-// ## 两种用法
+// ## 두 가지 사용법
 //
-//   A) **文件模式**：模型已经用 curl 把两个响应存成文件（工作目录下的相对路径），
-//      工具**直接读文件算 diff**——不联网、不写脚本、不发请求。
-//   B) **URL 模式**：还没取响应。工具在**本次 run 的工作目录**里写出差分脚本，
-//      返回一条「取两段响应 + 做差分」的命令交给 Bash 执行。
-//      走 Bash 是刻意的：请求经过记录代理、经过审批管控、留痕——与平台其他
-//      出网动作同一套语义。工具自己发请求会绕过整条管控链。
+//   A) **파일 모드**: 모델은 이미 curl로 두 응답을 파일로 저장함(작업 디렉터리 아래 상대 경로),
+//      도구는 **파일을 직접 읽어 diff를 계산**합니다 — 네트워크 연결, 스크립트 작성, 요청 전송을 하지 않습니다.
+//   B) **URL 모드**: 아직 응답을 가져오지 않음. 도구는 **이번 run의 작업 디렉터리**에 차분 스크립트를 작성하고,
+//      「두 응답 구간 가져오기 + 차분 수행」 명령을 반환해 Bash에서 실행하도록 함.
+//      Bash를 사용하는 것은 의도적입니다: 요청이 기록 프록시와 승인 제어를 거치고 흔적을 남깁니다——플랫폼의 다른
+//      외부 통신 동작은 동일한 의미 체계를 따릅니다. 도구가 직접 요청을 보내면 전체 제어 체인을 우회합니다.
 //
-// ## 判据
+// ## 판정 기준
 //
-// 差异**本身不是漏洞**——时间戳、请求 id、随机 nonce、长度微小的差异都是噪声。
-// 工具做的是**把噪声滤掉、只留结构性差异**，让模型判断「这个差异是不是有意义」。
+// 차이는 **그 자체로 취약점이 아닙니다**—타임스탬프, 요청 id, 무작위 nonce, 길이의 미세한 차이는 모두 노이즈입니다.
+// 도구는 **노이즈를 걸러내고 구조적 차이만 남겨** 모델이 '이 차이가 의미 있는지' 판단하게 합니다.
 //
-// 滤掉的东西（明确的噪声清单）：
-//   - 键**顺序**不同（JSON 语义相同）
-//   - 值只在**非结构位置**不同：时间戳、trace id、请求 id、随机串
-//   - 键的**增删**会保留（这是最有信息量的差异——多了个字段往往就是越权）
+// 걸러내는 항목(명확한 노이즈 목록):
+//   - 키 **순서**가 다름(JSON 의미상 동일)
+//   - 값은 **비구조 위치**에서만 다릅니다: 타임스탬프, trace id, 요청 id, 랜덤 문자열
+//   - 키의 **추가/삭제**는 유지됩니다(가장 정보량이 많은 차이 — 필드가 하나 더 있다는 것은 종종 권한 초과를 의미합니다)
 //
-// 不滤的：状态码、JSON 键集合、值的类型、响应体整体长度。
+// 필터링하지 않는 것: 상태 코드, JSON 키 집합, 값의 타입, 응답 본문 전체 길이.
 
-// diffArgs 是工具入参。
+// diffArgs는 도구 입력 인자입니다.
 type diffArgs struct {
 	FileA     string `json:"file_a"`
 	FileB     string `json:"file_b"`
@@ -68,49 +68,49 @@ type diffArgs struct {
 	StatusB   int    `json:"status_b"`
 }
 
-// responseDiff 是两段响应之间的结构性差异。
+// responseDiff는 두 응답 사이의 구조적 차이입니다.
 type responseDiff struct {
-	// StatusA / StatusB 是两个响应的 HTTP 状态码（0 = 未知）。
+	// StatusA / StatusB는 두 응답의 HTTP 상태 코드입니다 (0 = 알 수 없음).
 	StatusA int `json:"status_a"`
 	StatusB int `json:"status_b"`
-	// StatusKnown 为 true 表示状态码确实拿到了（不是「两边都没给」）。
-	// 为 false 时 SameStatus 无意义——不能拿 0==0 冒充「状态码相同」。
+	// StatusKnown이 true이면 상태 코드를 실제로 받은 것임('양쪽 모두 안 줌'이 아님).
+	// false일 때 SameStatus는 무의미 — 0==0으로 '상태 코드 동일'을 가장할 수 없음.
 	StatusKnown bool `json:"status_known"`
-	// SameStatus 为 true 表示状态码相同（仅 StatusKnown 为 true 时有意义）。
+	// SameStatus가 true이면 상태 코드가 같음을 뜻합니다(StatusKnown이 true일 때만 의미가 있습니다).
 	SameStatus bool `json:"same_status"`
-	// LenA / LenB 是响应体字节数。
+	// LenA / LenB는 응답 본문 바이트 수입니다.
 	LenA int `json:"len_a"`
 	LenB int `json:"len_b"`
-	// KeysOnlyInA / KeysOnlyInB 是只出现在一侧的 JSON 顶层键。
+	// KeysOnlyInA / KeysOnlyInB는 한쪽에만 나타나는 JSON 최상위 키입니다.
 	KeysOnlyInA []string `json:"keys_only_in_a"`
 	KeysOnlyInB []string `json:"keys_only_in_b"`
-	// SameShape 为 true 表示两边的 JSON 顶层键集合完全相同（结构一致）。
+	// SameShape가 true이면 양쪽의 JSON 최상위 키 집합이 완전히 동일함(구조 일치)을 의미합니다.
 	SameShape bool `json:"same_shape"`
-	// ValueDiffs 是同名字段里值不同的项（值本身截断）。
+	// ValueDiffs는 같은 이름 필드 중 값이 다른 항목입니다(값 자체는 잘림).
 	ValueDiffs []ValueDiff `json:"value_diffs"`
-	// NoiseKeys 是被判定为噪声（值形似时间戳/id/随机串）而略过的字段。
+	// NoiseKeys는 노이즈(값이 타임스탬프/id/랜덤 문자열처럼 보임)로 판정되어 건너뛴 필드입니다.
 	NoiseKeys []string `json:"noise_keys"`
-	// Enumerable 为 true 表示这组差异**支持「可枚举」判断**——
-	// 状态码不同或键集合不同，且不是纯长度差。
+	// Enumerable가 true라는 것은 이 차이 집합이 **「열거 가능」 판단을 지원**한다는 뜻입니다—
+	// 상태 코드가 다르거나 키 집합이 다르며, 단순 길이 차이가 아닙니다.
 	Enumerable bool `json:"enumerable"`
-	// Note 是给模型的一句话提示（该看什么）。
+	// Note는 모델에게 주는 한 문장 힌트입니다(무엇을 봐야 하는지).
 	Note string `json:"note"`
 }
 
-// ValueDiff 是同名字段的值差异。
+// ValueDiff는 동일 이름 필드의 값 차이입니다.
 type ValueDiff struct {
 	Key string `json:"key"`
-	// KindA / KindB 是值的类型名（string/number/bool/null/object/array）。
+	// KindA / KindB는 값의 타입 이름이다(string/number/bool/null/object/array).
 	KindA string `json:"kind_a"`
 	KindB string `json:"kind_b"`
-	// PreviewA / PreviewB 是截断后的值预览（v0.4.37 起保留原值，不再抹敏感字段）。
+	// PreviewA / PreviewB는 잘린 값 미리보기입니다(v0.4.37부터 원값을 유지하고 민감 필드를 더 이상 가리지 않음).
 	PreviewA string `json:"preview_a"`
 	PreviewB string `json:"preview_b"`
-	// Sensitive 标记字段名像凭据（仅提示，不再遮蔽值）。
+	// Sensitive 표시 필드명이 자격 증명처럼 보임(힌트만 제공, 값은 더 이상 마스킹하지 않음).
 	Sensitive bool `json:"sensitive"`
 }
 
-// diffResponse 算两个响应的结构性差异。
+// diffResponse는 두 응답의 구조적 차이를 계산합니다.
 func diffResponse(statusA, statusB int, bodyA, bodyB string) responseDiff {
 	d := responseDiff{
 		StatusA: statusA, StatusB: statusB,
@@ -144,7 +144,7 @@ func diffResponse(statusA, statusB int, bodyA, bodyB string) responseDiff {
 		}
 		d.SameShape = len(d.KeysOnlyInA) == 0 && len(d.KeysOnlyInB) == 0
 
-		// 逐键比值。
+		// 각 키의 값을 비교합니다.
 		for _, k := range keysA {
 			if !setB[k] {
 				continue
@@ -168,7 +168,7 @@ func diffResponse(statusA, statusB int, bodyA, bodyB string) responseDiff {
 			d.ValueDiffs = append(d.ValueDiffs, vd)
 		}
 	} else {
-		// 非 JSON（HTML/文本）：只能比长度与是否相等。
+		// 비 JSON(HTML/텍스트): 길이와 동일 여부만 비교할 수 있다.
 		d.SameShape = strings.TrimSpace(bodyA) == strings.TrimSpace(bodyB)
 	}
 
@@ -176,8 +176,8 @@ func diffResponse(statusA, statusB int, bodyA, bodyB string) responseDiff {
 	sort.Strings(d.KeysOnlyInB)
 	sort.Strings(d.NoiseKeys)
 
-	// 可枚举判定：状态码不同，或键集合不同——纯长度微差不算。
-	// 状态码未知时不参与判定（不能拿 0==0 冒充「状态码相同」）。
+	// 열거 가능 판정: 상태 코드가 다르거나 키 집합이 다르면 해당 — 단순 길이의 미세한 차이는 포함하지 않음.
+	// 상태 코드를 알 수 없을 때는 판정에 참여하지 않습니다(0==0으로 '상태 코드 동일'을 가장할 수 없습니다).
 	d.Enumerable = (d.StatusKnown && !d.SameStatus) ||
 		len(d.KeysOnlyInA) > 0 || len(d.KeysOnlyInB) > 0
 
@@ -200,7 +200,7 @@ func diffResponse(statusA, statusB int, bodyA, bodyB string) responseDiff {
 	return d
 }
 
-// parseJSONObject 尝试把 body 解析成 JSON 对象。
+// parseJSONObject는 body를 JSON 객체로 파싱하려고 시도합니다.
 func parseJSONObject(body string) (map[string]any, bool) {
 	body = strings.TrimSpace(body)
 	if body == "" || (body[0] != '{' && body[0] != '[') {
@@ -213,7 +213,7 @@ func parseJSONObject(body string) (map[string]any, bool) {
 	return m, true
 }
 
-// sortedKeys 返回排序后的键。
+// sortedKeys는 정렬된 키를 반환.
 func sortedKeys(m map[string]any) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -223,11 +223,11 @@ func sortedKeys(m map[string]any) []string {
 	return out
 }
 
-// sameJSONValue 判断两个 JSON 值是否相等。
+// sameJSONValue는 두 JSON 값이 같은지 판단한다.
 //
-// **类型敏感**：数字 1 与字符串 "1" 不相等（fmt.Sprintf 比较会把它们判成相等，
-// 那是错的——模型会把「字段类型变了」这个结构差异漏掉）。对象/数组用 DeepEqual
-// （map 的 fmt 输出顺序随机，逐字节比会误判）。
+// **타입 민감**: 숫자 1과 문자열 "1"은 서로 같지 않음(fmt.Sprintf 비교는 이들을 같다고 판정하며,
+// 그건 틀렸습니다—모델은 '필드 타입이 바뀌었다'는 구조적 차이를 놓칩니다). 객체/배열은 DeepEqual 사용
+// (map의 fmt 출력 순서는 무작위라 바이트 단위 비교는 오판할 수 있음).
 func sameJSONValue(a, b any) bool {
 	if jsonKind(a) != jsonKind(b) {
 		return false
@@ -249,19 +249,19 @@ func sameJSONValue(a, b any) bool {
 	}
 }
 
-// noiseValuePatterns 是「值长得像噪声」的判据。
+// noiseValuePatterns는「값이 노이즈처럼 보이는지」에 대한 판단 기준입니다.
 //
-// 匹配的是**值的形态**而不是键名——因为时间戳/id 这类字段的键名五花八门
-// （created_at / ts / requestId / _id / trace…），按键名过滤会漏。
+// 일치 대상은 **값의 형태**이지 키 이름이 아님 — 타임스탬프/id 같은 필드의 키 이름은 제각각이기 때문입니다.
+// (created_at / ts / requestId / _id / trace…), 키 이름으로 필터링하면 누락됩니다.
 var noiseValuePatterns = []string{
-	`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}`, // ISO 时间戳
-	`^\d{10,13}$`, // 毫秒/秒级时间戳
+	`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}`, // ISO 타임스탬프
+	`^\d{10,13}$`, // 밀리초/초 단위 타임스탬프
 	`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, // UUID
-	`^[0-9a-f]{16,}$`,            // 长十六进制（trace id / hash）
-	`^[A-Za-z0-9+/]{20,}={0,2}$`, // base64 串
+	`^[0-9a-f]{16,}$`,            // 긴 16진수(trace id / hash)
+	`^[A-Za-z0-9+/]{20,}={0,2}$`, // base64 문자열
 }
 
-// noiseValueRe 由 noiseValuePatterns 编译（包级初始化，避免每次调用重编译）。
+// noiseValueRe는 noiseValuePatterns로 컴파일됩니다(패키지 수준 초기화, 매 호출마다 재컴파일 방지).
 var noiseValueRe = func() []*regexp.Regexp {
 	out := make([]*regexp.Regexp, 0, len(noiseValuePatterns))
 	for _, p := range noiseValuePatterns {
@@ -272,9 +272,9 @@ var noiseValueRe = func() []*regexp.Regexp {
 	return out
 }()
 
-// looksLikeNoise 判断一个值是否「形似噪声」。
+// looksLikeNoise는 값이 「노이즈처럼 보이는지」 판단한다.
 //
-// 只有**两边都**像噪声才算噪声差异（单边像噪声说明另一边的值是有意义的）。
+// **양쪽 모두** 노이즈처럼 보여야만 노이즈 차이로 간주한다(한쪽만 노이즈처럼 보이면 다른 쪽 값은 의미가 있다는 뜻이다).
 func looksLikeNoise(v any) bool {
 	s, ok := v.(string)
 	if !ok {
@@ -292,38 +292,38 @@ func looksLikeNoise(v any) bool {
 	return false
 }
 
-// sensitiveWords 是「这个词本身就足以判定为凭据」。
+// sensitiveWords는 '이 단어 자체만으로 자격 증명으로 판정하기에 충분하다'는 의미입니다.
 //
-// 刻意**不含** `key` 与 `session`：
-//   - 裸 `key` 多半是业务字段（cache_key / sort_key / object_key / key_id）
-//   - 裸 `session` 同理（session_count / session_duration）
+// 의도적으로 `key`와 `session`을 **포함하지 않습니다**:
+//   - 맨 `key`는 대개 비즈니스 필드입니다(cache_key / sort_key / object_key / key_id).
+//   - 순수 `session`도 마찬가지(session_count / session_duration)
 //
-// 误判的代价是**有害**的：真值被抹掉，模型看不到差异内容就下不了判断。
-// 这两个词靠下面的限定规则处理（api_key / session_id）。
+// 오판의 대가는 **해로운** 것입니다: 실제 값이 지워지면 모델은 차이 내용을 보지 못해 판단할 수 없습니다.
+// 이 두 단어는 아래의 한정 규칙으로 처리합니다(api_key / session_id).
 var sensitiveWords = map[string]bool{
 	"token": true, "jwt": true, "password": true, "passwd": true, "pwd": true,
 	"passphrase": true, "secret": true, "credential": true, "credentials": true,
 	"cookie": true, "authorization": true,
-	// 全大写连写形态（APIKEY / SECRETKEY）——分词后是一个整词。
+	// 전체 대문자 붙여쓰기 형태(APIKEY / SECRETKEY) — 분사하면 하나의 단어입니다.
 	"apikey": true, "secretkey": true, "privatekey": true, "accesskey": true,
 	"authkey": true, "sessionkey": true, "clientsecret": true,
 }
 
-// keyQualifiers 是「key 前面带上这些词才算凭据」的限定词。
+// keyQualifiers는 'key 앞에 이 단어들이 있어야 자격 증명으로 인정'하는 한정어입니다.
 var keyQualifiers = map[string]bool{
 	"api": true, "secret": true, "private": true, "access": true,
 	"encryption": true, "signing": true, "master": true, "client": true,
 	"app": true, "csrf": true, "xsrf": true, "auth": true,
 }
 
-// sensitiveSuffixes 是「session/auth 后面带上这些词才算凭据」的后缀。
-// session_count / session_duration 不在其中——那是业务计数，不是凭据。
+// sensitiveSuffixes는 'session/auth 뒤에 이 단어들이 붙어야 자격 증명으로 인정'하는 접미사입니다.
+// session_count / session_duration은 여기에 없음 — 그것은 비즈니스 카운트이지 자격 증명이 아니다.
 var sensitiveSuffixes = map[string]bool{
 	"id": true, "key": true, "token": true, "value": true,
 	"secret": true, "header": true, "credential": true,
 }
 
-// isSensitiveKey 判断键名是否像凭据类。
+// isSensitiveKey는 키 이름이 자격 증명류인지 판단한다.
 func isSensitiveKey(k string) bool {
 	words := splitKeyWords(k)
 	for i, w := range words {
@@ -340,14 +340,14 @@ func isSensitiveKey(k string) bool {
 	return false
 }
 
-// splitKeyWords 把一个键名拆成小写单词。
+// splitKeyWords는 키 이름을 소문자 단어로 분리합니다.
 //
-// 分词点有三类，缺一不可：
-//   - 分隔符：access_token → [access, token]
-//   - 驼峰转折：accessToken → [access, token]
-//   - 大写串末尾接小写：APIKey → [api, key]
+// 토큰화 지점은 세 가지이며 하나도 빠질 수 없습니다:
+//   - 구분자: access_token → [access, token]
+//   - 카멜 케이스 분리: accessToken → [access, token]
+//   - 대문자 문자열 뒤에 소문자가 붙는 경우: APIKey → [api, key]
 //
-// 末尾的数字被剥掉（token2 → token）——很多后端给字段加序号。
+// 끝의 숫자는 제거됩니다(token2 → token) — 많은 백엔드가 필드에 일련번호를 붙입니다.
 func splitKeyWords(k string) []string {
 	var parts []string
 	var cur []rune
@@ -369,11 +369,11 @@ func splitKeyWords(k string) []string {
 			if i+1 < len(runes) {
 				next = runes[i+1]
 			}
-			// 大写串后面接小写 → 在当前字母前断（APIKey → API | Key）
+			// 대문자 연속 뒤에 소문자가 오면 → 현재 글자 앞에서 분리(APIKey → API | Key)
 			if unicode.IsUpper(prev) && unicode.IsLower(next) {
 				flush()
 			} else if !unicode.IsUpper(prev) {
-				// 常规驼峰（accessToken → access | Token）
+				// 일반 카멜 케이스(accessToken → access | Token)
 				flush()
 			}
 		}
@@ -390,7 +390,7 @@ func splitKeyWords(k string) []string {
 	return out
 }
 
-// jsonKind 返回 JSON 值的类型名。
+// jsonKind는 JSON 값의 타입 이름을 반환합니다.
 func jsonKind(v any) string {
 	switch v.(type) {
 	case string:
@@ -410,7 +410,7 @@ func jsonKind(v any) string {
 	}
 }
 
-// valuePreview 生成值的预览（截断到 60 字符）。
+// valuePreview 생성 값의 미리보기(60자로 잘림).
 func valuePreview(v any) string {
 	s := fmt.Sprintf("%v", v)
 	if len(s) > 60 {
@@ -419,17 +419,17 @@ func valuePreview(v any) string {
 	return s
 }
 
-// diffResponses 组装一条 diff 命令（或直接算出 diff）交给模型。
+// diffResponses는 diff 명령을 하나 조립하거나(또는 직접 diff를 계산해) 모델에 넘깁니다.
 //
-// **只组命令/只读文件，不自己发请求**——与 scan_with_nuclei、auth_request 同一个
-// 模式。请求一律由 Bash 发出，于是流量录制、审批管控、审计全部自动生效；
-// 平台自己发请求会绕过整条管控链。
+// **명령만 조립/파일만 읽기, 직접 요청 안 보냄** — scan_with_nuclei, auth_request와 동일
+// 모드입니다. 요청은 항상 Bash에서 발행되므로 트래픽 기록, 승인 제어, 감사가 모두 자동으로 적용됩니다;
+// 플랫폼이 직접 요청을 보내면 전체 통제 체인을 우회함.
 //
-// 两种模式：
+// 두 가지 모드:
 //
-//	a) 文件模式（file_a/file_b）：工具读文件直接算——零网络、零脚本。
-//	b) URL 模式（url_a/url_b）：工具在工作目录写出差分脚本，返回一条
-//	   「取两段响应 + 做差分」的命令。
+//	a) 파일 모드(file_a/file_b): 도구가 파일을 읽어 직접 계산—네트워크 없음, 스크립트 없음.
+//	b) URL 모드(url_a/url_b): 도구가 작업 디렉터리에 diff 스크립트를 작성하고 한 줄을 반환
+//	   「두 응답 가져오기 + 차분 수행」 명령.
 func (t *ToolSet) diffResponses() actool.CoreTool {
 	return readTool(
 		"diff_responses",
@@ -473,7 +473,7 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 			workDir := intercept.ReviewWorkingDirectory(ctx)
 
 			if hasFiles {
-				// 文件已在手边：直接读文件算 diff（不联网、不写脚本）。
+				// 파일이 이미 준비되어 있음: 파일을 직접 읽어 diff를 계산합니다(네트워크 없음, 스크립트 작성 없음).
 				bodyA, statusA, err := readResponseFile(workDir, a.FileA)
 				if err != nil {
 					return actool.Errorf("응답 A 읽기 실패: " + err.Error()), nil
@@ -482,7 +482,7 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 				if err != nil {
 					return actool.Errorf("응답 B 읽기 실패: " + err.Error()), nil
 				}
-				// 模型显式给了状态码就以它为准（文件头里的可能有中间层改写）。
+				// 모델이 상태 코드를 명시적으로 주면 그것을 기준으로 합니다(파일 헤더의 값은 중간 계층에서 변경되었을 수 있음).
 				if a.StatusA != 0 {
 					statusA = a.StatusA
 				}
@@ -499,7 +499,7 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 				})
 			}
 
-			// 还没取响应：需要工作目录来放差分脚本。
+			// 아직 응답을 받지 못함: 차분 스크립트를 둘 작업 디렉터리가 필요합니다.
 			if workDir == "" {
 				return actool.Errorf("이번 run에는 작업 디렉터리가 바인딩되지 않아 diff 스크립트를 작성할 수 없습니다—" +
 					"파일 모드로 전환하세요(먼저 Bash로 두 응답을 가져와 파일로 저장한 후 file_a/file_b 제공)"), nil
@@ -523,13 +523,13 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 	)
 }
 
-// maxResponseFileBytes 是差分文件模式的单文件读取上限（16MB）。
+// maxResponseFileBytes는 diff 파일 모드의 단일 파일 읽기 상한(16MB)입니다.
 const maxResponseFileBytes = 16 << 20
 
-// readResponseFile 读一个响应文件，返回（响应体, 状态码）。
+// readResponseFile은 응답 파일 하나를 읽고 (응답 본문, 상태 코드)를 반환합니다.
 //
-// 容错：文件若是 `curl -i` 保存的完整响应（含 HTTP 头），剥掉头部、
-// 从状态行取状态码。若模型显式给了状态码，以它为准。
+// 내결함성: 파일이 `curl -i`로 저장된 전체 응답(HTTP 헤더 포함)이면 헤더를 제거하고,
+// 상태 줄에서 상태 코드를 가져옴. 모델이 상태 코드를 명시적으로 주면 그것을 기준으로 함.
 func readResponseFile(workDir, p string) (string, int, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
@@ -542,8 +542,8 @@ func readResponseFile(workDir, p string) (string, int, error) {
 		}
 		full = filepath.Join(workDir, p)
 	}
-	// 先 Stat 判类型再打开：open(2) 一个无写端的 FIFO 会阻塞到有写端出现，
-	// Stat 永远执行不到——防挂死的检查必须发生在打开之前。
+	// 먼저 Stat로 유형을 판별한 후 엽니다: 쓰기 끝이 없는 FIFO를 open(2)하면 쓰기 끝이 나타날 때까지 블록됩니다,
+	// Stat은 결코 실행될 수 없습니다——교착 방지 검사는 열기 전에 반드시 일어나야 합니다.
 	if st, err := os.Stat(full); err == nil && !st.Mode().IsRegular() {
 		return "", 0, fmt.Errorf("%q는 일반 파일이 아니므로 읽기를 거부합니다", p)
 	}
@@ -573,15 +573,15 @@ func readResponseFile(workDir, p string) (string, int, error) {
 	return body, status, nil
 }
 
-// stripHTTPHeader 剥掉响应文件开头的 HTTP 头，返回（响应体, 状态码）。
+// stripHTTPHeader는 응답 파일 앞부분의 HTTP 헤더를 제거하고 (응답 본문, 상태 코드)를 반환합니다.
 //
-// 状态码取不到时返回 0（= 未知），不猜。
+// 상태 코드를 가져올 수 없으면 0(= 알 수 없음)을 반환하고 추측하지 않음.
 func stripHTTPHeader(raw string) (string, int) {
 	trimmed := strings.TrimLeft(raw, " \t\r\n")
 	if !strings.HasPrefix(trimmed, "HTTP/") {
 		return raw, 0
 	}
-	// 状态行: HTTP/1.1 200 OK
+	// 상태 줄: HTTP/1.1 200 OK
 	firstNL := strings.IndexAny(trimmed, "\r\n")
 	if firstNL < 0 {
 		return raw, 0
@@ -595,7 +595,7 @@ func stripHTTPHeader(raw string) (string, int) {
 		}
 	}
 	rest := trimmed[firstNL:]
-	// 找头与体的分隔（空行）
+	// 헤더와 본문의 구분(빈 줄) 찾기
 	for _, sep := range []string{"\r\n\r\n", "\n\n", "\r\r"} {
 		if i := strings.Index(rest, sep); i >= 0 {
 			return rest[i+len(sep):], status
@@ -604,20 +604,20 @@ func stripHTTPHeader(raw string) (string, int) {
 	return raw, status
 }
 
-// diffScriptName 是差分脚本在 Agent 工作目录里的文件名。
+// diffScriptName은 Agent 작업 디렉터리에 있는 diff 스크립트의 파일명입니다.
 //
-// 脚本由平台在运行时写出（见 WriteDiffScript），agent 只管执行。
+// 스크립트는 플랫폼이 런타임에 작성하며(WriteDiffScript 참고), agent는 실행만 합니다.
 const diffScriptName = "resp_diff.py"
 
-// buildDiffScript 生成「取两段响应 + 做差分」的 shell 命令。
+// buildDiffScript는 「두 응답 구간 가져오기 + 차분 수행」 shell 명령을 생성한다.
 //
-// 三个关键点：
-//   - 响应体落到**工作目录**下的文件（不是 /tmp——平台规约：中间产物不落 /tmp）。
-//   - 状态码由 curl 的 -w '%{http_code}' 拿到，作为脚本参数传入。
-//   - URL/认证头都做 POSIX 单引号转义——认证头里常带引号。
+// 세 가지 핵심 사항:
+//   - 응답 본문은 **작업 디렉터리** 아래 파일에 기록합니다(/tmp가 아닙니다—플랫폼 규칙: 중간 산출물은 /tmp에 두지 않음).
+//   - 상태 코드는 curl의 -w '%{http_code}'로 얻어 스크립트 인자로 전달됨.
+//   - URL/인증 헤더 모두 POSIX 작은따옴표 이스케이프 처리 — 인증 헤더에는 따옴표가 자주 들어갑니다.
 func buildDiffScript(a diffArgs, scriptPath, workDir string) string {
-	// issue #52：header 值过 normalizeHeaderValue（可打印 ASCII + 拒 @ 前缀），
-	// 防 CRLF 头注入与 curl @file 本地文件读取外泄。
+	// issue #52: header 값은 normalizeHeaderValue를 거침(인쇄 가능 ASCII + @ 접두사 거부),
+	// CRLF 헤더 주입과 curl @file 로컬 파일 읽기 유출을 방지합니다.
 	if a.HeaderA != "" {
 		if _, err := normalizeHeaderValue(a.HeaderA); err != nil {
 			return "echo ERROR: header_a " + fmt.Sprintf("%q", err.Error())
@@ -648,17 +648,17 @@ func buildDiffScript(a diffArgs, scriptPath, workDir string) string {
 		quoteShell(scriptPath), quoteShell(bodyA), quoteShell(bodyB))
 }
 
-// quoteShell 用 POSIX 单引号包裹一个值（内部单引号按 '\” 转义）。
+// quoteShell은 POSIX 작은따옴표로 값을 감쌉니다(내부 작은따옴표는 '\\”로 이스케이프).
 func quoteShell(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// WriteDiffScript 把差分脚本写到工作目录，返回脚本路径。
+// WriteDiffScript는 diff 스크립트를 작업 디렉터리에 쓰고 스크립트 경로를 반환합니다.
 //
-// 脚本用标准库 json（无第三方依赖），做与 Go 侧 diffResponse 同一件事：
-// 算状态码/键集合差集/值差异，并滤掉噪声字段、抹掉凭据类字段的值。
+// 스크립트는 표준 라이브러리 json을 사용하며(서드파티 의존성 없음), Go 쪽 diffResponse와 같은 일을 합니다:
+// 상태 코드/키 집합 차집합/값 차이를 계산하고, 노이즈 필드를 걸러내며 자격 증명류 필드의 값을 지웁니다.
 //
-// 两份实现必须等价——agent/tools_diff_test.go 里有真跑 python 的对照测试。
+// 두 구현은 반드시 동등해야 함—agent/tools_diff_test.go에 실제 python을 실행하는 대조 테스트가 있음.
 func WriteDiffScript(dir string) (string, error) {
 	path := filepath.Join(dir, diffScriptName)
 	if err := os.WriteFile(path, []byte(diffScriptSource), 0o644); err != nil {
@@ -667,7 +667,7 @@ func WriteDiffScript(dir string) (string, error) {
 	return path, nil
 }
 
-// diffScriptSource 是差分脚本的源码（与 Go 侧逻辑等价）。
+// diffScriptSource는 차분 스크립트의 소스 코드(Go 측 로직과 동등).
 const diffScriptSource = `#!/usr/bin/env python3
 """응답 구조화 차분(diff_responses 도구의 실행 측).
 

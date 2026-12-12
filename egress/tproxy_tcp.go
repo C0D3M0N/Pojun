@@ -1,15 +1,15 @@
 package egress
 
-// 透明 TCP 转发（iptables REDIRECT 的落地端）。
+// 투명 TCP 포워딩(iptables REDIRECT의 수신 측).
 //
-// 客户端完全无感：Linux 下 iptables -t nat OUTPUT 链把本机出站 TCP SYN 改写
-// 目标端口后强塞进本监听器，连接本身仍是裸 TCP（nmap 半连接 SYN 这类不认代理
-// 环境变量的裸 socket 也逃不掉）。服务端用 SO_ORIGINAL_DST 还原被 REDIRECT
-// 改写前的原始目标 IP:PORT，再经上游代理链拨出并双向转发。
+// 클라이언트는 전혀 느끼지 못한다: Linux에서 iptables -t nat OUTPUT 체인이 로컬 발신 TCP SYN을 변경
+// 대상 포트 뒤에 이 리스너를 강제로 끼워 넣지만, 연결 자체는 여전히 원시 TCP입니다(nmap 반개방 SYN처럼 프록시를 인식하지 않는
+// 환경 변수의 베어 소켓도 피할 수 없습니다). 서버는 SO_ORIGINAL_DST로 REDIRECT된 대상을 복원합니다.
+// 변경 전 원래 대상 IP:PORT이며, 이후 업스트림 프록시 체인을 통해 연결하고 양방향 전달합니다.
 //
-// 平台兼容：原始目标还原（SO_ORIGINAL_DST）是 Linux 专属系统调用，定义在
-// tproxy_linux.go；其他平台 tproxy_other.go 给出桩实现，透明 TCP 监听不启动，
-// 整体退化为「本地 SOCKS5 + DNS 转发」模式（见 transparent.go 的 Open）。
+// 플랫폼 호환: 원래 대상 복원(SO_ORIGINAL_DST)은 Linux 전용 시스템 콜이며, 정의 위치는
+// tproxy_linux.go; 다른 플랫폼 tproxy_other.go는 스텁 구현을 제공하며, 투명 TCP 수신 대기는 시작되지 않습니다,
+// 전체적으로 '로컬 SOCKS5 + DNS 전달' 모드로 퇴화합니다(transparent.go의 Open 참조).
 
 import (
 	"context"
@@ -24,41 +24,41 @@ import (
 	"time"
 )
 
-// ErrTransparentTCPNotLinux：在非 Linux 平台显式启用透明 TCP 转发时返回。
+// ErrTransparentTCPNotLinux: 비 Linux 플랫폼에서 투명 TCP 포워딩을 명시적으로 활성화할 때 반환됩니다.
 var ErrTransparentTCPNotLinux = errors.New("투명 TCP 포워딩(SO_ORIGINAL_DST)은 Linux에서만 지원됩니다. 이 플랫폼에서는 SOCKS5 모드로 대체됩니다")
 
-// ErrTransparentTCPIPv6Unsupported：透明转发当前只覆盖 IPv4。
+// ErrTransparentTCPIPv6Unsupported: 투명 포워딩은 현재 IPv4만 지원합니다.
 var ErrTransparentTCPIPv6Unsupported = errors.New("투명 TCP 전달은 현재 IPv4만 지원")
 
-// 透明 TCP 默认参数（与本地 SOCKS5 一致）。
+// 투명 TCP 기본 파라미터(로컬 SOCKS5와 동일).
 const (
 	defaultTransparentTCPAddr = "127.0.0.1:1081"
 
-	// afInet 对应 Linux struct sockaddr_in.sin_family 的 AF_INET。
+	// afInet은 Linux struct sockaddr_in.sin_family의 AF_INET에 해당합니다.
 	afInet = 2
-	// sockaddrInSize 是 Linux 上 sizeof(struct sockaddr_in)。
+	// sockaddrInSize는 Linux에서 sizeof(struct sockaddr_in)입니다.
 	sockaddrInSize = 16
 )
 
-// TCPRedirectConfig 配置透明 TCP 监听器。
+// TCPRedirectConfig는 투명 TCP 리스너를 구성합니다.
 type TCPRedirectConfig struct {
-	// Addr 是 IPv4 监听地址（默认 127.0.0.1:1081），iptables REDIRECT 指向它。
+	// Addr는 IPv4 리스닝 주소(기본값 127.0.0.1:1081)이며, iptables REDIRECT가 이를 가리킴.
 	Addr string
-	// MaxConcurrent 限制同时活跃的转发流（默认 64）。
+	// MaxConcurrent는 동시에 활성인 포워딩 스트림을 제한(기본 64).
 	MaxConcurrent int
-	// HandshakeTimeout 约束原始目标还原阶段（默认 10s）。
+	// HandshakeTimeout은 원래 대상 복원 단계를 제한합니다(기본 10s).
 	HandshakeTimeout time.Duration
-	// DialTimeout 约束经代理链的出站拨号（默认 30s）。
+	// DialTimeout은 프록시 체인을 통한 아웃바운드 다이얼을 제한합니다(기본 30s).
 	DialTimeout time.Duration
-	// IdleTimeout 是转发阶段的双向空闲超时（默认 2m）。
+	// IdleTimeout은 포워딩 단계의 양방향 유휴 타임아웃(기본 2m).
 	IdleTimeout time.Duration
-	// Dial 经上游代理链打开到原始目标的连接。
+	// Dial은 업스트림 프록시 체인을 통해 원래 대상으로의 연결을 엽니다.
 	Dial func(ctx context.Context, target string) (net.Conn, error)
-	// Drop 返回 true 时直接丢弃连接。生产环境用于防自环：还原出的原始目标若
-	// 指向上游/监听器自身（iptables 规则漏配时），继续转发会造成拨号环。
+	// Drop이 true를 반환하면 연결을 바로 버립니다. 프로덕션 환경에서 자체 루프 방지용: 복원된 원본 대상이
+	// 업스트림/리스너 자신을 가리키는 경우(iptables 규칙 누락 시), 계속 포워딩하면 다이얼 루프가 생깁니다.
 	Drop func(ip net.IP, port int) bool
-	// origDst 还原原始目标；生产环境是 SO_ORIGINAL_DST（tproxy_linux.go），
-	// 测试注入假实现（因此本文件可跨平台编译与测试）。
+	// origDst는 원본 대상을 복원합니다. 프로덕션 환경은 SO_ORIGINAL_DST(tproxy_linux.go)이며,
+	// 테스트용 가짜 구현 주입(따라서 이 파일은 크로스 플랫폼으로 컴파일 및 테스트 가능).
 	origDst func(conn net.Conn) (net.IP, int, error)
 }
 
@@ -102,7 +102,7 @@ type tcpRedirectServer struct {
 	active map[net.Conn]struct{}
 }
 
-// startTCPRedirect 绑定并启动透明 TCP 监听器。
+// startTCPRedirect는 투명 TCP 리스너를 바인딩하고 시작합니다.
 func startTCPRedirect(cfg TCPRedirectConfig) (*tcpRedirectServer, error) {
 	cfg = cfg.withDefaults()
 	ln, err := net.Listen("tcp4", cfg.Addr)
@@ -201,22 +201,22 @@ func (s *tcpRedirectServer) serve() {
 }
 
 func (s *tcpRedirectServer) handleConn(client net.Conn) {
-	// 1. 还原原始目标（SO_ORIGINAL_DST），受握手超时约束。
+	// 1. 원래 대상(SO_ORIGINAL_DST)을 복원하며, 핸드셰이크 타임아웃의 제약을 받습니다.
 	_ = client.SetDeadline(time.Now().Add(s.cfg.HandshakeTimeout))
 	origIP, origPort, err := s.recoverOriginalDst(client)
 	if err != nil {
 		return
 	}
-	// 客户端直连监听端口（没有 REDIRECT）时 origDst 指向自己：丢弃，防环。
+	// 클라이언트가 리스닝 포트에 직접 연결(REDIRECT 없음)하면 origDst가 자신을 가리킴: 폐기하여 루프 방지.
 	if isSelfRedirect(origIP, origPort, s.ln.Addr()) {
 		return
 	}
-	// 还原出的目标指向上游/监听器自身（iptables 漏配豁免时）：丢弃，防拨号环。
+	// 복원된 대상이 업스트림/리스너 자신을 가리킬 때(iptables 예외 누락 시): 폐기, 다이얼 루프 방지.
 	if s.cfg.Drop != nil && s.cfg.Drop(origIP, origPort) {
 		return
 	}
 
-	// 2. 并发上限。
+	// 2. 동시성 상한.
 	select {
 	case s.sem <- struct{}{}:
 		defer func() { <-s.sem }()
@@ -224,7 +224,7 @@ func (s *tcpRedirectServer) handleConn(client net.Conn) {
 		return
 	}
 
-	// 3. 经代理链拨出。
+	// 3. 프록시 체인을 경유해 발신.
 	target := net.JoinHostPort(origIP.String(), strconv.Itoa(origPort))
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.DialTimeout)
 	defer cancel()
@@ -240,12 +240,12 @@ func (s *tcpRedirectServer) handleConn(client net.Conn) {
 	defer s.untrack(upstream)
 	defer upstream.Close()
 
-	// 4. 双向转发（客户端无协议可谈，直接开始搬字节）。
+	// 4. 양방향 포워딩(클라이언트와 프로토콜 협상 없이 바로 바이트 이동 시작).
 	_ = client.SetDeadline(time.Time{})
 	relayBidirectional(client, upstream, s.cfg.IdleTimeout)
 }
 
-// recoverOriginalDst 还原原始目标，带超时与停止感知（getsockopt 阻塞时也能退出）。
+// recoverOriginalDst는 원래 대상으로 복원하며, 타임아웃과 중지 감지를 지원합니다(getsockopt가 블록 중일 때도 종료 가능).
 func (s *tcpRedirectServer) recoverOriginalDst(client net.Conn) (net.IP, int, error) {
 	type res struct {
 		ip   net.IP
@@ -281,12 +281,12 @@ func (s *tcpRedirectServer) recoverOriginalDst(client net.Conn) (net.IP, int, er
 	}
 }
 
-// parseOriginalDstIPv4 解析 getsockopt(SOL_IP, SO_ORIGINAL_DST) 返回的
+// parseOriginalDstIPv4는 getsockopt(SOL_IP, SO_ORIGINAL_DST)가 반환한
 // Linux struct sockaddr_in：
 //
-//	bytes 0..1:  sin_family（本机字节序 uint16，须为 AF_INET=2）
-//	bytes 2..3:  sin_port（网络字节序 uint16，1..65535）
-//	bytes 4..7:  sin_addr（4 字节 IPv4，不得为 0.0.0.0）
+//	bytes 0..1: sin_family(호스트 바이트 순서 uint16, AF_INET=2여야 함)
+//	bytes 2..3:  sin_port(네트워크 바이트 순서 uint16, 1..65535)
+//	bytes 4..7: sin_addr(4바이트 IPv4, 0.0.0.0이 아니어야 함)
 //	bytes 8..15: sin_zero
 func parseOriginalDstIPv4(raw []byte) (net.IP, int, error) {
 	if len(raw) < sockaddrInSize {
@@ -310,8 +310,8 @@ func parseOriginalDstIPv4(raw []byte) (net.IP, int, error) {
 	return ip, port, nil
 }
 
-// isSelfRedirect 判定还原出的原始目标是否就是透明监听器自身（客户端直连监听
-// 端口、未经 REDIRECT 时的典型形态），命中即丢弃防环。
+// isSelfRedirect는 복원된 원본 대상이 투명 리스너 자신인지 판정합니다(클라이언트가 리스너에 직접 연결
+// 포트, REDIRECT를 거치지 않았을 때의 전형적 형태), 적중하면 즉시 버려 루프를 방지합니다.
 func isSelfRedirect(origIP net.IP, origPort int, localAddr net.Addr) bool {
 	if origIP == nil || origPort <= 0 || localAddr == nil {
 		return false

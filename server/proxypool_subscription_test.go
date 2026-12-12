@@ -17,13 +17,13 @@ func TestParseSubscriptionText(t *testing.T) {
 	if res.Unsupported != 2 {
 		t.Fatalf("unsupported=%d，期望 2", res.Unsupported)
 	}
-	// base64 订阅
+	// base64 구독
 	b64 := base64.StdEncoding.EncodeToString([]byte(plain))
 	res2 := parseSubscriptionText(b64)
 	if len(res2.Supported) != 3 {
 		t.Fatalf("base64 订阅解析失败: %v", res2)
 	}
-	// 私网订阅地址应被拒绝
+	// 사설망 구독 주소는 거부되어야 합니다.
 	if !privateHost("127.0.0.1") || !privateHost("10.0.0.1") {
 		t.Fatal("私网地址判定失败")
 	}
@@ -86,7 +86,7 @@ rules:
 		t.Fatalf("SOCKS5 节点未正确生成: %v", res.Supported)
 	}
 
-	// base64 包裹的 Clash YAML 也要能识别（部分订阅读接口会这样返回）。
+	// base64로 감싼 Clash YAML도 인식해야 합니다(일부 구독 읽기 인터페이스가 이렇게 반환하기 때문입니다).
 	b64 := base64.StdEncoding.EncodeToString([]byte(body))
 	res2 := parseSubscriptionText(b64)
 	if res2.Format != "clash" || len(res2.Supported) != 2 {
@@ -94,8 +94,8 @@ rules:
 	}
 }
 
-// 全 vmess 的 Clash 订阅：supported 必须是 []，不能是 null；direct_nodes 必须存在且为 0。
-// 2026-11-13 实测崩溃：前端 direct_nodes ?? supported.length 在 null.length 上抛错整页崩。
+// 전부 vmess인 Clash 구독: supported는 반드시 []여야 하며 null이면 안 됨; direct_nodes는 반드시 존재하고 0이어야 함.
+// 2026-11-13 실측 크래시: 프런트엔드 direct_nodes ?? supported.length가 null.length에서 오류를 던져 전체 페이지가 붕괴됨.
 func TestParseClashAllUnsupportedJSONContract(t *testing.T) {
 	body := `mixed-port: 7890
 proxies:
@@ -130,7 +130,7 @@ proxies:
 	}
 }
 
-// 机场常见的 URL-safe base64（含 -/_）也要能解开。
+// 공항에서 흔한 URL-safe base64(-/_ 포함)도 풀 수 있어야 합니다.
 func TestParseSubscriptionURLSafeBase64(t *testing.T) {
 	plain := "http://1.2.3.4:8080\nsocks5://5.6.7.8:1080\n"
 	b64 := base64.RawURLEncoding.EncodeToString([]byte(plain))
@@ -153,7 +153,7 @@ func TestIsBlockedIP(t *testing.T) {
 	}
 }
 
-// 订阅过期时机场常返回登录/错误网页：必须给出可读提示，而不是只显示 0 节点。
+// 구독이 만료되면 공항은 흔히 로그인/오류 웹페이지를 반환합니다: 0개 노드만 표시하지 말고 읽을 수 있는 안내를 제공해야 합니다.
 func TestParseSubscriptionHTMLNote(t *testing.T) {
 	res := parseSubscriptionText("<!DOCTYPE html><html><body>请先登录</body></html>")
 	if res.Note == "" || !strings.Contains(res.Note, "网页") {
@@ -168,8 +168,8 @@ func TestParseSubscriptionEmptyNote(t *testing.T) {
 	}
 }
 
-// 订阅里混入的「剩余流量/到期时间/官网」不是节点：单独计数 ignored，
-// 不能算 invalid（旧版会让用户以为节点坏了）。
+// 구독에 섞인 「남은 트래픽/만료 시간/공식 웹사이트」는 노드가 아닙니다: 별도로 ignored로 집계됩니다,
+// invalid로 볼 수 없습니다(구버전에서는 사용자가 노드가 고장 났다고 오해하게 됨).
 func TestParseSubscriptionIgnoresInfoLines(t *testing.T) {
 	body := "# comment\n" +
 		"剩余流量：100 GB\n" +
@@ -193,7 +193,7 @@ func TestParseSubscriptionIgnoresInfoLines(t *testing.T) {
 	}
 }
 
-// Clash 里以「剩余流量/到期」开头的伪节点要过滤，而不是计入「需内核」。
+// Clash에서 「남은 트래픽/만료」로 시작하는 의사 노드는 필터링해야 하며, 「커널 필요」에 포함시키지 않아야 함.
 func TestParseClashIgnoresInfoNodes(t *testing.T) {
 	body := `
 mixed-port: 7890

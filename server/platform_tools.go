@@ -12,8 +12,8 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 平台操作工具(给内置 Auto agent 用):建/改 skill、自定义工具、MCP。都是 host 工具,
-// seed 进 tools 表、默认绑定 auto,经 hostTools 注入。复用现有 db/文件系统逻辑。
+// 플랫폼 조작 도구(내장 Auto agent용): skill 생성/수정, 사용자 지정 도구, MCP. 모두 host 도구이며,
+// seed는 tools 테이블에 들어가고 기본적으로 auto에 바인딩되며 hostTools를 통해 주입됩니다. 기존 db/파일 시스템 로직을 재사용합니다.
 
 func (s *Server) platformTools() []actool.CoreTool {
 	return []actool.CoreTool{
@@ -38,7 +38,7 @@ var platformToolKeys = []string{
 // ---- assets ----
 
 // toolDeleteAssetsByHost hard-deletes every asset tied to one host (exact match).
-// Platform-level (not a per-task tool): operates on the global, cross-task asset库.
+// Platform-level(작업별 도구 아님): 전역 교차 작업 asset 라이브러리에서 동작합니다.
 func (s *Server) toolDeleteAssetsByHost() actool.CoreTool {
 	return wrTool("delete_assets_by_host",
 		"host 기준으로 자산을 정확히 삭제: 해당 host의 도메인/서브도메인 및 그 아래의 서비스(service), 인터페이스(endpoint)를 삭제합니다.\n"+

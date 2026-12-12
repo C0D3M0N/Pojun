@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 审计 B3：绕过 decode() 直连 NewDecoder 的 handler 也要有请求体上限。
+// 감사 B3: decode()를 우회해 NewDecoder에 직접 연결하는 handler도 요청 본문 상한이 있어야 합니다.
 func TestLimitRequestBody(t *testing.T) {
 	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -16,7 +16,7 @@ func TestLimitRequestBody(t *testing.T) {
 	})
 	h := limitRequestBody(okHandler)
 
-	// 普通小请求：通过
+	// 일반 소규모 요청: 통과
 	small := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(`{"q":"hi"}`))
 	small.Header.Set("Content-Length", "9")
 	w := httptest.NewRecorder()
@@ -25,7 +25,7 @@ func TestLimitRequestBody(t *testing.T) {
 		t.Fatalf("小请求被误拒: %d", w.Code)
 	}
 
-	// 超过 32MB（ContentLength 可判定）：直接 413，不进入 handler
+	// 32MB 초과(ContentLength로 판정 가능): 바로 413, handler로 진입하지 않음
 	big := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(strings.Repeat("a", maxAPIBody+1)))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, big)
@@ -33,7 +33,7 @@ func TestLimitRequestBody(t *testing.T) {
 		t.Fatalf("超大请求: status=%d，期望 413", w.Code)
 	}
 
-	// 豁免路径：workspace 上传 512MB 不受限
+	// 예외 경로: workspace 업로드 512MB는 제한 없음
 	exempt := httptest.NewRequest(http.MethodPost, "/api/workspace/upload",
 		strings.NewReader(strings.Repeat("a", maxAPIBody+1)))
 	w = httptest.NewRecorder()
@@ -42,7 +42,7 @@ func TestLimitRequestBody(t *testing.T) {
 		t.Fatalf("豁免路径被误拒: %d", w.Code)
 	}
 
-	// MaxBytesReader 兜底：ContentLength 未知（chunked）的超大 body 也会被截断
+	// MaxBytesReader 최후 방어: ContentLength를 모르는(chunked) 초대형 body도 잘립니다
 	chunked := httptest.NewRequest(http.MethodPost, "/api/chat", &chunkedReader{total: maxAPIBody + 1024})
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, chunked)
@@ -51,7 +51,7 @@ func TestLimitRequestBody(t *testing.T) {
 	}
 }
 
-// chunkedReader 产出 total 字节的 'a'，ContentLength -1（chunked）。
+// chunkedReader가 total 바이트의 'a'를 생성, ContentLength -1(chunked).
 type chunkedReader struct {
 	total  int64
 	sent   int64

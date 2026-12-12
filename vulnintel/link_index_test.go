@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// cveRowLite 是等价性测试用的最小 CVE 行（只需 CVEID 与 Product）。
+// cveRowLite는 동등성 테스트용 최소 CVE 행입니다(CVEID와 Product만 필요).
 type cveRowLite struct {
 	CVEID   string
 	Product string
 }
 
-// matchLegacy 是重构前的匹配算法：O(资产 × tech × product) 三重嵌套。
-// 保留它作为「参照实现」——新算法必须与它给出同样的命中集合。
+// matchLegacy는 리팩터링 전의 매칭 알고리즘입니다: O(자산 × tech × product) 삼중 중첩.
+// 이를 「참조 구현」으로 유지 — 새 알고리즘은 동일한 적중 집합을 내야 합니다.
 func matchLegacy(assets [][]string, cves []cveRowLite) map[int][]string {
 	byProduct := map[string][]cveRowLite{}
 	for _, c := range cves {
@@ -47,7 +47,7 @@ func matchLegacy(assets [][]string, cves []cveRowLite) map[int][]string {
 	return out
 }
 
-// matchIndexed 是重构后的算法：token 倒排索引。
+// matchIndexed는 리팩터링된 알고리즘입니다: token 역색인.
 func matchIndexed(assets [][]string, cves []cveRowLite) map[int][]string {
 	tokIndex := map[string][]cveRowLite{}
 	for _, c := range cves {
@@ -82,7 +82,7 @@ func normHits(m map[int][]string) map[int][]string {
 	for k, v := range m {
 		s := append([]string{}, v...)
 		sort.Strings(s)
-		// 去重：旧实现可能对同一 CVE 重复 append（同一 product 被多个 token 命中）
+		// 중복 제거: 이전 구현은 동일 CVE에 대해 중복 append할 수 있음(동일 product가 여러 token에 히트됨)
 		dedup := s[:0]
 		for i, x := range s {
 			if i == 0 || x != s[i-1] {
@@ -94,7 +94,7 @@ func normHits(m map[int][]string) map[int][]string {
 	return out
 }
 
-// 重构（倒排索引）不能改变匹配结果。用随机数据 + 真实词表跑等价性断言。
+// 리팩터링(역색인)은 매칭 결과를 바꿔서는 안 됩니다. 무작위 데이터 + 실제 단어 목록으로 동등성 단언을 실행하세요.
 func TestIndexedMatchEqualsLegacy(t *testing.T) {
 	techs := []string{
 		"Apache httpd 2.4.49", "nginx", "OpenSSH", "MySQL 5.7",
@@ -150,11 +150,11 @@ func TestIndexedMatchEqualsLegacy(t *testing.T) {
 	}
 }
 
-// 倒排索引必须正确处理「一个 product 多个 cpeToken」的重复命中：
-// 同一 CVE 通过多个 token 命中同一资产时，只应出现一次。
+// 역색인은 '하나의 product에 여러 cpeToken'인 중복 적중을 올바르게 처리해야 한다:
+// 같은 CVE가 여러 token을 통해 동일 자산에 매칭될 때 한 번만 나타나야 합니다.
 func TestIndexedMatchDedupsWithinAsset(t *testing.T) {
-	// "http_server" 的 cpeTokens 含 http_server / httserver / httpd 等多个形态，
-	// techTokens("http_server") 也会产出多个形态 → 必然多路命中同一个 CVE。
+	// "http_server"의 cpeTokens에는 http_server / httserver / httpd 등 여러 형태가 포함되며,
+	// techTokens("http_server")도 여러 형태를 생성 → 필연적으로 여러 경로가 동일 CVE에 매칭됨.
 	assets := [][]string{{"http_server"}}
 	cves := []cveRowLite{{CVEID: "CVE-2024-00001", Product: "http_server"}}
 	got := matchIndexed(assets, cves)
@@ -163,7 +163,7 @@ func TestIndexedMatchDedupsWithinAsset(t *testing.T) {
 	}
 }
 
-// 跨资产不能互相去重：两个资产命中同一个 CVE 是两件事。
+// 자산 간에는 서로 중복 제거할 수 없습니다: 두 자산이 같은 CVE에 걸리는 것은 두 가지 일입니다.
 func TestIndexedMatchKeepsSameCVEAcrossAssets(t *testing.T) {
 	assets := [][]string{{"nginx"}, {"nginx"}}
 	cves := []cveRowLite{{CVEID: "CVE-2024-00001", Product: "nginx"}}

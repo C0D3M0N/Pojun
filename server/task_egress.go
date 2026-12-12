@@ -1,19 +1,19 @@
 package server
 
-// 任务出口回执（issue #39）：任务构建 Agent bundle 时，把实际注入给
-// worker/planner/mainagent 的出口配置做一次只读快照，持久化到
-// tasks.egress_snapshot，并通过 GET /api/tasks/{id}/egress 暴露。
+// 작업 종료 영수증(issue #39): 작업이 Agent bundle을 빌드할 때 실제 주입된
+// worker/planner/mainagent의 출력 구성을 읽기 전용 스냅샷으로 한 번 만들고 영속화:
+// tasks.egress_snapshot이며, GET /api/tasks/{id}/egress를 통해 노출됩니다.
 //
-// 设计边界（硬约束）：
-//   - 纯只读：采集复用 agentsForTask 已经算出的三次 ProxyAddr()/ProxyCACert()
-//     返回值，绝不额外调用 ProxyAddr（那会推进 round_robin/random 的池游标，
-//     改变三角色的出口分配）；唯一新增副作用是一次 UPDATE。
-//   - 凭据零明文：地址在写入 DB 前结构化脱敏（只保留 scheme/host/port，
-//     userinfo 直接丢弃，另给 has_auth 布尔）；解析失败不回显原文。
-//   - 不撒谎：捕获开启时 Agent 出口只是本地 MITM 地址，真实上游由 MITM 逐请求
-//     按目标 host 选择，构建期不可知实际出口 IP —— 回执只声明上游策略。
-//   - UA 不是单值：按执行面列出「平台固定 / 运行时默认 / 工具自带」三类默认与
-//     覆盖入口，并显式声明不代表目标侧实际收到的 User-Agent。
+// 설계 경계(하드 제약):
+//   - 순수 읽기 전용: 수집은 agentsForTask가 이미 계산한 세 번의 ProxyAddr()/ProxyCACert()를 재사용
+//     값을 반환하며, 절대 추가로 ProxyAddr을 호출하지 않습니다(그러면 round_robin/random의 풀 커서가 진행됩니다,
+//     세 역할의 출구 분배를 변경); 유일하게 추가된 부작용은 한 번의 UPDATE이다.
+//   - 자격 증명 평문 제로: 주소는 DB에 쓰기 전에 구조적으로 마스킹됩니다(scheme/host/port만 유지,
+//     userinfo는 바로 버리고 has_auth 불리언을 따로 제공); 파싱 실패 시 원문을 그대로 노출하지 않습니다.
+//   - 거짓말하지 않기: 캡처가 켜지면 Agent 출구는 로컬 MITM 주소일 뿐이고, 실제 업스트림은 MITM이 요청마다
+//     대상 host에 따라 선택하며, 빌드 시점에는 실제 출구 IP를 알 수 없음 — 회신은 업스트림 정책만 선언합니다.
+//   - UA는 단일 값이 아닙니다: 실행 표면별로 「플랫폼 고정 / 런타임 기본 / 도구 내장」 세 가지 기본값과
+//     진입점을 덮어쓰며, 대상 측이 실제로 받은 User-Agent를 나타내지 않음을 명시적으로 선언합니다.
 
 import (
 	"encoding/json"
@@ -27,20 +27,20 @@ import (
 	"github.com/chu0119/pojun/agent"
 )
 
-// 出口类型枚举。与 Manager.ProxyAddr() 的分支一一对应。
+// 출구 유형 열거형입니다. Manager.ProxyAddr()의 분기와 일대일로 대응합니다.
 const (
-	egressKindRecordingProxy   = "recording_proxy"   // 流量捕获开：本地记录代理（MITM）
-	egressKindProxyPool        = "proxy_pool"        // 捕获关：注入代理池挑出的上游
-	egressKindGlobalProxy      = "global_proxy"      // 捕获关：注入全局出口代理
-	egressKindTransparentProxy = "transparent_proxy" // 捕获关：注入透明代理转发的本地 SOCKS5（裸 socket 经 iptables 强截）
-	egressKindDirect           = "direct"            // 无代理：真实 IP 直连
-	egressKindStrictBlock      = "strict_block"      // 严格出口哨兵：请求必然失败，绝不回退直连
+	egressKindRecordingProxy   = "recording_proxy"   // 트래픽 캡처 활성: 로컬 기록 프록시(MITM)
+	egressKindProxyPool        = "proxy_pool"        // 캡처 오프: 프록시 풀에서 선택한 업스트림 주입
+	egressKindGlobalProxy      = "global_proxy"      // 캡처 끔: 전역 이그레스 프록시 주입
+	egressKindTransparentProxy = "transparent_proxy" // 캡처 관문: 투명 프록시가 전달하는 로컬 SOCKS5 주입(raw socket을 iptables로 강제 가로챔)
+	egressKindDirect           = "direct"            // 프록시 없음: 실제 IP로 직접 연결
+	egressKindStrictBlock      = "strict_block"      // 엄격한 출구 센티널: 요청은 반드시 실패하며 직접 연결로 절대 폴백하지 않음
 )
 
 const taskEgressSchemaVersion = 1
 
-// TaskEgressSnapshot 是 tasks.egress_snapshot 的 JSON 形态。字段只增不改；
-// 读取端按 schema_version 宽读。地址字段均已脱敏。
+// TaskEgressSnapshot은 tasks.egress_snapshot의 JSON 형태다. 필드는 추가만 되고 변경되지 않는다;
+// 읽기 측은 schema_version에 따라 관대하게 읽습니다. 주소 필드는 모두 마스킹되었습니다.
 type TaskEgressSnapshot struct {
 	SchemaVersion int                 `json:"schema_version"`
 	Source        string              `json:"source"` // task_agent_build
@@ -49,19 +49,19 @@ type TaskEgressSnapshot struct {
 	Capture       TaskEgressCapture   `json:"capture"`
 	StrictEgress  bool                `json:"strict_egress"`
 	Pool          TaskEgressPool      `json:"pool"`
-	Upstream      *TaskEgressUpstream `json:"upstream,omitempty"` // 仅捕获开：MITM 上游策略
-	Egress        TaskEgressRoute     `json:"egress"`             // worker 的实际出口（主展示值）
-	Roles         []TaskEgressRole    `json:"roles"`              // 三个 Agent 各自的注入值
+	Upstream      *TaskEgressUpstream `json:"upstream,omitempty"` // 캡처만 켜짐: MITM 업스트림 정책
+	Egress        TaskEgressRoute     `json:"egress"`             // worker의 실제 출구(주 표시 값)
+	Roles         []TaskEgressRole    `json:"roles"`              // 세 Agent 각자의 주입 값
 	RolesUniform  bool                `json:"roles_uniform"`
-	Observed      TaskEgressObserved  `json:"observed"` // 实际出口 IP 构建期不可得
+	Observed      TaskEgressObserved  `json:"observed"` // 실제 출구 IP는 빌드 시점에 얻을 수 없습니다
 	Platform      TaskEgressPlatform  `json:"platform_surfaces"`
 	UA            TaskEgressUA        `json:"ua"`
 }
 
-// TaskEgressPlatform 声明不在三角色 bundle 内的旁路执行面：它们的出口在
-// **每次调用时**另行解析 Manager.ProxyAddr()（而不是构建期烤死），因此可能
-// 与 roles 里的值不同（例如构建后运维改了池/全局代理/捕获开关）。回执不谎称
-// 覆盖它们，只说明「同一判定树、实时取值」。
+// TaskEgressPlatform은 세 역할 bundle 밖의 우회 실행면을 선언합니다: 이들의 출구는
+// **매 호출 시** Manager.ProxyAddr()를 별도로 해석합니다(빌드 시점에 고정하지 않음), 따라서 ...
+// roles의 값과 다름(예: 빌드 후 운영에서 풀/전역 프록시/캡처 스위치 변경). 회신은 거짓으로 말하지 않음
+// 이들을 덮어쓰는 것은 「동일 판정 트리, 실시간 값 조회」만을 의미.
 type TaskEgressPlatform struct {
 	Surfaces []TaskEgressPlatformSurface `json:"surfaces"`
 	Note     string                      `json:"note"`
@@ -70,28 +70,28 @@ type TaskEgressPlatform struct {
 type TaskEgressPlatformSurface struct {
 	ID       string   `json:"id"`
 	Scope    string   `json:"scope"`  // platform / external
-	Egress   string   `json:"egress"` // live_proxy_addr：每次调用实时解析；固定记录代理等
+	Egress   string   `json:"egress"` // live_proxy_addr: 호출할 때마다 실시간으로 해석; 고정 기록 프록시 등
 	Override []string `json:"override,omitempty"`
 	Note     string   `json:"note,omitempty"`
 }
 
 type TaskEgressCapture struct {
-	Enabled   bool   `json:"enabled"`   // settings.traffic_capture（构建时）
-	Injected  bool   `json:"injected"`  // 三个 Agent 真的被注入了记录代理地址（traffic 子系统存在）
-	Effective bool   `json:"effective"` // 记录代理确实在监听（traffic.Running()）
+	Enabled   bool   `json:"enabled"`   // settings.traffic_capture(빌드 시)
+	Injected  bool   `json:"injected"`  // 세 Agent가 실제로 기록 프록시 주소를 주입받았다(traffic 하위 시스템 존재)
+	Effective bool   `json:"effective"` // 기록 에이전트가 실제로 수신 대기 중임(traffic.Running())
 	CAPresent bool   `json:"ca_present"`
 	Note      string `json:"note,omitempty"`
 }
 
 type TaskEgressPool struct {
 	Configured bool   `json:"configured"`
-	Available  int    `json:"available"` // 构建时未被熔断的条目数
+	Available  int    `json:"available"` // 빌드 시 차단되지 않은 항목 수
 	Strategy   string `json:"strategy,omitempty"`
 }
 
-// TaskEgressEndpoint 是脱敏后的代理端点：只保留 scheme/host/port，userinfo
-// 在解析后立即丢弃；ParseOK=false 表示地址不可解析（坏代理必失败，不能与
-// 「直连」混淆）。Address 仅用于展示，由已脱敏字段重新合成。
+// TaskEgressEndpoint는 마스킹된 프록시 엔드포인트입니다: scheme/host/port만 유지하고 userinfo는
+// 파싱 후 즉시 버립니다; ParseOK=false는 주소를 파싱할 수 없음을 의미합니다(잘못된 프록시는 반드시 실패하며, ...와 함께할 수 없습니다
+// 「직접 연결」 혼동). Address는 표시 전용이며, 이미 마스킹된 필드에서 다시 합성됩니다.
 type TaskEgressEndpoint struct {
 	Scheme  string `json:"scheme,omitempty"`
 	Host    string `json:"host,omitempty"`
@@ -112,9 +112,9 @@ type TaskEgressRoute struct {
 	TaskEgressEndpoint
 }
 
-// TaskEgressObserved 显式表达「构建期不可得」的事实，而不是静默省略：
-// 捕获开启时 Agent 只连本地 MITM，真实出口 IP 由 MITM 逐请求选择，构建期
-// 无法观测。真实 IP 级对账要等 exchanges.task_id（#25）。
+// TaskEgressObserved가 「빌드 시점에 얻을 수 없음」이라는 사실을 명시적으로 표현하며, 조용히 생략하지 않습니다:
+// 캡처가 켜지면 Agent는 로컬 MITM에만 연결되고, 실제 출구 IP는 MITM이 요청마다 선택하며, 빌드 시
+// 관측 불가. 실제 IP 수준 대조는 exchanges.task_id(#25)를 기다려야 합니다.
 type TaskEgressObserved struct {
 	Known  bool   `json:"known"`
 	Reason string `json:"reason,omitempty"`
@@ -126,8 +126,8 @@ type TaskEgressRole struct {
 }
 
 type TaskEgressUA struct {
-	TaskLevelOverride string                `json:"task_level_override"` // none：任务级/全局均无目标 UA 配置
-	Observation       string                `json:"observation"`         // declaration_only：声明而非实测
+	TaskLevelOverride string                `json:"task_level_override"` // none: 작업 수준/전역 모두 대상 UA 구성 없음
+	Observation       string                `json:"observation"`         // declaration_only: 선언이며 실측이 아님
 	Surfaces          []TaskEgressUASurface `json:"surfaces"`
 	Note              string                `json:"note"`
 }
@@ -141,28 +141,28 @@ type TaskEgressUASurface struct {
 	Override []string `json:"override,omitempty"`
 }
 
-// taskEgressInput 是构建快照所需的全部只读输入。所有值都在 agentsForTask
-// 装配时读取；CapturedAt 由调用方注入，便于测试固定时间。
+// taskEgressInput은 스냅샷 구축에 필요한 모든 읽기 전용 입력입니다. 모든 값은 agentsForTask에 있습니다
+// 조립 시 읽음; CapturedAt은 호출자가 주입하여 테스트에서 시간을 고정하기 쉽게 함.
 type taskEgressInput struct {
 	CapturedAt           time.Time
 	BuildVersion         string
 	CaptureEnabled       bool
-	CaptureInjected      bool // ProxyAddr 返回了记录代理地址（traffic 存在且开关开）
-	CaptureEffective     bool // 记录代理在监听（traffic.Running()）
+	CaptureInjected      bool // ProxyAddr가 기록된 프록시 주소를 반환했습니다(traffic 존재 및 스위치 켜짐).
+	CaptureEffective     bool // 프록시가 수신 대기 중임을 기록합니다(traffic.Running())
 	CAPresent            bool
 	StrictEgress         bool
 	DirectRecordFallback bool
 	PoolConfigured       bool
 	PoolAvailable        int
 	PoolStrategy         string
-	GlobalProxy          string            // 持久化配置值（捕获关闭时 Agent 直接注入它）
-	TransparentProxy     string            // 透明代理转发开启且就绪时 Agent 注入的本地 SOCKS5 地址
-	MITMUpstream         string            // 捕获开启时 MITM 真正持有的上游（Traffic.UpstreamProxy）
-	Roles                map[string]string // role → 实际注入的代理原始值（仅在本函数栈内使用）
+	GlobalProxy          string            // 영속 구성 값(캡처가 꺼져 있을 때 Agent가 직접 주입)
+	TransparentProxy     string            // 투명 프록시 포워딩이 활성화되고 준비되면 Agent가 주입하는 로컬 SOCKS5 주소
+	MITMUpstream         string            // 캡처가 켜졌을 때 MITM이 실제로 보유한 업스트림(Traffic.UpstreamProxy)
+	Roles                map[string]string // role → 실제 주입된 프록시 원시값(이 함수 스택 내에서만 사용)
 }
 
-// buildTaskEgressSnapshot 是纯函数：配置快照 → 回执字段。地址在构造 route
-// 时立即脱敏，原始值不进入返回值。
+// buildTaskEgressSnapshot은 순수 함수입니다: 구성 스냅샷 → 응답 필드. 주소는 route를 구성할 때
+// 즉시 마스킹하며, 원래 값은 반환 값에 포함되지 않습니다.
 func buildTaskEgressSnapshot(in taskEgressInput) TaskEgressSnapshot {
 	snap := TaskEgressSnapshot{
 		SchemaVersion: taskEgressSchemaVersion,
@@ -195,16 +195,16 @@ func buildTaskEgressSnapshot(in taskEgressInput) TaskEgressSnapshot {
 			TaskEgressRoute: classifyEgressRoute(in.Roles[role], in),
 		})
 	}
-	snap.Egress = snap.Roles[0].TaskEgressRoute // worker 是目标流量的主执行面
+	snap.Egress = snap.Roles[0].TaskEgressRoute // worker는 대상 트래픽의 주요 실행 표면입니다.
 	snap.RolesUniform = egressRolesUniform(snap.Roles)
 	snap.Upstream = buildTaskEgressUpstream(in)
 	return snap
 }
 
 func classifyEgressRoute(raw string, in taskEgressInput) TaskEgressRoute {
-	// 注入的是记录代理地址（Manager.ProxyAddr 的捕获开分支）。注意这里看的是
-	// 「是否注入」而不是「是否在监听」：监听失败时 Agent 手里仍是这个地址，
-	// 回执应如实显示 recording_proxy，并由 capture.effective 说明未录制。
+	// 주입되는 것은 프록시 주소 기록(Manager.ProxyAddr 캡처 활성 분기)입니다. 여기서 보는 것은
+	// 「주입 여부」가 아니라 「리스닝 여부」: 리스닝 실패 시에도 Agent는 여전히 이 주소를 갖고 있습니다,
+	// 영수증에는 recording_proxy가 사실대로 표시되어야 하며, capture.effective가 녹화되지 않았음을 밝혀야 합니다.
 	if in.CaptureInjected {
 		return newEgressRoute(egressKindRecordingProxy, raw)
 	}
@@ -214,22 +214,22 @@ func classifyEgressRoute(raw string, in taskEgressInput) TaskEgressRoute {
 	if raw == strictEgressBlockProxy {
 		return TaskEgressRoute{Kind: egressKindStrictBlock, TaskEgressEndpoint: TaskEgressEndpoint{ParseOK: true}}
 	}
-	// 透明代理转发开启（且捕获关闭）时 ProxyAddr 返回本地 SOCKS5 地址：与
-	// Manager.ProxyAddr 的透明分支保持一致，先于池/全局判定（否则会被误标成
+	// 투명 프록시 전달이 켜져 있고(캡처는 꺼짐) ProxyAddr가 로컬 SOCKS5 주소를 반환할 때: 및
+	// Manager.ProxyAddr의 투명 분기는 풀/전역 판정보다 먼저 일관되게 유지합니다(그렇지 않으면 잘못 표시됩니다
 	// proxy_pool）。
 	if in.TransparentProxy != "" && raw == in.TransparentProxy {
 		return newEgressRoute(egressKindTransparentProxy, raw)
 	}
-	// 与 Manager.ProxyAddr（server/manager.go）的分支顺序保持一致：捕获关时
-	// 先池（traffic 可用且池里有未熔断条目），再严格哨兵/全局代理，最后直连。
-	// 池可用数 >0 说明本次调用走的是池分支。
+	// Manager.ProxyAddr(server/manager.go)의 분기 순서와 일치시킵니다: 캡처가 꺼져 있을 때
+	// 먼저 풀(traffic 사용 가능하고 풀에 회로 차단되지 않은 항목이 있음), 그다음 엄격한 센티널/전역 프록시, 마지막으로 직접 연결.
+	// 풀 가용 수 >0은 이번 호출이 풀 분기를 사용함을 의미합니다.
 	if in.PoolConfigured && in.PoolAvailable > 0 {
 		return newEgressRoute(egressKindProxyPool, raw)
 	}
 	if strings.TrimSpace(in.GlobalProxy) != "" {
 		return newEgressRoute(egressKindGlobalProxy, raw)
 	}
-	// 兜底：地址非空但既非哨兵也非全局代理——仍按池出口记录（不吞掉事实）。
+	// 폴백: 주소는 비어 있지 않으나 센티널도 전역 프록시도 아님——그래도 풀 출구로 기록(사실을 숨기지 않음).
 	return newEgressRoute(egressKindProxyPool, raw)
 }
 
@@ -251,9 +251,9 @@ func egressRolesUniform(roles []TaskEgressRole) bool {
 	return true
 }
 
-// egressCaptureNote 说清 capture 的边界：有效不等于「全部流量被录制」。
-// MITM 对拦截失败的 host 会透明隧道放行（fail-open，见 traffic/traffic.go
-// 的 pass 注释），这些 host 明确不产生录制。
+// egressCaptureNote는 capture의 경계를 명확히 한다. 유효하다는 것이 '모든 트래픽이 기록됨'을 뜻하지는 않는다.
+// MITM은 가로채기에 실패한 host를 투명 터널로 통과시킴(fail-open, traffic/traffic.go 참조
+// 의 pass 주석), 이 host들은 명확히 녹화를 생성하지 않습니다.
 func egressCaptureNote(in taskEgressInput) string {
 	switch {
 	case !in.CaptureEnabled:
@@ -267,9 +267,9 @@ func egressCaptureNote(in taskEgressInput) string {
 	}
 }
 
-// buildTaskEgressUpstream 只描述「MITM 会按什么策略选上游」，不是实际出口 IP。
-// 判定顺序与 traffic 的上游钩子一致：池 → 严格出口兜底 → 全局代理 → 直连
-// （traffic/traffic.go 的 SetUpstreamProxy 回调）。
+// buildTaskEgressUpstream은 'MITM이 어떤 정책으로 업스트림을 선택하는지'만 설명하며 실제 출구 IP는 아닙니다.
+// 판정 순서는 traffic의 업스트림 훅과 동일하다: 풀 → 엄격한 출구 폴백 → 전역 프록시 → 직접 연결
+// (traffic/traffic.go의 SetUpstreamProxy 콜백).
 func buildTaskEgressUpstream(in taskEgressInput) *TaskEgressUpstream {
 	if !in.CaptureInjected {
 		return nil
@@ -297,11 +297,11 @@ func buildTaskEgressUpstream(in taskEgressInput) *TaskEgressUpstream {
 	return up
 }
 
-// redactEgressProxy 把代理地址结构化为 scheme/host/port + has_auth。
-// 用户名/密码/路径/查询串/片段一律丢弃，展示串由已脱敏字段重新合成；
-// 解析失败返回 ParseOK=false 的空端点，绝不回显原文。不要复用
-// maskProxy/maskProxyURL：它们在解析失败时返回原始串，且后者保留用户名，
-// 不满足 issue #39「用户名密码必须打码」。
+// redactEgressProxy는 프록시 주소를 scheme/host/port + has_auth로 구조화합니다.
+// 사용자명/비밀번호/경로/쿼리 스트링/프래그먼트는 모두 버리고, 표시 문자열은 마스킹된 필드로 다시 합성합니다;
+// 파싱 실패 시 ParseOK=false인 빈 엔드포인트를 반환하고 원문을 절대 되울리지 않는다. 재사용하지 말 것
+// maskProxy/maskProxyURL: 파싱 실패 시 원본 문자열을 반환하며, 후자는 사용자 이름을 보존함,
+// issue #39「사용자 이름과 비밀번호는 마스킹해야 함」을 충족하지 않습니다.
 func redactEgressProxy(raw string) TaskEgressEndpoint {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -318,7 +318,7 @@ func redactEgressProxy(raw string) TaskEgressEndpoint {
 		HasAuth: u.User != nil && u.User.String() != "",
 		ParseOK: true,
 	}
-	// 只用结构化字段重建展示串；raw 的 path/query/fragment 从不参与。
+	// 구조화된 필드만으로 표시 문자열을 재구성하며, raw의 path/query/fragment는 절대 참여하지 않는다.
 	host := ep.Host
 	if strings.Contains(host, ":") { // IPv6 literal
 		host = "[" + host + "]"
@@ -330,9 +330,9 @@ func redactEgressProxy(raw string) TaskEgressEndpoint {
 	return ep
 }
 
-// taskEgressPlatform 列出不在三角色 bundle 内的旁路执行面。它们不走构建期
-// 注入的代理，而是在每次调用时重新解析 Manager.ProxyAddr()，所以回执的
-// roles 不能代表它们；这里如实声明「实时取值」，不给出构建期快照值。
+// taskEgressPlatform는 세 역할 bundle에 속하지 않는 우회 실행 표면을 나열합니다. 이들은 빌드 시점을 거치지 않습니다
+// 주입된 프록시가 아니라 호출할 때마다 Manager.ProxyAddr()를 다시 해석하므로, 회신의
+// roles로는 이를 대표할 수 없습니다. 여기서는 '실시간 값'이라고 정직하게 선언하며, 빌드 시점 스냅샷 값은 제공하지 않습니다.
 func taskEgressPlatform() TaskEgressPlatform {
 	return TaskEgressPlatform{
 		Note: "다음 실행 표면은 Agent bundle 내에 없으며, 출구는 매 호출 시 Manager.ProxyAddr()를 실시간으로 해석합니다(동일 판정 트리). 따라서 이 영수증에 기록된 빌드 시점 값과 다를 수 있고, 단일 도구 매개변수로 덮어써질 수도 있습니다.",
@@ -349,8 +349,8 @@ func taskEgressPlatform() TaskEgressPlatform {
 	}
 }
 
-// taskEgressUA 是「默认 UA 与覆盖入口」的声明表。值为空表示运行时决定，
-// 不能静态确定（例如 curl/<version>）。任何条目都不代表目标侧实际收到的头。
+// taskEgressUA는 '기본 UA와 오버라이드 진입점'의 선언 테이블이다. 값이 비어 있으면 런타임에 결정,
+// 정적으로 결정할 수 없습니다(예: curl/<version>). 어떤 항목도 대상 측에서 실제로 받은 헤더를 나타내지 않습니다.
 func taskEgressUA() TaskEgressUA {
 	chrome := agent.DefaultTargetUserAgent
 	return TaskEgressUA{
@@ -376,8 +376,8 @@ func taskEgressUA() TaskEgressUA {
 	}
 }
 
-// captureTaskEgress 在 Agent bundle 装配完成时构造快照。只读取装配期已经
-// 发生的事实（三次实际注入值 + 当前出口策略），不发起任何额外的网络或池操作。
+// captureTaskEgress는 Agent bundle 조립이 완료될 때 스냅샷을 구성한다. 조립 시점에 이미
+// 발생한 사실(실제 주입 값 3회 + 현재 이그레스 정책)이며, 추가 네트워크 또는 풀 작업을 수행하지 않는다.
 func (s *Server) captureTaskEgress(workerProxy, workerCA, plannerProxy, plannerCA, mainProxy, mainCA string) *TaskEgressSnapshot {
 	if s == nil || s.m == nil {
 		return nil
@@ -397,16 +397,16 @@ func (s *Server) captureTaskEgress(workerProxy, workerCA, plannerProxy, plannerC
 	}
 	if s.m.traffic != nil {
 		in.CaptureInjected = captureEnabled
-		// 仅当 Start 未返回（监听在服务）时才算「录制生效」；端口被占用等
-		// 启动失败只会让 Start 立即返回，不得让 UI 谎称「录制中」。
+		// Start가 반환되지 않을 때(서비스에서 리스닝 중)만 「녹화 적용됨」으로 간주; 포트가 점유됨 등
+		// 시작 실패는 Start가 즉시 반환되게 할 뿐이며, UI가 「녹화 중」이라고 거짓 표시해서는 안 됩니다.
 		in.CaptureEffective = captureEnabled && s.m.traffic.Running()
 		in.StrictEgress = s.m.traffic.StrictEgress()
 		in.DirectRecordFallback = s.m.traffic.DirectRecordFallback()
 		in.PoolConfigured = s.m.traffic.ProxyPoolConfigured()
 		in.PoolAvailable = s.m.traffic.ProxyPoolAvailable()
 		in.PoolStrategy = s.m.traffic.ProxyPoolStrategy()
-		// 以 MITM 实际持有的上游为准：启动时被校验拒绝的全局代理从未存进
-		// traffic.upstream，读持久化配置会把「直连」误报成「全局代理」。
+		// MITM이 실제로 보유한 업스트림을 기준으로 합니다: 시작 시 검증에서 거부된 전역 프록시는 저장된 적이 없습니다
+		// traffic.upstream, 영속화된 설정을 읽으면 '직접 연결'을 '전역 프록시'로 잘못 보고합니다.
 		in.MITMUpstream = s.m.traffic.UpstreamProxy()
 	}
 	if s.m.transparent != nil && s.m.transparent.Running() {
@@ -416,8 +416,8 @@ func (s *Server) captureTaskEgress(workerProxy, workerCA, plannerProxy, plannerC
 	return &snap
 }
 
-// persistTaskEgress 把构建时快照写入 tasks 行。必须在 taskAgentMu 释放后调用：
-// 写入失败只记日志，不阻断装配、不影响任务执行。
+// persistTaskEgress는 빌드 시점 스냅샷을 tasks 행에 기록합니다. 반드시 taskAgentMu가 해제된 후 호출해야 합니다:
+// 쓰기 실패는 로그만 남기고 조립을 막지 않으며 작업 실행에 영향을 주지 않는다.
 func (s *Server) persistTaskEgress(t *Task, snap *TaskEgressSnapshot) {
 	if s == nil || s.m == nil || s.m.pg == nil || t == nil || snap == nil {
 		return
@@ -436,11 +436,11 @@ func (s *Server) persistTaskEgress(t *Task, snap *TaskEgressSnapshot) {
 	}
 }
 
-// taskEgress 是只读端点：GET /api/tasks/{id}/egress。
+// taskEgress는 읽기 전용 엔드포인트입니다: GET /api/tasks/{id}/egress.
 //
-//	404 = 任务不存在 / 已删除 / 已归档（与 GET /api/tasks/{id} 同一语义）
-//	200 {built:false, reason:"not_built"} = 任务存在但尚未构建过 Agent
-//	200 {built:true, snapshot:{...}}        = 构建时快照（非实时值）
+//	404 = 작업 없음 / 삭제됨 / 보관됨(GET /api/tasks/{id}와 동일한 의미)
+//	200 {built:false, reason:"not_built"} = 작업은 존재하지만 아직 Agent가 빌드된 적 없음
+//	200 {built:true, snapshot:{...}}        = 빌드 시점 스냅샷(실시간 값 아님)
 func (s *Server) taskEgress(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -479,8 +479,8 @@ func (s *Server) taskEgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "이그레스 영수증 데이터가 손상되었습니다")
 		return
 	}
-	// 宽读：只按 schema_version 判定能否理解。结构字段是「只增不改」，但若未来
-	// 出现更高的主版本，前端不该拿一个它不认识的快照去渲染（缺字段会崩）。
+	// 관대한 읽기: schema_version만으로 이해 가능 여부를 판단한다. 구조 필드는 「추가만 하고 변경하지 않음」이지만, 만약 향후
+	// 더 높은 주 버전이 나오면 프런트엔드는 모르는 스냅샷으로 렌더링해선 안 됨(필드 누락 시 크래시).
 	var head struct {
 		SchemaVersion int    `json:"schema_version"`
 		CapturedAt    string `json:"captured_at"`

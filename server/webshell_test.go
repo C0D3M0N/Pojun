@@ -67,8 +67,8 @@ func TestWebshellCreateExecAudit(t *testing.T) {
 	}
 }
 
-// v0.9.66：WebShell 目标用自签证书/IP 证书（无 IP SAN）时必须能执行。
-// 复现：通过 IP 访问的 HTTPS 目标返回 x509: doesn't contain any IP SANs。
+// v0.9.66: WebShell 대상이 자체 서명 인증서/IP 인증서(IP SAN 없음)를 사용할 때 반드시 실행 가능해야 합니다.
+// 재현: IP로 접근한 HTTPS 대상이 x509: doesn't contain any IP SANs를 반환합니다.
 func TestWebshellExecSelfSignedTLS(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {
@@ -117,8 +117,8 @@ func TestWebshellExecSelfSignedTLS(t *testing.T) {
 	}
 }
 
-// 回归（本地靶场实测）：探活返回 HTTP 200 但响应里没有探活标记时 last_error 非空，
-// 必须算“失联”。旧实现只看 last_status，把 200 的假 shell 计成存活，台账统计虚高。
+// 회귀(로컬 테스트베드 실측): 활성 확인이 HTTP 200을 반환해도 응답에 활성 확인 표시가 없으면 last_error가 비어 있지 않음,
+// 반드시 '연결 끊김'으로 집계해야 합니다. 기존 구현은 last_status만 보고 200을 반환한 가짜 shell을 생존으로 집계해 원장 통계가 과대해졌습니다.
 func TestWebshellAliveRequiresProbeMarker(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {
@@ -174,7 +174,7 @@ func TestWebshellAliveRequiresProbeMarker(t *testing.T) {
 	if len(alive) != 1 || alive[0] != aliveID {
 		t.Fatalf("alive 过滤应只含带标记的 shell，收到 %v", alive)
 	}
-	// stats 是按当前过滤结果统计的，综合计数要看不过滤的列表。
+	// stats는 현재 필터 결과로 집계되며, 종합 카운트는 필터링하지 않은 목록에서 확인해야 합니다.
 	_, stats := list("")
 	if stats["alive"] != float64(1) || stats["dead"] != float64(2) {
 		t.Fatalf("stats 应为 alive=1 dead=2，收到 %v", stats)
@@ -185,8 +185,8 @@ func TestWebshellAliveRequiresProbeMarker(t *testing.T) {
 	}
 }
 
-// 回归（本地靶场实测）：GET 型 shell 的 {cmd} 只在 URL 上、body_template 为空，
-// 创建接口曾一律要求 body_template 含占位符，导致这类 shell 无法登记。
+// 회귀(로컬 테스트 환경 실측): GET형 shell의 {cmd}는 URL에만 있고 body_template은 비어 있으며,
+// 생성 인터페이스는 한때 body_template에 플레이스홀더가 포함되도록 일률적으로 요구하여 이런 shell을 등록할 수 없었습니다.
 func TestWebshellCreateGETURLTemplate(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {

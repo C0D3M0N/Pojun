@@ -81,8 +81,8 @@ WHERE relation.source_task_id=$1 LIMIT 1`, taskID).Scan(&dependent)
 	if _, err := tx.Exec(`DELETE FROM side_question_sessions WHERE task_id=$1`, taskID); err != nil {
 		return err
 	}
-	// 审计 F2：归档同样是「任务退出授权窗口」的时点——敏感凭据（密码/私钥密文）
-	// 不应继续保留；恢复后需要操作员重新录入。task_progress 一并清理。
+	// 감사 F2: 아카이빙 역시 '작업 종료 승인 창'의 시점—민감 자격 증명(비밀번호/개인 키 암호문)
+	// 계속 보존해서는 안 됨; 복구 후 운영자가 다시 입력해야 함. task_progress도 함께 정리.
 	if _, err := tx.Exec(`DELETE FROM credentials WHERE task_id=$1`, taskID); err != nil {
 		return err
 	}

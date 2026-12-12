@@ -6,20 +6,20 @@ import (
 	"time"
 )
 
-// 规划轮卡住时，planner 循环必须继续响应。
+// 계획 라운드가 막힐 때 planner 루프는 계속 응답해야 합니다.
 //
-// 回归背景（2026-10-21 线上事故）：planner 哑火 1 小时 5 分钟——服务照常
-// 运行、任务状态仍是 running、没有任何 planner 日志。goroutine dump 显示它
-// 卡在 agent/compaction.go 的自死锁上（tryStart 持有 c.mu 又调了会加锁的
+// 회귀 배경(2026-10-21 프로덕션 사고): planner가 1시간 5분간 먹통—서비스는 평소처럼
+// 실행 중이고 작업 상태는 여전히 running이며 planner 로그가 전혀 없습니다. goroutine dump는 이를 보여줍니다
+// agent/compaction.go의 자체 교착 상태에 걸림(tryStart가 c.mu를 보유한 채 다시 잠그는 것을 호출
 // cooldownFor）。
 //
-// 关键：**死锁的 goroutine 永远不返回，ctx 取消对它无效**。所以「给规划轮
-// 加墙钟上限」这种靠 ctx 的兜底对死锁毫无作用——Plan 直接调用会永远卡住
-// runRound，后续所有唤醒（边沿 + 心跳）都堵在它后面。
+// 핵심: **교착 상태의 goroutine은 절대 반환하지 않으며, ctx 취소도 효과가 없습니다**. 따라서 「계획 라운드에
+// "월 클록 상한 추가"처럼 ctx에 의존하는 안전장치는 데드락에 무용지물입니다—Plan을 직접 호출하면 영원히 멈춥니다.
+// runRound 이후 모든 웨이크업(에지 + 하트비트)이 그 뒤에서 막힙니다.
 //
-// 修法：Plan 跑在独立 goroutine 上，主侧 select 等 ctx；ctx 到了就**放弃
-// 这一轮**、让 planner 循环继续（那个卡住的 goroutine 泄漏，但 planner 不再
-// 失声）。
+// 수정 방식: Plan은 독립 goroutine에서 실행하고, 메인 측 select는 ctx를 기다립니다; ctx가 도착하면 **포기
+// 이번 라운드**、planner 루프를 계속 진행시킴(그 막힌 goroutine은 누수되지만 planner는 더 이상
+// 음성 상실).
 func TestRunPlannerRoundAbandonsStuckPlan(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
@@ -29,7 +29,7 @@ func TestRunPlannerRoundAbandonsStuckPlan(t *testing.T) {
 
 	start := time.Now()
 	out := runPlannerRound(ctx, func(context.Context) (bool, string, error) {
-		// 模拟死锁：既不返回，也不响应 ctx。
+		// 교착 상태 시뮬레이션: 반환도 하지 않고 ctx에도 응답하지 않음.
 		<-release
 		return true, "should never be seen", nil
 	})
@@ -46,7 +46,7 @@ func TestRunPlannerRoundAbandonsStuckPlan(t *testing.T) {
 	}
 }
 
-// 正常返回的规划轮必须原样透出结果，不能被超时逻辑吞掉。
+// 정상 반환된 계획 라운드는 결과를 그대로 노출해야 하며, 타임아웃 로직에 삼켜지면 안 됩니다.
 func TestRunPlannerRoundPassesThroughResult(t *testing.T) {
 	out := runPlannerRound(context.Background(), func(context.Context) (bool, string, error) {
 		return true, "goal reached", nil
@@ -62,7 +62,7 @@ func TestRunPlannerRoundPassesThroughResult(t *testing.T) {
 	}
 }
 
-// 规划轮出错时错误必须原样透出（不能变成超时）。
+// 계획 라운드에서 오류가 발생하면 오류가 그대로 드러나야 합니다(타임아웃으로 바뀌면 안 됨).
 func TestRunPlannerRoundPassesThroughError(t *testing.T) {
 	want := context.Canceled
 	out := runPlannerRound(context.Background(), func(context.Context) (bool, string, error) {
@@ -76,8 +76,8 @@ func TestRunPlannerRoundPassesThroughError(t *testing.T) {
 	}
 }
 
-// 墙钟上限必须可注入，否则「卡住也不拖死循环」这件事没法在测试里验证
-// （生产值是 15 分钟）。
+// 월클록 상한은 주입 가능해야 합니다. 그렇지 않으면 '멈춰도 무한 루프로 끌고 가지 않는다'는 것을 테스트에서 검증할 수 없습니다
+// (프로덕션 값은 15분입니다).
 func TestPlannerRoundLimitOverride(t *testing.T) {
 	if plannerRoundLimit() != plannerRoundTimeout {
 		t.Errorf("default limit = %v, want %v", plannerRoundLimit(), plannerRoundTimeout)

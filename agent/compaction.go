@@ -39,67 +39,67 @@ type Compactor struct {
 	n, m     int           // minor / major thresholds (§7 N=20, M=8)
 	cooldown time.Duration // min gap between compactions per task (§7 60s)
 	maxDur   time.Duration // hard cap on one background compaction
-	// outTokens 是压缩这一次调用的输出预算(思考+正文共用)。0 = 用 defaultCompactionTokens。
+	// outTokens는 이번 호출을 압축할 때의 출력 예산입니다(사고+본문 공용). 0 = defaultCompactionTokens를 사용합니다.
 	//
-	// 为什么不能用小值:adaptive thinking 模型(MiniMax-M3.1 等强制思考的)会**按
-	// max_tokens 预算持续思考**,预算越小它思考得越久、正文越轮不到——实测同一份
-	// 26 节点的输入,预算 1500 时思考烧光 1500、正文 0 字;预算 2048 时正文仍是 0;
-	// 预算 32768 时思考约 2000 token 就收尾并正常吐出正文。也就是说预算给小了
-	// 不是"输出被截断",而是**模型根本没走到正文**。
+	// 작은 값을 쓸 수 없는 이유: adaptive thinking 모델(MiniMax-M3.1 등 강제 사고 모델)은 **에 따라
+	// max_tokens 예산으로 계속 사고**, 예산이 작을수록 더 오래 생각하고 본문은 더 나올 차례가 없다——실측한 동일한
+	// 26 노드의 입력, 예산 1500일 때 사고가 1500을 전부 소진하고 본문은 0자; 예산 2048일 때도 본문은 여전히 0;
+	// 예산이 32768이면 약 2000 token만 생각하고 마무리해 정상적으로 본문을 출력합니다. 즉 예산이 너무 작았습니다
+	// "출력이 잘린 것"이 아니라 **모델이 본문에 아예 도달하지 못한 것**입니다.
 	outTokens int
-	// maxBlockMembers 是单次压缩请求的成员节点数上限。0 = 不限制。
+	// maxBlockMembers는 단일 압축 요청의 멤버 노드 수 상한입니다. 0 = 제한 없음.
 	//
-	// 为什么要限制:实测**能否收尾取决于单次输入规模,而非预算大小**——3 个节点
-	// (743 prompt token)在 32768 预算下正常收尾(约 2000 token 思考),26 个节点
-	// (3084 prompt token)即使给 32768 也会把预算烧光、跑 211 秒不出正文。
-	// 所以超大连通块必须切分,让每次请求的规模落在模型能处理住的范围内。
+	// 왜 제한하는가: 실측 결과 **마무리 가능 여부는 단일 입력 규모에 달려 있고, 예산 크기가 아니다** — 3개 노드
+	// (743 prompt token)은 32768 예산에서 정상 마무리됨(약 2000 token 사고), 26개 노드
+	// (3084 prompt token) 32768을 주더라도 예산을 소진하고 211초 동안 본문 없이 실행됩니다.
+	// 따라서 초대형 연결 블록은 반드시 나눠야 하며, 요청마다 규모가 모델이 감당할 수 있는 범위 안에 들도록 해야 합니다.
 	maxBlockMembers int
 
 	mu      sync.Mutex
 	running map[int64]bool
 	lastRun map[int64]time.Time
-	// consecFails 记录每个探索连续几轮压缩失败,用于失败退避(见 cooldownForLocked)。
+	// consecFails는 각 탐색의 연속 압축 실패 라운드 수를 기록하며, 실패 백오프에 사용됩니다(cooldownForLocked 참조).
 	consecFails map[int64]int
 }
 
-// defaultCompactionTokens 是压缩调用的默认输出预算。
+// defaultCompactionTokens는 압축 호출의 기본 출력 예산이다.
 //
-// 65536 的由来:实测 6 节点/块在 65536 预算下 124 秒就正常收尾(用 11733
-// token);9 节点/块在 32768 预算下 3 块里有 1 块烧光预算失败。预算给足
-// 能显著提高成功率——思考型模型会按 max_tokens 预算持续思考,预算越大它
-// 思考得越久,但也因此更可能想到能收尾。
+// 65536의 유래: 실측에서 6 노드/블록이 65536 예산에서 124초 만에 정상 종료됨(11733 사용
+// token);9개 노드/블록이 32768 예산에서 3개 블록 중 1개가 예산을 모두 태워 실패합니다. 예산을 충분히 주면
+// 성공률을 현저히 높일 수 있습니다——사고형 모델은 max_tokens 예산에 따라 계속 사고하며, 예산이 클수록 그것은
+// 더 오래 생각하지만, 그 덕분에 마무리할 방법을 떠올릴 가능성이 더 큽니다.
 //
-// 65536 仍是"思考+正文共用"的额度,给小了模型会一直想、正文轮不到
-// (见 outTokens 字段的注释)。
+// 65536은 여전히 "사고+본문 공용" 할당량이라, 작게 주면 모델이 계속 생각만 하고 본문 차례가 오지 않습니다
+// (outTokens 필드의 주석 참고).
 const defaultCompactionTokens = 65536
 
-// defaultCompactionDuration 是单次后台压缩的墙钟上限。
+// defaultCompactionDuration은 단일 백그라운드 압축의 wall-clock 상한이다.
 //
-// 压缩是**后台协程**,与 worker 领取意图并行(日志里可见压缩与「领取意图」交替),
-// 等久一点不影响主流程进度,只会让冷节点压缩晚一点落地。5 分钟对长输入的
-// adaptive thinking 模型明显不够(实测 26 节点要跑 10 分钟以上),故放宽。
+// 압축은 **백그라운드 코루틴**이며, worker의 의도 수령과 병렬로 동작합니다(로그에서 압축과 「의도 수령」이 교차하는 것을 볼 수 있음),
+// 조금 더 기다려도 주 흐름 진행에는 영향이 없고, 콜드 노드 압축이 조금 늦게 반영될 뿐이다. 긴 입력에 5분은
+// adaptive thinking 모델이 확실히 부족해(실측 26개 노드에 10분 이상 소요) 완화했습니다.
 const defaultCompactionDuration = 20 * time.Minute
 
-// defaultCompactionMaxMembers 是单次压缩请求的成员节点数上限。
+// defaultCompactionMaxMembers는 단일 압축 요청의 멤버 노드 수 상한입니다.
 //
-// 6 的由来（实测同一份 26 节点真实输入，逐档切分）：
-//   - 26 节点/块：max_tokens 给到 65536 也把预算烧光，10 分钟不出正文。
-//   - 9 节点/块：3 块里 2 成功（194s / 324s）、1 失败（烧光 32768）。
-//   - 6 节点/块：124 秒就正常收尾，用 11733 token。
+// 6의 유래(동일한 26개 노드 실제 입력을 실측하여 단계별로 분할):
+//   - 26 노드/블록: max_tokens를 65536으로 줘도 예산이 다 소진되어 10분 동안 본문이 나오지 않습니다.
+//   - 9개 노드/블록: 3개 블록 중 2개 성공(194s / 324s), 1개 실패(32768 소진).
+//   - 6개 노드/블록: 124초면 정상적으로 마무리되며, 11733 token을 사용한다.
 //
-// 也就是说切得越碎，模型越容易收尾、耗时也越短。6 是「成功率」与
-// 「别把摘要切得太碎（碎了就失去『综合』的意义）」之间的平衡点。
+// 즉, 더 잘게 나눌수록 모델이 마무리하기 쉽고 소요 시간도 짧아집니다. 6은 '성공률'과
+// 「요약을 너무 잘게 자르지 말 것(자르면 『종합』의 의미를 잃음)」 사이의 균형점.
 const defaultCompactionMaxMembers = 6
 
-// compactionSubConcurrency 是单个块内子块压缩的并发度。
+// compactionSubConcurrency는 단일 블록 내 하위 블록 압축의 동시성입니다.
 //
-// 4 的由来：实测单子块（6 节点）约 124 秒。一个 200 节点的连通块按 6 节点/块
-// 切出 32 个子块，串行是 32×124 ≈ 66 分钟，远超单次后台压缩 20 分钟的墙钟
-// 上限——必然 context deadline exceeded。4 路并发把它压到约 17 分钟，稳稳
-// 落在上限内。
+// 4의 유래: 실측 단일 하위 블록(6 노드)은 약 124초. 200 노드의 연결 블록은 6 노드/블록 기준
+// 32개 하위 블록으로 나누면 직렬 처리 시 32×124 ≈ 66분으로, 단일 백그라운드 압축의 20분 실제 경과 시간을 훨씬 넘습니다.
+// 상한 — 필연적으로 context deadline exceeded. 4-way 동시성이 이를 약 17분으로 낮춰 안정적으로
+// 상한 이내입니다.
 //
-// 为什么不更高：上游是共享的限流网关，32 路并发会把上游打爆，反而全失败。
-// 4 是「不撞墙钟」与「不打爆上游」之间的平衡点。
+// 왜 더 높이지 않나: 업스트림은 공유 rate-limit 게이트웨이라 32-way 동시성이 업스트림을 과부하시켜 오히려 전부 실패한다.
+// 4는 'wall clock에 걸리지 않음'과 '업스트림을 과부하시키지 않음' 사이의 균형점입니다.
 const compactionSubConcurrency = 4
 
 // NewCompactor builds a compactor. prov/model are used for the §4 body LLM call
@@ -114,7 +114,7 @@ func NewCompactor(prov llm.Provider, model string) *Compactor {
 		cooldown:  60 * time.Second,
 		maxDur:    defaultCompactionDuration,
 		outTokens: defaultCompactionTokens,
-		// maxBlockMembers 默认切分：超大连通块会让思考型模型陷进超长思考。
+		// maxBlockMembers 기본 분할: 초대형 연결 블록은 사고형 모델을 지나치게 긴 사고에 빠지게 합니다.
 		maxBlockMembers: defaultCompactionMaxMembers,
 		running:         map[int64]bool{},
 		lastRun:         map[int64]time.Time{},
@@ -122,8 +122,8 @@ func NewCompactor(prov llm.Provider, model string) *Compactor {
 	}
 }
 
-// SetOutputTokens 设置压缩调用的输出预算。0 = 恢复默认。
-// 让部署方能按「思考型模型需要多大预算」来调,而不是改代码里的常量。
+// SetOutputTokens는 압축 호출의 출력 예산을 설정합니다. 0 = 기본값으로 복원.
+// 배포자가 '사고형 모델에 필요한 예산'에 맞춰 조정하게 하고, 코드의 상수를 고치지 않게 한다.
 func (c *Compactor) SetOutputTokens(n int) {
 	if c == nil {
 		return
@@ -134,7 +134,7 @@ func (c *Compactor) SetOutputTokens(n int) {
 	c.outTokens = n
 }
 
-// SetMaxDuration 设置单次后台压缩的墙钟上限。<=0 = 恢复默认。
+// SetMaxDuration은 단일 백그라운드 압축의 실제 시간(wall clock) 상한을 설정한다. <=0 = 기본값으로 복원.
 func (c *Compactor) SetMaxDuration(d time.Duration) {
 	if c == nil {
 		return
@@ -145,9 +145,9 @@ func (c *Compactor) SetMaxDuration(d time.Duration) {
 	c.maxDur = d
 }
 
-// SetMaxBlockMembers 设置单次压缩请求的成员节点数上限。<=0 = 恢复默认。
-// 刻意不提供"不切分"的选项:实测超大连通块必然让思考型模型陷进超长思考,
-// 切分是保证压缩能落地的必要条件,不是一个可选的优化。
+// SetMaxBlockMembers는 단일 압축 요청의 멤버 노드 수 상한을 설정합니다. <=0 = 기본값 복원.
+// 의도적으로 「분할 안 함」 옵션을 제공하지 않음: 실측상 초대형 연결 블록은 사고형 모델을 반드시 초장문 사고에 빠뜨린다,
+// 분할은 압축이 실제로 적용되기 위한 필수 조건이며, 선택적 최적화가 아닙니다.
 func (c *Compactor) SetMaxBlockMembers(n int) {
 	if c == nil {
 		return
@@ -177,17 +177,17 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 		return
 	}
 	if !c.tryStart(ts.ID()) {
-		return // already running, or within cooldown —派生态最终一致，下轮再压
+		return // already running, or within cooldown — 파생 상태는 최종적으로 일관되며, 다음 라운드에 다시 압박
 	}
 	go func() {
 		defer c.finish(ts.ID())
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.maxDur)
 		defer cancel()
-		// 压缩是裸 provider 调用（compress 里直接 prov.Complete），不经过 agentcore
-		// 的会话循环，所以 ctx 上没有 session id；按 session-id 头做提示缓存/粘性
-		// 路由的网关（opencode zen 缺 x-opencode-session 直接 400）就收不到该头。
-		// 这里补一个按探索稳定的 id：同一探索的所有压缩请求共享它，既能带上头，
-		// 也让 llmrec 能把这次调用的 token 归因回该探索（此前记不到）。
+		// 압축은 순수 provider 호출입니다(compress에서 prov.Complete 직접 호출). agentcore를 거치지 않습니다.
+		// …의 세션 루프라서 ctx에는 session id가 없습니다; session-id 헤더 기준으로 프롬프트 캐시/스티키
+		// 라우팅 게이트웨이(opencode zen은 x-opencode-session이 없으면 바로 400)는 해당 헤더를 받지 못합니다.
+		// 여기에 탐색별로 안정적인 id를 보충합니다: 같은 탐색의 모든 압축 요청이 이를 공유하므로 헤더에 실을 수 있고,
+		// 또한 llmrec이 이번 호출의 token을 해당 탐색에 귀속할 수 있게 합니다(이전에는 기록할 수 없었음).
 		bg = transcript.WithSessionID(bg, fmt.Sprintf("exp%d-compactor", ts.ID()))
 		if needMajor {
 			c.major(bg, ts)
@@ -289,7 +289,7 @@ func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
 }
 
 // major re-derives the whole grouping from source over ALL eligible-cold nodes
-// (§5.1 回源重压), then reconciles against the active digests by signature:
+// (§5.1 오리진 재조회 부하), then reconciles against the active digests by signature:
 // unchanged blocks keep their digest (no LLM), stale digests are superseded, and
 // new/changed blocks are compressed afresh. This is where tiered fragments of one
 // direction merge and where "later became connected" blocks unify (§5.2).
@@ -359,10 +359,10 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 // changed, so any member that has since gone hot (revived) is dropped from the
 // covers set. If the block dissolves below K it is skipped.
 //
-// 返回是否成功(压缩+写 digest 都没出错),供上层做失败退避。
+// 반환값은 성공 여부(압축+digest 기록 모두 오류 없음)이며, 상위 계층에서 실패 백오프에 사용합니다.
 func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) bool {
-	// 超大块会被切成若干子块分别压缩(见 compressChunked 的注释:思考型模型能否
-	// 收尾取决于单次输入规模)。多段 body 拼成一段,语义与原来的一段等价。
+	// 초대형 블록은 여러 하위 블록으로 나뉘어 각각 압축됨(compressChunked 주석 참고: 추론형 모델이 가능한지
+	// 마무리는 단일 입력 규모에 따라 달라집니다). 여러 body 세그먼트를 한 세그먼트로 합치면 의미는 원래 한 세그먼트와 동일합니다.
 	bodies, err := c.compressChunked(ctx, g, b, nodeByID)
 	if err != nil {
 		log.Printf("[compaction] compress exp=%d block=%v: %v", ts.ID(), b.Members, err)
@@ -393,7 +393,7 @@ func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *c
 	return true
 }
 
-// generationFor computes a digest's重摘代次 (§1): 1 for a fresh fold; for a major
+// generationFor computes a digest's 재다이제스트 세대 (§1): 1 for a fresh fold; for a major
 // merge, max(generation) over the active digests that overlap this block's
 // members, +1.
 func (c *Compactor) generationFor(b block, active []*db.Node) int {
@@ -421,11 +421,11 @@ func (c *Compactor) generationFor(b block, active []*db.Node) int {
 
 // tryStart acquires the per-task compaction lock, honoring the cooldown.
 //
-// 失败退避：连续失败时该探索的冷却时间指数增长。理由很实际——一次失败的
-// 压缩要烧掉几百秒的 LLM 时间(实测思考型模型在长输入上会思考 300 秒以上
-// 才放弃),而冷却只有 60 秒的话,就会变成「每分钟烧一次 5 分钟」的无谓循环。
-// 压缩失败不阻塞主流程(没有 digest 时 planner 直接看原始节点),所以退避
-// 只是省资源,不是保功能。
+// 실패 백오프: 연속 실패 시 해당 탐색의 쿨다운 시간이 지수적으로 증가합니다. 이유는 현실적입니다—한 번의 실패
+// 압축에는 수백 초의 LLM 시간이 소모됩니다(실측상 추론형 모델은 긴 입력에서 300초 넘게 생각합니다
+// 그때서야 포기), 쿨다운이 60초뿐이면 '매분 5분씩 태우는' 무의미한 순환이 됩니다.
+// 압축 실패는 주 흐름을 막지 않음(digest가 없으면 planner가 원본 노드를 직접 봄), 따라서 백오프
+// 단지 리소스를 절약할 뿐, 기능을 보장하는 것은 아닙니다.
 func (c *Compactor) tryStart(expID int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -452,27 +452,27 @@ func (c *Compactor) tryStart(expID int64) bool {
 	return true
 }
 
-// cooldownFor 返回该探索当前的冷却时长(成功=基础值,连续失败则指数退避)。
+// cooldownFor는 해당 탐색의 현재 쿨다운 시간을 반환합니다(성공=기본값, 연속 실패 시 지수 백오프).
 //
-// 这是**不持锁**时的入口；已经持有 c.mu 的调用方必须用 cooldownForLocked
-// （sync.Mutex 不可重入，再加一次锁就是自死锁）。
+// 이것은 **락을 잡지 않은** 상태의 진입점입니다; 이미 c.mu를 보유한 호출자는 반드시 cooldownForLocked를 사용해야 함
+// (sync.Mutex는 재진입 불가, 한 번 더 잠그면 자체 교착).
 func (c *Compactor) cooldownFor(expID int64) time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.cooldownForLocked(expID)
 }
 
-// cooldownForLocked 返回该探索当前的冷却时长(成功=基础值,连续失败则指数退避)。
+// cooldownForLocked는 해당 탐색의 현재 쿨다운 시간을 반환합니다(성공=기본값, 연속 실패 시 지수 백오프).
 //
-// 必须是 Locked 版：调用方持有 c.mu 时再调一个会加锁的同名函数就是自死锁
-// （sync.Mutex 不可重入），而 ctx 取消救不了它——死锁的 goroutine 不会返回，
-// planner 的墙钟上限也就跟着失效。热路径 tryStart 用的就是这一个。
+// 반드시 Locked 버전이어야 합니다: 호출자가 c.mu 를 보유한 채 잠금을 거는 동명 함수를 다시 호출하면 자기 교착 상태가 됩니다.
+// (sync.Mutex는 재진입 불가), ctx 취소로도 해결되지 않음 — 교착된 goroutine은 반환하지 않음,
+// planner의 월 클록 상한도 따라서 무효가 된다. 핫 패스 tryStart가 사용하는 것이 바로 이것이다.
 func (c *Compactor) cooldownForLocked(expID int64) time.Duration {
 	fails := c.consecFails[expID]
 	if fails <= 0 {
 		return c.cooldown
 	}
-	// 指数退避,封顶 30 分钟。
+	// 지수 백오프, 최대 30분.
 	d := c.cooldown
 	for i := 0; i < fails && d < 30*time.Minute; i++ {
 		d *= 2
@@ -490,7 +490,7 @@ func (c *Compactor) finish(expID int64) {
 	c.lastRun[expID] = time.Now()
 }
 
-// recordResult 记录一轮压缩的结果:成功则清零连续失败计数,失败则累加。
+// recordResult는 한 라운드 압축 결과를 기록합니다: 성공하면 연속 실패 횟수를 0으로 만들고, 실패하면 누적합니다.
 func (c *Compactor) recordResult(expID int64, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -628,7 +628,7 @@ func nodeConfidence(n *db.Node) string {
 // buildCompressionInput renders the connected sub-graph for the §4 prompt:
 // member nodes (summary + id + kind + state + confidence), the internal blood
 // edges among members, and — for a §3.1 shared-parent group — the anchor parents
-// as context ("共同父 #p"), which are NOT members.
+// as context("공통 부모 #p")이며, 이들은 멤버가 아닙니다.
 func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) string {
 	memberSet := make(map[int64]bool, len(b.Members))
 	for _, m := range b.Members {
@@ -684,8 +684,8 @@ func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) s
 
 // compress runs the §4 body LLM call on one block. Uses the same model the agent
 // runs on; thinking is left to the model/gateway (a pure summarization step —
-// but MiniMax-M3.1 等**强制 adaptive thinking** 的模型会拒绝显式的
-// thinking.type=disabled，所以这里不发该字段）。
+// but MiniMax-M3.1 등 **adaptive thinking을 강제하는** 모델은 명시적 지정을 거부합니다
+// thinking.type=disabled이므로 여기서는 해당 필드를 보내지 않습니다).
 func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByID map[int64]*db.Node) (string, error) {
 	tokens := c.outTokens
 	if tokens <= 0 {
@@ -693,8 +693,8 @@ func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByI
 	}
 	req := llm.CompletionRequest{
 		System: []string{compressionSystemPrompt},
-		// MaxTokens 是思考+正文共用的预算,给小了模型会一直想、正文轮不到(见
-		// outTokens 字段的注释)。这里给足冗余。
+		// MaxTokens는 사고+본문 공용 예산이라, 작게 주면 모델이 계속 생각만 해서 본문이 나올 차례가 없습니다(참고
+		// outTokens 필드의 주석). 여기서는 충분한 리던던시를 둡니다.
 		Messages:  []llm.Message{llm.UserText(buildCompressionInput(g, b, nodeByID))},
 		MaxTokens: tokens,
 	}
@@ -704,38 +704,38 @@ func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByI
 	}
 	body := strings.TrimSpace(msg.Text())
 	if body == "" {
-		// 空正文必须把诊断信息带出来，否则只有一句「empty body from model」
-		// 完全无法定位。以前这里丢掉了 stop reason 与 usage，排查时只能靠猜。
-		// 实测过的两类根因：
-		//   - stop="length"：输出被 max_tokens 截断（adaptive thinking 模型
-		//     会先烧一大段思考，正文没轮到最后就撞上限）。
-		//   - 只有 thinking 块没有 text 块：模型确实在思考，但正文为空。
+		// 빈 본문일 때는 진단 정보를 반드시 함께 내보내야 합니다. 그렇지 않으면 'empty body from model' 한 줄뿐입니다
+		// 전혀 특정할 수 없습니다. 예전에는 여기서 stop reason과 usage가 유실되어, 문제를 조사할 때 추측에만 의존해야 했습니다.
+		// 실측한 두 가지 근본 원인:
+		//   - stop="length": 출력이 max_tokens에 의해 잘림(adaptive thinking 모델
+		//     먼저 긴 사고 과정을 태우고, 본문이 끝까지 이르기 전에 한도에 부딪힙니다).
+		//   - thinking 블록만 있고 text 블록이 없음: 모델은 실제로 생각 중이지만 본문은 비어 있음.
 		return "", fmt.Errorf("empty body from model (stop=%q blocks=%d in=%d out=%d thinking=%d)",
 			stop, len(msg.Content), usage.InputTokens, usage.OutputTokens, countThinking(msg))
 	}
 	return body, nil
 }
 
-// compressChunked 压缩一个块，但把过大的块先切成若干子块、逐个压缩。
+// compressChunked는 하나의 청크를 압축하지만, 너무 큰 청크는 먼저 여러 하위 청크로 나눈 뒤 하나씩 압축합니다.
 //
-// 为什么要切:实测思考型模型能否收尾取决于**单次输入规模**,与输出预算无关——
-// 3 个节点(743 prompt token)在 32768 预算下正常收尾,26 个节点(3084 prompt
-// token)即使给 32768 也会把预算烧光、跑 211 秒不出正文。超大连通块(一个
-// 连通分量可能有几十个节点)在实践中就是这样,所以必须切。
+// 왜 전환해야 하나: 실측상 사고형 모델이 마무리할 수 있는지는 **단일 입력 규모**에 달려 있으며 출력 예산과는 무관함 —
+// 3개 노드(743 prompt token)는 32768 예산에서 정상 마무리, 26개 노드(3084 prompt
+// token) 32768을 줘도 예산을 다 태우고 211초 동안 본문이 나오지 않습니다. 초대형 연결 블록(하나
+// 연결 성분은 수십 개 노드일 수 있음) 실제로는 이렇기 때문에 반드시 분할해야 합니다.
 //
-// 切分保持原有语义:每块仍然是「一组彼此关联的节点」,只是规模更小。返回的
-// 多个 body 由调用方拼成一段摘要(分隔标记),语义与原来的一段 body 等价。
+// 분할은 기존 의미를 유지합니다: 각 블록은 여전히 「서로 연관된 노드 집합」이고, 규모만 더 작습니다. 반환되는
+// 여러 body는 호출자가 구분 표식으로 하나의 요약으로 이어 붙이며, 의미는 원래 하나의 body와 동일하다.
 //
-// 子块是**并发**压缩的(串行会撞墙钟上限):一个 200 节点的连通块按 6 节点/块
-// 切出 32 个子块,实测单子块约 124 秒。串行就是 32×124 ≈ 66 分钟,而单次
-// 后台压缩的墙钟上限只有 20 分钟(defaultCompactionDuration)——必然
-// context deadline exceeded。实测线上就是这个形态:一个块报「子块 15/32
-// 压缩失败」,前 14 个子块已经白烧了 30 分钟 LLM 时间,整块作废。
+// 하위 블록은 **동시** 압축됩니다(직렬은 벽시계 상한에 부딪힘): 200개 노드의 연결 블록을 6개 노드/블록으로
+// 32개 하위 블록으로 나누며, 실측 시 단일 하위 블록은 약 124초입니다. 직렬로 하면 32×124 ≈ 66분이고, 단일
+// 백그라운드 압축의 wall-clock 상한은 단 20분(defaultCompactionDuration)이다——필연적으로
+// context deadline exceeded. 실측 온라인에서 바로 이 형태입니다: 한 블록이 '하위 블록 15/32'라고 보고합니다
+// 압축 실패」, 앞 14개 하위 블록은 이미 30분의 LLM 시간을 낭비했고 전체 블록은 폐기됩니다.
 //
-// 并发度取 4 而不是全部 32:上游是共享的限流网关,32 路并发会把上游打爆
-// 反而全失败;4 路并发把 66 分钟压到约 17 分钟,稳稳落在 20 分钟上限内。
-// 单个子块失败仍然让整块失败(宁可重试也不要写半截摘要),但**成功的子块
-// 结果会被保留**,失败重试时不必从头再来。
+// 동시성을 전체 32가 아닌 4로 설정: 업스트림은 공유 속도 제한 게이트웨이라 32개 동시 연결이 업스트림을 과부하시킵니다.
+// 오히려 전부 실패했습니다; 4개 병렬 처리로 66분을 약 17분으로 줄여 20분 상한 안에 안정적으로 들어갔습니다.
+// 개별 하위 블록 실패 시에도 전체 블록 실패(절반짜리 요약을 쓰기보다 재시도), 그러나 **성공한 하위 블록
+// 결과가 보존되므로**, 실패 후 재시도할 때 처음부터 다시 시작할 필요가 없습니다.
 func (c *Compactor) compressChunked(ctx context.Context, g *coldGraph, b block, nodeByID map[int64]*db.Node) ([]string, error) {
 	limit := c.maxBlockMembers
 	if limit <= 0 || len(b.Members) <= limit {
@@ -745,7 +745,7 @@ func (c *Compactor) compressChunked(ctx context.Context, g *coldGraph, b block, 
 		}
 		return []string{body}, nil
 	}
-	// 子块数：按 limit 切分，最后一块可能不满。
+	// 하위 블록 수: limit에 따라 분할되며, 마지막 블록은 가득 차지 않을 수 있습니다.
 	nSubs := (len(b.Members) + limit - 1) / limit
 	type subResult struct {
 		body string
@@ -753,7 +753,7 @@ func (c *Compactor) compressChunked(ctx context.Context, g *coldGraph, b block, 
 	}
 	subs := make([]subResult, nSubs)
 
-	// 并发执行,限制并发度。
+	// 동시 실행, 동시성 제한.
 	sem := make(chan struct{}, compactionSubConcurrency)
 	var wg sync.WaitGroup
 	for k := 0; k < nSubs; k++ {
@@ -777,7 +777,7 @@ func (c *Compactor) compressChunked(ctx context.Context, g *coldGraph, b block, 
 	out := make([]string, 0, nSubs)
 	for k, s := range subs {
 		if s.err != nil {
-			// 某个子块失败：整块视为失败(宁可重试也不要写半截摘要)。
+			// 특정 하위 블록이 실패하면 전체 블록을 실패로 간주합니다(부분 요약을 기록하느니 재시도하는 편이 낫습니다).
 			return nil, fmt.Errorf("하위 블록 %d/%d 압축 실패: %w", k+1, nSubs, s.err)
 		}
 		out = append(out, s.body)
@@ -785,8 +785,8 @@ func (c *Compactor) compressChunked(ctx context.Context, g *coldGraph, b block, 
 	return out, nil
 }
 
-// countThinking 数一数消息里有几个思考块。用于区分「模型只思考没正文」
-// 与「模型什么都没返回」。
+// countThinking은 메시지에 사고 블록이 몇 개 있는지 셉니다. '모델이 생각만 하고 본문이 없음'을 구분하는 데 사용됩니다
+// 「모델이 아무것도 반환하지 않음」과.
 func countThinking(msg llm.Message) int {
 	n := 0
 	for _, b := range msg.Content {

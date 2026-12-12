@@ -12,16 +12,16 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 任务级预算网关（v0.4.101 P0-3）。
+// 작업 단위 예산 게이트웨이(v0.4.101 P0-3).
 //
-// 现有 intent 级预算只约束单条意图；planner 轮、压缩、reporter、复测都在预算外。
-// 这里在任务级再设一道闸：
-//   - token / USD / 墙钟 三类上限（0=不限）；
-//   - 达到 warn_pct（默认 80%）注入一次收尾提醒；planner 据此收敛打穿、不开新长链；
-//   - 达到 100% 走 settleTaskWithReason("budget")，终态原因可与其他 timeout 区分。
+// 현재 intent 수준 예산은 단일 의도만 제약합니다. planner 라운드, 압축, reporter, 재측정은 모두 예산 밖입니다.
+// 여기서 작업 수준으로 게이트를 하나 더 둡니다:
+//   - token / USD / 월 클록 세 가지 상한(0=무제한);
+//   - warn_pct(기본 80%)에 도달하면 마무리 알림을 한 번 주입합니다; planner는 이를 바탕으로 수렴해 마무리하고 새 장기 체인을 열지 않습니다;
+//   - 100%에 도달하면 settleTaskWithReason("budget") 경로를 타며, 종료 상태 사유를 다른 timeout과 구분할 수 있습니다.
 //
-// 不做自动换模型：任务链里的 profile 成本差异无法可靠推断，贸然切换可能把任务
-// 降到不可用的小模型。保留为后续 P1（需要 profile 价格元数据）。
+// 자동 모델 전환은 하지 않습니다: 작업 체인의 profile 비용 차이를 안정적으로 추론할 수 없고, 섣불리 전환하면 작업을
+// 사용 불가한 소형 모델로 내립니다. 이후 P1을 위해 남겨 둡니다(profile 가격 메타데이터 필요).
 const (
 	settingTaskBudgetTokens  = "task_budget_tokens"
 	settingTaskBudgetUSD     = "task_budget_usd"
@@ -99,9 +99,9 @@ func (e *Engine) taskBudgetStatus(t *Task) *taskBudgetStatus {
 			}
 		}
 	}
-	// 分钟预算 = 首次运行至今 - 累计暂停 - 当前这次暂停。直接读 DB 而不是
-	// t.FirstRunAt：后者在 lifecycleMu 下写，裸读会和 StampTaskFirstRun 竞态；
-	// 暂停时长不扣除会让“暂停一段时间再恢复”直接撞上限收尾。
+	// 분 예산 = 최초 실행 이후 경과 - 누적 일시정지 - 이번 일시정지. DB를 직접 읽는다. 대신
+	// t.FirstRunAt: 후자는 lifecycleMu 하에서 기록되므로, 그대로 읽으면 StampTaskFirstRun과 경쟁합니다;
+	// 일시 중지 시간을 빼지 않으면 '잠시 중지했다가 재개'가 바로 한도에 부딪혀 마무리됩니다.
 	if lifecycle := t.lifecycleSnapshot(); lifecycle.FirstRunAt > 0 {
 		var secs float64
 		err := e.m.pg.QueryRow(`SELECT GREATEST(0,
@@ -190,7 +190,7 @@ func (e *Engine) enforceTaskBudget(t *Task) bool {
 		log.Printf("[budget] task %s 작업 예산 소진(%s), 강제 마무리", t.ID, st.Detail)
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
 			Summary: fmt.Sprintf("작업 예산 소진: %s; 추가 탐색 중지 및 마무리", st.Detail)})
-		// 预算收尾不再跑终局 planner（那会再烧一轮 token）；直接按已有目标/证据落终态。
+		// 예산 마무리 단계에서는 더 이상 최종 planner를 실행하지 않습니다(그러면 token을 한 번 더 소모합니다). 기존 목표/증거에 따라 바로 최종 상태로 전환합니다.
 		e.settleTaskWithReason(context.Background(), t, "budget", "태스크 예산 소진:"+st.Detail)
 		return true
 	}

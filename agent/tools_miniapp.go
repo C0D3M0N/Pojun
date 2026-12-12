@@ -12,12 +12,12 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// miniapp_audit（v0.4.99）：微信小程序解包产物静态审计。
+// miniapp_audit(v0.4.99): 위챗 미니프로그램 언팩 산출물 정적 감사.
 //
-// 与 js_audit 共用同一份内嵌 Python 脚本（js_audit.py 的 --dir 分支），
-// 不复制扫描规则；工具本身只做路径校验与命令组装，实际扫描交给 Bash。
-// 这样既不改 js_audit 的 DB schema（老库 required 不会自动放开），
-// 又能让 worker/pentest 直接看到“小程序目录审计”这个入口。
+// js_audit와 동일한 내장 Python 스크립트를 공유합니다(js_audit.py의 --dir 분기),
+// 스캔 규칙은 복사하지 않음; 도구 자체는 경로 검증과 명령 조립만 하고 실제 스캔은 Bash에 맡깁니다.
+// 이렇게 하면 js_audit의 DB schema를 바꾸지 않고(기존 DB의 required는 자동으로 완화되지 않음),
+// 또한 worker/pentest가 “미니프로그램 디렉터리 감사” 진입점을 직접 볼 수 있게 합니다.
 func (t *ToolSet) miniappAudit() actool.CoreTool {
 	return readTool(
 		"miniapp_audit",
@@ -48,7 +48,7 @@ func (t *ToolSet) miniappAudit() actool.CoreTool {
 			}
 			runDir := t.runDir
 			taskRoot := runDir
-			// worker 的 runDir 形如 tasks/<id>/i<N>；任务根是它的父目录。
+			// worker의 runDir은 tasks/<id>/i<N> 형식이며, 작업 루트는 그 상위 디렉터리다.
 			if ok, _ := regexp.MatchString(`^i[0-9]+$`, filepath.Base(runDir)); ok {
 				taskRoot = filepath.Dir(runDir)
 			}

@@ -43,9 +43,9 @@ type logSinkT struct {
 	dbOnce sync.Once
 	dbCh   chan dbWriteReq // buffered async channel; nil until SetDB is called
 
-	// panic 风暴折叠：同一秒几百条相同 panic 会把环形缓冲与 server_logs 刷满，
-	// 让诊断包看不到任何其它日志。按“首行归一化签名 + 分钟窗口”每签名最多留 5 条，
-	// 其余丢弃并计数（dropped 在诊断包里可见）。
+	// panic 폭풍 접기: 같은 초에 수백 개의 동일한 panic이 발생하면 링 버퍼와 server_logs가 가득 차므로,
+	// 진단 패키지가 다른 로그를 전혀 볼 수 없게 합니다. '첫 줄 정규화 서명 + 분 단위 창' 기준으로 서명당 최대 5개만 남기고,
+	// 나머지는 버리고 집계합니다(dropped는 진단 패키지에서 확인 가능).
 	panicMu   sync.Mutex
 	panicWin  int64
 	panicSeen map[string]int
@@ -124,8 +124,8 @@ func (s *logSinkT) SetDB(ctx context.Context, pg *db.DB) {
 				}
 			}
 		}()
-		// Retention: server_logs 旧实现无清理，panic 风暴/长期运行会把表撑到无法查询。
-		// 每小时清一次：保留 7 天、最多 100 万行（诊断包只取窗口内聚合）。
+		// Retention: server_logs의 이전 구현에는 정리가 없어, panic 폭풍/장기 실행 시 테이블이 커져 조회할 수 없게 됩니다.
+		// 매시간 한 번 정리: 7일 보관, 최대 100만 행(진단 패키지는 창 내 집계만 가져옴).
 		go func() {
 			ticker := time.NewTicker(time.Hour)
 			defer ticker.Stop()
@@ -158,8 +158,8 @@ func (s *logSinkT) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// panicFloodWindow 把 panic 日志按“首行签名 + 分钟窗口”限量。返回 true = 丢弃。
-// 只作用于以 http:panic serving / panic: 开头的多行栈；普通日志不受影响。
+// panicFloodWindow는 panic 로그를 '첫 줄 시그니처 + 분 단위 윈도'로 제한합니다. true 반환 = 폐기.
+// http:panic serving / panic:으로 시작하는 여러 줄 스택에만 적용되며, 일반 로그에는 영향을 주지 않습니다.
 func (s *logSinkT) dropPanicFlood(line string) bool {
 	first := line
 	if i := strings.IndexByte(first, '\n'); i >= 0 {
@@ -170,7 +170,7 @@ func (s *logSinkT) dropPanicFlood(line string) bool {
 	}
 	sig := first
 	if i := strings.LastIndex(sig, "127.0.0.1:"); i >= 0 {
-		sig = sig[:i] // 去掉随机端口
+		sig = sig[:i] // 랜덤 포트 제거
 	}
 	s.panicMu.Lock()
 	defer s.panicMu.Unlock()
@@ -186,7 +186,7 @@ func (s *logSinkT) dropPanicFlood(line string) bool {
 	return false
 }
 
-// DroppedLogs 返回因 panic 折叠丢弃的行数（诊断包可见）。
+// DroppedLogs는 panic으로 접혀 버려진 줄 수를 반환한다(진단 패키지에서 확인 가능).
 func (s *logSinkT) DroppedLogs() int64 {
 	if s == nil {
 		return 0

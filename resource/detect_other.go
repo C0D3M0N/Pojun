@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// Detect 在非 Linux 平台只探测 CPU 核数。内存/磁盘/负载没有可移植的免费探测
-// 手段：这里如实标记为未知并让 Build 按 8G 保守估算，而不是假装探测成功。
+// Detect는 비 Linux 플랫폼에서는 CPU 코어 수만 탐지합니다. 메모리/디스크/부하에는 이식 가능한 무료 탐지가 없습니다.
+// 방법: 여기서는 사실대로 알 수 없음으로 표시하고 Build가 8G로 보수적 추정하게 하며, 탐지 성공인 척하지 않습니다.
 func Detect(dataDir string) Capacity {
 	return Capacity{
 		CPUCores:   float64(runtime.NumCPU()),

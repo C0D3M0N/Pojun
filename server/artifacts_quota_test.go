@@ -37,7 +37,7 @@ func newArtifactTestServer(t *testing.T) (*Server, *db.DB, string) {
 	return &Server{m: &Manager{pg: pg, dir: dir}}, pg, dir
 }
 
-// #59：DELETE 必须删主文件、缩略图与预览目录；旧实现用相对路径，容器里永远删不到。
+// #59: DELETE는 기본 파일, 썸네일 및 미리보기 디렉터리를 삭제해야 합니다. 기존 구현은 상대 경로를 사용해 컨테이너에서는 절대 삭제할 수 없었습니다.
 func TestDeleteTaskArtifactRemovesFiles(t *testing.T) {
 	s, pg, base := newArtifactTestServer(t)
 	taskID := "artifact-test-delete"
@@ -87,7 +87,7 @@ func TestDeleteTaskArtifactRemovesFiles(t *testing.T) {
 	}
 }
 
-// #59：scan 必须走同一配额；触顶时停止并返回可识别错误，而不是继续补登记。
+// #59: scan은 반드시 동일한 쿼터를 사용해야 하며, 한도에 도달하면 중지하고 식별 가능한 오류를 반환하고 계속 추가 등록하지 않습니다.
 func TestScanTaskArtifactDirRespectsQuota(t *testing.T) {
 	s, pg, base := newArtifactTestServer(t)
 	taskID := "artifact-test-scan"
@@ -116,7 +116,7 @@ func TestScanTaskArtifactDirRespectsQuota(t *testing.T) {
 	}
 }
 
-// #59：并发登记必须由任务级锁串行化，不能一起越过 count 配额。
+// #59: 동시 등록은 작업 수준 잠금으로 직렬화해야 하며, 함께 count 할당량을 초과할 수 없습니다.
 func TestConcurrentRecordArtifactQuota(t *testing.T) {
 	s, pg, _ := newArtifactTestServer(t)
 	taskID := int64(987654321)

@@ -176,7 +176,7 @@ func (s *Server) pgUpdateTaskCredential(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	// 编辑时密码/token/TOTP 留空 = 保持原值；需要清空请删除后重建（避免误清）。
+	// 편집 시 비밀번호/token/TOTP를 비워 두면 = 기존 값 유지; 초기화하려면 삭제 후 다시 만드세요(실수로 지워지는 것 방지).
 	if old, oerr := s.m.PG().GetTaskCredential(r.Context(), taskID, id); oerr == nil && old != nil && old.Config != nil {
 		if cfg.Password == "" {
 			cfg.Password = old.Config.Password

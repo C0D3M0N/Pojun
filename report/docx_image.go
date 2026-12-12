@@ -4,33 +4,33 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	_ "image/gif"  // DecodeConfig 注册（gif 也允许，转存原格式）
-	_ "image/jpeg" // DecodeConfig 注册
-	_ "image/png"  // DecodeConfig 注册
+	_ "image/gif"  // DecodeConfig 등록 (gif도 허용, 원본 형식으로 저장)
+	_ "image/jpeg" // DecodeConfig 등록
+	_ "image/png"  // DecodeConfig 등록
 )
 
-// docxImage 是一个待嵌入的内联图片（v0.5.0 报告截图）。
-// OOXML 里图片是独立 media 部件 + 关系引用，尺寸单位 EMU（1pt=12700EMU，
-// 96dpi 下 1px=9525EMU）。按比例缩到版心内，避免截图撑破页面。
+// docxImage는 임베드할 인라인 이미지입니다(v0.5.0 보고서 스크린샷).
+// OOXML에서 이미지는 독립 media 파트 + 관계 참조이며, 크기 단위는 EMU(1pt=12700EMU,
+// 96dpi에서 1px=9525EMU). 비율에 맞춰 본문 영역 안으로 축소하여 스크린샷이 페이지를 넘치지 않게 합니다.
 type docxImage struct {
 	rid     string
-	name    string // word/media/ 下的文件名（image1.png）
+	name    string // word/media/ 아래의 파일명(image1.png)
 	data    []byte
 	cx, cy  int64 // EMU
 	caption string
 	seq     int
 }
 
-// 版心尺寸（GB/T 9704：156mm × 225mm）；图片留一点边，宽不超过约 144mm。
+// 판면 크기(GB/T 9704: 156mm × 225mm); 이미지는 약간 여백을 두고, 너비가 약 144mm를 넘지 않도록 합니다.
 const (
 	maxImageWidthEMU  int64 = 5_200_000 // ≈144.4mm
 	maxImageHeightEMU int64 = 7_000_000 // ≈194.4mm
 	pxToEMU           int64 = 9525      // 96dpi
 )
 
-// Image 嵌入一张图片并输出「居中图片段落 + 居中图注段落」。
-// 只接受 Go 标准库能解析尺寸的格式（png/jpeg/gif），失败返回 false 由调用方
-// 决定是否降级为文字说明（不因一张坏图让整份报告失败）。
+// Image는 이미지 하나를 삽입하고 '가운데 정렬 이미지 단락 + 가운데 정렬 캡션 단락'을 출력합니다.
+// Go 표준 라이브러리가 크기를 파싱할 수 있는 형식(png/jpeg/gif)만 허용하며, 실패 시 false를 반환하고 호출자가
+// 텍스트 설명으로 다운그레이드할지 결정합니다(이미지 하나가 잘못됐다고 전체 보고서가 실패하지 않도록).
 func (d *Docx) Image(data []byte, caption string) bool {
 	if len(data) == 0 {
 		return false
@@ -63,7 +63,7 @@ func (d *Docx) Image(data []byte, caption string) bool {
 	}
 	d.images = append(d.images, img)
 
-	// 图片段落：居中、清首行缩进、行距 auto（exact 会裁图）。
+	// 이미지 단락: 가운데 정렬, 첫 줄 들여쓰기 제거, 줄 간격 auto(exact는 이미지를 잘라냄).
 	fmt.Fprintf(&d.buf,
 		`<w:p><w:pPr><w:spacing w:before="120" w:after="60" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr>`+
 			`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">`+
@@ -76,7 +76,7 @@ func (d *Docx) Image(data []byte, caption string) bool {
 			`</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
 		img.cx, img.cy, img.seq, img.seq, esc(caption), img.seq, esc(img.name), img.rid, img.cx, img.cy)
 	if caption != "" {
-		// 图注：居中、10.5pt（五号）、28 磅行距。
+		// 캡션: 가운데 정렬, 10.5pt(5호), 28포인트 줄 간격.
 		fmt.Fprintf(&d.buf,
 			`<w:p><w:pPr><w:spacing w:before="0" w:after="120" w:line="560" w:lineRule="exact"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr>`+
 				`<w:r><w:rPr><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr><w:t xml:space="preserve">그림 %d: %s</w:t></w:r></w:p>`,

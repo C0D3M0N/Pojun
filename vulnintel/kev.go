@@ -13,19 +13,19 @@ import (
 
 // KevEntry is one record of the CISA Known Exploited Vulnerabilities catalog.
 type KevEntry struct {
-	CVEID        string
-	Vendor       string
-	Product      string
-	DateAdded    time.Time
-	Description  string
+	CVEID         string
+	Vendor        string
+	Product       string
+	DateAdded     time.Time
+	Description   string
 	RansomwareUse string
 }
 
 // KevCatalog is the parsed feed (also carries catalogVersion for the watermark).
 type KevCatalog struct {
-	Version        string
-	DateReleased   time.Time
-	Count          int
+	Version         string
+	DateReleased    time.Time
+	Count           int
 	Vulnerabilities []KevEntry
 }
 
@@ -33,11 +33,11 @@ type KevCatalog struct {
 // file is small (~2k entries) and replaced wholesale daily, so there is no
 // incremental cursor — every sync overwrites the kev flags it can match.
 func (c *NvdClient) FetchKEV(ctx context.Context) (*KevCatalog, error) {
-	// KEV 在 cisa.gov，跟 NVD 的 Base 无关。之前这里用 c.Base 拼 URL，而
-	// NewNvdClient 把 Base 设成 services.nvd.nist.gov，于是每次都去请求
-	// https://services.nvd.nist.gov/sites/default/files/feeds/... 拿回一个 404 的
-	// XHTML 错误页——KEV 同步从来没成功过，库里一条 in-the-wild 标记都没有。
-	// 测试用 Base 覆盖（httptest），所以保留 Base 优先、默认 cisa.gov。
+	// KEV는 cisa.gov에 있으며 NVD의 Base와 무관합니다. 이전에는 여기서 c.Base로 URL을 조립했는데,
+	// NewNvdClient가 Base를 services.nvd.nist.gov로 설정하므로 매번 요청합니다
+	// https://services.nvd.nist.gov/sites/default/files/feeds/... 에서 404 응답을 받아옵니다
+	// XHTML 오류 페이지 — KEV 동기화는 한 번도 성공한 적이 없고, DB에는 in-the-wild 표시가 하나도 없음.
+	// 테스트용 Base 오버라이드(httptest)이므로 Base 우선, 기본 cisa.gov를 유지한다.
 	base := c.Base
 	if base == "" || base == "https://services.nvd.nist.gov" {
 		base = "https://www.cisa.gov"
@@ -66,12 +66,12 @@ func (c *NvdClient) FetchKEV(ctx context.Context) (*KevCatalog, error) {
 		DateReleased    string `json:"dateReleased"`
 		Count           int    `json:"count"`
 		Vulnerabilities []struct {
-			CVEID               string `json:"cveID"`
-			VendorProject       string `json:"vendorProject"`
-			Product             string `json:"product"`
-			DateAdded           string `json:"dateAdded"`
-			ShortDescription    string `json:"shortDescription"`
-			KnownRansomwareUse  string `json:"knownRansomwareCampaignUse"`
+			CVEID              string `json:"cveID"`
+			VendorProject      string `json:"vendorProject"`
+			Product            string `json:"product"`
+			DateAdded          string `json:"dateAdded"`
+			ShortDescription   string `json:"shortDescription"`
+			KnownRansomwareUse string `json:"knownRansomwareCampaignUse"`
 		} `json:"vulnerabilities"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {

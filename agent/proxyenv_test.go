@@ -13,9 +13,9 @@ func TestProxyEnvEmptyIsNil(t *testing.T) {
 
 func TestProxyEnvSetsAllProxyForSocks5(t *testing.T) {
 	// Capture-off egress path: a socks5 proxy, no MITM CA. ALL_PROXY must be set
-	// (curl reads socks5 only from there), 且换成 socks5h:// 让 curl 把域名交给
-	// 代理远端解析（与本地 SOCKS5 服务器的 socks5h 语义一致）。HTTP(S)_PROXY
-	// 不写：curl 会把 socks 地址当 HTTP 代理用坏（透明代理转发接线时修正）。
+	// (curl reads socks5 only from there), 그리고 socks5h://로 바꿔 curl이 도메인을 넘기도록
+	// 프록시 원격 해석(로컬 SOCKS5 서버의 socks5h 의미와 동일). HTTP(S)_PROXY
+	// 작성하지 않음: curl이 socks 주소를 HTTP 프록시로 잘못 사용함(투명 프록시 포워딩 연결 시 수정).
 	env := proxyEnv("socks5://10.0.0.1:1080", "")
 	has := func(prefix string) bool {
 		for _, e := range env {

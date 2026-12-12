@@ -16,7 +16,7 @@ func jobSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
 }
 
-// jobKillGroup 用 taskkill /T 杀整棵进程树（外层 bash + 内层脚本/子进程）。
+// jobKillGroup은 taskkill /T로 전체 프로세스 트리를 종료합니다(바깥 bash + 안쪽 스크립트/하위 프로세스).
 func jobKillGroup(pid int) error {
 	if pid <= 0 {
 		return nil
@@ -24,13 +24,13 @@ func jobKillGroup(pid int) error {
 	return exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run()
 }
 
-// jobOwnsProcess：Windows 没有轻量的 argv 读取接口（QueryFullProcessImageName 只给
-// 可执行文件路径，无法区分同一 bash.exe 的不同作业），保持旧行为按 PID 判活。
-// 生产主战场是 Linux；Windows 上的同名重跑/任务清理仍可能受 PID 复用影响。
+// jobOwnsProcess: Windows에는 가벼운 argv 읽기 인터페이스가 없습니다(QueryFullProcessImageName는 ...만 제공
+// 실행 파일 경로, 동일한 bash.exe의 서로 다른 작업을 구분할 수 없음), 기존 동작을 유지해 PID로 생존 판정.
+// 프로덕션 주 무대는 Linux입니다. Windows에서의 같은 이름 재실행/작업 정리는 여전히 PID 재사용의 영향을 받을 수 있습니다.
 func jobOwnsProcess(m jobMeta) bool { return m.PID > 0 }
 
-// jobWaitGone 等 taskkill 真正生效：taskkill 返回后进程句柄可能尚未完全释放，
-// 紧接着用 tasklist 断言会偶发看到残留项。
+// jobWaitGone 은 taskkill 이 실제로 적용될 때까지 기다린다: taskkill 반환 후 프로세스 핸들이 아직 완전히 해제되지 않았을 수 있으므로,
+// 곧바로 tasklist로 단언하면 간헐적으로 잔여 항목이 보입니다.
 func jobWaitGone(pid int, timeout time.Duration) {
 	if pid <= 0 {
 		return

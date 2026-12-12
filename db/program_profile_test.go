@@ -52,7 +52,7 @@ func TestProgramProfileRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = d.DeleteTask(task.ID) })
 	id := strconv.FormatInt(task.ID, 10)
 
-	// 未配置：task 存在，profile=nil。
+	// 미설정: task는 존재하지만 profile=nil입니다.
 	p, found, err := d.GetTaskProgramProfile(id)
 	if err != nil || !found || p != nil {
 		t.Fatalf("initial profile = %+v found=%v err=%v", p, found, err)
@@ -79,7 +79,7 @@ func TestProgramProfileRoundTrip(t *testing.T) {
 		t.Fatalf("egress policy round trip = %+v", got)
 	}
 
-	// 空 profile = 清除，回到 NULL。
+	// 빈 profile = 지우기, NULL로 복귀.
 	if err := d.SaveTaskProgramProfile(id, &ProgramProfile{}); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestProgramProfileRoundTrip(t *testing.T) {
 		t.Fatalf("after clear = %+v found=%v err=%v", got, found, err)
 	}
 
-	// 不存在的任务：Save 返回 ErrTaskNotFound；Get found=false。
+	// 존재하지 않는 작업: Save는 ErrTaskNotFound를 반환하고, Get은 found=false입니다.
 	if err := d.SaveTaskProgramProfile("999999999", want); err != ErrTaskNotFound {
 		t.Fatalf("save missing = %v", err)
 	}

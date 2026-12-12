@@ -12,17 +12,17 @@ import (
 	pgdb "github.com/chu0119/pojun/db"
 )
 
-// TestOASTLifecycleEndToEnd 验证移植要求的完整联动链：
-// config(oast.enabled) → NewManager 启动 loopback 监听器 → 铸造 token →
-// 目标回连 → 回调落库 → 自动生成发现草稿（findings, status=pending）。
-// 无 PG 配置时 skip（与其它 db 依赖测试同策略）。
+// TestOASTLifecycleEndToEnd는 이식에 필요한 전체 연동 체인을 검증합니다:
+// config(oast.enabled) → NewManager가 loopback 리스너를 시작 → token 발행 →
+// 대상 역연결 → 콜백 저장 → 발견 초안 자동 생성(findings, status=pending).
+// PG 구성이 없으면 skip합니다(다른 db 의존 테스트와 같은 전략).
 func TestOASTLifecycleEndToEnd(t *testing.T) {
 	dsn := os.Getenv("POJUN_PG_DSN")
 	if dsn == "" {
 		t.Skip("POJUN_PG_DSN is not set; skipping OAST end-to-end test")
 	}
 
-	// 独立的 config 文件：开启 oast，绑 loopback 随机端口（127.0.0.1:0）。
+	// 별도 config 파일: oast 켜기, loopback 임의 포트 바인딩(127.0.0.1:0).
 	dir := t.TempDir()
 	cfg := map[string]any{
 		"database": map[string]any{"dsn": dsn},
@@ -41,7 +41,7 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("POJUN_CONFIG", cfgPath)
-	vulnSyncDisabled = true // 本测试不需要情报同步（避免后台克隆模板树）
+	vulnSyncDisabled = true // 이 테스트에는 정보 동기화가 필요하지 않습니다(백그라운드에서 템플릿 트리를 복제하는 것을 방지).
 
 	m, err := NewManager(dir, "")
 	if err != nil {
@@ -55,7 +55,7 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 		t.Fatal("oast listener has no address")
 	}
 
-	// 建一个任务（token 归属它，草稿的 task_id 引用它）。
+	// 작업을 하나 생성합니다(token이 여기에 속하고, 초안의 task_id가 이를 참조).
 	task, err := m.pg.CreateTask("oast e2e", "verify oast", nil, 0, 300)
 	if err != nil {
 		t.Fatalf("create task: %v", err)
@@ -70,7 +70,7 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 		_, _ = m.pg.Exec(`DELETE FROM oast_tokens WHERE token=$1`, tok.Token)
 	})
 
-	// 目标回连（同机模拟）。
+	// 대상 역연결(동일 머신 시뮬레이션).
 	req, err := http.NewRequest(http.MethodGet, tok.CallbackURL+"?probe=1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("callback status=%d", resp.StatusCode)
 	}
 
-	// 有界轮询等回调落库 + 发现草稿生成（禁止短 sleep 断言）。
+	// 바운디드 폴링으로 콜백 DB 저장 대기 + 발견 초안 생성(짧은 sleep 단언 금지).
 	var findingID int64
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -122,7 +122,7 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 同一 token 第二次回调复用同一条草稿（防刷屏）。
+	// 동일 token의 두 번째 콜백은 같은 초안을 재사용(도배 방지).
 	resp2, err := http.Get(tok.CallbackURL)
 	if err != nil {
 		t.Fatal(err)
@@ -147,12 +147,12 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("second callback finding_id=%d want %d（同一 token 应复用同一条草稿）", items[1].FindingID, findingID)
 	}
 
-	// 手动清理草稿（在 manager 关闭前，避免 cleanup 顺序问题）；token 行由
-	// 上面注册的 t.Cleanup 在 manager 关闭后尽力清理（失败被忽略，测试库一次性）。
+	// 초안을 수동 정리(manager 종료 전, cleanup 순서 문제 방지); token 행은
+	// 위에 등록된 t.Cleanup은 manager 종료 후 최선을 다해 정리합니다(실패는 무시되며 테스트 DB는 일회성).
 	if _, err := m.pg.DeleteFinding(findingID); err != nil {
 		t.Fatalf("delete finding: %v", err)
 	}
-	// manager 关闭时监听器停掉（Close 幂等，t.Cleanup 里的再次 Close 安全）。
+	// manager가 닫히면 리스너가 중지됩니다(Close는 멱등, t.Cleanup에서 다시 Close해도 안전).
 	if err := m.Close(); err != nil {
 		t.Fatal(err)
 	}

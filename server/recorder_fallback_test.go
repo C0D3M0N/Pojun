@@ -9,8 +9,8 @@ import (
 	"github.com/chu0119/pojun/traffic"
 )
 
-// 录制端口被占用时必须换一个端口：旧实现会让录制代理直接启动失败，而工具仍被
-// 指向 ProxyAddr，所有目标请求 connection refused 且没有流量。
+// 녹화 포트가 사용 중이면 반드시 다른 포트로 바꿔야 한다: 기존 구현은 녹화 프록시가 바로 시작 실패하게 만들고 도구는 여전히 ...
+// ProxyAddr을 가리키며, 모든 대상 요청이 connection refused이고 트래픽이 없습니다.
 func TestChooseRecorderAddrSkipsBusyPort(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -49,7 +49,7 @@ func TestSameProxyEndpoint(t *testing.T) {
 	}
 }
 
-// 录制代理启动失败时，出口必须回退池/全局（而不是继续指向没人监听的 ProxyAddr）。
+// 녹화 프록시 시작에 실패하면 아웃바운드는 반드시 풀/전역으로 폴백해야 합니다(아무도 수신 대기하지 않는 ProxyAddr을 계속 가리키지 않도록).
 func TestProxyAddrFallsBackWhenRecorderDown(t *testing.T) {
 	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
 	if err != nil {
@@ -66,7 +66,7 @@ func TestProxyAddrFallsBackWhenRecorderDown(t *testing.T) {
 	}
 }
 
-// 录制不可用、没有池/全局出口且严格模式开启：必须失败关闭（哨兵地址），不能直连。
+// 녹화 불가, 풀/전역 출구 없음, 엄격 모드 켜짐: 반드시 fail-closed(센티널 주소)여야 하며 직접 연결하면 안 됨.
 func TestProxyAddrRecorderDownStrictBlocksWithoutExit(t *testing.T) {
 	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
 	if err != nil {
@@ -81,7 +81,7 @@ func TestProxyAddrRecorderDownStrictBlocksWithoutExit(t *testing.T) {
 	}
 }
 
-// 录制不可用但配置了全局代理时，严格模式允许走全局代理（不泄漏真实 IP）。
+// 녹화를 사용할 수 없지만 전역 프록시가 설정된 경우, 엄격 모드는 전역 프록시 사용을 허용한다(실제 IP를 누출하지 않음).
 func TestProxyAddrRecorderDownStrictUsesGlobal(t *testing.T) {
 	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
 	if err != nil {
@@ -96,7 +96,7 @@ func TestProxyAddrRecorderDownStrictUsesGlobal(t *testing.T) {
 	}
 }
 
-// 录制代理正常时 ProxyAddr 行为不变：仍然返回录制地址（默认行为零变化）。
+// 녹화 프록시가 정상일 때 ProxyAddr 동작은 그대로입니다: 여전히 녹화 주소를 반환합니다(기본 동작 변화 없음).
 func TestProxyAddrRecorderHealthyUnchanged(t *testing.T) {
 	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
 	if err != nil {
@@ -115,7 +115,7 @@ func TestProxyAddrRecorderHealthyUnchanged(t *testing.T) {
 	}
 }
 
-// 代理池条目/全局代理指向录制代理自身必须被判为回环。
+// 프록시 풀 항목/전역 프록시가 녹화 프록시 자신을 가리키면 반드시 루프백으로 판정되어야 함.
 func TestProxyLoopsToRecorder(t *testing.T) {
 	tr, err := traffic.Open(t.TempDir(), "127.0.0.1:0")
 	if err != nil {

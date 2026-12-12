@@ -6,13 +6,13 @@ import (
 	"time"
 )
 
-// RunRCE 验证命令注入/ RCE 类：两组探针。
-//  1. 回显型——注入 echo <token> 的常见连接符变体，断言响应包含 token；
-//  2. 时延型——注入 sleep 7，与基线时延差 ≥5s 判命中（盲注型 RCE 的机械信号）。
+// RunRCE는 명령 주입/RCE 유형을 검증합니다: 두 그룹의 프로브.
+//  1. 에코형 — echo <token>의 흔한 연결자 변형을 주입하고 응답에 token 포함을 검증;
+//  2. 지연형——sleep 7을 주입하고, 기준 지연과의 차이가 ≥5s면 적중으로 판정합니다(블라인드 인젝션형 RCE의 기계적 신호).
 //
-// verdict：回显命中 → pass；仅时延命中 → pass（带「盲注」note）；全未命中 → fail。
+// verdict: 에코 적중 → pass; 지연만 적중 → pass("블라인드 인젝션" note 포함); 모두 미적중 → fail.
 //
-// sleep 秒数与时延阈值是包内变量（测试用短值覆盖，生产走默认）。
+// sleep 초 수와 지연 임계값은 패키지 내 변수입니다(테스트에서는 짧은 값으로 덮어쓰고, 프로덕션에서는 기본값을 사용).
 var (
 	rceSleepSeconds    = 7
 	rceTimingThreshold = 5 * time.Second
@@ -48,7 +48,7 @@ func RunRCE(ctx context.Context, client *http.Client, targetURL, param, token st
 		}
 	}
 
-	// 时延型：sleep N（拼接变体取两种最常见），与基线差 ≥阈值判命中。
+	// 지연형: sleep N(조합 변형은 가장 흔한 두 가지 사용), 베이스라인 차이 ≥ 임계값이면 적중으로 판정.
 	sleepCmd := ";sleep " + itoa(rceSleepSeconds)
 	altCmd := "|sleep " + itoa(rceSleepSeconds)
 	for _, v := range []string{sleepCmd, altCmd} {

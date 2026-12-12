@@ -1,10 +1,10 @@
 package db
 
-// 确定性回归库（v0.4.119 / P2-7）。
+// 결정론적 회귀 라이브러리(v0.4.119 / P2-7).
 //
-// 只对“有 proof/verification 流量 + 可判定断言”的 finding 生成 spec。请求头/正文
-// 不落库（可能含 Cookie/凭据），检查时按 traffic_id 从流量库取；流量被清理后
-// 返回 not_replayable，而不是用过期配置猜。
+// ‘proof/verification 트래픽 + 판정 가능한 어서션’이 있는 finding에만 spec을 생성합니다. 요청 헤더/본문
+// DB에 저장하지 않음(Cookie/자격 증명 포함 가능). 검사 시 traffic_id로 트래픽 DB에서 가져옴; 트래픽이 정리된 뒤에는
+// 만료된 설정으로 추측하지 말고 not_replayable을 반환합니다.
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func UpsertFindingRegressionTx(tx *sql.Tx, findingID int64, in RecordFindingInpu
 		}
 	}
 	if proof == nil || strings.TrimSpace(proof.Snapshot.URL) == "" {
-		return nil // 没有可回放的 proof 流量：不生成假 spec
+		return nil // 재생 가능한 proof 트래픽이 없음: 가짜 spec을 생성하지 않음
 	}
 	assertion := "status"
 	token := ""

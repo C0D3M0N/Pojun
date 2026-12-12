@@ -1,5 +1,5 @@
-// Package db is the PostgreSQL data source for POJUN (取代旧 graph 单文件 SQLite)。
-// 它打开连接、应用 schema、并 seed 内置 agent 与变量目录。
+// Package db는 POJUN의 PostgreSQL 데이터 소스입니다(기존 graph 단일 파일 SQLite 대체).
+// 연결을 열고 schema를 적용하며 내장 agent와 변수 디렉터리를 seed합니다.
 package db
 
 import (
@@ -23,9 +23,9 @@ var schemaSQL string
 
 const schemaMigrationLockKey int64 = 7337741001
 
-// maxOpenConns 是连接池上限，见 Open 里的说明。取值远低于 PostgreSQL 默认的
-// max_connections=100，同时远高于应用自身的嵌套取连接深度（启动期的 schema
-// advisory lock 会在持有一条连接的同时让 seedBuiltins 另取连接），不会自锁。
+// maxOpenConns는 연결 풀 상한이며 Open의 설명 참고. 값은 PostgreSQL 기본값보다 훨씬 낮음.
+// max_connections=100, 동시에 애플리케이션 자체의 중첩 연결 획득 깊이보다 훨씬 높음(시작 시 schema
+// advisory lock은 연결 하나를 보유한 상태에서 seedBuiltins가 별도 연결을 얻도록 하며), 자기 잠금은 발생하지 않습니다.
 const maxOpenConns = 32
 
 var schemaDeadlockRetryDelays = [...]time.Duration{
@@ -139,12 +139,12 @@ func Open(dsn string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// database/sql 默认不限制连接数：池里没有空闲连接时会无条件新建，一路顶到
-	// PostgreSQL 的 max_connections（默认 100）才被拒，于是高峰期的查询拿到的是
-	// `FATAL: sorry, too many clients already` 这种**错误**。封顶之后超额查询改为
-	// 排队等待空闲连接——同样的负载下变成变慢而不是报错，调用方不必再去区分
-	// "读不到"和"没有"。maxOpenConns 要留出余量给 psql / reset-password.sh 以及
-	// 可能并存的其他实例；若 max_connections 调低过，这里也要跟着往下调。
+	// database/sql은 기본적으로 연결 수를 제한하지 않습니다: 풀에 유휴 연결이 없으면 무조건 새 연결을 만들며, 끝까지 밀어붙입니다
+	// PostgreSQL의 max_connections(기본값 100)에 이르러서야 거부되므로, 피크 시간대 쿼리가 받는 것은
+	// `FATAL: sorry, too many clients already` 같은 **오류**입니다. 상한 설정 후 초과 쿼리는 다음으로 변경
+	// 유휴 연결을 기다리며 대기합니다. 동일한 부하에서 오류 대신 느려질 뿐이므로 호출자는 더 이상 구분할 필요가 없습니다
+	// "읽을 수 없음"과 "없음". maxOpenConns는 psql / reset-password.sh 및 기타 용도에 쓸 여유를 남겨야 합니다
+	// 공존할 수 있는 다른 인스턴스; max_connections를 낮춘 적이 있으면 여기도 그에 맞춰 낮춰야 합니다.
 	sqlDB.SetMaxOpenConns(maxOpenConns)
 	sqlDB.SetMaxIdleConns(maxOpenConns)
 	sqlDB.SetConnMaxLifetime(30 * time.Minute)
@@ -195,23 +195,23 @@ func OpenReadOnly(dsn string) (*DB, error) {
 type builtinAgent struct {
 	key, name, role, desc string
 	vars                  []promptVar
-	interactiveShell      bool // 建行时的默认交互式 shell 开关；ON CONFLICT 不覆盖用户后续手动开关
-	runSeconds            *int // 建行时的单次 run 墙钟上限(秒)；nil=用种子默认(1200)，0=不限时
+	interactiveShell      bool // 행 생성 시 기본 대화형 shell 스위치; ON CONFLICT는 사용자의 이후 수동 스위치를 덮어쓰지 않음
+	runSeconds            *int // 생성 시 단일 run의 월 클록 상한(초); nil=시드 기본값(1200) 사용, 0=시간 제한 없음
 }
 
 type promptVar struct{ name, desc, example, source string }
 
-// intp 返回 v 的指针，用于给 builtinAgent 可选字段(如 runSeconds)显式取值。
+// intp는 v의 포인터를 반환하며, builtinAgent의 선택 필드(예: runSeconds)에 명시적으로 값을 지정하는 데 사용됩니다.
 func intp(v int) *int { return &v }
 
-// builtinAgents mirrors docs §5(a). 内置工具不入库；这里只 seed agent + 变量目录。
-// 注：planner/worker/mainagent/auto 的交互式 shell 默认由下方 interactive_shell_default_v1
-// 块统一置 true（尊重后续 toggle）；这里的 interactiveShell 只给需要「建行即默认开」的新 agent。
+// builtinAgents는 docs §5(a)를 미러링합니다. 내장 도구는 DB에 저장하지 않으며, 여기서는 agent + 변수 디렉터리만 seed합니다.
+// 참고: planner/worker/mainagent/auto의 대화형 셸은 기본적으로 아래 interactive_shell_default_v1을 따릅니다
+// 블록은 일괄 true로 설정합니다(이후 toggle을 존중); 여기서 interactiveShell은 '생성 즉시 기본 활성화'가 필요한 새 agent에만 줍니다.
 var builtinAgents = []builtinAgent{
 	{"goals", "목표 분해", "goals", "침투 작업 목표를 여러 개의 독립적이고 검증 가능한 하위 목표로 분해합니다.", []promptVar{
 		{"EngagementDescription", "작업 설명(테스트 대상/배경)", "example.com 사이트 테스트", "exploration"},
-		// Now 是全局 runtime 变量(见 server.globalPromptVars),不再在各 agent 目录里
-		// 重复定义,否则 withGlobalVars 追加时会与全局项撞名。
+		// Now는 전역 runtime 변수입니다(server.globalPromptVars 참고). 더 이상 각 agent 디렉터리에 있지 않습니다
+		// 중복 정의해야 합니다. 그렇지 않으면 withGlobalVars가 추가할 때 전역 항목과 이름이 충돌합니다.
 	}, false, nil},
 	{"planner", "계획", "planner", "상황을 읽고 목표를 판단하며, 실제로 커버되지 않은 새 방향이 있을 때만 탐색 의도를 추가한다(작업당 계획 루프 1회).", []promptVar{
 		{"Goal", "작업 전체 목표", "example.com의 관리자 권한 획득", "exploration"},
@@ -226,16 +226,16 @@ var builtinAgents = []builtinAgent{
 		{"ProxyAddr", "프록시 주소 기록(if 이중 문구 구동)", "127.0.0.1:8080", "runtime"},
 		{"WorkerName", "worker 자기 식별(선택)", "worker-1", "runtime"},
 	}, false, nil},
-	// Auto:内置「平台操作」agent。不参与渗透编排循环,经对话页驱动,用工具操作平台。
+	// Auto: 내장 '플랫폼 조작' agent. 침투 오케스트레이션 루프에는 참여하지 않고, 대화 페이지를 통해 구동되며, 도구로 플랫폼을 조작한다.
 	{"auto", "Auto", "assistant", "플랫폼 조작 도우미: 도구로 작업(생성/조회/일시정지/힌트 제공)과 자산을 관리하고, skill 생성/수정, 사용자 정의 도구, MCP를 만들 수 있다.", nil, false, nil},
-	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
+	// 침투 테스트: 내장 "독립 침투" agent. 대화 페이지로 구동되며, 한 사람이 정찰부터 마무리까지 전체 침투 체인을 진행하고 스스로 계획하고 실행하고 검증한다. 기본적으로 대화형 shell이 켜져 있다.
 	{"pentest", "침투 테스트", "assistant", "독립 침투 agent: 한 명이 정찰→공격 표면 탐색→심층 익스플로잇→검증→마무리까지 전 과정을 수행하며, 스스로 계획하고 실행하고 적대적 검증을 한다.", nil, true, intp(0)},
-	// 规划纠偏（S2）：任务绑定会话，只读态势 + 调整优先级/暂停恢复/纠偏终止，
-	// 不创建意图（规划者是唯一意图写者）。对话页选择器按 key 过滤掉它。
+	// 계획 보정(S2): 작업 바인딩 세션, 읽기 전용 상황 + 우선순위 조정/일시중지·재개/보정 종료,
+	// 의도를 생성하지 않습니다(플래너가 유일한 의도 작성자). 대화 페이지 선택기에서 key로 필터링해 제외합니다.
 	{"planreview", "계획 교정", "assistant", "작업 단위 계획 교정: 상황을 읽고 우선순위를 조정하며, 수령 대기 인텐트를 일시중지/재개하고, 실행 중인 인텐트를 교정하거나 종료하며, 새 방향을 제안으로 플래너에게 전달한다.", nil, false, nil},
-	// AI 环境修复（issue #104）：宿主环境页一键触发，读体检、批量安装缺失工具、
-	// 读进度并汇报失败原因。工具面只有 hostenv 三件（无 shell/文件/联网），
-	// 对话页选择器按 key 过滤掉它。
+	// AI 환경 복구(issue #104): 호스트 환경 페이지에서 한 번의 클릭으로 실행되며, 헬스 체크를 읽고 누락된 도구를 일괄 설치하고,
+	// 진행 상황을 읽고 실패 원인을 보고합니다. 도구 표면은 hostenv 세 가지뿐(shell/파일/네트워크 없음),
+	// 대화 페이지 선택기는 key로 필터링하여 이를 제외합니다.
 	{"hostfix", "환경 복구", "assistant", "호스트 환경 복구 도우미: 진단 결과를 읽고 누락된 도구를 일괄 설치하며, 설치 결과를 확인하고 실패 원인을 설명한다.", nil, false, nil},
 }
 
@@ -264,8 +264,8 @@ ON CONFLICT (agent_id, var_name) DO UPDATE
 	}
 	// Drop catalog entries for variables that were renamed, so the white-list no
 	// longer advertises a name templates can't resolve (EngagementTitle→Description).
-	// 'Now' 从各 agent 目录提升为全局 runtime 变量后,旧库里 goals 仍残留一条 'Now'
-	// 会与全局项撞名(前端变量列表 key 重复);一并清掉。
+	// 'Now'가 각 agent 디렉터리에서 전역 runtime 변수로 승격된 후, 기존 DB의 goals에 여전히 'Now' 한 항목이 남아 있음
+	// 전역 항목과 이름이 충돌함(프론트엔드 변수 목록 key 중복); 함께 정리.
 	if _, err := d.Exec(`DELETE FROM agent_prompt_vars WHERE var_name IN ('EngagementTitle', 'CoverageGaps', 'Now')`); err != nil {
 		return fmt.Errorf("cleanup renamed vars: %w", err)
 	}
@@ -278,18 +278,18 @@ ON CONFLICT (agent_id, var_name) DO UPDATE
 		}
 		_ = d.SetSetting("interactive_shell_default_v1", "true")
 	}
-	// Auto 天生是「平台操作助手」:它该用 spawn_task 把渗透需求派成任务,而不是自己拿
-	// Bash/Write 在机器上跑。给它 Bash 时模型几乎必然自己动手(实测:派任务后 Auto 直接
-	// 写了个 Python 扫描器扫穿 10.10.0.0/16,一个任务都没建)——所以默认关掉它的本地执行。
-	// 一次性 + flag 守卫:用户之后想给它开回来,重启不会再被强制关掉。
+	// Auto는 태생적으로 '플랫폼 운영 어시스턴트'입니다: 침투 요구사항을 spawn_task로 작업으로 파견해야 하며, 직접 맡는 것이 아닙니다
+	// Bash/Write는 머신에서 실행됩니다. Bash를 주면 모델이 거의 반드시 직접 나서게 됩니다(실측: 작업 배분 후 Auto가 바로
+	// Python 스캐너를 작성해 10.10.0.0/16을 훑었지만 작업을 하나도 만들지 않았습니다)—그래서 기본적으로 로컬 실행을 꺼 둡니다.
+	// 일회성 + flag 가드: 사용자가 나중에 다시 켜려 해도 재시작 시 강제로 꺼지지 않습니다.
 	if v, _, _ := d.GetSetting("local_exec_default_v1"); v != "true" {
 		if _, err := d.Exec(`UPDATE agents SET local_exec=false WHERE key='auto'`); err != nil {
 			return fmt.Errorf("seed local_exec defaults: %w", err)
 		}
 		_ = d.SetSetting("local_exec_default_v1", "true")
 	}
-	// Seed the built-in browser (Playwright) MCP once — DISABLED by default (用户
-	// 需要时自行启用), no proxy by default. The traffic-capture toggle injects/strips
+	// 내장 브라우저(Playwright) MCP를 한 번 시드 — 기본 DISABLED (사용자
+	// 필요 시 직접 활성화), no proxy by default. The traffic-capture toggle injects/strips
 	// the recording proxy + CA at runtime (server.Manager.syncBrowserMCPProxy).
 	// Insert only if absent so we never clobber user edits (args/env/enabled/
 	// visibility) on restart.
@@ -392,17 +392,17 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 // builtinSkillVisibility maps a shipped skill's directory name → the built-in
 // agent keys that should see it by default. The skill FILES themselves live on the
 // filesystem (SkillDir, loaded by norma at runtime); DB only carries this visibility
-// binding. 绑定策略（v0.4.56 起）：执行类 skill（攻击手法/后渗透/验证/输出）
-// 默认绑给 worker 与 pentest；方向类 skill（情报/侦察/0day/代码审计）另绑 planner，
-// 因为「要不要往这个方向投入」是规划者的判断。scopesentry（平台集成）保持默认
-// 不可见——它依赖外部 MCP 配置，用户按需开启。ON CONFLICT DO NOTHING 保证
-// 用户此后的开关不会被重启复活。
+// binding. 바인딩 정책(v0.4.56부터): 실행형 skill(공격 기법/후속 침투/검증/출력)
+// 기본적으로 worker와 pentest에 바인딩되며, 방향성 skill(정보/정찰/0day/코드 감사)은 별도로 planner에 바인딩됩니다,
+// 「이 방향에 투자할지 여부」는 계획자의 판단이기 때문입니다. scopesentry(플랫폼 통합)는 기본값 유지
+// 보이지 않음——외부 MCP 구성에 의존하며 사용자가 필요에 따라 켭니다. ON CONFLICT DO NOTHING이 보장합니다
+// 사용자가 이후 설정한 스위치는 재시작해도 되살아나지 않습니다.
 var builtinSkillVisibility = map[string][]string{
-	// 侦察与接口
+	// 정찰 및 인터페이스
 	"api-recon":            {"auto", "pentest", "worker"},
 	"attack-surface-recon": {"planner", "pentest", "worker"},
 	"api-security-testing": {"pentest", "worker"},
-	// 方法论与验证
+	// 방법론과 검증
 	"vuln-hunting":             {"planner", "worker"},
 	"web-attack-methods":       {"pentest", "worker"},
 	"component-vuln-intel":     {"planner", "pentest", "worker"},
@@ -411,7 +411,7 @@ var builtinSkillVisibility = map[string][]string{
 	"pentest-verification":     {"pentest", "worker"},
 	"pentest-output-standards": {"pentest", "worker"},
 	"src-acceptance":           {"planner", "pentest", "retester", "reporter", "worker"},
-	// 场景专项
+	// 시나리오 특화
 	"redteam-ops":              {"pentest", "worker"},
 	"redteam-opsec":            {"pentest", "worker"},
 	"cloud-attack-methods":     {"pentest", "worker"},
@@ -420,28 +420,28 @@ var builtinSkillVisibility = map[string][]string{
 	"binary-mobile-reversing":  {"pentest", "worker"},
 	"smart-contract-audit":     {"pentest", "worker"},
 	"wireless-hardware-attack": {"pentest", "worker"},
-	// SRC 方法论库（48 篇知识库 + 11 篇规则）：规划者定方向、执行者查细节
+	// SRC 방법론 라이브러리(지식베이스 48편 + 규칙 11편): 기획자는 방향을 정하고, 실행자는 세부 사항을 확인합니다
 	"src-hunting": {"planner", "pentest", "worker"},
-	// 浏览器自动化：worker 做 SPA/登录态探测时可用
+	// 브라우저 자동화: worker가 SPA/로그인 상태 탐지 시 사용 가능
 	"playwright-cli": {"pentest", "worker"},
 	"apk-reverse":    {"pentest", "worker"},
-	// 微信小程序：包在 uploads，先解包再静态/动态测试；执行面绑 worker/pentest。
+	// 위챗 미니프로그램: 패키지는 uploads에 있으며, 먼저 압축을 해제한 뒤 정적/동적 테스트; 실행 면은 worker/pentest에 바인딩됩니다.
 	"mini-program": {"pentest", "worker"},
-	// 任务早期轻量威胁建模：规划者/主 Agent 定优先级，执行面按需引用。
+	// 작업 초기 경량 위협 모델링: planner/주 Agent가 우선순위를 정하고 실행 측은 필요 시 참조합니다.
 	"threat-modeling": {"planner", "mainagent", "pentest"},
-	// S2 下放（场景专项 7 件）：方向判断（规划者）+ 打法与取证（执行者）。
-	// 黑灰产/业务欺诈/支付：交付物是证据链，报告面（reporter）也要能读。
+	// S2 하위 배치(시나리오 전용 7건): 방향 판단(기획자) + 공략 및 증거 수집(실행자).
+	// 블랙/그레이 산업·비즈니스 사기·결제: 산출물은 증거 체인이며, 보고 화면(reporter)에서도 읽을 수 있어야 한다.
 	"blackgray-hunting":      {"planner", "pentest", "worker", "mainagent", "reporter"},
 	"business-fraud-testing": {"planner", "pentest", "worker", "mainagent", "reporter"},
 	"payment-security":       {"planner", "pentest", "worker", "reporter"},
-	// 中间件/云原生/网络服务/国产 OA：planner 用它派单，worker 执行时查细节。
+	// 미들웨어/클라우드 네이티브/네트워크 서비스/중국산 OA: planner는 이를 사용해 작업을 배정하고, worker는 실행 시 세부 정보를 확인합니다.
 	"java-middleware-hunting":     {"planner", "pentest", "worker"},
 	"cloud-k8s-hunting":           {"planner", "pentest", "worker"},
 	"network-service-enumeration": {"planner", "pentest", "worker"},
 	"cn-oa-hunting":               {"planner", "pentest", "worker"},
-	// rea 技能线（issue #119，方法论翻译自 morluto/rea，MIT）：
-	// 二进制逆向与逆向结论验证是执行面手法（worker/pentest）；
-	// App 行为分析产出接口/风控/行为线索，planner 据它判方向与派单。
+	// rea 스킬 라인(issue #119, 방법론은 morluto/rea에서 번역, MIT):
+	// 바이너리 리버싱과 리버싱 결론 검증은 실행면 기법입니다(worker/pentest);
+	// App 행위 분석은 인터페이스/리스크 제어/행위 단서를 산출하고, planner는 이를 근거로 방향과 작업 할당을 판단합니다.
 	"rea-binary-reversing":      {"pentest", "worker"},
 	"rea-app-behavior-analysis": {"planner", "pentest", "worker"},
 	"rea-vuln-verification":     {"pentest", "worker"},
@@ -464,17 +464,17 @@ ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
 	return nil
 }
 
-// seedBuiltinInterceptRulesBatch 插入一批内置拦截规则。
+// seedBuiltinInterceptRulesBatch는 내장 차단 규칙을 일괄 삽입합니다.
 //
-// 规则内容统一来自 builtinInterceptRules（db/intercept_builtin_rules.go）——那是
-// 内置规则的单一事实源，分类（明令禁止 / 交 Agent 研判 / 人工确认）也在那里
-// 声明并附带理由。这里只负责「插不插」。
+// 규칙 내용은 모두 builtinInterceptRules(db/intercept_builtin_rules.go)에서 옵니다. 그것은
+// 내장 규칙의 단일 진실 공급원이며, 분류(명시적 금지 / Agent 판단 위임 / 수동 확인)도 거기에 있습니다
+// 선언과 사유를 함께 첨부합니다. 여기서는 '삽입 여부'만 담당합니다.
 //
-// 分批是因为历史沿革：内置规则是逐批加上去的，每批有自己的 settings flag
-// （intercept_default_rules_v1…v4），已部署实例靠 flag 决定「这批还要不要插」。
-// 全新安装时四批依次执行，等价于一次性插全。
+// 배치로 나뉜 것은 역사적 이유 때문입니다: 내장 규칙이 배치별로 추가되었고, 각 배치에는 자체 settings flag가 있습니다
+// (intercept_default_rules_v1…v4), 이미 배포된 인스턴스는 flag로 '이 묶음을 계속 삽입할지'를 결정합니다.
+// 새로 설치할 때 네 배치가 순차 실행되어 한 번에 전부 삽입하는 것과 같습니다.
 //
-// flag 已置 done 的实例直接跳过——用户后来的禁用/删除/改动作都不会被复活。
+// flag가 done으로 설정된 인스턴스는 바로 건너뜁니다—사용자가 이후에 비활성화/삭제/변경한 작업은 되살아나지 않습니다.
 func (d *DB) seedBuiltinInterceptRulesBatch(batch, flag string) error {
 	if v, _, _ := d.GetSetting(flag); v == "done" {
 		return nil
@@ -506,7 +506,7 @@ func (d *DB) seedDefaultInterceptRules() error {
 // seedDefaultInterceptRulesV2 migrates the two safety patterns that used to be
 // hard-coded in guard.go (destructive shell + data-exfil pipe) into ordinary
 // intercept rules. Gated by its own flag so it also lands on DBs that already ran
-// v1. Unlike the old guard.go floor, these are plain [内置] rules — the user can
+// v1. 기존 guard.go floor와 달리, 이들은 단순한 [내장] 규칙입니다 — 사용자는
 // disable or delete them.
 func (d *DB) seedDefaultInterceptRulesV2() error {
 	return d.seedBuiltinInterceptRulesBatch("v2", "intercept_default_rules_v2")
@@ -517,11 +517,11 @@ func (d *DB) seedDefaultInterceptRulesV2() error {
 // (a delete endpoint reached with GET/POST, which is how most web apps expose
 // deletion) would otherwise slip through every built-in rule.
 //
-// deleteEndpointPathPattern 是「删除类接口路径」规则的正则。
+// deleteEndpointPathPattern은 '삭제 유형 인터페이스 경로' 규칙의 정규식이다.
 //
-// 从内置规则表派生（而不是另抄一份）——规则的 pattern 只有一处定义，
-// 避免「改了表里的、忘了改常量里的」这种漂移。保留这个名字是为了让
-// 单元测试能在没有数据库的情况下直接断言这条正则。
+// 내장 규칙 테이블에서 파생됩니다(따로 복사하지 않음) — 규칙의 pattern은 한 곳에서만 정의되고,
+// 「테이블의 값은 바꾸고 상수의 값은 잊는」 식의 드리프트를 피합니다. 이 이름을 유지하는 것은 ...
+// 단위 테스트는 데이터베이스 없이 이 정규식을 직접 단언할 수 있습니다.
 var deleteEndpointPathPattern = builtinRulePattern("[내장] 삭제 계열 인터페이스 경로")
 
 func (d *DB) seedDefaultInterceptRulesV3() error {
@@ -532,15 +532,15 @@ func (d *DB) seedDefaultInterceptRulesV3() error {
 // (v0.3.87: the listener tools got a real implementation, so the ask rule is
 // back and the intercept gate needs the tool names again).
 //
-// ⚠️ 升级路径缺陷的修复（2026-10-30 Kali 实测）：v4 的 flag 在 v0.3.86 已置
-// "done"——当时规则被删。直接走 batch 会在 flag 早退处返回，新规则永远落不到
-// 已有实例。所以这里在 flag 之外**按规则名补种**：规则行不存在就插入（存在
-// 则不动——用户对它的任何编辑保持有效）。
+// ⚠️ 업그레이드 경로 결함 수정(2026-10-30 Kali 실측): v4의 flag는 v0.3.86에서 이미 설정됨
+// "done"——당시 규칙이 삭제됨. batch로 바로 가면 flag 조기 반환 지점에서 반환되어 새 규칙은 영원히 반영되지 않습니다
+// 이미 인스턴스가 있다. 그래서 여기서는 flag 외에 **규칙명 기준으로 보충 시드**한다: 규칙 행이 없으면 삽입한다(존재
+// 변경하지 않습니다——사용자의 모든 편집은 유효하게 유지됩니다).
 func (d *DB) seedDefaultInterceptRulesV4() error {
 	if err := d.seedBuiltinInterceptRulesBatch("v4", "intercept_default_rules_v4_listener"); err != nil {
 		return err
 	}
-	// 按名补种：flag 早退也可能吞掉新规则（v0.3.86 全新装→v0.3.87 升级的实例）。
+	// 이름별 보충 시딩: flag 조기 반환은 새 규칙을 삼킬 수도 있습니다(v0.3.86 새 설치→v0.3.87 업그레이드 인스턴스).
 	for _, r := range builtinInterceptRules {
 		if r.name != "[내장] 콜백 수신기 시작/중지" {
 			continue
@@ -550,7 +550,7 @@ func (d *DB) seedDefaultInterceptRulesV4() error {
 			return fmt.Errorf("probe listener rule: %w", err)
 		}
 		if exists {
-			continue // 已有（可能是 v0.3.85 种的或用户编辑过的）——不动
+			continue // 기존 항목(v0.3.85에서 생성됐거나 사용자가 편집했을 수 있음) — 그대로 둠
 		}
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -607,17 +607,17 @@ func mergeEnabledInterceptTools(raw string, additions ...string) (string, bool) 
 	return string(encoded), true
 }
 
-// migrateBuiltinRulePatterns 把两条实测误报的内置规则换成收窄后的正则。
+// migrateBuiltinRulePatterns는 실제 테스트에서 오탐된 내장 규칙 두 개를 좁힌 정규식으로 교체합니다.
 //
-// 误报（全部来自生产环境的拦截历史，都是合法的渗透探测命令）：
+// 오탐(모두 프로덕션 환경의 차단 이력에서 나왔으며, 전부 합법적인 침투 탐색 명령입니다):
 //
-//	rm -f /tmp_out.$$                     → 命中「删除系统关键目录」（裸 / 分支）
-//	rm -f /usr/share/nmap/scripts/_t.nse  → 同上
-//	for p in /api/.../reboot ...          → 命中「关机 / 重启」（路径里的 reboot）
+//	rm -f /tmp_out.$$                     → 「시스템 핵심 디렉터리 삭제」에 일치(순수 / 분기)
+//	rm -f /usr/share/nmap/scripts/_t.nse  → 위와 같음
+//	for p in /api/.../reboot ...          → 「종료 / 재시작」과 일치 (경로의 reboot)
 //
-// 规则是 first-insert only 的 seed，改代码对已部署实例无效，所以用一次性迁移
-// 同步 pattern。**只改 pattern，不改 action/enabled/priority**——用户自己把
-// 规则改成 judge 或停用的实例，行为保持。
+// 규칙은 first-insert only인 seed라 코드를 바꿔도 이미 배포된 인스턴스에는 무효이므로 일회성 마이그레이션을 사용합니다
+// pattern 동기화. **pattern만 변경하고 action/enabled/priority는 변경하지 않습니다**—사용자가 직접
+// 규칙을 judge 또는 비활성화된 인스턴스로 바꿔도 동작은 유지됩니다.
 func (d *DB) migrateBuiltinRulePatterns() error {
 	const flag = "intercept_builtin_rule_patterns_v2"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
@@ -638,8 +638,8 @@ func (d *DB) migrateBuiltinRulePatterns() error {
 			return fmt.Errorf("rule %q: %w", u.name, err)
 		}
 	}
-	// 新增「清空系统关键目录」这条（rm -rf /var/lib/* 整棵清空）。
-	// 旧的「删除系统关键目录」收窄后不再覆盖这个形态，需要单独一条。
+	// "시스템 주요 디렉터리 비우기" 항목을 신설합니다(rm -rf /var/lib/* 트리 전체 비우기).
+	// 기존 「시스템 핵심 디렉터리 삭제」는 범위가 좁혀져 더 이상 이 형태를 커버하지 않으므로 별도 항목이 필요하다.
 	const clearName = "[내장] 시스템 핵심 디렉터리 비우기"
 	if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -654,15 +654,15 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 	return d.SetSetting(flag, "done")
 }
 
-// migrateContextWindowK 把 LLM 配置的上下文窗口从「未设置(按 200K 算)」改成
-// 显式的 1000K(1M)。
+// migrateContextWindowK는 LLM 설정의 컨텍스트 윈도우를 『미설정(200K로 간주)』에서
+// 명시적 1000K(1M).
 //
-// 起因：本平台常用的 minimax-m3.1-flash-free 原生上下文是 1M(模型自报
-// 1000000)，而 profile 的 context_window_k 留空时代码按 200K(Claude 默认)
-// 算压缩阈值。于是压缩在远未到上限时就触发——压缩本身要额外调一次 LLM
-// (还要 32768 预算)，白白吃掉预算、拖慢流程。
+// 원인: 이 플랫폼에서 흔히 쓰는 minimax-m3.1-flash-free의 네이티브 컨텍스트는 1M(모델 자체 보고
+// 1000000), 반면 profile의 context_window_k를 비우면 코드는 200K(Claude 기본값)로 처리
+// 압축 임계값을 계산합니다. 그래서 압축이 상한에 훨씬 못 미쳐도 트리거됩니다—압축 자체가 LLM을 한 번 더 호출해야 합니다
+// (추가로 32768 예산까지 필요하니), 예산만 축내고 흐름을 늦춘다.
 //
-// 只改仍为 0(未设置)的行:用户自己填过窗口大小的实例保持不变。
+// 여전히 0(미설정)인 행만 변경: 사용자가 창 크기를 직접 입력한 인스턴스는 그대로 유지한다.
 func (d *DB) migrateContextWindowK() error {
 	const flag = "llm_profiles_context_window_1000k_v1"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
@@ -674,24 +674,24 @@ func (d *DB) migrateContextWindowK() error {
 	return d.SetSetting(flag, "done")
 }
 
-// migrateAgentRunSeconds 把各 agent 的单次 run 墙钟预算从 3600s 调回 1200s。
+// migrateAgentRunSeconds는 각 agent의 단일 run 월 클럭 예산을 3600s에서 1200s로 되돌립니다.
 //
-// 背景：2026-10-20 的迁移（agents_run_seconds_3600_v1）把 1200s 提到 3600s，
-// 当时的判断是「给太紧」——实测生产环境里 89 个意图 exhausted vs 8 个 done。
+// 배경: 2026-10-20 마이그레이션(agents_run_seconds_3600_v1)에서 1200s를 3600s로 늘렸으며,
+// 당시 판단은 '너무 타이트하다'였습니다——실제 운영 환경에서는 인텐트 89개 exhausted vs 8개 done이었습니다.
 //
-// 那个归因是错的。exhausted 不是失败信号，是「这一小步没做完」的信号：上游
-// (POJUN-upstream) 的种子默认就是 1200s，靠「短 run → exhausted → 规划者看
-// trace 判进度 → 续派或换打法」形成小步快跑的闭环，从来不需要长 run。
+// 그 귀속은 잘못됐습니다. exhausted는 실패 신호가 아니라 '이 작은 단계가 아직 끝나지 않았다'는 신호입니다: 업스트림
+// (POJUN-upstream)의 시드 기본값이 바로 1200s라서, 「짧은 run → exhausted → 플래너가 보고
+// trace로 진행 판단 → 재파견 또는 전술 변경」으로 작은 단계로 빠르게 도는 폐루프를 형성하며, 긴 run은 전혀 필요 없다.
 //
-// 拉长到 3600s 反而把这个闭环拆了：run 拖到 1 小时，撞的几乎都是硬上限，
-// 规划者看到的一律是「运行超时」→ 续派同一条链 → 2026-10-21 实测 26 个意图
-// 里 4 个跑满 3600s 后 exhausted，合计 4.1 小时机时且零事实产出。
+// 3600s로 늘리면 오히려 이 폐루프가 깨집니다: run이 1시간으로 늘어나면 거의 항상 하드 상한에 부딪힙니다,
+// 플래너가 보는 것은 일률적으로 「실행 타임아웃」 → 같은 체인을 계속 파견 → 2026-10-21 실측 26개 인텐트
+// 그중 4개가 3600s를 꽉 채운 뒤 exhausted되어 총 4.1시간의 머신 타임을 소모했고 사실 산출은 전무했습니다.
 //
-// 另一个当时的干扰因素已被单独修掉：上下文窗口从 200K 提到 1M。压缩过早
-// 触发会烧掉一整轮 LLM 预算，间接让意图显得「做不完」——那是上下文的问题，
-// 不是墙钟的问题。两个一起调，等于把两个变量混在一起归因到一个。
+// 당시의 또 다른 교란 요인은 별도로 수정되었습니다: 컨텍스트 창이 200K에서 1M로 늘어났습니다. 압축이 너무 이릅니다
+// 트리거는 LLM 예산 한 라운드를 전부 태워, 의도가 「끝낼 수 없다」고 간접적으로 보이게 합니다——그건 컨텍스트 문제이고,
+// 월클록 문제가 아니다. 둘을 함께 조정하는 것은 두 변수를 뒤섞어 하나로 귀인하는 셈이다.
 //
-// 只改仍是 3600 的行：用户自己调过的实例保持不变。
+// 여전히 3600인 행만 변경: 사용자가 직접 조정한 인스턴스는 그대로 유지합니다.
 func (d *DB) migrateAgentRunSeconds() error {
 	const flag = "agents_run_seconds_1200_v2"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
@@ -703,11 +703,11 @@ func (d *DB) migrateAgentRunSeconds() error {
 	return d.SetSetting(flag, "done")
 }
 
-// applyAgentRunSeconds 把 run_seconds=from 的行改成 to。
+// applyAgentRunSeconds는 run_seconds=from인 행을 to로 변경한다.
 //
-// 单独抽出来是为了能直接测「迁移方向」这个不变量：之前那个 1200→3600 的迁移
-// 就是走弯路的根源，而它是【一次性迁移】——跑过就没了，事后无从验证方向对错。
-// 保持它是可测的纯逻辑（而不是藏在一次性 flag 后面），才能用单测锁住。
+// 별도로 분리한 것은 '마이그레이션 방향'이라는 불변식을 직접 테스트하기 위해서다: 이전의 1200→3600 마이그레이션
+// 그것이 우회의 근원인데, 【일회성 마이그레이션】이라 한 번 실행되면 사라져 사후에 방향의 정오를 검증할 방법이 없습니다.
+// 테스트 가능한 순수 로직으로 유지해야(일회성 flag 뒤에 숨기지 않고) 단위 테스트로 고정할 수 있습니다.
 func (d *DB) applyAgentRunSeconds(from, to int) error {
 	if _, err := d.Exec(`UPDATE agents SET run_seconds=$2 WHERE run_seconds=$1`, from, to); err != nil {
 		return fmt.Errorf("agent run seconds %d->%d: %w", from, to, err)
@@ -715,15 +715,15 @@ func (d *DB) applyAgentRunSeconds(from, to int) error {
 	return nil
 }
 
-// migrateJudgeTimeoutSeconds 把模型裁决的墙钟上限从 90s 提到 180s。
+// migrateJudgeTimeoutSeconds는 모델 판정의 wall-clock 상한을 90s에서 180s로 높입니다.
 //
-// 起因：思考型模型(MiniMax-M3.1 等强制 adaptive thinking 的)的裁决耗时随
-// 命令长度而变——实测短命令 4~26 秒，长命令(几百到上千字符的 shell 脚本)
-// 明显更久；而且正文为空时会升预算重试(32768 → 65536)，重试要挤在同一个
-// 超时窗口内。90s 会把「模型其实能裁决」误判成超时失败(实测生产环境里
-// 已有 24 条这种超时记录)。
+// 원인: 사고형 모델(MiniMax-M3.1 등 adaptive thinking을 강제하는 모델)의 판정 소요 시간이
+// 명령 길이에 따라 변함 — 실측상 짧은 명령 4~26초, 긴 명령(수백~수천 자의 shell 스크립트)
+// 훨씬 더 오래 걸립니다; 또한 본문이 비어 있으면 예산을 올려 재시도합니다(32768 → 65536), 재시도는 동일한 ...에 몰아넣어야 합니다
+// 타임아웃 윈도 내. 90s는 「모델이 실제로는 판정할 수 있음」을 타임아웃 실패로 오판합니다(프로덕션 환경 실측에서
+// 이런 타임아웃 기록이 이미 24건 있습니다).
 //
-// 只改仍是默认值 90 的实例：用户自己调过的值保持不变。
+// 아직 기본값 90인 인스턴스만 변경합니다: 사용자가 직접 조정한 값은 그대로 유지됩니다.
 func (d *DB) migrateJudgeTimeoutSeconds() error {
 	const flag = "intercept_judge_timeout_180_v1"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
@@ -738,14 +738,14 @@ WHERE key='llm_judge_timeout_seconds' AND value IN ('90','90.0',' 90 ')`); err !
 }
 
 // seedDefaultInterceptRulesV5 brings goal_met into the intercept system
-// (v0.3.88 体检 S3)：新增 judge 规则 + 把 goal_met 合进已保存的 enabled 工具集
-// （未保存的实例走代码默认 defaultEnabledTools，那里也已加入）。
+// (v0.3.88 점검 S3): judge 규칙 추가 + goal_met을 저장된 enabled 도구 집합에 병합
+// (저장되지 않은 인스턴스는 코드 기본값 defaultEnabledTools를 사용하며, 거기에도 이미 추가됨).
 func (d *DB) seedDefaultInterceptRulesV5() error {
 	if err := d.seedBuiltinInterceptRulesBatch("v5", "intercept_default_rules_v5_goalmet"); err != nil {
 		return err
 	}
-	// 按名补种：flag 早退也可能吞掉新规则（V4 教训：v0.3.86 全新装→0.3.87 升级
-	// 的实例 listener 规则缺失——flag 在规则入目录前已置 done）。
+	// 이름 기준 재시드: flag 조기 종료도 새 규칙을 삼킬 수 있음(V4 교훈: v0.3.86 신규 설치→0.3.87 업그레이드
+	// 인스턴스 listener 규칙이 누락됨——flag가 규칙이 디렉터리에 들어가기 전에 이미 done으로 설정됨).
 	for _, r := range builtinInterceptRules {
 		if r.seedBatch != "v5" {
 			continue
@@ -755,7 +755,7 @@ func (d *DB) seedDefaultInterceptRulesV5() error {
 			return fmt.Errorf("probe v5 rule %q: %w", r.name, err)
 		}
 		if exists {
-			continue // 用户编辑过或已插入——不动
+			continue // 사용자가 편집했거나 이미 삽입됨—그대로 둠
 		}
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -767,7 +767,7 @@ ON CONFLICT DO NOTHING`,
 			return fmt.Errorf("reseed v5 rule %q: %w", r.name, err)
 		}
 	}
-	// 已保存过 enabled 工具集的实例补 goal_met（V4 同款一次性 append）。
+	// enabled 도구 세트가 이미 저장된 인스턴스에 goal_met 보충(V4와 동일한 일회성 append).
 	if raw, ok, err := d.GetSetting("intercept_enabled_tools"); err != nil {
 		return err
 	} else if ok {
@@ -780,10 +780,10 @@ ON CONFLICT DO NOTHING`,
 	return nil
 }
 
-// c2InterceptTools 是原生 C2 / Payload Lab 里「能力变更类」的工具名。它们
-// 进拦截系统的默认启用集，并由内置 ask 规则「[内置] 原生 C2 监听/载荷/任务」
-// 转人工确认；只读查询工具（c2_sessions/c2_tasks/c2_events/payload_list/
-// payload_scan）不进拦截、不走审批。
+// c2InterceptTools는 네이티브 C2 / Payload Lab의 「능력 변경류」 도구명이다. 이들은
+// 차단 시스템의 기본 활성화 세트에 포함되고, 내장 ask 규칙 「[내장] 네이티브 C2 리스너/페이로드/태스크」에 의해
+// 수동 확인으로 전환; 읽기 전용 조회 도구(c2_sessions/c2_tasks/c2_events/payload_list/
+// payload_scan)은 차단에 들어가지 않고 승인도 거치지 않습니다.
 var c2InterceptTools = []string{
 	"c2_listener_create", "c2_listener_start", "c2_listener_stop",
 	"c2_payload", "c2_session_approve",
@@ -792,13 +792,13 @@ var c2InterceptTools = []string{
 }
 
 // seedDefaultInterceptRulesV6 brings the native-C2 / Payload Lab capability
-// tools into the intercept system：新增内置 ask 规则 + 把工具合进已保存的
-// enabled 工具集（未保存的实例走代码默认 defaultEnabledTools，那里也已加入）。
+// tools into the intercept system: 내장 ask 규칙 추가 + 도구를 저장된 항목에 병합
+// enabled 도구 세트(저장되지 않은 인스턴스는 코드 기본값 defaultEnabledTools를 사용하며, 거기에도 이미 추가됨).
 func (d *DB) seedDefaultInterceptRulesV6() error {
 	if err := d.seedBuiltinInterceptRulesBatch("v6", "intercept_default_rules_v6_c2"); err != nil {
 		return err
 	}
-	// 按名补种（V4/V5 教训：flag 早退也可能吞掉新规则）。
+	// 이름 기준 재시드(V4/V5 교훈: flag 조기 반환도 새 규칙을 삼킬 수 있음).
 	for _, r := range builtinInterceptRules {
 		if r.seedBatch != "v6" {
 			continue
@@ -808,7 +808,7 @@ func (d *DB) seedDefaultInterceptRulesV6() error {
 			return fmt.Errorf("probe v6 rule %q: %w", r.name, err)
 		}
 		if exists {
-			continue // 用户编辑过或已插入——不动
+			continue // 사용자가 편집했거나 이미 삽입됨—그대로 둠
 		}
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -820,7 +820,7 @@ ON CONFLICT DO NOTHING`,
 			return fmt.Errorf("reseed v6 rule %q: %w", r.name, err)
 		}
 	}
-	// 已保存过 enabled 工具集的实例一次性补齐原生 C2 工具（V4/V5 同款 append）。
+	// enabled 도구 세트를 저장한 적 있는 인스턴스는 네이티브 C2 도구를 일괄 보충(V4/V5 동일 append).
 	if raw, ok, err := d.GetSetting("intercept_enabled_tools"); err != nil {
 		return err
 	} else if ok {
@@ -834,9 +834,9 @@ ON CONFLICT DO NOTHING`,
 }
 
 // seedDefaultInterceptRulesV7 brings the honeypot countermeasure rules (issue
-// #118) into the intercept system：针对 ArtexPot 三类攻击形态（git config 执行
-// 面、pickle 反序列化、curl|bash/pip install 目标来源包等）新增 judge 规则。
-// 与 V4/V5/V6 同款「按名补种」：flag 早退也可能吞掉新规则。
+// #118) into the intercept system: ArtexPot 세 가지 공격 형태(git config 실행
+// 면, pickle 역직렬화, curl|bash/pip install 대상 출처 패키지 등)에 judge 규칙을 추가합니다.
+// V4/V5/V6와 같은 '이름별 보충': flag 조기 반환도 새 규칙을 삼킬 수 있습니다.
 func (d *DB) seedDefaultInterceptRulesV7() error {
 	if err := d.seedBuiltinInterceptRulesBatch("v7", "intercept_default_rules_v7_honeypot"); err != nil {
 		return err
@@ -850,7 +850,7 @@ func (d *DB) seedDefaultInterceptRulesV7() error {
 			return fmt.Errorf("probe v7 rule %q: %w", r.name, err)
 		}
 		if exists {
-			continue // 用户编辑过或已插入——不动
+			continue // 사용자가 편집했거나 이미 삽입됨—그대로 둠
 		}
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -862,21 +862,21 @@ ON CONFLICT DO NOTHING`,
 			return fmt.Errorf("reseed v7 rule %q: %w", r.name, err)
 		}
 	}
-	// v7 规则全部匹配 tool_input（Bash 等执行面工具），Bash 已在默认启用集内，
-	// 无需补 enabled 工具。
+	// v7 규칙은 모두 tool_input(Bash 등 실행면 도구)과 일치하며, Bash는 이미 기본 활성화 집합에 포함되어 있습니다,
+	// enabled 도구를 보충할 필요 없음.
 	return nil
 }
 
-// migrateListenerRuleTimeout 把「启停回连接收器」这条 ask 规则的超时策略从
-// deny 改成 allow、时长从 300s 改成 180s。
+// migrateListenerRuleTimeout은 '시작/정지 콜백 수신기' ask 규칙의 타임아웃 정책을 ...에서
+// deny를 allow로, 시간을 300s에서 180s로 변경.
 //
-// 起因：ask 会【同步阻塞】worker 等人批。操作员不在电脑前时 deny 等于把整条
-// 渗透链卡死在这条命令上。放行只影响这一条命令，事后仍可在「拦截审批」页看到
-// 记录并追认。
+// 원인: ask는 worker를 【동기 차단】해 사람의 승인을 기다립니다. 운영자가 컴퓨터 앞에 없을 때 deny는 전체
+// 침투 체인이 이 명령에서 막혔습니다. 허용은 이 명령에만 영향을 주며, 이후에도 「차단 승인」 페이지에서 확인할 수 있습니다.
+// 기록하고 추인합니다.
 //
-// seed 是 first-insert only（ON CONFLICT DO NOTHING），改 seed 对已部署实例
-// 无效，所以这里用一次性迁移补上。只改 timeout 字段，不碰 action——用户自己
-// 把规则改成 judge 的不受影响。
+// seed는 first-insert only(ON CONFLICT DO NOTHING)이며, 이미 배포된 인스턴스에는 seed 변경
+// 무효이므로 여기서는 일회성 마이그레이션으로 채운다. timeout 필드만 바꾸고 action은 건드리지 않는다——사용자 자신이
+// 규칙을 judge로 바꾼 항목은 영향을 받지 않습니다.
 func (d *DB) migrateListenerRuleTimeout() error {
 	const flag = "intercept_listener_rule_timeout_allow_v1"
 	if v, _, _ := d.GetSetting(flag); v == "done" {

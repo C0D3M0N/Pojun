@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// DiagnosticsStats 汇总流量索引（只读、无正文）：总量、时间范围、按 host/状态码
-// 分布、5xx/连接失败主机。诊断包用它判断“捕获是否在工作、失败集中在哪”。
+// DiagnosticsStats는 트래픽 인덱스(읽기 전용, 본문 없음)를 집계합니다: 총량, 시간 범위, host/상태 코드별
+// 분포, 5xx/연결 실패 호스트. 진단 번들은 이를 사용해 '캡처가 작동 중인지, 실패가 어디에 집중되는지'를 판단합니다.
 func (t *Traffic) DiagnosticsStats(since int64, topHosts int) map[string]any {
 	out := map[string]any{"enabled": t != nil}
 	if t == nil {

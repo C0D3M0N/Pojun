@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// 位置键不能充当身份：endpoint / param 必须是弱键（rank 99），
-// 否则同一资产上的不同漏洞会被判为同一漏洞并合并进同一行。
+// 위치 키는 신원이 될 수 없습니다: endpoint / param은 반드시 약한 키(rank 99)여야 합니다,
+// 그렇지 않으면 동일 자산의 서로 다른 취약점이 같은 취약점으로 판정되어 같은 행에 병합된다.
 func TestStrongFindingKeyRankEndpointAndParamAreWeak(t *testing.T) {
 	for _, kind := range []string{FindingKeyEndpoint, FindingKeyParam} {
 		if got := strongFindingKeyRank(kind); got != 99 {
@@ -24,7 +24,7 @@ func TestStrongFindingKeyRankEndpointAndParamAreWeak(t *testing.T) {
 	}
 }
 
-// 裸资产基址不产出端点键：不能因为「都在这个站点」就把不同漏洞并到一起。
+// 베어 자산 기본 주소는 엔드포인트 키를 만들지 않음: '모두 이 사이트에 있음' 때문에 서로 다른 취약점을 하나로 합치면 안 됨.
 func TestFindingDedupKeysDropsRootEndpoint(t *testing.T) {
 	in := RecordFindingInput{
 		VulnClass: "信息泄露",
@@ -41,7 +41,7 @@ func TestFindingDedupKeysDropsRootEndpoint(t *testing.T) {
 	}
 }
 
-// 非根路径仍生成端点键，但只用于重复提示（弱键）。
+// 비루트 경로에서도 엔드포인트 키를 생성하지만, 중복 알림(약한 키)에만 사용됩니다.
 func TestFindingDedupKeysKeepsNonRootEndpoint(t *testing.T) {
 	in := RecordFindingInput{
 		VulnClass: "信息泄露",
@@ -59,18 +59,18 @@ func TestFindingDedupKeysKeepsNonRootEndpoint(t *testing.T) {
 	}
 }
 
-// 无法解析的「URL」不构成身份，也不回退成原文小写。
+// 해석할 수 없는 'URL'은 신원을 구성하지 않으며 원문 소문자로 폴백하지도 않습니다.
 func TestNormalizeFindingEndpointRejectsMalformed(t *testing.T) {
 	if got := normalizeFindingEndpoint("http://203.0.113.10:8080（说明文字"); got != "" {
 		t.Fatalf("解析失败的 URL 应返回空，得到 %q", got)
 	}
-	// 合法 URL 仍正常归一
+	// 유효한 URL은 여전히 정상 정규화됩니다
 	if got := normalizeFindingEndpoint("http://203.0.113.10:8080/debug/"); got != "203.0.113.10:8080/debug" {
 		t.Fatalf("合法 URL 归一错误，得到 %q", got)
 	}
 }
 
-// URL 提取必须排除全角标点，不能把说明文字吞进 URL。
+// URL 추출은 전각 문장 부호를 제외해야 하며, 설명 텍스트를 URL에 삼켜 넣으면 안 됩니다.
 func TestFindingDedupKeysFullWidthPunctuation(t *testing.T) {
 	cases := []struct{ evidence, want string }{
 		{
@@ -96,7 +96,7 @@ func TestFindingDedupKeysFullWidthPunctuation(t *testing.T) {
 	}
 }
 
-// 根因键是显式身份声明：过短或通用词不接受（宁缺毋滥）。
+// 근본 원인 키는 명시적 신원 선언입니다: 너무 짧거나 일반적인 단어는 허용하지 않습니다(없는 편이 낫습니다).
 func TestNormalizeRootCauseKeyRejectsGeneric(t *testing.T) {
 	for _, raw := range []string{"", "x", "ssrf", "xss", "vuln", "unknown"} {
 		if got := normalizeRootCauseKey(raw); got != "" {
@@ -110,7 +110,7 @@ func TestNormalizeRootCauseKeyRejectsGeneric(t *testing.T) {
 	}
 }
 
-// findingLocator（指纹的位置成分）同样不能把标点说明写进去。
+// findingLocator(지문의 위치 구성요소)에도 구두점 설명을 넣으면 안 된다.
 func TestFindingLocatorRejectsMalformedURL(t *testing.T) {
 	in := RecordFindingInput{
 		VulnClass: "信息泄露",

@@ -12,7 +12,7 @@ import (
 // Task is a row in the task registry (1:1 with an exploration).
 type Task struct {
 	ID            int64      `json:"id"`
-	Name          string     `json:"name"` // 可选任务名称;空=未命名
+	Name          string     `json:"name"` // 선택적 작업 이름; 비어 있음=이름 없음
 	CategoryID    *int64     `json:"category_id,omitempty"`
 	CategoryName  string     `json:"category_name,omitempty"`
 	Pinned        bool       `json:"pinned"`
@@ -36,26 +36,26 @@ type Task struct {
 	LLMFailoverReason  string     `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs      []int64    `json:"source_task_ids,omitempty"`
 	CompanyIDs         []int64    `json:"company_ids,omitempty"`
-	ParentRef          string     `json:"parent_ref,omitempty"` // 父任务 id(编排 spawn 记录;空=顶层)
+	ParentRef          string     `json:"parent_ref,omitempty"` // 부모 작업 id(오케스트레이션 spawn 기록; 비어 있음=최상위)
 	CreatedAt          time.Time  `json:"created_at"`
-	CompletedAt        *time.Time `json:"completed_at,omitempty"` // 进入终态(done/failed/timeout)的时刻;非终态为 nil
+	CompletedAt        *time.Time `json:"completed_at,omitempty"` // 종료 상태(done/failed/timeout)에 들어간 시각; 비종료 상태는 nil
 	// 任务级超时(见 docs/任务级超时与收尾设计.md)。
-	TimeoutSeconds int        `json:"timeout_seconds"`        // 0=不限时
-	FirstRunAt     *time.Time `json:"first_run_at,omitempty"` // 首次真正开始运行的时刻(非 created_at);nil=尚未运行
-	DeadlineAt     *time.Time `json:"deadline_at,omitempty"`  // = first_run_at + timeout_seconds;nil=不限或未运行
-	// planner 心跳触发间隔(秒)：距上轮 plan 结束/任务开始满该值且期间无触发 → 触发一轮。
-	// 下限=默认=300(5min)，低于一律抬到 300(在 CreateTask 归一)。见 docs/planner-trigger-impl-plan.md
+	TimeoutSeconds int        `json:"timeout_seconds"`        // 0=시간 제한 없음
+	FirstRunAt     *time.Time `json:"first_run_at,omitempty"` // 실제로 처음 실행을 시작한 시각(created_at 아님); nil=아직 실행되지 않음
+	DeadlineAt     *time.Time `json:"deadline_at,omitempty"`  // = first_run_at + timeout_seconds; nil=제한 없음 또는 미실행
+	// planner 하트비트 트리거 간격(초): 직전 plan 종료/작업 시작으로부터 이 값에 도달하고 그동안 트리거가 없으면 → 한 라운드 트리거합니다.
+	// 하한=기본값=300(5min), 그보다 낮으면 모두 300으로 상향(CreateTask에서 정규화). docs/planner-trigger-impl-plan.md 참고.
 	PlanHeartbeatSeconds int `json:"plan_heartbeat_seconds"`
-	// CoverageEnabled 是「资产覆盖度功能」总开关(默认 true)。false 时：不计算/不展示测试
-	// 覆盖度、不自动累积 task_scope(source=auto)、不给 agent 开放 add_task_scope/
-	// list_untested_assets、态势里不注入 coverage 块(scope 字段仍保留)。company 关联
-	// (task_scope kind=company)与此开关无关，永不受影响。见 db/task_scope.go。
+	// CoverageEnabled는 '자산 커버리지 기능' 총 스위치(기본 true). false이면: 테스트를 계산하지 않고 표시하지 않는다
+	// 커버리지, task_scope(source=auto) 자동 누적 안 함, agent에 add_task_scope/ 개방 안 함
+	// list_untested_assets, 태세에는 coverage 블록을 주입하지 않습니다(scope 필드는 유지). company 연관
+	// (task_scope kind=company)는 이 스위치와 무관하며 전혀 영향을 받지 않습니다. db/task_scope.go 참고.
 	CoverageEnabled bool `json:"coverage_enabled"`
-	// AuthConfig 是任务级目标登录凭据（v0.4.8）；Password/TOTPSecret 不参与
-	// JSON 序列化，API 只回传 has_password/has_totp 派生标记。
+	// AuthConfig는 작업 수준 대상 로그인 자격 증명(v0.4.8); Password/TOTPSecret은 포함되지 않음
+	// JSON 직렬화, API는 has_password/has_totp 파생 플래그만 반환합니다.
 	AuthConfig *TaskAuthConfig `json:"auth_config,omitempty"`
-	// 自主推进（Autopilot）：任务级开关；AutopilotExtensions 记录 deadline
-	// 已自动延长的次数（任务复活时归零）。
+	// 자율 진행(Autopilot): 작업 단위 스위치; AutopilotExtensions가 deadline을 기록
+	// 자동 연장된 횟수(작업 부활 시 0으로 리셋).
 	Autopilot           bool `json:"autopilot"`
 	AutopilotExtensions int  `json:"autopilot_extensions,omitempty"`
 }
@@ -78,16 +78,16 @@ type TaskDeletePreparation struct {
 }
 
 // IsTerminal reports whether a task status is a terminal (finished) state.
-// 单一真源，替换散落各处的 done/failed 硬编码判定。
+// 단일 진실 공급원으로, 곳곳에 흩어진 done/failed 하드코딩 판정을 대체합니다.
 func IsTerminal(status string) bool {
 	return status == "done" || status == "failed" || status == "timeout"
 }
 
 // CreateTask creates an exploration + task in one transaction and returns the task.
-// timeoutSeconds is the task-level wall-clock budget (0 = 不限时); deadline_at is
+// timeoutSeconds is the task-level wall-clock budget (0 = 시간 제한 없음); deadline_at is
 // stamped later at first real run (see engine), not here.
-// MinPlanHeartbeatSeconds 是 planner 心跳间隔的下限 = 默认 = 10min。
-// 低于它(含缺省 0 / 负值 / 误配的小值)一律抬到 10min，防止把 planner 打爆。
+// MinPlanHeartbeatSeconds는 planner 하트비트 간격의 하한 = 기본값 = 10min.
+// 그보다 낮으면(기본값 0 / 음수 / 잘못 설정된 작은 값 포함) 일괄 10min으로 올려 planner가 과부하되지 않도록 한다.
 const MinPlanHeartbeatSeconds = 600
 
 // MaxTaskSourceCount bounds the amount of live inherited context one task can
@@ -152,19 +152,19 @@ func (d *DB) CreateTask(description, goal string, llmProfileID *int64, timeoutSe
 // TaskCreateOptions contains the task data that must be committed atomically
 // with the task/exploration row.
 type TaskCreateOptions struct {
-	Name                 string // 可选任务名称;空=未命名
+	Name                 string // 선택적 작업 이름; 비어 있음=이름 없음
 	CategoryID           *int64
 	SourceTaskIDs        []int64
 	CompanyIDs           []int64
 	LLMProfileIDs        []int64
 	TimeoutSeconds       int
 	PlanHeartbeatSeconds int
-	// CoverageEnabled 是「资产覆盖度功能」开关;nil=默认开(true)，让不关心该开关的创建
-	// 路径(编排 spawn、老 API)沿用原行为。仅 web 创建任务时可显式传 false 关闭。
+	// CoverageEnabled는 '자산 커버리지 기능' 스위치입니다; nil=기본 켜짐(true)이며, 해당 스위치를 신경 쓰지 않는 생성은
+	// 경로(오케스트레이션 spawn, 구 API)는 기존 동작을 따릅니다. 웹에서 작업을 생성할 때만 false를 명시적으로 전달해 끌 수 있습니다.
 	CoverageEnabled *bool
-	// InterceptRules 是任务级资产拦截规则,创建时随任务在同一事务内写入 task_intercept_rules。
+	// InterceptRules는 작업 수준 자산 차단 규칙이며, 생성 시 작업과 함께 동일 트랜잭션 내에서 task_intercept_rules에 기록됩니다.
 	InterceptRules []TaskInterceptRuleInput
-	// AuthConfig 是任务级目标登录凭据（v0.4.8）；nil=未配置。
+	// AuthConfig는 작업 수준 대상 로그인 자격 증명이다(v0.4.8); nil=미설정.
 	AuthConfig *TaskAuthConfig
 }
 
@@ -373,7 +373,7 @@ func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	return &t, nil
 }
 
-// SetParentRef records a task's parent task id (编排 agent spawn_task 关联).
+// SetParentRef는 작업의 부모 작업 id를 기록합니다(오케스트레이션 agent spawn_task 연관).
 func (d *DB) SetParentRef(id int64, parentRef string) error {
 	_, err := d.Exec(`UPDATE tasks SET parent_ref=NULLIF($2,'') WHERE id=$1`, id, parentRef)
 	return err
@@ -381,7 +381,7 @@ func (d *DB) SetParentRef(id int64, parentRef string) error {
 
 // ListTasks returns alive tasks with pinned tasks first, then newest ids.
 func (d *DB) ListTasks() ([]*Task, error) {
-	// id 是 BIGSERIAL，同一时刻创建的任务也有稳定且唯一的顺序。
+	// id는 BIGSERIAL이며, 같은 시각에 생성된 작업도 안정적이고 고유한 순서를 가짐.
 	rows, err := d.Query(`SELECT ` + taskCols + ` FROM tasks WHERE deleted_at IS NULL
 ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, id DESC`)
 	if err != nil {
@@ -556,7 +556,7 @@ UPDATE tasks
 // StampFirstRun records a task's first-real-run moment and computes its absolute
 // deadline (= now + timeoutSeconds). Idempotent: only stamps when first_run_at is
 // still NULL, so restarts / re-entries keep the original clock. timeoutSeconds<=0
-// leaves deadline_at NULL (不限时). Returns the resulting deadline (nil = 不限/未变).
+// deadline_at NULL(시간 제한 없음)로 둡니다. 결과 데드라인을 반환합니다(nil = 제한 없음/변경 없음).
 func (d *DB) StampFirstRun(id int64, timeoutSeconds int) (*time.Time, error) {
 	var deadline *time.Time
 	err := d.QueryRow(`
@@ -572,7 +572,7 @@ UPDATE tasks
 }
 
 // RestartTimeoutTask flips ONE timeout task back to a runnable state (issue #110:
-// 超时任务此前不可逆，只能新开任务关联旧任务).
+// 타임아웃 작업은 이전에는 되돌릴 수 없어 새 작업을 열어 이전 작업과 연결하는 수밖에 없었습니다).
 //
 // The WHERE status='timeout' guard is the idempotency gate: concurrent double
 // clicks resolve to a single winner, and every later caller sees no rows affected
@@ -735,13 +735,13 @@ DELETE FROM assets a USING deletable d WHERE a.id=d.id`, id, expID)
 	}
 	// llm_usage (the token metering ledger) is intentionally NOT deleted with the
 	// task — it is kept as historical accounting even after the task is gone.
-	// autopilot_events 用 TEXT task_id 且无外键，任务删除时显式清理。
+	// autopilot_events는 TEXT task_id를 사용하고 외래 키가 없으므로 작업 삭제 시 명시적으로 정리합니다.
 	if _, err := tx.Exec(`DELETE FROM autopilot_events WHERE task_id=$1`, strconv.FormatInt(id, 10)); err != nil {
 		return result, err
 	}
-	// 审计 F2：这几张表 task_id 均无外键，硬删除时若不显式清理会留下孤儿——
-	//   intercept_pending 审批项让审批页角标永不消失；
-	//   credentials/credential_access_log 让敏感凭据（密码/私钥密文）超出授权窗口残留。
+	// 감사 F2: 이 테이블들의 task_id는 모두 외래 키가 없어, 하드 삭제 시 명시적으로 정리하지 않으면 고아가 남습니다—
+	//   intercept_pending 승인 항목 때문에 승인 페이지 배지가 사라지지 않음;
+	//   credentials/credential_access_log 때문에 민감 자격 증명(비밀번호/개인 키 암호문)이 권한 부여 기간을 넘어 잔류합니다.
 	if _, err := tx.Exec(`DELETE FROM intercept_pending WHERE task_id=$1`, strconv.FormatInt(id, 10)); err != nil {
 		return result, err
 	}
@@ -754,9 +754,9 @@ DELETE FROM assets a USING deletable d WHERE a.id=d.id`, id, expID)
 	if _, err := tx.Exec(`DELETE FROM credentials WHERE task_id=$1`, id); err != nil {
 		return result, err
 	}
-	// Payload Lab 构建历史（无外键）；原生 C2 的 listener 无任务外键也需显式清理，
-	// payload/session/task 由 listener 的 ON DELETE CASCADE 带走。事件按 listener 删，
-	// 避免孤儿。
+	// Payload Lab 빌드 기록(외래 키 없음); 네이티브 C2의 listener도 작업 외래 키가 없으므로 명시적으로 정리해야 한다,
+	// payload/session/task는 listener의 ON DELETE CASCADE에 의해 함께 삭제된다. 이벤트는 listener별로 삭제되며,
+	// 고아를 방지합니다.
 	if _, err := tx.Exec(`DELETE FROM payload_builds WHERE task_id=$1`, id); err != nil {
 		return result, err
 	}

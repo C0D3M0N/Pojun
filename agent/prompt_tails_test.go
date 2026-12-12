@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// 硬尾巴守门测试（v0.4.63）：扫描器优先与漏洞覆盖矩阵是代码注入
-// 的提示词，不随 UI 改词消失；这里锁住关键锚点，防止后续重构把它们弄丢。
+// 하드 테일 게이트키퍼 테스트(v0.4.63): 스캐너 우선순위와 취약점 커버리지 매트릭스는 코드 주입
+// 의 프롬프트는 UI 문구 변경에 따라 사라지지 않습니다; 여기서 핵심 앵커를 고정하여 이후 리팩터링에서 잃어버리지 않게 합니다.
 func TestScannerAndCoverageTails(t *testing.T) {
 	w := workerSystem("", "", "/tmp", "/tmp/run")
 	for _, want := range []string{"扫描器优先", "ffuf -u", "/opt/SecLists", "nuclei -u", "sqlmap -u", "技能路由"} {
@@ -14,12 +14,12 @@ func TestScannerAndCoverageTails(t *testing.T) {
 			t.Errorf("worker system prompt missing %q", want)
 		}
 	}
-	// nuclei 提示词的准确性：v3.11.1 既无 -random-agent 也无 -user-agent，
-	// 示例里给了这个 flag，弱模型照抄就是 flag provided but not defined。
+	// nuclei 프롬프트의 정확성: v3.11.1에는 -random-agent도 -user-agent도 없으며,
+	// 예제에 이 flag가 있는데, 약한 모델이 그대로 따라 쓰면 flag provided but not defined가 됩니다.
 	if strings.Contains(w, "random-agent") {
 		t.Errorf("worker 提示词不得含 random-agent（nuclei v3.11.1 无此 flag，照抄必报错）")
 	}
-	// 出口代理口径：说明 scan_with_nuclei 自动带 -proxy、手工命令才需自己加。
+	// 아웃바운드 프록시 기준: scan_with_nuclei는 -proxy를 자동으로 포함하며, 수동 명령에서만 직접 추가해야 함을 설명합니다.
 	for _, want := range []string{"-proxy", "scan_with_nuclei"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("worker system prompt missing %q", want)

@@ -14,18 +14,18 @@ func noaWarn(session string) func(string) {
 	return func(msg string) { log.Printf("[noa] %s: %s", session, msg) }
 }
 
-// noa 是 norma v0.4.0 引入的「模型驱动上下文压缩」机制,作为平台实验功能由用户在
-// 系统设置中开关。它与内置 compaction 互斥:noaadapter.Enable 是唯一入口,一次挂上
-// 上下文接管器(Compactor)、Compress 工具与三段常驻提示词,不调用 Enable 即为关闭
-// (内置 compaction 照常工作)。开关由每个 agent 注入的 noaEnabledFn 解析,每 run 读
-// 一次,故切换只影响之后启动的 run,无需重建 agent。
+// noa는 norma v0.4.0에서 도입된 「모델 기반 컨텍스트 압축」 메커니즘으로, 플랫폼 실험 기능으로 사용자가
+// 시스템 설정의 스위치입니다. 내장 compaction과 상호 배타적입니다: noaadapter.Enable이 유일한 진입점이며, 한 번 연결하면
+// 컨텍스트 인계기(Compactor), Compress 도구 및 3단계 상주 프롬프트, Enable을 호출하지 않으면 꺼진 상태
+// (내장 compaction은 평소대로 동작한다). 스위치는 각 agent가 주입한 noaEnabledFn이 해석하며, 매 run 읽는다
+// 한 번뿐이므로 전환은 이후에 시작되는 run에만 영향을 주며 agent를 다시 빌드할 필요가 없습니다.
 
-// enableNoa 在解析器报告开启时把 noa 接入 opts。archiveRoot 是压缩原文的持久化基目录
-// (取全局 workDir,各 agent 统一落在 <workDir>/noa 下,不随任务/意图目录分散),sessionID
-// 命名其下的归档子目录(全局唯一,故同一基目录内不冲突)。
+// enableNoa는 파서가 활성화되었다고 보고할 때 noa를 opts에 연결한다. archiveRoot는 압축 원문을 영속 저장하는 기본 디렉터리이다
+// (전역 workDir을 사용하며, 각 agent는 모두 <workDir>/noa 아래에 통일적으로 위치하고, 작업/의도 디렉터리에 따라 분산되지 않음), sessionID
+// 그 아래의 아카이브 하위 디렉터리를 명명한다(전역 고유하므로 같은 기본 디렉터리 내에서는 충돌하지 않는다).
 //
-// noa 是实验功能:接入失败不得中断真实任务。发生错误时经 onWarn 上报并回退内置压缩。
-// 启用成功时清掉 opts.Compaction,避免 agentcore 因「两个上下文管理器同时设置」告警。
+// noa는 실험 기능입니다: 연결에 실패해도 실제 작업을 중단해서는 안 됩니다. 오류 발생 시 onWarn으로 보고하고 내장 압축으로 폴백합니다.
+// 활성화 성공 시 opts.Compaction을 지워 agentcore가 '두 컨텍스트 관리자가 동시에 설정됨' 경고를 내지 않도록 합니다.
 func enableNoa(opts *agentcore.Options, enabled func() bool, archiveRoot, sessionID string, onWarn func(string)) {
 	if enabled == nil || !enabled() {
 		return
@@ -43,6 +43,6 @@ func enableNoa(opts *agentcore.Options, enabled func() bool, archiveRoot, sessio
 		}
 		return
 	}
-	// Compactor 覆盖 Compaction,但两者并存时 agentcore 每次会告警;明确清掉。
+	// Compactor가 Compaction을 덮어쓰지만, 둘 다 존재하면 agentcore가 매번 경고합니다; 명시적으로 제거하세요.
 	opts.Compaction = nil
 }

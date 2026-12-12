@@ -200,21 +200,21 @@ type Traffic struct {
 	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
 	// so no host escapes it. Hot-swappable at runtime via SetUpstreamProxy.
 	upstream atomic.Pointer[url.URL]
-	// pool 非空时代理池优先于 upstream:per-request 按策略轮换上游,
-	// 失败(RequestError)计数熔断。见 pool.go。
+	// pool이 비어 있지 않으면 프록시 풀이 upstream:per-request보다 우선하며, 정책에 따라 업스트림을 순환합니다,
+	// 실패(RequestError) 횟수 기반 서킷 브레이커. pool.go 참고.
 	pool atomic.Pointer[selector]
-	// poolSetMu 串行化 SetProxyPool：保存池必须原地更新同一个 selector
-	// （保留熔断/最近成功失败状态与 sticky 绑定），并发保存不能各自新建 selector
-	// 后互相覆盖。
+	// poolSetMu는 SetProxyPool을 직렬화합니다: 풀 저장은 동일한 selector를 제자리에서 업데이트해야 합니다
+	// (서킷 브레이커/최근 성공·실패 상태와 sticky 바인딩 유지), 동시 저장 시 각자 selector를 새로 만들면 안 된다
+	// 이후 서로 덮어씁니다.
 	poolSetMu sync.Mutex
-	// strictEgress=true 时，池已配置但全部熔断不再回退直连/全局代理，而是让请求
-	// 失败（fail-closed）：用户配置了代理就绝不允许流量从真实 IP 漏出去。
+	// strictEgress=true일 때, 풀이 구성되어 있지만 전부 서킷 브레이커가 열린 경우 더 이상 직접 연결/전역 프록시로 폴백하지 않고 요청을
+	// 실패（fail-closed）：사용자가 프록시를 구성했다면 트래픽이 실제 IP로 유출되는 것을 절대 허용하지 않습니다.
 	strictEgress atomic.Bool
-	// directRecordFallback=true 时，严格出口+池全部熔断的情况下允许「直连但仍录制」：
-	// 目标请求不暴露给池，但会暴露真实出口 IP——由运维显式开启。
+	// directRecordFallback=true일 때, 엄격 출구+풀이 전부 서킷 브레이커 상태인 경우 "직접 연결하되 계속 기록"을 허용한다:
+	// 대상 요청은 풀에 노출되지 않지만 실제 이그레스 IP는 노출됩니다—운영자가 명시적으로 켭니다.
 	directRecordFallback atomic.Bool
-	// lastPick 记录 host → 最近一次为它选中的池上游(Pick 时写,错误上报时读;
-	// host 粒度足够熔断统计,并发同 host 偶尔错位可接受)。
+	// lastPick은 host → 해당 host에 마지막으로 선택된 풀 업스트림을 기록합니다(Pick 시 쓰고, 오류 보고 시 읽음;
+	// host 단위면 서킷 브레이커 통계에 충분하고, 동일 host 동시 실행의 간헐적 어긋남은 허용 가능).
 	lastPick      sync.Map // host(string) -> proxy URL string
 	lastPickCount atomic.Int64
 }
@@ -273,11 +273,11 @@ func Open(dir, addr string) (*Traffic, error) {
 			}
 			if t.strictEgress.Load() && pool.Configured() {
 				if t.directRecordFallback.Load() {
-					// 运维显式选择「直连但仍录制」：牺牲真实 IP 隐藏，换取流量证据不断档。
+					// 운영에서 명시적으로 '직접 연결하되 계속 기록'을 선택: 실제 IP 숨김을 희생해 트래픽 증거의 연속성을 확보.
 					return nil, nil
 				}
-				// 池已配置但全部熔断：指向一个必然失败的本地地址，请求快速失败，
-				// 而不是回退 upstream/直连把真实 IP 暴露给目标。
+				// 풀이 구성됐지만 전부 서킷 브레이커가 열린 경우: 반드시 실패할 로컬 주소를 가리켜 요청이 빠르게 실패하며,
+				// upstream/직접 연결로 폴백해 실제 IP를 대상에 노출하는 대신.
 				u, _ := url.Parse(strictBlockProxy)
 				return u, nil
 			}
@@ -422,8 +422,8 @@ func ValidateProxyURL(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("프록시 주소 %q 해석: %w", raw, err)
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
-	// 代理根路径的尾斜杠不改变语义；统一去掉，避免 "http://a:1/" 与
-	// "http://a:1" 在池里被当成两条（批量导入去重失配）。
+	// 프록시 루트 경로의 후행 슬래시는 의미를 변경하지 않으므로 일괄 제거하여 "http://a:1/"과
+	// 'http://a:1'이 풀에서 두 개로 취급됨(일괄 가져오기 중복 제거 불일치).
 	if u.Path == "/" {
 		u.Path = ""
 	}
@@ -437,9 +437,9 @@ func ValidateProxyURL(raw string) (*url.URL, error) {
 	if u.Host == "" {
 		return nil, fmt.Errorf("프록시 %q에 호스트 주소가 없습니다", raw)
 	}
-	// url.Parse 对「坏行这不是地址」这类不含空格的垃圾串几乎不报错（它当成
-	// 一个 path），于是批量导入会把明显的乱码当成合法代理收进来。补一道
-	// 主机名形状检查：必须是 host[:port]，主机名只允许字母数字点横线下划线。
+	// url.Parse는 「잘못된 줄 이건 주소 아님」 같은 공백이 없는 쓰레기 문자열에는 거의 오류를 내지 않습니다(이를 ...로 취급합니다
+	// path 하나), 그래서 대량 가져오기가 명백한 깨진 문자를 유효한 프록시로 받아들입니다. 한 겹 더
+	// 호스트 이름 형식 검사: 반드시 host[:port]여야 하며, 호스트 이름에는 영문자, 숫자, 점, 하이픈, 밑줄만 허용됩니다.
 	host := u.Hostname()
 	if host == "" {
 		return nil, fmt.Errorf("프록시 %q에 호스트 주소가 없습니다", raw)
@@ -547,7 +547,7 @@ func (s *sink) Response(f *mproxy.Flow) {
 	if f.Request == nil || f.Response == nil {
 		return
 	}
-	// 代理池:一次完整响应 = 出口活着,清该上游的连败计数。
+	// 프록시 풀: 완전한 응답 1회 = 출구 생존, 해당 업스트림의 연속 실패 횟수 초기화.
 	if pool := s.t.pool.Load(); pool != nil && f.Request.URL != nil {
 		host := hostOnly(f.Request.URL.Host)
 		if raw, ok := s.t.lastPick.Load(host); ok {
@@ -563,7 +563,7 @@ func (s *sink) Response(f *mproxy.Flow) {
 // errors) — not a plain target-unreachable error — we flag the host for
 // transparent passthrough so future requests to it succeed instead of dying.
 func (s *sink) RequestError(f *mproxy.Flow, err error) {
-	// 代理池:上游拨号/交换失败按代理计连败(达阈值熔断 10 分钟)。
+	// 프록시 풀: 업스트림 다이얼/교환 실패는 프록시별 연속 실패로 집계(임계치 도달 시 10분간 서킷 브레이크).
 	if pool := s.t.pool.Load(); pool != nil && f.Request != nil && f.Request.URL != nil {
 		host := hostOnly(f.Request.URL.Host)
 		if raw, ok := s.t.lastPick.Load(host); ok {
@@ -1450,10 +1450,10 @@ func (t *Traffic) stageTreesForArchive(dirs, hosts []string, archiveID, taskID i
 		}
 		planned = append(planned, stagedTrafficPath{source: source})
 	}
-	// 归档路径即使一个历史 host 目录都没有(新装机的流量只落在 SQLite + _blobs)
-	// 也必须留下 journal：崩溃点若落在 PostgreSQL 提交与 SQLite 提交之间，重启后
-	// SQLite 事务被回滚，只有这份 journal 能让恢复流程补做 host 行的删除。少了它，
-	// 已转冷任务的独占流量会永久留在热库里。
+	// 아카이브 경로는 과거 host 디렉터리가 하나도 없더라도(새로 설치한 머신의 트래픽은 SQLite + _blobs에만 저장됨)
+	// journal도 반드시 남겨야 한다: 크래시 지점이 PostgreSQL 커밋과 SQLite 커밋 사이에 있으면, 재시작 후
+	// SQLite 트랜잭션이 롤백되었으며, 이 journal만이 복구 프로세스에서 host 행 삭제를 다시 수행할 수 있게 합니다. 이것이 없으면,
+	// 콜드로 전환된 작업의 독점 트래픽은 핫 스토리지에 영구히 남습니다.
 	uniqueHosts := uniqueArchiveHosts(hosts)
 	if len(planned) == 0 && len(uniqueHosts) == 0 {
 		return "", nil, nil
@@ -2237,7 +2237,7 @@ func (t *Traffic) Tools() []actool.CoreTool {
 			if len(rows) == 0 {
 				return actool.Text("일치하는 트래픽이 없습니다."), nil
 			}
-			// 精简为最小索引：仅保留定位所需字段 + 响应码/长度，不带任何响应内容。
+			// 최소 인덱스로 간소화: 위치 파악에 필요한 필드 + 응답 코드/길이만 유지하고, 응답 내용은 포함하지 않습니다.
 			type liteRow struct {
 				ID      string `json:"id"`
 				Method  string `json:"method"`
@@ -2329,13 +2329,13 @@ func clip(s string, max int) string {
 	return s[:max] + fmt.Sprintf("\n... [잘림, 총 %d 바이트；전체 내용은 트래픽 파일 트리에 있음] ...", len(s))
 }
 
-// SetupProxyLog 把 go-mitmproxy 的日志单独写到 <dataDir>/traffic.log。
+// SetupProxyLog는 go-mitmproxy의 로그를 <dataDir>/traffic.log에 별도로 기록합니다.
 //
-// 目录爆破/扫描时每个失败请求都有一条 "CONNECT ERROR ... context canceled"
-// （level=error），混在主日志里会把启动/升级等关键信息淹没。logrus 在本项目
-// 只有 go-mitmproxy 在使用，所以这里独占式重定向是安全的；只在二进制入口调用，
-// 测试里的临时 Traffic 实例不受影响（否则 Windows 上打开的句柄会让 TempDir 清理失败）。
-// 打开失败时保持默认输出，不阻塞启动；超过 64MB 时在启动阶段轮转一次。
+// 디렉터리 브루트포스/스캔 시 실패한 각 요청마다 "CONNECT ERROR ... context canceled"가 하나씩 있음
+// (level=error), 메인 로그에 섞이면 시작/업그레이드 같은 핵심 정보가 묻힙니다. logrus는 본 프로젝트에서
+// go-mitmproxy만 사용하므로 여기서의 배타적 리디렉션은 안전하다; 바이너리 진입점에서만 호출한다,
+// 테스트 내 임시 Traffic 인스턴스는 영향을 받지 않습니다(그렇지 않으면 Windows에서 열린 핸들 때문에 TempDir 정리가 실패합니다).
+// 열기 실패 시 기본 출력을 유지하고 시작을 차단하지 않는다; 64MB를 초과하면 시작 단계에서 한 번 로테이션한다.
 func SetupProxyLog(dataDir string) {
 	path := filepath.Join(dataDir, "traffic.log")
 	if st, err := os.Stat(path); err == nil && st.Size() > 64<<20 {
@@ -2347,13 +2347,13 @@ func SetupProxyLog(dataDir string) {
 	}
 	logrus.SetOutput(f)
 	logrus.SetFormatter(&logrus.TextFormatter{DisableColors: true, FullTimestamp: true, TimestampFormat: "2006-01-02 15:04:05"})
-	// 只保留 warning 及以上：请求级的 INFO 每请求一行，没必要留。
+	// warning 이상만 유지합니다: 요청 수준 INFO는 요청마다 한 줄이라 남길 필요가 없습니다.
 	logrus.SetLevel(logrus.WarnLevel)
 }
 
-// storeLastPick 写入 CONNECT 兜底归因用的 host→上游映射。长时间扫描几十万 host
-// 时 lastPick 会只增不减（每个 host 一条），这里做软上限清理；清空只影响
-// 「没有请求指针的兜底归因」这一条路径，不影响正确性。
+// storeLastPick은 CONNECT 폴백 귀인에 쓰는 host→업스트림 매핑을 기록합니다. 장시간 수십만 host를 스캔
+// 그러면 lastPick은 증가만 하고 감소하지 않으며(host당 하나), 여기서 소프트 상한 정리를 합니다. 비우기는 다음에만 영향을 줍니다
+// '요청 포인터가 없는 폴백 귀인' 경로는 정확성에 영향을 주지 않습니다.
 func (t *Traffic) storeLastPick(host, raw string) {
 	t.lastPick.Store(host, raw)
 	if t.lastPickCount.Add(1)%8192 != 0 {

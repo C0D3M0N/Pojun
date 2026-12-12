@@ -80,8 +80,8 @@ func TestMarkCandidateSource(t *testing.T) {
 	}
 }
 
-// 端口在监听但经它出网失败时，Listening 必须为 true、OK 为 false——
-// 前端据此区分「Clash 没启动」与「内核在跑但出口节点不可用」。
+// 포트가 수신 중이지만 이를 통한 외부 통신이 실패하면 Listening은 true, OK는 false여야 함—
+// 프런트엔드는 이를 기준으로 'Clash가 시작되지 않음'과 '커널은 실행 중이지만 출구 노드를 사용할 수 없음'을 구분합니다.
 func TestDetectLocalProxyCandidatesMarksListening(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -98,8 +98,8 @@ func TestDetectLocalProxyCandidatesMarksListening(t *testing.T) {
 		}
 	}()
 	port := ln.Addr().(*net.TCPAddr).Port
-	// 只探测一个必然关闭的端口 + 测试监听端口：设置里给 1，避免 12 个默认端口
-	// 拖慢用例。
+	// 반드시 닫혀 있는 포트 하나만 탐지 + 테스트 수신 포트: 설정에서 1을 주어 12개의 기본 포트를 피함
+	// 테스트 케이스를 느리게 합니다.
 	cands := detectLocalProxyCandidates(
 		context.Background(),
 		localPortSettings{settingProxyLocalPorts: "1"},

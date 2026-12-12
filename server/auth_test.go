@@ -10,19 +10,19 @@ import (
 	"time"
 )
 
-// GetSetting 对"键不存在"和"读取出错"的返回值只差一个 error：两种情况 value 都是
-// 空串。密码相关的 handler 一旦把 error 当成"还没设置密码"，就会在数据库抖动期间
-// 敞开初始化入口——authInit 会放行一个未认证请求去覆盖已有的管理员密码，
-// authStatus 则会把前端直接送到 /setup 去照着做这件事。
+// GetSetting은 "키 없음"과 "읽기 오류"의 반환값이 error 하나만 다름: 두 경우 모두 value는
+// 빈 문자열. 비밀번호 관련 handler가 error를 "아직 비밀번호 미설정"으로 처리하는 순간, DB 흔들림 동안
+// 초기화 진입점을 열어둠——authInit은 인증되지 않은 요청 하나를 허용해 기존 관리자 비밀번호를 덮어씀,
+// authStatus는 프런트엔드를 곧바로 /setup으로 보내 그대로 하게 합니다.
 //
-// 这两个测试把 handler 的连接池关掉来制造读取失败，断言两处都 fail closed。
+// 이 두 테스트는 handler의 연결 풀을 꺼서 읽기 실패를 만들고, 두 곳 모두 fail closed를 단언합니다.
 func TestAuthStatusFailsClosedWhenDataSourceUnavailable(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
 	defer m.Close()
-	// 关掉池子，让后续 GetSetting 返回 error 而不是 sql.ErrNoRows。
+	// 풀을 닫아 이후 GetSetting이 sql.ErrNoRows 대신 error를 반환하게 합니다.
 	if err := m.pg.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -86,16 +86,16 @@ func TestValidatePassword(t *testing.T) {
 	}
 }
 
-// testKey 构造一个装好签名 key 的 Server（atomic.Value 字段无法在字面量里
-// 直接初始化，测试统一走这里）。
+// testKey는 서명 key가 장착된 Server를 구성함(atomic.Value 필드는 리터럴에서
+// 직접 초기화하며, 테스트는 모두 여기를 거칩니다).
 func testKey(k []byte) *Server {
 	s := &Server{}
 	s.jwtKey.Store(k)
 	return s
 }
 
-// 登录防爆破：每 IP 10 分钟窗口内失败 5 次 → 锁 15 分钟；成功清零；
-// 其他 IP 不受牵连；全局阈值兜底 XFF 伪造。
+// 로그인 브루트포스 방지: IP당 10분 창 내 5회 실패 → 15분 잠금; 성공 시 초기화;
+// 다른 IP는 영향을 받지 않으며, 전역 임계값이 XFF 위조를 보완합니다.
 func TestLoginLimiterPerIPLockout(t *testing.T) {
 	l := &loginLimiter{fails: map[string][]time.Time{}, lockedUntil: map[string]time.Time{}}
 	for i := 0; i < loginMaxFailsPerIP; i++ {
@@ -117,7 +117,7 @@ func TestLoginLimiterPerIPLockout(t *testing.T) {
 	}
 }
 
-// 成功后失败计数从零开始：不清零的话正常用户偶尔输错一次也会慢慢累积成锁。
+// 성공 후 실패 카운트는 0부터 시작합니다: 초기화하지 않으면 정상 사용자도 가끔 한 번씩 틀리다가 점차 누적되어 잠금이 됩니다.
 func TestLoginLimiterSuccessResetsWindow(t *testing.T) {
 	l := &loginLimiter{fails: map[string][]time.Time{}, lockedUntil: map[string]time.Time{}}
 	for i := 0; i < loginMaxFailsPerIP-1; i++ {
@@ -136,7 +136,7 @@ func TestLoginLimiterSuccessResetsWindow(t *testing.T) {
 	}
 }
 
-// 全局兜底：每 IP 各失败 1 次、凑满全局阈值 → 全局锁定（含全新 IP）。
+// 전역 폴백: IP마다 각각 1회 실패하여 전역 임계값에 도달 → 전역 잠금(완전히 새로운 IP 포함).
 func TestLoginLimiterGlobalBackstop(t *testing.T) {
 	l := &loginLimiter{fails: map[string][]time.Time{}, lockedUntil: map[string]time.Time{}}
 	for i := 0; i < loginGlobalMaxFails; i++ {
@@ -147,8 +147,8 @@ func TestLoginLimiterGlobalBackstop(t *testing.T) {
 	}
 }
 
-// /api/health 是唯一的未鉴权探活端点：响应体里绝不能出现 service 名与
-// 版本号——那是公网测绘引擎最省事的 body 指纹。版本查询走鉴权的 /api/version。
+// /api/health는 유일한 미인증 활성 확인 엔드포인트입니다: 응답 본문에 service 이름과
+// 버전 번호——그것은 공인 인터넷 매핑 엔진에서 가장 손쉬운 body 지문입니다. 버전 조회는 인증이 필요한 /api/version을 사용합니다.
 func TestHealthResponseHasNoIdentity(t *testing.T) {
 	s := &Server{}
 	w := httptest.NewRecorder()
@@ -164,7 +164,7 @@ func TestHealthResponseHasNoIdentity(t *testing.T) {
 	}
 }
 
-// 安全头中间件：nosniff / DENY / no-referrer 必在；/api/* 必带 no-store。
+// 보안 헤더 미들웨어: nosniff / DENY / no-referrer는 반드시 있어야 하고, /api/*에는 no-store가 반드시 포함되어야 합니다.
 func TestSecurityHeadersApplied(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	h := securityHeaders(next)

@@ -13,27 +13,27 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// 发现页「导出」用的渲染:把一批 findings 表行渲染成汇总 Markdown、单条 Markdown、
-// 或 CSV。JSON 由 server 层直接用 DTO 序列化,不在此处。
+// 발견 페이지의 '내보내기'에서 쓰는 렌더링: 한 묶음의 findings 테이블 행을 요약 Markdown, 단일 Markdown,
+// 또는 CSV. JSON은 server 계층에서 DTO로 직접 직렬화하며 여기서는 하지 않습니다.
 
-// sortFindingsForExport 按严重等级降序、再按时间倒序排,与汇总报告的分组一致。
+// sortFindingsForExport는 심각도 내림차순, 그다음 시간 역순으로 정렬하며, 요약 보고서의 그룹화와 일치합니다.
 func sortFindingsForExport(fs []*db.DBFinding) {
 	sort.SliceStable(fs, func(i, j int) bool {
 		ri, rj := sevRank[fs[i].Severity], sevRank[fs[j].Severity]
 		if ri != rj {
-			return ri < rj // sevRank 越小越严重
+			return ri < rj // sevRank가 작을수록 더 심각합니다
 		}
 		return fs[i].CreatedAt.After(fs[j].CreatedAt)
 	})
 }
 
-// findingTitle 取漏洞可读标题:名称 → 类别 → 「未分类」。
+// findingTitle은 취약점의 읽기 쉬운 제목을 사용한다: 이름 → 카테고리 → '미분류'.
 func findingTitle(f *db.DBFinding) string {
 	return nz(f.Name, nz(f.VulnClass, "미분류"))
 }
 
-// FindingsMarkdown 把一批 findings 整合成一份汇总报告(摘要 + 按严重等级分组,
-// 每条含类别/状态/所属任务/证据/详细报告)。
+// FindingsMarkdown은 여러 findings를 하나의 요약 보고서로 통합합니다(요약 + 심각도별 그룹화,
+// 각 항목은 분류/상태/소속 작업/증거/상세 보고서를 포함).
 func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 	items := append([]*db.DBFinding(nil), fs...)
 	sortFindingsForExport(items)
@@ -43,7 +43,7 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 	fmt.Fprintf(&b, "- **생성 시간**: %s\n", generatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Fprintf(&b, "- **발견 총수**: %d개\n\n", len(items))
 
-	// 摘要:各严重等级计数。
+	// 요약: 각 심각도 등급별 개수.
 	counts := map[string]int{}
 	for _, f := range items {
 		counts[f.Severity]++
@@ -93,7 +93,7 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 	return b.String()
 }
 
-// SingleFindingMarkdown 渲染单条漏洞为一份独立 Markdown(用于「一漏洞一文件」打包)。
+// SingleFindingMarkdown은 단일 취약점을 독립 Markdown 한 개로 렌더링합니다(「취약점 하나당 파일 하나」 패키징용).
 func SingleFindingMarkdown(f *db.DBFinding, generatedAt time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# [%s] %s\n\n", strings.ToUpper(nz(f.Severity, "info")), findingTitle(f))
@@ -124,8 +124,8 @@ func SingleFindingMarkdown(f *db.DBFinding, generatedAt time.Time) string {
 
 var unsafeFilenameChars = regexp.MustCompile(`[^\p{Han}\p{L}\p{N}._-]+`)
 
-// FindingFilename 为「一漏洞一文件」生成安全的 .md 文件名,形如
-// `critical_SQL注入_#123.md`。去掉路径分隔符与控制字符,避免 zip 内非法路径。
+// FindingFilename은 '취약점 하나당 파일 하나'를 위해 안전한 .md 파일명을 생성합니다. 형식은
+// `critical_SQL注入_#123.md`. 경로 구분자와 제어 문자를 제거해, zip 내부의 잘못된 경로를 피한다.
 func FindingFilename(f *db.DBFinding) string {
 	sev := nz(f.Severity, "info")
 	title := findingTitle(f)
@@ -135,16 +135,16 @@ func FindingFilename(f *db.DBFinding) string {
 	if name == "" {
 		name = fmt.Sprintf("finding_%d", f.ID)
 	}
-	// 防御性:再剥一层路径,杜绝 zip slip。
+	// 방어적: 경로를 한 겹 더 벗겨 zip slip을 원천 차단합니다.
 	name = path.Base(name)
-	// 按字节硬截断会把汉字劈成非法 UTF-8，zip 便不置 UTF-8 标志位，
-	// Windows/WinRAR 按 CP437 解码整串乱码；这里按字符边界截断。
+	// 바이트 단위로 강제 자르면 한자가 잘못된 UTF-8로 쪼개져 zip이 UTF-8 플래그를 세우지 않게 됩니다,
+	// Windows/WinRAR에서 CP437로 디코딩하면 문자열 전체가 깨지므로, 여기서는 문자 경계에서 잘라냅니다.
 	name = truncateUTF8(name, 120)
 	return name + ".md"
 }
 
-// FindingsCSV 把一批 findings 渲染成 CSV(带 UTF-8 BOM,便于 Excel 正确识别中文)。
-// 不含大段 report/evidence 全文,只放摘要类字段;需要全文用 Markdown/JSON 导出。
+// FindingsCSV는 findings 묶음을 CSV로 렌더링합니다(UTF-8 BOM 포함, Excel에서 중국어를 올바르게 인식하도록).
+// 긴 report/evidence 전문은 포함하지 않고 요약 필드만 넣습니다; 전문이 필요하면 Markdown/JSON으로 내보내세요.
 func FindingsCSV(fs []*db.DBFinding) []byte {
 	items := append([]*db.DBFinding(nil), fs...)
 	sortFindingsForExport(items)

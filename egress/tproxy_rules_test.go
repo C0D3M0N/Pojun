@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestBuildRedirectRules 验证规则生成：回环豁免、私网豁免、上游豁免、
-// TCP REDIRECT 到透明监听、UDP/53 REDIRECT 到 DNS 转发。
+// TestBuildRedirectRules는 규칙 생성을 검증합니다: 루프백 예외, 사설망 예외, 업스트림 예외,
+// TCP REDIRECT는 투명 리스닝으로, UDP/53 REDIRECT는 DNS 포워딩으로.
 func TestBuildRedirectRules(t *testing.T) {
 	t.Parallel()
 	cfg := TransparentConfig{
@@ -48,8 +48,8 @@ func TestBuildRedirectRules(t *testing.T) {
 	}
 }
 
-// TestBuildRedirectRulesUpstreamDomainNoExemption 上游是域名时无法静态生成
-// 主机豁免（防自环交给透明监听器的 Drop 环检测）。
+// TestBuildRedirectRulesUpstreamDomainNoExemption 업스트림이 도메인일 때는 정적으로 생성할 수 없습니다
+// 호스트 예외(자기 루프 방지는 투명 리스너의 Drop 루프 감지에 맡김).
 func TestBuildRedirectRulesUpstreamDomainNoExemption(t *testing.T) {
 	t.Parallel()
 	cfg := TransparentConfig{

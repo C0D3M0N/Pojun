@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 日志读取必须有界：offset=0 读尾部、offset>0 读窗口，总行数仍然准确。
+// 로그 읽기는 반드시 유계여야 합니다: offset=0이면 꼬리를 읽고, offset>0이면 윈도를 읽으며, 총 줄 수는 여전히 정확합니다.
 func TestReadJobLogTailAndWindow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "job.log")
 	var b strings.Builder
@@ -41,14 +41,14 @@ func TestReadJobLogTailAndWindow(t *testing.T) {
 		t.Fatalf("偏移窗口不对：%v", win)
 	}
 
-	// 偏移越界：空窗口，不报错。
+	// 오프셋 범위 초과: 빈 윈도우, 오류 없음.
 	empty, total, err := readJobLog(path, 5000, 10)
 	if err != nil || len(empty) != 0 || total != 1000 {
 		t.Fatalf("越界偏移应返回空窗口：window=%d total=%d err=%v", len(empty), total, err)
 	}
 }
 
-// 超长单行不能整行读入内存：截断并标记，行号不因此错位。
+// 매우 긴 단일 행은 전체를 메모리로 읽을 수 없음: 잘라서 표시하고, 행 번호는 이로 인해 어긋나지 않는다.
 func TestReadJobLogTruncatesHugeLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "job.log")
 	huge := strings.Repeat("A", jobLogLineMax*4)

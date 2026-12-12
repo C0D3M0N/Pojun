@@ -20,13 +20,13 @@ type goalSpec struct {
 }
 
 // launchTask runs the shared post-creation sequence for a task created via ANY
-// path (HTTP createTask 或 orchestration spawn_task),避免两处复制粘贴:
-//  1. seed 根资产,喂给事件驱动 loop;
-//  2. 可选种子意图,worker 免等首轮 planner 直接开跑;
-//  3. 后台异步做目标分解(发「第 0 轮目标拆解」round + LLM 分解步骤 + 逐条 goal,页面可见),
-//     分解完再 engine.Run —— 引擎在 goal 节点就绪后才启动,避免 planner 抢在 goal 之前跑的竞态。
+// path (HTTP createTask 또는 orchestration spawn_task), 두 곳에서 복사-붙여넣기하지 않도록:
+//  1. seed 루트 자산을 이벤트 기반 loop에 공급합니다;
+//  2. 선택적 시드 의도가 있으면 worker는 첫 라운드 planner를 기다리지 않고 바로 실행할 수 있습니다;
+//  3. 백그라운드에서 비동기로 목표 분해 수행(「제0라운드 목표 분해」 round 전송 + LLM 분해 단계 + 개별 goal, 페이지에서 볼 수 있음),
+//     분해 완료 후 engine.Run —— 엔진은 goal 노드가 준비된 뒤에 시작하여 planner가 goal보다 먼저 실행되는 경쟁 조건을 방지합니다.
 //
-// 异步(goroutine)所以调用方立即返回,两条路径行为一致:秒建任务、后台拆目标。
+// 비동기(goroutine)이므로 호출자는 즉시 반환하며, 두 경로의 동작은 동일하다: 작업은 즉시 생성하고 대상은 백그라운드에서 분해한다.
 func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	if !s.engine.beginTaskOperation(t.ID) {
 		return
@@ -41,9 +41,9 @@ func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	}
 }
 
-// goalsDecomposeTimeout 是第 0 轮目标拆解（单条 LLM 调用）的墙钟上限。
-// 实测正常拆解 30 秒～2 分钟（思考型模型偏慢），5 分钟给足冗余；上游挂起时
-// 最多损失这 5 分钟就走回退路径，任务不再可能永久卡在 created。
+// goalsDecomposeTimeout은 0라운드 목표 분해(단일 LLM 호출)의 벽시계 상한입니다.
+// 실측 정상 분해 30초~2분(사고형 모델은 느린 편), 5분은 충분한 여유를 둔다; 업스트림이 멈출 때
+// 최대 5분만 잃고 폴백 경로로 넘어가므로, 작업이 created에 영구히 멈출 가능성은 없습니다.
 const goalsDecomposeTimeout = 5 * time.Minute
 
 func (s *Server) startTaskEngine(t *Task) {
@@ -53,12 +53,12 @@ func (s *Server) startTaskEngine(t *Task) {
 	}
 	s.engine.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
 		Summary: "0라운드 목표 분해"})
-	// 拆解是一次单条 LLM 调用，必须自带墙钟：任务没配 timeout_seconds 时
-	// execContextFor 无 deadline，上游连接挂起（连上但永不返回）会让拆解
-	// 永不返回——任务永久卡在 created，且无任何日志（2026-10-30 实测：
-	// llmpool 故障转移后的大模型连接挂起，卡 15 分钟以上无重试无报错）。
-	// 与 plannerRoundTimeout 同思路：超时放弃本轮，走「拆解无产出 → 原始
-	// 目标作为单目标」的既有回退路径，任务照常起跑。
+	// 분해는 단일 LLM 호출 한 번이므로 반드시 자체 wall clock을 포함해야 합니다: 작업에 timeout_seconds가 구성되지 않은 경우
+	// execContextFor에 deadline이 없으면 업스트림 연결이 멈출 때(연결되지만 절대 반환하지 않음) 분해가
+	// 영원히 반환하지 않는다——작업은 영구적으로 created에 멈추고, 어떤 로그도 없다(2026-10-30 실측:
+	// llmpool 장애 전환 후 대형 모델 연결이 멈춰 15분 이상 재시도도 오류도 없이 걸려 있는 경우).
+	// plannerRoundTimeout과 같은 접근: 타임아웃 시 이번 라운드를 포기하고 「분해 무산출 → 원본」 경로로 간다
+	// 대상을 단일 대상으로」 두는 기존 폴백 경로이며, 작업은 평소대로 시작됩니다.
 	decomposeCtx, cancel := context.WithTimeout(ctx, goalsDecomposeTimeout)
 	defer cancel()
 	goals := s.createGoals(decomposeCtx, t, func(r db.Activity) {
@@ -200,14 +200,14 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	}
 
 	status := lifecycle.Status
-	// 首次准入（bootstrap）之前 tasks.status 一直停在 created，任务实际已跑数小时
-	// 界面上仍显示 created。真正开始执行（不入队）时落 running。
+	// 최초 승인(bootstrap) 전까지 tasks.status는 계속 created에 머물고, 작업은 실제로 이미 수 시간째 실행 중입니다
+	// UI에는 여전히 created로 표시됩니다. 실제 실행 시작 시(큐에 넣지 않음) running으로 전환됩니다.
 	if !shouldQueue && status == "created" {
 		status = "running"
 	}
 	if wasTerminal {
 		status = "running"
-		// 终态复活是一次新的探索：清掉旧收尾计数，避免第一轮就被 idle 判据收掉。
+		// 종료 상태 부활은 새로운 탐색입니다: 이전 마무리 카운트를 지워 첫 라운드에서 idle 판정으로 끝나지 않게 합니다.
 		if err := s.m.pg.ResetTaskProgress(t.ID); err != nil {
 			log.Printf("[auto-finish] task %s 부활 시 진행률 재설정 실패: %v", t.ID, err)
 		}
@@ -219,18 +219,18 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 		return false, err
 	}
 	if wasTerminal && status == "running" {
-		// 终态复活（timeout/done/failed）统一清 Engine 侧的 per-run 闸门：
-		// ApplyTaskAdmission 已把 first_run_at/deadline_at 清零（旧一轮预算已耗尽，
-		// 复活的跟进工作拿全新预算），这里同步清 settling/deadline/stamped/coordStarted。
-		// 不清的话：timeout 复活会被残留 settling 卡住所有 worker；done 复活则会让
-		// 新起的 deadline 协调器拿过期 deadline 当场再收尾一次，人工跟进意图
-		// （如「深入漏洞」）被静默吞掉（任务 13，2026-11-05 实证）。
+		// 종료 상태 부활(timeout/done/failed)은 Engine 측의 per-run 게이트를 일괄 해제한다:
+		// ApplyTaskAdmission은 이미 first_run_at/deadline_at을 0으로 지웠다(이전 라운드 예산이 이미 소진되어,
+		// 재개된 후속 작업이 완전히 새 예산을 받음), 여기서 settling/deadline/stamped/coordStarted를 동기적으로 지웁니다.
+		// 지우지 않으면: timeout이 되살아날 때 잔여 settling이 모든 worker를 막고; done이 되살아나면
+		// 새로 기동된 deadline 코디네이터가 만료된 deadline을 그 자리에서 한 번 더 마무리하고, 수동 후속 조치 의도를 남깁니다
+		// (예: 「취약점 심층 분석」)이 조용히 삼켜진다(작업 13, 2026-11-05 실증).
 		s.engine.resetTerminalRevival(t.ID)
-		// 上一轮生命周期遗留的挂起收尾请求同样作废——否则复活的第一个规划轮
-		// 会先消费它，把刚复活的任务又收一遍。
+		// 이전 수명 주기에서 남은 대기 중인 마무리 요청도 마찬가지로 무효화됩니다——그렇지 않으면 되살아난 첫 번째 계획 라운드가
+		// 그것을 먼저 소비해 방금 되살아난 작업을 다시 거둬들인다.
 		t.clearSettle()
-		// 自愈：把「服务停止被取消」（部署重启的遗留物）而卡死的 blocked 意图
-		// 重开——继续 = 把没跑完的跑完。用户手动 block 的不受影响。
+		// 자가 치유: '서비스 중지가 취소됨'(배포 재시작의 잔여물) 때문에 멈춘 blocked 의도
+		// 다시 열기——계속 = 끝나지 않은 것을 끝까지 실행. 사용자가 수동으로 block한 것은 영향을 받지 않습니다.
 		if t.Store != nil {
 			if n, err := t.Store.ReopenCanceledIntents(); err != nil {
 				log.Printf("[admission] task %s canceled 의도 재개 실패: %v", t.ID, err)
@@ -391,12 +391,12 @@ func (s *Server) reconcileConcurrency() {
 	}
 }
 
-// reviveTask 让一个已停下的任务重新跑起来:把终态(done/failed/timeout)拉回 running、
-// 解除暂停,并(重)启动引擎循环 + 唤醒。已在 running 且未暂停的任务:只剩 Run 里的一次
-// Notify,近乎无副作用。用于「主 agent set_goals 新增目标」和「重跑 blocked 意图」两处。
+// reviveTask는 멈춘 작업을 다시 실행되게 합니다: 종료 상태(done/failed/timeout)를 running으로 되돌리고,
+// 일시정지 해제, 엔진 루프 (재)시작 + 깨우기. 이미 running이며 일시정지되지 않은 작업: Run 안의 한 번만 남음
+// Notify, 거의 부작용 없음. 「주 agent set_goals 새 목표 추가」와 「blocked 의도 재실행」 두 곳에 사용.
 //
-// 为什么必须显式复活:planner/worker 循环的终态门(engine.go)会吞掉普通 notify——光改
-// 图 + Notify 唤不醒已判完成的任务;重启后终态任务的 goroutine 也可能已不在,故还要 Run。
+// 왜 반드시 명시적으로 되살려야 하나: planner/worker 루프의 종료 상태 게이트(engine.go)가 일반 notify를 삼킴——단순히 변경만으로는
+// 그래프 + Notify로는 이미 완료 판정된 작업을 깨울 수 없다; 재시작 후 종료 상태 작업의 goroutine도 이미 없을 수 있으므로 Run도 필요하다.
 func (s *Server) reviveTask(t *Task) {
 	if t == nil {
 		return

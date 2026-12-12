@@ -7,14 +7,14 @@ import (
 
 const ellipsis = "…"
 
-// TruncateBytes 把 s 截断到不超过 max 字节，保证结果是合法 UTF-8 且不切断字符。
+// TruncateBytes는 s를 max 바이트를 넘지 않도록 자르고, 결과가 유효한 UTF-8이며 문자를 잘라내지 않도록 보장합니다.
 //
-// 为什么必须按字符边界切：企微群机器人的 markdown 有 4096 **字节**硬上限（不是
-// 字符数），而中文一个字 3 字节。直接按字节切片会把一个汉字切成两半，产出非法
-// UTF-8——平台侧要么整条拒收，要么显示成乱码方块。这里的做法是先从预算位置
-// 往前回退到最近的 rune 起始字节（utf8.RuneStart 判定续字节 0b10xxxxxx）。
+// 왜 반드시 문자 경계로 잘라야 하는가: WeCom 그룹 봇의 markdown에는 4096 **바이트** 하드 상한이 있습니다(아니라
+// 문자 수), 중국어 한 글자는 3바이트입니다. 바이트 단위로 직접 슬라이스하면 한자를 반으로 잘라 잘못된
+// UTF-8——플랫폼 측은 전체를 거부하거나 깨진 네모 상자로 표시합니다. 여기서의 방식은 먼저 예산 위치에서
+// 가장 가까운 rune 시작 바이트로 되돌립니다(utf8.RuneStart가 연속 바이트 0b10xxxxxx인지 판정).
 //
-// max<=0 表示不限制。截断后追加省略号，除非 max 小到装不下省略号。
+// max<=0은 제한 없음을 의미한다. 자른 뒤 말줄임표를 덧붙이되, max가 말줄임표를 담을 수 없을 만큼 작은 경우는 제외한다.
 func TruncateBytes(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s
@@ -22,7 +22,7 @@ func TruncateBytes(s string, max int) string {
 	budget := max - len(ellipsis)
 	suffix := ellipsis
 	if budget < 0 {
-		// max 比省略号还短：放弃省略号，纯截断，避免结果反而超出 max。
+		// max가 말줄임표보다도 짧을 때: 말줄임표를 포기하고 순수하게 잘라내기만 하여, 결과가 오히려 max를 초과하는 것을 방지한다.
 		budget = max
 		suffix = ""
 	}
@@ -33,20 +33,20 @@ func TruncateBytes(s string, max int) string {
 	return s[:cut] + suffix
 }
 
-// OneLine 把多行文本压成单行：折叠所有空白，再按字符数截断。
-// 用于 IM 消息的标题行——摘要里常有换行，直接塞进表格/标题会撑坏排版。
-// max<=0 表示不限制长度。
+// OneLine은 여러 줄 텍스트를 한 줄로 압축합니다: 모든 공백을 접고 문자 수에 따라 자릅니다.
+// IM 메시지의 제목 줄에 사용——요약에는 종종 줄바꿈이 있어 표/제목에 그대로 넣으면 레이아웃이 깨집니다.
+// max<=0은 길이를 제한하지 않음을 의미합니다.
 func OneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	return TruncateRunes(s, max)
 }
 
-// TruncateRunes 把 s 截断到不超过 max 个字符（而非字节），超出时追加省略号。
-// max<=0 表示不限制。
+// TruncateRunes는 s를 max개 문자(바이트 아님)를 넘지 않도록 자르고, 초과하면 말줄임표를 덧붙입니다.
+// max<=0은 제한 없음을 의미한다.
 //
-// 与 TruncateBytes 的区别在于平台口径：企微按字节限长，Telegram 按字符数限长。
-// 用错口径不会报错，只会让消息被切得远比预期短（中文 1 字 = 3 字节，
-// 按字节切 4096 只剩约 1365 字），所以两个函数都必须保留、按渠道选用。
+// TruncateBytes와의 차이는 플랫폼 기준에 있습니다: WeCom은 바이트 단위로 길이를 제한하고, Telegram은 문자 수로 길이를 제한합니다.
+// 잘못된 기준을 쓰면 오류는 나지 않고, 메시지가 예상보다 훨씬 짧게 잘릴 뿐이다(중국어 1자 = 3바이트,
+// 바이트 기준으로 4096을 자르면 약 1365자만 남음), 따라서 두 함수 모두 반드시 유지하고 채널별로 선택해 사용해야 한다.
 func TruncateRunes(s string, max int) string {
 	if max <= 0 {
 		return s
@@ -61,46 +61,46 @@ func TruncateRunes(s string, max int) string {
 	return string(runes[:max-1]) + ellipsis
 }
 
-// TruncateHTML 按字符数截断 HTML 片段，并保证不产生半截标签。
+// TruncateHTML은 HTML 조각을 문자 수에 따라 자르며, 반쯤 잘린 태그가 생기지 않도록 보장합니다.
 //
-// 直接对 HTML 做字符截断会切出 `<a href="htt` 这种残缺标签，平台解析器要么
-// 报错拒收整条、要么把后续正文当成属性值吞掉。这里的做法是：先按字符截断，
-// 再检查尾部是否有未闭合的 `<`，有就退到它之前。
+// HTML을 직접 문자 단위로 자르면 `<a href="htt` 같은 잘린 태그가 생겨 플랫폼 파서는 둘 중 하나를
+// 오류를 내고 전체를 거부하거나, 뒤따르는 본문을 속성 값으로 통째로 삼킵니다. 여기서는 먼저 문자 단위로 잘라내는 방식입니다,
+// 그런 다음 끝부분에 닫히지 않은 `<`가 있는지 다시 확인하고, 있으면 그 앞으로 물러난다.
 //
-// 不做标签配平（补全 </b> 之类）：Telegram 的 HTML 解析器会自动闭合未闭合标签，
-// 而自己实现配平要处理属性里的引号、注释、自闭合标签，复杂度与收益不成比例。
+// 태그 짝 맞추기(</b> 보완 등)는 하지 않습니다: Telegram의 HTML 파서가 닫히지 않은 태그를 자동으로 닫습니다,
+// 반면 직접 균형 맞춤을 구현하려면 속성 내 따옴표, 주석, 자체 닫힘 태그를 처리해야 해 복잡도와 이득이 비례하지 않습니다.
 func TruncateHTML(s string, max int) string {
 	if max <= 0 || len([]rune(s)) <= max {
 		return s
 	}
 	cut := TruncateRunes(s, max)
-	// 尾部若是 `<` 开头的残片（最后出现 `<` 之后没有 `>`），退回 `<` 之前。
+	// 꼬리가 `<`로 시작하는 잔여 조각이면(마지막 `<` 뒤에 `>`가 없음), `<` 이전으로 되돌립니다.
 	if lt := strings.LastIndex(cut, "<"); lt >= 0 && !strings.Contains(cut[lt:], ">") {
 		cut = cut[:lt]
 	}
-	// 尾部若是被切断的 HTML 实体（如 `&amp;` 被切成 `&amp`），同样要退回去。
-	// 实体残片在一个只认实体的解析器里可能让**整条消息**被拒收——一条超过
-	// 长度上限的汇总消息本来就常见，不值得为此丢掉整条通知。
+	// 끝부분이 잘린 HTML 엔티티(예: `&amp;`가 `&amp`로 잘림)라면 마찬가지로 되돌려야 함.
+	// 엔티티 조각은 엔티티만 인식하는 파서에서 **메시지 전체**가 반려되게 할 수 있습니다—하나가 초과하는
+	// 길이 상한 요약 메시지는 흔하니, 그 때문에 알림 전체를 잃을 이유는 없습니다.
 	if amp := strings.LastIndex(cut, "&"); amp >= 0 && !strings.Contains(cut[amp:], ";") {
 		cut = cut[:amp]
 	}
 	return cut
 }
 
-// packItemCount 计算在预算内能**完整**放下多少条，供汇总消息按整条打包。
+// packItemCount는 예산 안에 **온전히** 담을 수 있는 항목 수를 계산해, 요약 메시지가 항목 단위로 묶을 수 있게 함.
 //
-// 为什么要按整条而不是渲染完整篇再截断：截断会让后半截条目凭空消失，
-// 而它们的投递记录仍会被标记为已送达——消息里看不出来、投递历史里也看不出来，
-// 漏洞就这么没了。按整条打包后，装不下的条目留在库里成为下一批，
-// 调用方拿到的 kept 就是本条消息真正送达的条数。
+// 왜 전체 글을 렌더링한 뒤 자르지 않고 항목 전체 단위로 처리해야 하는가: 자르면 후반부 항목이 갑자기 사라지고,
+// 그러나 해당 전송 기록은 여전히 전달됨으로 표시됩니다—메시지에서도, 전송 이력에서도 알 수 없습니다.
+// 취약점이 그대로 사라집니다. 전체 항목으로 패키징한 뒤 설치할 수 없는 항목은 DB에 남아 다음 배치가 됩니다,
+// 호출자가 받는 kept는 이 메시지가 실제로 전달된 개수.
 //
-// 参数：maxSize<=0 表示不限制；reserve 是给消息头部/尾部预留的量；
-// size 负责计量（各平台口径不同：企微/钉钉按字节，Telegram 按字符数——
-// 用错口径不会报错，只会让中文消息被压到远小于上限）；
-// render 把第 idx 条渲染成它的实际文本——长度因内容而异，不能靠估算。
+// 매개변수: maxSize<=0이면 제한 없음; reserve는 메시지 헤더/트레일러에 예약할 양입니다;
+// size가 측정을 담당(플랫폼마다 기준이 다름: WeCom/DingTalk은 바이트, Telegram은 문자 수——
+// 잘못된 기준을 쓰면 오류가 나지 않고, 중국어 메시지가 상한보다 훨씬 작게 압축될 뿐입니다);
+// render는 idx번째 항목을 실제 텍스트로 렌더링하며, 길이는 내용에 따라 달라 추정할 수 없습니다.
 //
-// 至少返回 1（只要还有条目）。单条极端超长时也要发出这一条、由调用方的
-// 最终截断兜底，否则一条超长漏洞会把整批永久卡在原地。
+// 최소 1개 반환(항목이 남아 있는 한). 단일 항목이 극단적으로 길어도 이 항목을 보내야 하며, 호출자의
+// 최종 절단 폴백을 둔다. 그렇지 않으면 아주 긴 취약점 하나가 전체 배치를 영원히 막는다.
 func packItemCount(items []Item, maxSize, reserve int, footer string, size func(string) int, render func(Item, int) string) int {
 	if maxSize <= 0 {
 		return len(items)
@@ -119,13 +119,13 @@ func packItemCount(items []Item, maxSize, reserve int, footer string, size func(
 	return len(items)
 }
 
-// byteSize / runeSize 是 packItemCount 的两种计量口径，命名出来避免调用处
-// 出现裸的 func(s string) int 闭包，否则很难一眼看出用的是哪种口径。
+// byteSize / runeSize는 packItemCount의 두 가지 계량 기준이며, 호출부에서 혼동을 피하도록 이름을 붙였다
+// func(s string) int 클로저가 그대로 나타나며, 그렇지 않으면 어떤 기준을 쓰는지 한눈에 알기 어렵다.
 func byteSize(s string) int { return len(s) }
 func runeSize(s string) int { return utf8.RuneCountInString(s) }
 
-// assetLine 把资产列表渲染成一行展示文本，超过 limit 个时省略其余并标注总数。
-// 一个漏洞可能锚定几十个资产，全列出来会挤爆消息。
+// assetLine은 자산 목록을 한 줄 표시 텍스트로 렌더링하며, limit개를 초과하면 나머지는 생략하고 총수를 표시.
+// 하나의 취약점이 수십 개 자산에 연결될 수 있어, 전부 나열하면 메시지가 넘칩니다.
 func assetLine(assets []string, limit int) string {
 	if len(assets) == 0 {
 		return ""
@@ -136,7 +136,7 @@ func assetLine(assets []string, limit int) string {
 	return strings.Join(assets[:limit], "、") + " 등 " + itoa(len(assets)) + " 개"
 }
 
-// itoa 是 strconv.Itoa 的短别名，仅用于拼接展示文本，避免到处 import strconv。
+// itoa는 strconv.Itoa의 짧은 별칭으로, 표시 텍스트를 이어 붙이는 데만 사용해 곳곳에서 strconv를 import하는 것을 피한다.
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

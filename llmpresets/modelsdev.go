@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// models.dev 的 api.json：顶层 provider id → { models: { model id → entry } }。
-// entry 里我们只关心 limit.context / limit.output / reasoning 三个字段，
-// 其余（价格/模态/作者）忽略。
+// models.dev의 api.json: 최상위 provider id → { models: { model id → entry } }.
+// entry에서 우리가 관심 있는 것은 limit.context / limit.output / reasoning 세 필드뿐이며,
+// 나머지(가격/모달리티/작성자)는 무시합니다.
 type modelsDevFile struct {
 	Providers map[string]struct {
 		Models map[string]struct {
@@ -26,7 +26,7 @@ type modelsDevFile struct {
 
 var fetchClient = &http.Client{Timeout: 60 * time.Second}
 
-// fetchModelsDev 拉全量 api.json（约几 MB），失败返回 error 由调用方静默兜底。
+// fetchModelsDev는 전체 api.json(약 몇 MB)을 가져오며, 실패하면 error를 반환하고 호출자가 조용히 폴백함.
 func fetchModelsDev() ([]byte, error) {
 	resp, err := fetchClient.Get("https://models.dev/api.json")
 	if err != nil {
@@ -56,7 +56,7 @@ func parseModelsDev(body []byte) map[string]MetaEntry {
 				Reasoning: m.Reasoning,
 			}
 			if e.ContextK <= 0 {
-				e.ContextK = 1 // 极小窗口（<1000）也标记为已知，避免当未知处理
+				e.ContextK = 1 // 아주 작은 창(<1000)도 알려진 것으로 표시하여 미지의 것으로 처리되지 않게 합니다
 			}
 			lid := strings.ToLower(id)
 			if _, exists := out[lid]; !exists || e.ContextK > out[lid].ContextK {

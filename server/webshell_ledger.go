@@ -16,11 +16,11 @@ import (
 	"github.com/chu0119/pojun/vault"
 )
 
-// webshell 台账（S2 下放自内部版 v0.10 + 两个 fix(webshell) 修复）：探活 / 编辑 /
-// 资产关联。所有变更保持既有规则：绑定单一任务、必须已授权、模板加密进保险库、
-// 每次执行写 webshell_audit。探活口径：HTTP 2xx/3xx 且响应含随机探活标记才算存活
-// （200 落到 404 页或输出被改写不再是假存活）；WebShell 会话（postex 对话）依赖
-// 内部版专家体系，不在本次下放范围。
+// webshell 대장(S2, 내부 버전 v0.10에서 하향 + 두 개의 fix(webshell) 수정): 활성 확인 / 편집 /
+// 자산 연관. 모든 변경은 기존 규칙을 유지: 단일 작업에 바인딩, 반드시 이미 승인됨, 템플릿은 보관소에 암호화되어야 함,
+// 실행할 때마다 webshell_audit에 기록합니다. 생존 확인 기준: HTTP 2xx/3xx이고 응답에 무작위 생존 확인 표식이 있어야 생존으로 간주합니다
+// (200이 404 페이지로 떨어지거나 출력이 재작성되어 더는 가짜 생존이 아님); WebShell 세션(postex 대화)에 의존
+// 내부판 전문가 체계이며 이번 하향 범위에는 포함되지 않습니다.
 
 // updateWebshell handles PUT /api/webshells/{id}. Task binding is immutable; the
 // request template is re-encrypted into a fresh vault item and the old one is
@@ -106,15 +106,15 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 编码切换必须同时给新模板（仅当服务端存着旧模板时）：旧模板的占位符
-	// （{cmd}/{b64}）与新编码不匹配时，执行会静默把命令原样发出去。
-	// 无请求体的 GET shell（cred=0）由 URL 占位符决定，下面的校验已覆盖。
+	// 인코딩 전환 시 새 템플릿을 함께 제공해야 합니다(서버에 이전 템플릿이 저장된 경우에만): 이전 템플릿의 자리표시자
+	// ({cmd}/{b64})가 새 인코딩과 일치하지 않으면, 실행은 명령을 조용히 그대로 보낸다.
+	// 요청 본문이 없는 GET shell(cred=0)은 URL 자리표시자로 결정되며, 아래 검증에서 이미 다룹니다.
 	if req.BodyTemplate == nil && enc != x.Encoding && oldCred > 0 {
 		writeErr(w, http.StatusBadRequest, "인코딩을 전환하려면 새 요청 본문 템플릿을 함께 제공해야 합니다")
 		return
 	}
-	// 只改 URL、没有请求体的 shell（cred=0）：新 URL 仍要带占位符，否则执行时
-	// 命令无处可放（旧实现只校验新提交的模板）。
+	// URL만 변경하고 요청 본문이 없는 shell(cred=0): 새 URL에는 여전히 플레이스홀더가 있어야 하며, 그렇지 않으면 실행 시
+	// 명령을 둘 곳이 없습니다(이전 구현은 새로 제출된 템플릿만 검증).
 	if req.BodyTemplate == nil && oldCred == 0 {
 		if err := validateWebshellTemplate(targetURL, "", enc); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
@@ -129,7 +129,7 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if tpl == "" {
-			// GET shell 可以没有请求体：清空模板即移除旧的 vault 条目。
+			// GET shell은 요청 본문이 없어도 됩니다: 템플릿을 비우면 기존 vault 항목이 제거됩니다.
 			newCred = 0
 		} else {
 			meta, _ := json.Marshal(map[string]any{"purpose": "webshell", "url": targetURL})

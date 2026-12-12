@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// bigBlackboard 构造一个"跑了几十轮之后"的态势：大量目标/hints/经验/失败方向/
-// 事实。Index 必须在 3KB 内，且 hints 与失败方向不能被折叠掉。
+// bigBlackboard는 "수십 라운드 실행 후"의 상황을 구성합니다: 대량의 목표/hints/경험/실패 방향/
+// 사실. Index는 3KB 이내여야 하며, hints와 실패 방향은 접히면 안 됨.
 func bigBlackboard() map[string]any {
 	goals := make([]map[string]any, 0, 20)
 	for i := 1; i <= 20; i++ {
@@ -98,18 +98,18 @@ func TestBlackboardSummaryKeepsHintsAndFailedDirections(t *testing.T) {
 	if got := jsonBytes(sum); got > blackboardSummaryBudgetBytes {
 		t.Fatalf("Summary 超预算: %d > %d", got, blackboardSummaryBudgetBytes)
 	}
-	// 窗口化：事实/漏洞被截到 8 条。
+	// 윈도잉: 사실/취약점은 8건으로 잘립니다.
 	if got := len(sliceMaps(sum["recent_facts"])); got != 8 {
 		t.Errorf("recent_facts 窗口 = %d, want 8", got)
 	}
-	// 不折叠：hints 与 lessons 仍在。
+	// 접지 않음: hints와 lessons가 그대로 남아 있습니다.
 	if got := len(sliceMaps(sum["hints"])); got != 12 {
 		t.Errorf("hints 不应被折叠: got %d", got)
 	}
 	if got := len(sliceMaps(sum["recent_lessons"])); got != 8 {
 		t.Errorf("recent_lessons 不应被折叠: got %d", got)
 	}
-	// 失败方向优先保留（#903 是第 3 条，零 yields 的 exhausted）。
+	// 실패 방향을 우선 보존합니다(#903은 3번째 항목, yields가 0인 exhausted).
 	foundFailed := false
 	for _, it := range sliceMaps(sum["recent_done_intents"]) {
 		if intValue(it["id"]) == 903 {
@@ -188,8 +188,8 @@ func TestBlackboardSummaryMarshalable(t *testing.T) {
 	}
 }
 
-// 意图摘要可能很长（线上平均 737 字/最长 2267 字）。Summary 必须把 open/running
-// 也窗口化，否则 8 条长意图就能把 12KB 预算吃光，进而把 hints/经验正文压到 0。
+// 의도 요약은 매우 길 수 있습니다(운영 평균 737자/최대 2267자). Summary는 open/running을 반드시
+// 또한 윈도우화합니다. 그렇지 않으면 긴 의도 8개가 12KB 예산을 모두 소진해 hints/경험 본문을 0으로 압축할 수 있습니다.
 func TestBlackboardSummaryBudgetWithLongIntents(t *testing.T) {
 	data := bigBlackboard()
 	long := strings.Repeat("这是一个很长的探索方向描述", 120)

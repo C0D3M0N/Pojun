@@ -9,8 +9,8 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// TestValidateFindingEvidence v0.4.5 证据门槛：critical/high 必须达到最低篇幅，
-// medium/low 不设门槛。阈值用字符数（中文按字计），边界逐项钉住。
+// TestValidateFindingEvidence v0.4.5 증거 기준: critical/high는 최소 분량을 충족해야 하며,
+// medium/low는 임계값을 두지 않음. 임계값은 문자 수 사용(중국어는 글자 수 기준), 경계는 항목별로 고정.
 func TestValidateFindingEvidence(t *testing.T) {
 	long := strings.Repeat("证", 200)
 	mid := strings.Repeat("据", 120)
@@ -36,7 +36,7 @@ func TestValidateFindingEvidence(t *testing.T) {
 			if (msg != "") != c.wantErr {
 				t.Fatalf("severity=%q len=%d: got %q, wantErr=%v", c.severity, len([]rune(c.evidence)), msg, c.wantErr)
 			}
-			// 打回消息必须给出可执行的两条出路（补证据 / 降级），模型才能自纠。
+			// 반려 메시지에는 실행 가능한 두 가지 해결책(증거 보완 / 다운그레이드)을 반드시 제시해야 모델이 스스로 교정할 수 있습니다.
 			if msg != "" && !strings.Contains(msg, "降为 medium") {
 				t.Fatalf("打回提示缺少降级指引: %q", msg)
 			}
@@ -44,9 +44,9 @@ func TestValidateFindingEvidence(t *testing.T) {
 	}
 }
 
-// TestEvidenceGuidanceInjected 证据纪律走 tool guidance：两种流量开关状态下都要
-// 注入（关闭自动绑定时上报者照样要过证据门槛），reporter 额外获得报告结构补充，
-// 没有上报工具的 agent 不注入。
+// TestEvidenceGuidanceInjected 증거 규율은 tool guidance를 따릅니다: 두 가지 트래픽 스위치 상태 모두에서
+// 주입(자동 바인딩을 끈 경우에도 보고자는 여전히 증거 기준을 통과해야 함), reporter는 추가로 보고 구조 보충을 받고,
+// 보고 도구가 없는 agent에는 주입하지 않습니다.
 func TestEvidenceGuidanceInjected(t *testing.T) {
 	oldPolicy := FindingTrafficBindingEnabled
 	t.Cleanup(func() { FindingTrafficBindingEnabled = oldPolicy })
@@ -61,7 +61,7 @@ func TestEvidenceGuidanceInjected(t *testing.T) {
 		}
 	}
 	FindingTrafficBindingEnabled = func() bool { return true }
-	// reporter 的报告结构补充只在它有 update_finding_report 时注入。
+	// reporter의 보고서 구조 보충은 update_finding_report가 있을 때만 주입됩니다.
 	fakeUpdate := writeTool("update_finding_report", "fake", map[string]any{"type": "object", "properties": map[string]any{}},
 		func(context.Context, json.RawMessage) (actool.Result, error) { return actool.Text("ok"), nil })
 	_, reporterG := findingWorkflowTools("reporter", append(append([]actool.CoreTool{}, findingTool...), fakeUpdate))

@@ -30,15 +30,15 @@ import (
 	"github.com/chu0119/pojun/docpreview"
 )
 
-// 证据附件限额（v0.5.0）。默认"样本策略"：worker 只保存证明性样本，全量
-// 数据留在任务工作目录、不随报告分发。限额防的是误存全量 PII/超大文件。
+// 증거 첨부 한도(v0.5.0). 기본 "샘플 정책": worker는 증명용 샘플만 저장하고, 전체
+// 데이터는 태스크 작업 디렉터리에 남고 보고서와 함께 배포되지 않습니다. 한도는 전체 PII/대용량 파일을 실수로 저장하는 것을 방지합니다.
 const (
-	maxArtifactFileBytes = 20 << 20  // 单文件 20MB
-	maxTaskArtifactCount = 300       // 每任务最多 300 个（实战任务证据量常超 100）
-	maxTaskArtifactBytes = 500 << 20 // 每任务总量 500MB
+	maxArtifactFileBytes = 20 << 20  // 단일 파일 20MB
+	maxTaskArtifactCount = 300       // 작업당 최대 300개(실전 작업 증거량은 흔히 100을 초과)
+	maxTaskArtifactBytes = 500 << 20 // 작업당 총량 500MB
 )
 
-// artifactKindByExt 按扩展名推断附件类型（报告里分区展示用）。
+// artifactKindByExt는 확장자로 첨부 파일 유형을 추론합니다(보고서에서 구역별 표시용).
 func artifactKindByExt(name string) (kind, mime string) {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png":
@@ -85,7 +85,7 @@ func artifactKindByExt(name string) (kind, mime string) {
 	return "other", "application/octet-stream"
 }
 
-// sanitizeArtifactName 去掉路径分隔符与控制字符，限制长度。
+// sanitizeArtifactName은 경로 구분자와 제어 문자를 제거하고 길이를 제한합니다.
 func sanitizeArtifactName(name string) string {
 	name = strings.ReplaceAll(name, "\\", "_")
 	name = strings.ReplaceAll(name, "/", "_")
@@ -105,14 +105,14 @@ func sanitizeArtifactName(name string) string {
 	return name
 }
 
-// taskArtifactsDir 任务的附件目录（data/tasks/<taskID>/artifacts）。
+// taskArtifactsDir는 태스크의 첨부 파일 디렉터리(data/tasks/<taskID>/artifacts)입니다.
 func (s *Server) taskArtifactsDir(taskID string) string {
 	return filepath.Join(s.m.dir, "tasks", taskID, "artifacts")
 }
 
-// resolveArtifactPath 解析证据文件路径：相对 runDir，允许用 .. 回到任务根
-// （例如 worker 在 tasks/<id>/i<N>/ 里登记 tasks/<id>/miniapp/<appid>/source/...），
-// 但最终必须仍落在 taskRoot 内。两边都做 symlink 解析后再比较，避免用链接绕出任务目录。
+// resolveArtifactPath는 증거 파일 경로를 해석합니다: runDir 기준이며 ..를 사용해 작업 루트로 돌아갈 수 있습니다.
+// (예: worker가 tasks/<id>/i<N>/에 tasks/<id>/miniapp/<appid>/source/...를 등록),
+// 하지만 최종적으로는 여전히 taskRoot 안에 있어야 함. 양쪽 모두 symlink를 해석한 뒤 비교해 링크로 작업 디렉터리를 벗어나지 않도록 함.
 func resolveArtifactPath(taskRoot, runDir, relPath string) (string, error) {
 	if strings.TrimSpace(relPath) == "" {
 		return "", fmt.Errorf("path는 비어 있을 수 없습니다")
@@ -139,9 +139,9 @@ func resolveArtifactPath(taskRoot, runDir, relPath string) (string, error) {
 	return abs, nil
 }
 
-// RecordArtifact 把任务工作目录里的一个文件登记为证据附件：校验路径边界与
-// 限额 → 计算 sha256（同任务同内容去重）→ 复制到任务附件目录 → 落库。
-// relPath 相对 runDir（worker 的工作目录）；必须落在 tasks/<taskID>/ 之内。
+// RecordArtifact는 태스크 작업 디렉터리의 파일 하나를 증거 첨부 파일로 등록합니다: 경로 경계를 검증하고
+// 할당량 → sha256 계산(동일 작업 동일 내용 중복 제거) → 작업 첨부 폴더로 복사 → DB에 저장.
+// relPath는 runDir(worker의 작업 디렉터리) 기준이며, 반드시 tasks/<taskID>/ 안에 있어야 합니다.
 func (s *Server) RecordArtifact(taskID, findingID int64, runDir, relPath, name, kind, sourceURL, note string) (*db.TaskArtifact, error) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -166,12 +166,12 @@ func (s *Server) RecordArtifact(taskID, findingID int64, runDir, relPath, name, 
 	if info.Size() > maxArtifactFileBytes {
 		return nil, fmt.Errorf("파일이 단일 첨부 파일 상한(20MB)을 초과합니다: %d바이트", info.Size())
 	}
-	// 配额与去重必须在同一事务内（见 db.InsertTaskArtifactWithinQuota）；
-	// 这里只做文件级校验，避免 COUNT 与 INSERT 之间的并发窗口。
+	// 할당량과 중복 제거는 같은 트랜잭션 안에 있어야 합니다(db.InsertTaskArtifactWithinQuota 참고);
+	// 여기서는 파일 수준 검증만 수행하여 COUNT와 INSERT 사이의 동시성 창을 피합니다.
 	return s.recordArtifactAbs(abs, taskKey, findingID, name, kind, sourceURL, note, info.Size())
 }
 
-// listTaskArtifacts 任务附件列表（不含存储路径）。
+// listTaskArtifacts 작업 첨부 파일 목록(저장 경로 제외).
 func (s *Server) listTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	pg := s.m.PG()
@@ -187,7 +187,7 @@ func (s *Server) listTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []db.TaskArtifact{}
 	}
-	// #50：配额随清单一起回，前端与 list_artifacts 工具都能看到剩余空间。
+	// #50: 할당량이 목록과 함께 반환되어 프런트엔드와 list_artifacts 도구 모두 남은 공간을 볼 수 있습니다.
 	count, bytes, _ := pg.CountTaskArtifacts(taskID)
 	maxCount, maxBytes := pg.ArtifactQuota()
 	writeJSON(w, 200, map[string]any{
@@ -199,8 +199,8 @@ func (s *Server) listTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// deleteTaskArtifact 删除一条任务附件（#50：此前报错说「请删除」却没有删除能力）。
-// 先删 DB 行（限 task_id）再删文件；文件删除失败仅记日志——配额已释放，不回滚。
+// deleteTaskArtifact는 작업 첨부 하나를 삭제합니다(#50: 이전 오류는 '삭제하세요'라고 했으나 삭제 기능이 없었음).
+// 먼저 DB 행(task_id 한정)을 삭제한 뒤 파일을 삭제합니다; 파일 삭제 실패는 로그만 기록——쿼터는 이미 해제되었으며 롤백하지 않습니다.
 func (s *Server) deleteTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	aid, err := strconv.ParseInt(r.PathValue("aid"), 10, 64)
@@ -222,10 +222,10 @@ func (s *Server) deleteTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "freed_bytes": size})
 }
 
-// removeTaskArtifactFiles 删除附件主文件、缩略图缓存与文档预览目录。
-// storage_path 是相对 data 目录的路径；历史实现直接 os.Remove 相对路径，
-// 在容器 cwd=/app、data=/app/data 时永远删不到文件。删除失败只记日志：
-// DB 行已删、配额已释放，不能因为清理 sidecar 失败把接口变成 500。
+// removeTaskArtifactFiles는 첨부 기본 파일, 썸네일 캐시 및 문서 미리보기 디렉터리를 삭제합니다.
+// storage_path는 data 디렉터리 기준 상대 경로입니다; 기존 구현은 상대 경로로 바로 os.Remove를 호출했고,
+// 컨테이너 cwd=/app, data=/app/data에서는 파일을 절대 삭제할 수 없습니다. 삭제 실패 시 로그만 기록합니다:
+// DB 행은 삭제되고 쿼터는 해제되었으니, sidecar 정리 실패 때문에 API를 500으로 만들면 안 됩니다.
 func (s *Server) removeTaskArtifactFiles(taskID string, aid int64, storage string) {
 	if s == nil || s.m == nil {
 		return
@@ -247,8 +247,8 @@ func (s *Server) removeTaskArtifactFiles(taskID string, aid int64, storage strin
 	}
 }
 
-// patchTaskArtifact 修改附件归属（v0.4.20）。body {finding_id}：
-// 0 = 改回任务级；非 0 必须是本任务下的漏洞。
+// patchTaskArtifact는 첨부 파일 소유권을 수정합니다(v0.4.20). body {finding_id}:
+// 0 = 작업 수준으로 되돌림; 0이 아니면 반드시 이 작업의 취약점이어야 합니다.
 func (s *Server) patchTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	aid, err := strconv.ParseInt(r.PathValue("aid"), 10, 64)
@@ -292,11 +292,11 @@ func (s *Server) patchTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"artifact": updated})
 }
 
-// serveTaskArtifact 提供单个附件：
-//   - 图片默认 inline（前端 <img> 可直接预览），?download=1 强制下载；
-//   - ?thumb=1 返回长边 480 的 JPEG 缩略图（磁盘缓存 .thumb.jpg）——列表页
-//     用缩略图，避免一次加载几十张 3MB 原图导致部分加载失败；
-//   - 非图片一律 attachment 下载。
+// serveTaskArtifact는 단일 첨부 파일을 제공합니다:
+//   - 이미지는 기본적으로 inline(프런트엔드 <img>에서 바로 미리보기 가능), ?download=1은 강제 다운로드;
+//   - ?thumb=1은 긴 변 480인 JPEG 썸네일을 반환합니다(디스크 캐시 .thumb.jpg) — 목록 페이지
+//     썸네일을 사용해 수십 장의 3MB 원본 이미지를 한 번에 불러와 일부 로드 실패하는 것을 방지;
+//   - 이미지가 아니면 모두 attachment로 다운로드합니다.
 func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -318,8 +318,8 @@ func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "attachment file missing")
 		return
 	}
-	// MIME 可能为空（历史登记/扫描补登记），此时按 kind 判断——否则图片会被
-	// 当成普通文件走 attachment，浏览器直接报错（v0.4.16 修复）。
+	// MIME은 비어 있을 수 있음(기존 등록/스캔 보완 등록), 이때는 kind로 판단—그렇지 않으면 이미지가
+	// 일반 파일로 attachment를 통해 처리하면 브라우저가 바로 오류를 냅니다（v0.4.16에서 수정）。
 	isImage := a.Kind == "image" || strings.HasPrefix(strings.ToLower(a.Mime), "image/")
 	q := r.URL.Query()
 	switch {
@@ -327,7 +327,7 @@ func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 		thumb := abs + ".thumb.jpg"
 		if _, err := os.Stat(thumb); err != nil {
 			if err := writeThumbnail(abs, thumb, 480); err != nil {
-				// 缩略图生成失败退回原图，至少能显示。
+				// 썸네일 생성에 실패하면 원본 이미지로 대체되어 최소한 표시는 됩니다.
 				w.Header().Set("Content-Type", a.Mime)
 				w.Header().Set("Cache-Control", "private, max-age=300")
 				http.ServeFile(w, r, abs)
@@ -349,10 +349,10 @@ func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeThumbnail 生成 JPEG 缩略图（长边 maxEdge），写磁盘缓存。
-// 优先调用 ImageMagick（4K 大图毫秒级；Go 逐像素缩放会慢到请求超时——
-// 实测 3072x4096 图单张 1–2s，前端并发加载 6–12 张时大量失败，v0.4.16 修复）。
-// ImageMagick 不可用或失败时回退到纯 Go 实现。
+// writeThumbnail은 JPEG 썸네일(긴 변 maxEdge)을 생성하고 디스크 캐시에 씁니다.
+// ImageMagick을 우선 호출합니다(4K 대형 이미지 밀리초 단위; Go의 픽셀 단위 확대/축소는 요청 타임아웃이 될 정도로 느림——
+// 실측 3072x4096 이미지 한 장당 1–2s, 프런트엔드에서 6–12장 동시 로딩 시 대량 실패, v0.4.16에서 수정).
+// ImageMagick을 사용할 수 없거나 실패하면 순수 Go 구현으로 폴백합니다.
 func writeThumbnail(src, dst string, maxEdge int) error {
 	if bin := findImageMagick(); bin != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -372,9 +372,9 @@ func writeThumbnail(src, dst string, maxEdge int) error {
 	return writeThumbnailGo(src, dst, maxEdge)
 }
 
-// findImageMagick 返回可用的 ImageMagick 命令路径（空 = 不可用）。
-// 必须校验 -version 输出：Windows 自带的 convert.exe 是磁盘转换工具，
-// 名字相同但绝不是 ImageMagick（误用有破坏磁盘的风险）。
+// findImageMagick은 사용 가능한 ImageMagick 명령 경로를 반환합니다(빈 값 = 사용 불가).
+// -version 출력을 반드시 확인해야 합니다: Windows 기본 제공 convert.exe는 디스크 변환 도구이며,
+// 이름은 같지만 절대 ImageMagick이 아닙니다(오용하면 디스크가 손상될 위험이 있습니다).
 func findImageMagick() string {
 	for _, name := range []string{"magick", "convert"} {
 		p, err := exec.LookPath(name)
@@ -390,7 +390,7 @@ func findImageMagick() string {
 	return ""
 }
 
-// writeThumbnailGo 是纯 Go 回退实现（双线性缩放）。
+// writeThumbnailGo는 순수 Go 폴백 구현(양선형 스케일링)입니다.
 func writeThumbnailGo(src, dst string, maxEdge int) error {
 	f, err := os.Open(src)
 	if err != nil {
@@ -467,8 +467,8 @@ func writeThumbnailGo(src, dst string, maxEdge int) error {
 	return os.WriteFile(dst, buf.Bytes(), 0o644)
 }
 
-// exportTaskArtifacts 把任务全部附件打成 zip：artifacts/<name> + manifest.json。
-// manifest 记录来源 URL、采集时间、sha256 与说明——SRC 取证提交需要这些。
+// exportTaskArtifacts는 작업의 모든 첨부 파일을 zip으로 묶습니다: artifacts/<name> + manifest.json.
+// manifest는 출처 URL, 수집 시간, sha256 및 설명을 기록합니다—SRC 증거 제출에는 이 항목들이 필요합니다.
 func (s *Server) exportTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	pg := s.m.PG()
@@ -495,7 +495,7 @@ func (s *Server) exportTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 		abs := filepath.Join(s.m.dir, a.Storage)
 		data, err := os.ReadFile(abs)
 		if err != nil {
-			continue // 文件丢失的登记跳过，manifest 里如实缺席
+			continue // 파일이 유실된 등록은 건너뛰고, manifest에는 있는 그대로 누락됩니다.
 		}
 		name := a.Name
 		if n := seen[name]; n > 0 {
@@ -526,7 +526,7 @@ func (s *Server) exportTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// artifactImageData 读一张图片附件（报告 docx 嵌图用）。
+// artifactImageData는 이미지 첨부 파일 하나를 읽습니다(보고서 docx 삽입 이미지용).
 func (s *Server) artifactImageData(a *db.TaskArtifact) ([]byte, bool) {
 	if a == nil || a.Kind != "image" {
 		return nil, false
@@ -538,7 +538,7 @@ func (s *Server) artifactImageData(a *db.TaskArtifact) ([]byte, bool) {
 	return data, true
 }
 
-// artifactListJSON 供报告生成时把附件清单写进"附件"章节。
+// artifactListJSON은 보고서 생성 시 첨부 목록을 "첨부" 섹션에 기록하기 위해 사용됩니다.
 func artifactListJSON(list []db.TaskArtifact) []map[string]any {
 	out := make([]map[string]any, 0, len(list))
 	for _, a := range list {
@@ -550,7 +550,7 @@ func artifactListJSON(list []db.TaskArtifact) []map[string]any {
 	return out
 }
 
-// recordArtifactAbs 以绝对路径登记附件（调用方已完成路径边界校验）。
+// recordArtifactAbs는 절대 경로로 첨부 파일을 등록합니다(호출자가 경로 경계 검증을 완료함).
 func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, kind, sourceURL, note string, size int64) (*db.TaskArtifact, error) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -564,10 +564,10 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 	sha := hex.EncodeToString(sum[:])
 	size = int64(len(data))
 
-	// 去重前置到配额检查之前：同一文件重登记应返回已有记录，而不是报“已达上限”。
-	// v0.4.20：截图常发生在 report_finding 之前（拿不到 finding_id），事后补登记
-	// 同一文件时不能因为去重把归属丢掉——旧记录还是任务级就补绑；已归属其他
-	// 漏洞的不抢占（避免把 A 漏洞的证据挪给 B）。
+	// 중복 제거를 할당량 검사 앞으로 이동: 동일 파일 재등록 시 ‘한도 도달’을 보고하지 않고 기존 레코드를 반환해야 합니다.
+	// v0.4.20: 스크린샷은 흔히 report_finding 이전에 발생해(finding_id를 얻을 수 없음), 나중에 추가 등록한다
+	// 같은 파일일 때 중복 제거 때문에 소속을 잃으면 안 됨—기존 레코드가 아직 작업 수준이면 다시 바인딩; 이미 다른
+	// 취약점 비선점(A 취약점의 증거를 B로 옮기지 않도록).
 	reuse := func(existing *db.TaskArtifact) *db.TaskArtifact {
 		if findingID > 0 && existing.FindingID == 0 {
 			if updated, uerr := pg.UpdateTaskArtifactBinding(existing.ID, findingID, note, sourceURL); uerr == nil {
@@ -610,7 +610,7 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 		Note: note, Storage: storage,
 	}
 	if docpreview.Supports(name) {
-		a.PreviewState = "pending" // 前端立即显示“生成中”，worker 接上后覆盖
+		a.PreviewState = "pending" // 프런트엔드는 즉시 “생성 중”을 표시하고, worker가 붙으면 덮어씁니다.
 	}
 	maxCount, maxBytes := pg.ArtifactQuota()
 	saved, duplicate, err := pg.InsertTaskArtifactWithinQuota(context.Background(), a, maxCount, maxBytes)
@@ -619,18 +619,18 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 		return nil, fmt.Errorf("첨부 등록 실패: %w", err)
 	}
 	if duplicate {
-		// 并发登记同一文件：自己的副本没有落库，删掉并复用已有记录。
+		// 동시에 같은 파일을 등록: 자신의 복사본이 DB에 저장되지 않았으면 삭제하고 기존 레코드를 재사용합니다.
 		_ = os.Remove(dst)
 		return reuse(saved), nil
 	}
-	// Office/PDF 附件异步生成取样预览（v0.4.21），不阻塞 save_evidence。
+	// Office/PDF 첨부 파일의 샘플 미리보기를 비동기로 생성하며(v0.4.21), save_evidence를 차단하지 않습니다.
 	s.enqueueArtifactPreview(saved, false)
 	return saved, nil
 }
 
-// scanTaskArtifactDir 扫描任务工作目录里的历史图片并补登记（v0.4.10）。
-// 场景：老任务在附件功能上线前就把照片抓到了工作目录，需要让它们立刻出现在
-// 前端与报告里。限量 60 张、跳过已有（sha256 去重）、跳过 artifacts 自身。
+// scanTaskArtifactDir는 작업 디렉터리 내 기존 이미지를 스캔해 등록을 보완합니다(v0.4.10).
+// 시나리오: 기존 작업이 첨부 기능 출시 전에 사진을 작업 디렉터리에 이미 가져왔으므로 즉시 나타나도록 해야 합니다
+// 프런트엔드와 보고서에. 최대 60장으로 제한하고, 기존 항목은 건너뛰며(sha256 중복 제거), artifacts 자체도 건너뜁니다.
 func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated int, err error) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -675,7 +675,7 @@ func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated i
 		if e != nil || info.Size() <= 0 || info.Size() > maxArtifactFileBytes {
 			return nil
 		}
-		// sha256 预检（避免读大文件后才发现重复）
+		// sha256 사전 검사(대용량 파일을 읽은 뒤에야 중복을 발견하는 일을 방지)
 		f, e := os.Open(path)
 		if e != nil {
 			return nil
@@ -691,7 +691,7 @@ func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated i
 			skipped++
 			return nil
 		}
-		// 文件名 URL 解码（历史照片常见 %E7%AD%BE 形式），让图注可读。
+		// 파일명 URL 디코딩(과거 사진에서 흔한 %E7%AD%BE 형식)으로 이미지 설명을 읽을 수 있게 합니다.
 		base := filepath.Base(path)
 		if decoded, e := url.QueryUnescape(base); e == nil && decoded != "" {
 			base = decoded
@@ -699,7 +699,7 @@ func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated i
 		rel, _ := filepath.Rel(root, path)
 		_, e = s.recordArtifactAbs(path, taskID, 0, base, "auto", "", "작업 디렉터리의 이전 파일:"+rel, info.Size())
 		if e != nil {
-			// 配额触顶时停止补登记并把这个错误交给接口；其他单文件错误继续扫描。
+			// 할당량이 한도에 도달하면 추가 등록을 중지하고 이 오류를 인터페이스로 전달합니다. 다른 단일 파일 오류는 계속 스캔합니다.
 			if errors.Is(e, db.ErrArtifactQuotaExceeded) {
 				return e
 			}
@@ -712,7 +712,7 @@ func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated i
 	return added, skipped, truncated, walkErr
 }
 
-// scanTaskArtifacts 扫描任务工作目录里的历史图片并补登记（v0.4.10）。
+// scanTaskArtifacts는 태스크 작업 디렉터리의 과거 이미지를 스캔해 추가 등록합니다(v0.4.10).
 // POST /api/tasks/{id}/artifacts/scan
 func (s *Server) scanTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")

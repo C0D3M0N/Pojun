@@ -392,7 +392,7 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	}
 	var req struct {
 		Message     string           `json:"message"`
-		Attachments []chatAttachment `json:"attachments,omitempty"` // 方式1 上传的文件(路径相对会话工作目录)
+		Attachments []chatAttachment `json:"attachments,omitempty"` // 방식 1 업로드된 파일(경로는 세션 작업 디렉터리 기준)
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -558,14 +558,14 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 			log.Printf("[conv %d] append activity failed: %v", c.ID, err)
 		}
 	}
-	// On a manual stop ctx is cancelled; Chat already emits a clean "已手动停止"
+	// On a manual stop ctx is cancelled; Chat already emits a clean "수동으로 중지됨"
 	// step, so skip the raw-error entry — only surface genuine failures.
 	// The overlay follows the conversation's effective profile: agent binding →
 	// conversation pin → global (only when the profile opted into inheritance).
 	ctx = agent.WithProfilePrompt(ctx, s.profilePromptForChat(c))
 	var runErr error
 	if c.TaskID != nil && *c.TaskID > 0 {
-		// Task-bound conversation（规划纠偏）：挂载任务图谱与只读+控制面工具集。
+		// Task-bound conversation(계획 교정): 작업 그래프 및 읽기 전용+제어면 도구 세트 마운트.
 		runErr = s.runTaskConversationTurn(ctx, c, ca, msg, maxTurns, maxDuration, webSearch, emit)
 	} else {
 		_, runErr = ca.Chat(ctx, c.AgentKey, sessionID, msg, maxTurns, maxDuration, webSearch, emit)
@@ -584,7 +584,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 
 // runTaskConversationTurn mounts a task-bound conversation on its task and runs
 // one turn. The public build only mounts the plan-review control-plane thread
-// （规划纠偏）：kill/steer 回调直达引擎，hint/提案走任务自身的 planner 唤醒通道。
+// (계획 교정): kill/steer 콜백은 엔진으로 직행하고, hint/제안은 작업 자체의 planner 깨우기 채널을 탑니다.
 func (s *Server) runTaskConversationTurn(ctx context.Context, c *db.Conversation, ca *agent.ChatAgent, msg string,
 	maxTurns int, maxDuration time.Duration, webSearch bool, emit func(db.Activity)) error {
 	if c.TaskID == nil || *c.TaskID <= 0 {
@@ -619,16 +619,16 @@ func (s *Server) runTaskConversationTurn(ctx context.Context, c *db.Conversation
 	return err
 }
 
-// triggerBehavior is an agent's cached P3 trigger post-processing策略 (see the
+// triggerBehavior is an agent's cached P3 trigger post-processing 전략 (see the
 // agents table trigger_* columns). Read once per fire in StartTriggeredRun so the
 // pump never touches the DB while holding queueMu.
 type triggerBehavior struct {
 	runMode     string // serial | parallel
-	mergeMode   string // by_task | all | none (serial 用;parallel 忽略,每条各自一个会话)
-	maxParallel int    // parallel 用的每 agent 并发上限;<=0=不限
+	mergeMode   string // by_task | all | none (serial에서 사용; parallel에서는 무시, 각 항목마다 별도 세션)
+	maxParallel int    // parallel에서 사용하는 agent당 동시성 상한; <=0=무제한
 }
 
-// readTriggerBehavior loads an agent's策略, falling back to safe defaults
+// readTriggerBehavior는 에이전트의 정책을 로드하며, 안전한 기본값으로 폴백합니다
 // (serial / all / 5) on any error or unknown enum value.
 func (s *Server) readTriggerBehavior(agentKey string) triggerBehavior {
 	b := triggerBehavior{runMode: "serial", mergeMode: "all", maxParallel: 5}
@@ -651,7 +651,7 @@ func (s *Server) readTriggerBehavior(agentKey string) triggerBehavior {
 }
 
 // StartTriggeredRun enqueues a P3 trigger fire for agentKey and pumps the queue. The
-// agent's策略 decides concurrency + merge: serial → run one at a time (optionally
+// agent's 정책 decides concurrency + merge: serial → 한 번에 하나씩 실행(선택적으로
 // merging by task / all / none); parallel → run each fire in its own concurrent
 // conversation up to trigger_max_parallel. Distinct agents always run concurrently.
 func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64, mergeable bool, taskDesc, taskGoal string) {

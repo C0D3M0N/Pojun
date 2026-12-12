@@ -11,12 +11,12 @@ import (
 	"time"
 )
 
-// Repo 是发布源。
+// Repo가 배포 소스이다.
 //
-// 刻意做成构建期变量而不是**运行时配置项**：更新源可配，等于给任何能改配置的人
-// 一条远程代码执行通道，对一个渗透测试平台来说这个口子开不得。二开/镜像要在构建时
-// 用 `-ldflags "-X github.com/chu0119/pojun/selfupdate.Repo=owner/name"` 覆盖，
-// 这样改的是产物本身，不是运行期可篡改的开关。
+// 의도적으로 **런타임 구성 항목**이 아닌 빌드 시점 변수로 만듦: 업데이트 소스를 설정 가능하게 하면 구성 변경 권한이 있는 누구에게나
+// 원격 코드 실행 채널 하나는 침투 테스트 플랫폼에서 열어둘 수 없는 구멍입니다. 2차 개발/이미지는 빌드 시
+// `-ldflags "-X github.com/chu0119/pojun/selfupdate.Repo=owner/name"`로 덮어쓰며,
+// 이렇게 바꾸는 것은 산출물 자체이며, 런타임에 변조 가능한 스위치가 아닙니다.
 var Repo = "chu0119/pojun"
 
 // githubToken is the optional GitHub API token for update checks. Set via
@@ -36,18 +36,18 @@ func tagURL(tag string) string {
 	return "https://api.github.com/repos/" + Repo + "/releases/tags/" + tag
 }
 
-// allowedHosts 限定升级链路能访问的域名。配合下面的 checkRedirect，
-// 任何一跳被重定向到名单外的主机都会直接失败——这是防止 DNS 污染 / 中间人
-// 把二进制换掉的第一道闸门，第二道是 SHA256SUMS 比对。
+// allowedHosts는 업그레이드 체인에서 접근할 수 있는 도메인을 제한합니다. 아래 checkRedirect와 함께 사용합니다,
+// 어느 한 홉이라도 목록 밖 호스트로 리다이렉트되면 바로 실패합니다——이는 DNS 오염 / 중간자 공격을 방지하기 위한
+// 바이너리를 교체할 때의 첫 번째 관문, 두 번째는 SHA256SUMS 비교입니다.
 var allowedHosts = map[string]bool{
 	"api.github.com":                       true,
 	"github.com":                           true,
-	"objects.githubusercontent.com":        true, // release 资产实际落地的对象存储
+	"objects.githubusercontent.com":        true, // release 자산이 실제로 위치하는 객체 스토리지
 	"release-assets.githubusercontent.com": true,
 	"raw.githubusercontent.com":            true,
 }
 
-// Release 是 GitHub Release 里我们关心的字段。
+// Release는 GitHub Release에서 우리가 관심 있는 필드입니다.
 type Release struct {
 	TagName     string    `json:"tag_name"`
 	Name        string    `json:"name"`
@@ -59,17 +59,17 @@ type Release struct {
 	Assets      []Asset   `json:"assets"`
 }
 
-// Asset 是 Release 上挂的一个文件。
+// Asset은 Release에 첨부된 하나의 파일입니다.
 type Asset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
 	Size int64  `json:"size"`
 }
 
-// NewClient 构造一个只认 GitHub 域名的 HTTP 客户端。proxy 为空则直连。
+// NewClient는 GitHub 도메인만 인식하는 HTTP 클라이언트를 생성합니다. proxy가 비어 있으면 직접 연결합니다.
 //
-// 刻意不复用默认 Transport：升级链路必须强制走 TLS 且校验证书，不能被别处
-// 设置的 InsecureSkipVerify 之类影响到。
+// 의도적으로 기본 Transport를 재사용하지 않음: 업그레이드 경로는 반드시 TLS를 강제하고 인증서를 검증해야 하며, 다른 곳에 의해
+// 설정된 InsecureSkipVerify 등이 영향을 미칩니다.
 func NewClient(proxy string) *http.Client {
 	tr := &http.Transport{
 		ForceAttemptHTTP2:   true,
@@ -82,19 +82,19 @@ func NewClient(proxy string) *http.Client {
 	}
 	return &http.Client{
 		Transport: tr,
-		Timeout:   30 * time.Minute, // 下载整包，不能按请求级超时卡死
+		Timeout:   30 * time.Minute, // 전체 패키지를 다운로드하며, 요청 단위 타임아웃으로 멈춰서는 안 됩니다
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return fmt.Errorf("리디렉션이 너무 많음")
 			}
-			// 校验器随请求携带：官方链路默认白名单；镜像链路放行镜像主机、
-			// 但要求内嵌原始 GitHub 地址过白名单（见 mirror.go）。
+			// 검증기는 요청에 함께 전달됨: 공식 경로는 기본 화이트리스트; 미러 경로는 미러 호스트를 허용,
+			// 다만 내장된 원본 GitHub 주소가 화이트리스트를 통과해야 합니다(mirror.go 참조).
 			return checkURLCtx(req.Context(), req.URL)
 		},
 	}
 }
 
-// checkURL 强制 https + 域名白名单。
+// checkURL은 https + 도메인 허용 목록을 강제합니다.
 func checkURL(u *url.URL) error {
 	if u.Scheme != "https" {
 		return fmt.Errorf("HTTPS가 아닌 주소 거부: %s", u.Scheme+"://"+u.Host)
@@ -105,16 +105,16 @@ func checkURL(u *url.URL) error {
 	return nil
 }
 
-// FetchLatest 查询最新正式版。
+// FetchLatest는 최신 정식 버전을 조회합니다.
 func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 	return fetchRelease(ctx, c, latestURL(), "최신 정식 버전")
 }
 
-// FetchByTag 查询指定 tag 的 Release（伴随二进制自我换装时按主程序版本对齐用）。
+// FetchByTag는 지정된 tag의 Release를 조회합니다(동반 바이너리 자체 교체 시 주 프로그램 버전에 맞추는 용도).
 //
-// 版本号有两种写法：Release tag 带 v 前缀（v0.3.23），而二进制里注入的版本号不带
-// （build.sh 会 `${POJUN_BUILD_VERSION#v}` 剥掉）。两种都试，避免因写法差异
-// 报"版本不存在"——实测 hostd 拿 0.3.23 去查就撞上了这个。
+// 버전 번호는 두 가지 표기가 있습니다: Release tag는 v 접두사가 붙고(v0.3.23), 바이너리에 주입되는 버전 번호는 붙지 않습니다.
+// (build.sh가 `${POJUN_BUILD_VERSION#v}`를 제거합니다). 둘 다 시도해 표기 차이로 인한
+// "버전이 존재하지 않음"을 보고합니다 — 실제로 hostd가 0.3.23으로 조회하면 이 문제가 발생합니다.
 func FetchByTag(ctx context.Context, c *http.Client, tag string) (*Release, error) {
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
@@ -130,7 +130,7 @@ func FetchByTag(ctx context.Context, c *http.Client, tag string) (*Release, erro
 	return nil, err
 }
 
-// alternateTag 返回同一个版本的另一种写法（v0.3.23 ↔ 0.3.23）。
+// alternateTag는 같은 버전의 다른 표기(v0.3.23 ↔ 0.3.23)를 반환합니다.
 func alternateTag(tag string) string {
 	if strings.HasPrefix(tag, "v") {
 		return strings.TrimPrefix(tag, "v")
@@ -171,8 +171,8 @@ func fetchRelease(ctx context.Context, c *http.Client, apiURL, what string) (*Re
 	return nil, lastErr
 }
 
-// fetchReleaseOnce 发一次 Release 查询。retry=true 表示值得再试（网络错误、5xx、
-// 限流）；其余 4xx 是确定性失败。
+// fetchReleaseOnce는 Release 조회를 한 번 보냅니다. retry=true는 다시 시도할 가치가 있음을 의미합니다(네트워크 오류, 5xx,
+// 레이트 리밋); 나머지 4xx는 확정적 실패다.
 func fetchReleaseOnce(ctx context.Context, c *http.Client, apiURL, what string) (*Release, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
@@ -190,7 +190,7 @@ func fetchReleaseOnce(ctx context.Context, c *http.Client, apiURL, what string) 
 
 	switch {
 	case resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusTooManyRequests:
-		// 未认证的 GitHub API 是每 IP 每小时 60 次，共用出口 IP 时很容易撞上。
+		// 인증 없는 GitHub API는 IP당 시간당 60회라서, 출구 IP를 공유하면 쉽게 한도에 걸립니다.
 		return nil, false, fmt.Errorf("GitHub API 속도 제한(시간당 60회), 잠시 후 다시 시도하세요")
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, false, fmt.Errorf("저장소 %s에 %s가 없습니다", Repo, what)
@@ -210,13 +210,13 @@ func fetchReleaseOnce(ctx context.Context, c *http.Client, apiURL, what string) 
 	return &rel, false, nil
 }
 
-// AssetName 返回当前平台对应的发布包名，与 build.sh 的 package_binary 保持一致：
-// pojun-<版本>-<os>-<arch>.zip（版本号不带 v 前缀）。
+// AssetName은 현재 플랫폼에 해당하는 릴리스 패키지 이름을 반환하며, build.sh의 package_binary와 일치해야 합니다:
+// pojun-<버전>-<os>-<arch>.zip(버전 번호에 v 접두사 없음).
 func AssetName(tag, goos, goarch string) string {
 	return fmt.Sprintf("pojun-%s-%s-%s.zip", strings.TrimPrefix(tag, "v"), goos, goarch)
 }
 
-// FindAsset 在 Release 里按名字找资产。
+// FindAsset은 Release에서 이름으로 자산을 찾습니다.
 func (r *Release) FindAsset(name string) (Asset, bool) {
 	for _, a := range r.Assets {
 		if strings.EqualFold(a.Name, name) {

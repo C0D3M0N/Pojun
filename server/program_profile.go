@@ -8,13 +8,13 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// SRC/众测 program profile（v0.4.112）：任务级只读元数据 + 一个受控写入口。
+// SRC/크라우드테스트 program profile(v0.4.112): 작업 수준 읽기 전용 메타데이터 + 하나의 제어된 쓰기 진입점.
 //
 //	GET /api/tasks/{id}/program-profile -> {task_id, profile|null}
-//	PUT /api/tasks/{id}/program-profile  body=ProgramProfile（空对象=清除）
+//	PUT /api/tasks/{id}/program-profile  body=ProgramProfile (빈 객체=제거)
 //
-// profile 不是授权范围的替代品；它只影响提示、原生 HTTP 的 X-Bug-Bounty/RPS/
-// dry-run。保存后 invalidateTaskAgents，让下一次 planner/worker 装配读到新值。
+// profile은 권한 부여 범위의 대체물이 아닙니다; 프롬프트, 네이티브 HTTP의 X-Bug-Bounty/RPS/에만 영향을 줍니다
+// dry-run. 저장 후 invalidateTaskAgents를 호출하여 다음 planner/worker 어셈블리가 새 값을 읽도록 합니다.
 
 func (s *Server) getTaskProgramProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -66,11 +66,11 @@ func (s *Server) putTaskProgramProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "program profile 저장 실패")
 		return
 	}
-	// 下一次 agent 装配重新读 profile；正在跑的 run 不改（与任务设置变更语义一致）。
+	// 다음 agent 조립 시 profile을 다시 읽습니다. 실행 중인 run은 변경하지 않습니다(작업 설정 변경 의미와 일치).
 	s.invalidateTaskAgents()
 	log.Printf("[program] task %s profile이 업데이트되었습니다(platform=%q handle=%q rps=%.2f dry_run=%v)",
 		id, profile.Platform, profile.Handle, profile.RPS, profile.DryRun)
-	// 空 profile 归一为 null，前端可以直接把返回当当前值。
+	// 빈 profile은 null로 정규화되며, 프런트엔드는 반환값을 그대로 현재 값으로 사용할 수 있습니다.
 	if profile.IsZero() {
 		writeJSON(w, http.StatusOK, map[string]any{"task_id": id, "profile": nil})
 		return

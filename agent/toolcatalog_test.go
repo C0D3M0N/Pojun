@@ -51,8 +51,8 @@ func TestBuiltinToolSeeds(t *testing.T) {
 			t.Errorf("SDK tool %q should not be seeded", k)
 		}
 	}
-	// view_image 是能力型工具（按当前 profile 是否支持视觉逐 agent 装配），刻意
-	// 不入表：入表后 ToolResolve 会按 DB 绑定丢弃 chat 自定义 agent 的那一份。
+	// view_image는 능력형 도구입니다(현재 profile의 비전 지원 여부에 따라 agent별로 조립), 의도적으로
+	// 테이블에 저장하지 않음: 저장하면 ToolResolve가 DB 바인딩에 따라 chat 사용자 정의 agent의 해당 항목을 버립니다.
 	if _, ok := byKey["view_image"]; ok {
 		t.Error("view_image 不应入 tools 目录（无 DB 行才能穿透 ToolResolve）")
 	}

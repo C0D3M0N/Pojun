@@ -6,16 +6,16 @@ import (
 	"time"
 )
 
-// NVD 限速闸门：主同步与快通道共享同一份额度。
+// NVD 속도 제한 게이트: 메인 동기화와 고속 채널이 같은 쿼터를 공유합니다.
 //
-// 背景（2026-10-22 实测）：NVD 匿名访问限速约 5 次/30s，而限速是**按出口
-// IP 计**的——主同步与快通道是两条独立链路（不同查询维度、不同游标、不同
-// goroutine），但打的是同一个 NVD，各自按自己的节奏算页间隔，加起来就超了。
-// 实测首次实跑快通道：第 0 页就 "nvd rate limited"，一页都没拉下来。
+// 배경(2026-10-22 실측): NVD 익명 접근 속도 제한은 약 5회/30s이며, 속도 제한은 **출구별**
+// IP 계**의——메인 동기화와 패스트 채널은 두 개의 독립 링크(서로 다른 조회 차원, 서로 다른 커서, 서로 다른
+// goroutine), 하지만 같은 NVD를 호출하며, 각자 자기 속도로 페이지 간격을 계산해 합치면 초과한다.
+// 실측 첫 실제 실행 빠른 경로: 0페이지에서 바로 "nvd rate limited", 한 페이지도 가져오지 못했습니다.
 //
-// 闸门是进程级单例，两条链路自动互相让路。
+// 게이트는 프로세스 수준 싱글톤이며, 두 경로가 자동으로 서로 양보합니다.
 
-// 令牌桶必须按固定间隔放行。
+// 토큰 버킷은 반드시 고정 간격으로 허용해야 합니다.
 func TestRateLimiterSpacesRequests(t *testing.T) {
 	l := &rateLimiter{interval: 60 * time.Millisecond}
 	ctx := context.Background()
@@ -27,16 +27,16 @@ func TestRateLimiterSpacesRequests(t *testing.T) {
 		}
 	}
 	elapsed := time.Since(start)
-	// 第 1 次立即放行，第 2、3 次各等一个间隔 → 至少 2 个间隔。
+	// 1번째는 즉시 통과시키고, 2·3번째는 각각 한 간격씩 대기 → 최소 2개 간격.
 	if elapsed < 110*time.Millisecond {
 		t.Errorf("三次请求只用了 %v，间隔未生效（应至少 ~120ms）", elapsed)
 	}
 }
 
-// 闸门必须能被 ctx 取消——同步超时后不能还卡在等令牌上。
+// 게이트는 ctx로 취소될 수 있어야 한다——동기 시간 초과 후에도 토큰 대기에서 멈춰 있으면 안 된다.
 func TestRateLimiterRespectsContextCancel(t *testing.T) {
 	l := &rateLimiter{interval: 10 * time.Second}
-	// 先消耗一次，让下一次需要等 10 秒。
+	// 먼저 한 번 소모시켜 다음에는 10초를 기다리게 한다.
 	_ = l.allow(context.Background())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -50,11 +50,11 @@ func TestRateLimiterRespectsContextCancel(t *testing.T) {
 	}
 }
 
-// 同一个客户端的两次请求之间必须有间隔（否则限速形同虚设）。
+// 같은 클라이언트의 두 요청 사이에는 반드시 간격이 있어야 합니다(그렇지 않으면 속도 제한이 무의미해집니다).
 func TestNvdClientFetchRespectsRateLimit(t *testing.T) {
-	// 用一个很短的间隔做验证：闸门是进程级单例，速率在首次使用时固定，
-	// 所以这里不能改速率——只能验证「确实排了队」。
-	// 直接测闸门本身：连续两次 fetch 之间应至少间隔一个 interval。
+	// 아주 짧은 간격으로 검증한다: 게이트는 프로세스 수준 싱글톤이고, 속도는 최초 사용 시 고정되며,
+	// 따라서 여기서 속도를 바꿀 수는 없고, '실제로 대기열에 들어갔는지'만 검증할 수 있습니다.
+	// 게이트 자체를 직접 테스트합니다: 연속 두 fetch 사이에는 최소 하나의 interval 간격이 있어야 합니다.
 	l := nvdLimiter("")
 	if l == nil {
 		t.Fatal("限速闸门未初始化")
@@ -63,34 +63,34 @@ func TestNvdClientFetchRespectsRateLimit(t *testing.T) {
 	if interval <= 0 {
 		t.Fatalf("闸门间隔=%v，应为正数", interval)
 	}
-	// 无 key 时必须按匿名限速（5 次/30s）来，不能是 0 或 1ms。
+	// key가 없으면 반드시 익명 속도 제한(5회/30s)을 따라야 하며, 0이나 1ms여서는 안 된다.
 	if interval < time.Second {
 		t.Errorf("匿名访问的限速间隔=%v，应按 5 次/30s 推导（~6.5s）", interval)
 	}
 }
 
-// 有 API key 时限速要放宽（50 次/30s）。
+// API key가 있으면 속도 제한을 완화해야 합니다(50회/30s).
 func TestPageDelayForKeyAndAnonymous(t *testing.T) {
 	anon := PageDelayFor("")
 	withKey := PageDelayFor("some-key")
 	if anon <= withKey {
 		t.Errorf("匿名间隔(%v)应大于带 key 的间隔(%v)", anon, withKey)
 	}
-	// 实测值：匿名 6.5s、带 key 0.7s。
+	// 실측값: 익명 6.5s, key 사용 시 0.7s.
 	if anon != 6500*time.Millisecond {
 		t.Errorf("匿名间隔=%v，应为 6.5s（5 次/30s）", anon)
 	}
 	if withKey != 700*time.Millisecond {
 		t.Errorf("带 key 间隔=%v，应为 0.7s（50 次/30s）", withKey)
 	}
-	// 空白 key 等同匿名。
+	// 빈 key는 익명과 동일합니다.
 	if PageDelayFor("   ") != anon {
 		t.Error("空白 key 应按匿名限速处理")
 	}
 }
 
-// 中途换 API key 必须重建限速间隔：先匿名跑过的进程，在 UI 配置 key 后
-// 应立即按带 key 的速率同步，而不是等重启。回归背景见
+// 도중에 API key를 바꾸면 속도 제한 간격을 반드시 재설정해야 함: 먼저 익명으로 실행된 프로세스는 UI에서 key를 구성한 후
+// 재시작을 기다리지 말고 key가 포함된 속도로 즉시 동기화해야 합니다. 회귀 배경은 참조:
 // docs/项目评估报告-2026-10-29.md P2（原 sync.Once 实现注释与行为不符）。
 func TestNvdLimiterRebuildsOnKeyChange(t *testing.T) {
 	first := nvdLimiter("")
@@ -104,7 +104,7 @@ func TestNvdLimiterRebuildsOnKeyChange(t *testing.T) {
 	if second.interval != PageDelayFor("audit-key") {
 		t.Fatalf("带 key 闸门间隔=%v，应按 key 推导", second.interval)
 	}
-	// 同一个 key 再次取必须复用实例（主同步与快通道共享份额的前提）。
+	// 같은 key를 다시 가져올 때는 반드시 인스턴스를 재사용해야 한다(메인 동기화와 고속 채널이 할당량을 공유하기 위한 전제).
 	if again := nvdLimiter("audit-key"); again != second {
 		t.Fatal("同 key 的两次获取应返回同一实例")
 	}

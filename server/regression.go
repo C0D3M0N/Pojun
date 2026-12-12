@@ -1,11 +1,11 @@
 package server
 
-// 确定性回归检查（v0.4.119 / P2-7）。
+// 결정적 회귀 검사(v0.4.119 / P2-7).
 //
-// 只回放 finding 已绑定的 proof 流量：请求头/正文从 traffic store 现取，不在
-// regression 表里保存（避免 Cookie/凭据二次落库）。断言优先用 validator token，
-// 其次对照 diff，最后才是弱状态码。POST/PUT/PATCH/DELETE 默认拒绝回放，必须
-// 显式 allow_write=true；不自动调度、不自动重试。
+// finding에 이미 바인딩된 proof 트래픽만 재생합니다: 요청 헤더/본문은 traffic store에서 즉석으로 가져오며, ...에 남기지 않습니다.
+// regression 테이블에 저장합니다(Cookie/자격 증명의 이중 저장 방지). 단언은 validator token을 우선 사용하며,
+// 다음으로 diff를 대조하고, 마지막으로 약한 상태 코드를 봅니다. POST/PUT/PATCH/DELETE는 기본적으로 재생을 거부하며, 반드시
+// 명시적 allow_write=true; 자동 스케줄링 없음, 자동 재시도 없음.
 
 import (
 	"context"
@@ -90,7 +90,7 @@ func (s *Server) checkFindingRegression(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 503, "트래픽 라이브러리가 활성화되지 않아 재생할 수 없습니다")
 		return
 	}
-	// 任务级 Program Profile 的 allow/deny/时间窗同样约束人工回放。
+	// 작업 수준 Program Profile의 allow/deny/시간 창도 수동 재생을 제약한다.
 	if finding.TaskID != nil && *finding.TaskID > 0 {
 		if profile, found, _ := pg.GetTaskProgramProfile(strconv.FormatInt(*finding.TaskID, 10)); found && profile != nil {
 			if u, err := url.Parse(reg.URL); err == nil {
@@ -103,7 +103,7 @@ func (s *Server) checkFindingRegression(w http.ResponseWriter, r *http.Request) 
 	}
 	res := s.replayRegression(r.Context(), reg)
 	if err := pg.RecordFindingRegressionResult(id, res.Verdict, res.Note); err != nil {
-		// 结果写回失败不影响本次判定；日志即可。
+		// 결과 쓰기 실패는 이번 판정에 영향 없음; 로그만 남기면 됨.
 	}
 	writeJSON(w, 200, map[string]any{
 		"finding_id": id, "verdict": res.Verdict, "note": res.Note,
@@ -178,8 +178,8 @@ func (s *Server) replayRawRequest(ctx context.Context, fallbackURL, raw string) 
 	}
 	targetURL := strings.TrimSpace(target)
 	if strings.HasPrefix(targetURL, "/") {
-		// baseline/proof 的 path 可能不同：用各自请求行 path + Host 重建，
-		// 不能一律回落到 proof 的 fallback URL。
+		// baseline/proof의 path는 다를 수 있다: 각자의 요청 라인 path + Host로 재구성한다,
+		// 일률적으로 proof의 fallback URL로 폴백해서는 안 됩니다.
 		if base, err := url.Parse(fallbackURL); err == nil && base.Host != "" {
 			host := headers.Get("Host")
 			if host == "" {

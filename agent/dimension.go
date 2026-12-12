@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// 意图维度（v0.7.0）：用于「同资产×同手法零产出」的确定性去重。
-// planner 可以显式给 dimension，也可以由 summary 推断；两者都归一到这里。
+// 의도 차원(v0.7.0): '동일 자산×동일 수법 제로 산출'의 결정적 중복 제거용입니다.
+// planner는 dimension을 명시적으로 줄 수도 있고 summary에서 추론할 수도 있으며, 둘 다 여기로 정규화됩니다.
 const (
 	dimRecon      = "recon"
 	dimAuthz      = "authz"
@@ -35,7 +35,7 @@ var dimensionAliases = map[string]string{
 	"lateral": "lateral", "횡적": "lateral",
 }
 
-// dimensionInferRules 按优先级从高到低匹配 summary。
+// dimensionInferRules는 우선순위가 높은 것부터 낮은 순으로 summary를 매칭합니다.
 var dimensionInferRules = []struct {
 	dim string
 	kws []string
@@ -61,7 +61,7 @@ func normalizeDimension(s string) string {
 	if d, ok := dimensionAliases[s]; ok {
 		return d
 	}
-	// 允许 "authz/登录后越权" 这类复合值：取第一个能识别的 token。
+	// "authz/로그인 후 권한 상승" 같은 복합 값을 허용합니다: 인식 가능한 첫 번째 token을 사용합니다.
 	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == '/' || r == ',' || r == '|' || r == ' ' }) {
 		if d, ok := dimensionAliases[strings.TrimSpace(part)]; ok {
 			return d
@@ -82,7 +82,7 @@ func inferDimension(text string) string {
 	return ""
 }
 
-// intentDimension 返回意图最终维度：显式值优先，否则从 summary 推断。
+// intentDimension은 의도의 최종 차원을 반환합니다: 명시값이 우선이고, 그렇지 않으면 summary에서 추론합니다.
 func intentDimension(explicit, summary string) string {
 	if d := normalizeDimension(explicit); d != "" {
 		return d
@@ -156,8 +156,8 @@ func DimensionKnown(d string) bool {
 	return ok
 }
 
-// IsExploitDimension 判断该维度是否属于「利用/深挖」类：这类意图经常需要
-// 连续几十次请求、多步链（拿凭据→登录→提权→取数），租约墙钟要放宽。
+// IsExploitDimension은 해당 차원이 「익스플로잇/심층 탐색」 유형인지 판단합니다: 이런 인텐트는 종종 필요합니다
+// 수십 번의 연속 요청과 다단계 체인(자격 증명 획득→로그인→권한 상승→데이터 조회)에서는 lease wall clock을 늘려야 합니다.
 func IsExploitDimension(dim string) bool {
 	switch dim {
 	case dimInjection, dimUpload, dimSSRF, dimRCE, dimCredReuse, dimDataExport, dimPayment, dimPrivesc, dimLateral:
@@ -166,8 +166,8 @@ func IsExploitDimension(dim string) bool {
 	return false
 }
 
-// ExploitDimensionFromPayload 从意图节点 payload（JSON）取 dimension/summary 并判定。
-// payload 解析失败时返回 false（保守：不放宽）。
+// ExploitDimensionFromPayload는 의도 노드 payload(JSON)에서 dimension/summary를 가져와 판정합니다.
+// payload 파싱 실패 시 false를 반환합니다(보수적: 완화하지 않음).
 func ExploitDimensionFromPayload(payload json.RawMessage) bool {
 	if len(payload) == 0 {
 		return false

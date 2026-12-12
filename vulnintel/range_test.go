@@ -11,13 +11,13 @@ func TestCmpVersions(t *testing.T) {
 		want int
 	}{
 		{"1.2.3", "1.2.3", 0},
-		{"1.2", "1.2.0", 0},        // missing segments = 0
-		{"1.10", "1.9", 1},         // numeric not lexical
-		{"2.4.49", "2.4.50", -1},   //
-		{"1.0b3", "1.0", -1},       // suffix sorts below bare number
-		{"v2.4.49", "2.4.49", 0},   // leading v tolerated
-		{"3.0", "2.99.9", 1},       //
-		{"1.2.3.4", "1.2.3", 1},    // longer wins when prefix equal
+		{"1.2", "1.2.0", 0},      // missing segments = 0
+		{"1.10", "1.9", 1},       // numeric not lexical
+		{"2.4.49", "2.4.50", -1}, //
+		{"1.0b3", "1.0", -1},     // suffix sorts below bare number
+		{"v2.4.49", "2.4.49", 0}, // leading v tolerated
+		{"3.0", "2.99.9", 1},     //
+		{"1.2.3.4", "1.2.3", 1},  // longer wins when prefix equal
 	}
 	for _, c := range cases {
 		if got := cmpVersions(c.a, c.b); got != c.want {
@@ -36,7 +36,7 @@ func TestVersionInRange(t *testing.T) {
 		_, _ = st.db.Exec(`DELETE FROM vuln_cpe_products WHERE cve_id=$1`, id)
 	})
 
-	// 影响区间 [2.4.49, 2.4.51):NVD 常见表达 start_incl=2.4.49 / end_excl=2.4.51
+	// 영향 범위 [2.4.49, 2.4.51): NVD에서 흔한 표현 start_incl=2.4.49 / end_excl=2.4.51
 	c := cve(id, "apache", product, "2.4.49", 9.8)
 	c.Ranges = []CPERange{{
 		Criteria:       "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*",
@@ -66,7 +66,7 @@ func TestVersionInRange(t *testing.T) {
 			t.Errorf("VersionInRange(%s) = %v want %v", tc.v, in, tc.want)
 		}
 	}
-	// 其他 product 无区间 → not comparable
+	// 다른 product에는 구간이 없음 → not comparable
 	if _, comparable := st.VersionInRange(ctx, id, "tomcat", "7.0"); comparable {
 		t.Error("unrelated product reported comparable")
 	}

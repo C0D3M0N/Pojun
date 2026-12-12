@@ -1,18 +1,18 @@
-// pojun-maint 是离线维护工具（v0.4.13）：对已有部署做一次性数据修补，
-// 不经过 Web 登录。两类操作：
+// pojun-maint는 오프라인 유지보수 도구(v0.4.13)입니다: 기존 배포에 대해 일회성 데이터 패치를 수행하며,
+// 웹 로그인을 거치지 않습니다. 두 가지 유형의 작업:
 //
 //	pojun-maint scan-artifacts  --config /opt/pojun/config.json
-//	 扫描所有任务工作目录里的历史图片，补登记为证据附件（与 v0.4.10 的
-//	 POST /api/tasks/{id}/artifacts/scan 同逻辑，用于批量补齐老任务）。
+//	 모든 태스크 작업 디렉터리의 이전 이미지를 스캔하여 증거 첨부로 추가 등록합니다(v0.4.10의
+//	 POST /api/tasks/{id}/artifacts/scan 동일 로직이며, 오래된 작업을 일괄 보완하는 데 사용).
 //
 //	pojun-maint reset-prompts --config /opt/pojun/config.json [--force]
-//	 把内置 agent 提示词更新到当前二进制内置版本（老库的 prompt 是首次安装
-//	 时的旧版，新版本不会自动覆盖）。默认只报告差异；--force 才写回（会覆盖
-//	 该 agent 的自定义编辑，慎用）。
+//	 내장 agent 프롬프트를 현재 바이너리에 내장된 버전으로 업데이트합니다(구 라이브러리의 prompt는 최초 설치 시
+//	 당시의 구버전이며, 새 버전은 자동으로 덮어쓰지 않습니다). 기본적으로는 차이만 보고합니다; --force일 때만 다시 기록합니다(덮어씁니다
+//	 해당 agent의 사용자 정의 편집은 신중히 사용).
 //
 //	pojun-maint idscan --config /opt/pojun/config.json [--db FILE] [--out FILE]
-//	 离线只读扫描流量索引，统计品牌/能力/工具默认值命中与录制覆盖率（issue #40）。
-//	 不连 PostgreSQL、不发网络请求、不写流量库。
+//	 오프라인 읽기 전용으로 트래픽 인덱스를 스캔해 브랜드/기능/도구 기본값 적중과 녹화 커버리지를 집계합니다(issue #40).
+//	 PostgreSQL에 연결하지 않고, 네트워크 요청을 보내지 않으며, 트래픽 저장소에 쓰지 않습니다.
 package main
 
 import (
@@ -38,7 +38,7 @@ import (
 )
 
 const (
-	maxPerRun    = 60 // 单次扫描最多新增，避免一次把临时文件全收进来
+	maxPerRun    = 60 // 단일 스캔당 최대 신규 추가하며, 한 번에 임시 파일을 모두 모으지 않도록 합니다
 	artifactsDir = "artifacts"
 )
 
@@ -54,13 +54,13 @@ func main() {
 		runIDScan(os.Args[2:])
 		return
 	}
-	// library 的子命令各有自己的 flag 集，且 lint 不需要数据库。
+	// library의 하위 명령은 각자 flag 집합을 가지며, lint에는 데이터베이스가 필요 없습니다.
 	if cmd == "library" {
 		runLibrary(os.Args[2:])
 		return
 	}
-	// bench 也是独立 flag 集：score/compare/validate 各有自己的参数，不能和
-	// scan-artifacts 的共享 flag 混在一起。
+	// bench도 독립적인 flag 집합입니다: score/compare/validate는 각각 자체 파라미터를 가지며, 함께 사용할 수 없습니다.
+	// scan-artifacts의 공유 flag가 섞여 있다.
 	if cmd == "bench" {
 		runBench(os.Args[2:])
 		return
@@ -106,8 +106,8 @@ func main() {
 	}
 }
 
-// auditAutoScope 按自动范围归属规则回放 source=auto 的范围行，输出
-// 「应保留/建议清理」清单。只读——删除必须先 pg_dump 备份、人工确认后执行。
+// auditAutoScope는 자동 범위 귀속 규칙에 따라 source=auto인 범위 행을 재생하고, 출력합니다
+// "유지해야 함/정리 권장" 목록. 읽기 전용——삭제는 반드시 pg_dump 백업과 수동 확인 후 실행해야 한다.
 func auditAutoScope(pg *db.DB, outPath string) {
 	items, err := pg.Assets().AuditAutoScope()
 	if err != nil {
@@ -165,7 +165,7 @@ func fail(err error) {
 	os.Exit(1)
 }
 
-// loadDSN 从 config.json 的 database 段拼 DSN（与服务端同源）。
+// loadDSN은 config.json의 database 섹션에서 DSN을 조립함(서버와 동일 소스).
 func loadDSN(path string) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -186,7 +186,7 @@ func loadDSN(path string) (string, error) {
 		return "", err
 	}
 	d := c.Database
-	// 与 config.PostgresDSN 保持一致：允许 install.sh 之外的发行方式直接写 dsn。
+	// config.PostgresDSN과 일관되게: install.sh 외 배포 방식이 dsn을 직접 쓰도록 허용합니다.
 	if strings.TrimSpace(d.DSN) != "" {
 		return strings.TrimSpace(d.DSN), nil
 	}
@@ -203,7 +203,7 @@ func loadDSN(path string) (string, error) {
 		d.Host, d.Port, d.User, d.Password, d.DBName, d.SSLMode), nil
 }
 
-// scanArtifacts 扫描所有任务目录并补登记图片（去重/限量/忽略 artifacts 自身）。
+// scanArtifacts는 모든 작업 디렉터리를 스캔하고 이미지를 추가 등록합니다(중복 제거/개수 제한/artifacts 자체 무시).
 func scanArtifacts(pg *db.DB, dataDir string) {
 	tasks, err := pg.ListTasks()
 	if err != nil {
@@ -224,7 +224,7 @@ func scanArtifacts(pg *db.DB, dataDir string) {
 			}
 		}
 		count, bytesUsed, _ := pg.CountTaskArtifacts(taskID)
-		// #50：限额与服务端同源（settings 可覆盖，不再各抄一份常量）。
+		// #50: 한도가 서버와 동일한 소스(settings로 재정의 가능, 더 이상 상수를 각각 복제하지 않음).
 		maxCount, maxBytes := pg.ArtifactQuota()
 		added, skipped := 0, 0
 		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
@@ -284,8 +284,8 @@ func scanArtifacts(pg *db.DB, dataDir string) {
 	fmt.Printf("\n완료: 총 %d장 보충 등록, %d장 건너뜀\n", totalAdded, totalSkipped)
 }
 
-// generatePreviews 为历史 Office/PDF 附件补生成取样预览（v0.4.21）。
-// 用法：--task <id> 或 --all；--force 重新生成已 ready 的。
+// generatePreviews는 과거 Office/PDF 첨부 파일에 샘플 미리보기를 보완 생성합니다(v0.4.21).
+// 사용법: --task <id> 또는 --all; --force는 이미 ready 상태인 것을 다시 생성합니다.
 func generatePreviews(pg *db.DB, dataDir string, onlyTask int64, all, force bool) {
 	fmt.Printf("[previews] LibreOffice/pdftoppm 사용 가능 여부: soffice=%v pdftoppm=%v\n", func() bool {
 		s, _ := docpreview.Available()
@@ -372,9 +372,9 @@ func register(pg *db.DB, dataDir, taskID, path, taskRoot, sha string, size int64
 	if err != nil {
 		return err
 	}
-	// 0644：pojun-maint 以 root 运行时，0600 会让服务进程（pojun 用户）
-	// 读不了，http.ServeFile 直接 403「图片打不开」——v0.4.18 修复。
-	// 目录本身 700 属 pojun，文件 0644 不会向其他用户暴露。
+	// 0644: pojun-maint가 root로 실행될 때, 0600은 서비스 프로세스(pojun 사용자)가
+	// 읽을 수 없으면 http.ServeFile이 바로 403 '이미지를 열 수 없음'——v0.4.18에서 수정.
+	// 디렉터리 자체는 700이고 pojun 소유이며, 파일 0644는 다른 사용자에게 노출되지 않습니다.
 	if err := os.WriteFile(dst, data, 0o644); err != nil {
 		return err
 	}
@@ -411,11 +411,11 @@ func kindByExt(name string) (string, string) {
 	return "other", "application/octet-stream"
 }
 
-// resetPrompts 把内置 agent 提示词与当前二进制版本比对，可选写回。
+// resetPrompts는 내장 agent 프롬프트를 현재 바이너리 버전과 비교하고 선택적으로 다시 씁니다.
 func resetPrompts(pg *db.DB, force bool) {
 	seeds := agent.BuiltinPromptSeeds()
-	// reporter / retester 不在 BuiltinPromptSeeds 里（它们由 server 在
-	// first-insert 时 seed 自己的常量），维护时一并纳入比对与写回。
+	// reporter / retester는 BuiltinPromptSeeds에 없습니다(이들은 server가 ...에서
+	// first-insert 시 seed 자신의 상수), 유지보수 시 함께 비교와 write-back에 포함.
 	seeds["reporter"] = agent.KoreanPrompt("reporter", agent.ReporterDefaultPrompt)
 	seeds["retester"] = agent.KoreanPrompt("retester", agent.RetesterDefaultPrompt)
 	list, err := pg.ListAgents()
@@ -453,9 +453,9 @@ func resetPrompts(pg *db.DB, force bool) {
 	fmt.Printf("\n완료: %d개 agent에 차이가 있음\n", changed)
 }
 
-// fixArtifactPermissions 修复历史附件权限（v0.4.18）：早期 pojun-maint 以 root
-// 写 0600 的附件，服务进程（pojun 用户）读不了 → 图片 403。统一改为
-// 目录 0750 / 文件 0644（artifacts 目录本身在任务目录下，不对外）。
+// fixArtifactPermissions는 기존 첨부 파일 권한을 수정합니다(v0.4.18): 초기 pojun-maint는 root로
+// 0600으로 기록된 첨부 파일을 서비스 프로세스(pojun 사용자)가 읽지 못함 → 이미지 403. 일괄 변경
+// 디렉터리 0750 / 파일 0644(artifacts 디렉터리는 작업 디렉터리 아래에 있으며 외부에 노출되지 않음).
 func fixArtifactPermissions(dataDir string) {
 	root := filepath.Join(dataDir, "tasks")
 	fixed := 0

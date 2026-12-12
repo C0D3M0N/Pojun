@@ -186,8 +186,8 @@ func TestHTTPToolTruncatesLargeBody(t *testing.T) {
 	}
 }
 
-// TestHTTPToolDefaultsToPlatformProxy 验证自定义 http 工具在未配置代理时走平台
-// 出口（记录代理 / 出口池 / 全局代理），而不是从平台真实 IP 直连目标。
+// TestHTTPToolDefaultsToPlatformProxy는 사용자 정의 http 도구가 프록시 미설정 시 플랫폼을 경유하는지 검증한다
+// 출구(기록 프록시 / 출구 풀 / 전역 프록시)를 사용하며, 플랫폼의 실제 IP에서 대상으로 직접 연결하지 않습니다.
 func TestHTTPToolDefaultsToPlatformProxy(t *testing.T) {
 	var directHits int
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -222,8 +222,8 @@ func TestHTTPToolDefaultsToPlatformProxy(t *testing.T) {
 	}
 }
 
-// TestProxyTransportAcceptsBothSpellings 钉住代理地址的两种写法：Manager.ProxyAddr
-// 可能返回 host:port，也可能返回带 scheme 的 URL；两种都不得被二次拼接成坏地址。
+// TestProxyTransportAcceptsBothSpellings는 프록시 주소의 두 표기법을 고정합니다: Manager.ProxyAddr
+// host:port를 반환할 수도 있고 scheme이 포함된 URL을 반환할 수도 있으며, 둘 다 다시 이어 붙여 잘못된 주소가 되어서는 안 됩니다.
 func TestProxyTransportAcceptsBothSpellings(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "http://example.com/", nil)
 	for _, addr := range []string{"127.0.0.1:3128", "http://127.0.0.1:3128"} {

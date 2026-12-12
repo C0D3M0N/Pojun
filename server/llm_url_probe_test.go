@@ -14,7 +14,7 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-// TestLLMURLHintHandler 验证只读提示端点：归一 + 协议建议 + 备选地址。
+// TestLLMURLHintHandler는 읽기 전용 힌트 엔드포인트를 검증합니다: 정규화 + 프로토콜 제안 + 대체 주소.
 func TestLLMURLHintHandler(t *testing.T) {
 	s := &Server{m: &Manager{}}
 	post := func(body map[string]any) map[string]any {
@@ -36,14 +36,14 @@ func TestLLMURLHintHandler(t *testing.T) {
 	if out["normalized"] != "https://dashscope.aliyuncs.com/compatible-mode/v1" || out["changed"] != true || out["confident"] != true {
 		t.Fatalf("normalize response=%+v", out)
 	}
-	// 协议建议：Anthropic 协议 + compatible-mode 地址 → 建议 OpenAI，并给出对应地址。
+	// 프로토콜 권장: Anthropic 프로토콜 + compatible-mode 주소 → OpenAI를 권장하고 해당 주소를 제시합니다.
 	out = post(map[string]any{
 		"format": "anthropic", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "deepseek-v4",
 	})
 	if out["suggested_format"] != "openai" || out["suggested_base_url"] == "" {
 		t.Fatalf("protocol hint response=%+v", out)
 	}
-	// 已正确的地址：changed=false，输入原样返回（默认行为零变化）。
+	// 이미 올바른 주소: changed=false, 입력은 그대로 반환(기본 동작은 변화 없음).
 	out = post(map[string]any{"format": "openai", "base_url": "https://api.openai.com/v1"})
 	if out["changed"] != false || out["normalized"] != "https://api.openai.com/v1" {
 		t.Fatalf("idempotent response=%+v", out)
@@ -79,7 +79,7 @@ func TestFetchModelsAt(t *testing.T) {
 		t.Fatalf("bad models=%v code=%d err=%q reachable=%v", models, code, errMsg, reachable)
 	}
 
-	// 网络不可达：reachable=false，且错误是传输层而不是 HTTP 层。
+	// 네트워크 연결 불가: reachable=false, 오류는 HTTP 계층이 아닌 전송 계층입니다.
 	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	deadURL := dead.URL
 	dead.Close()
@@ -89,14 +89,14 @@ func TestFetchModelsAt(t *testing.T) {
 	}
 }
 
-// TestLLMProbeLocal 用本地 httptest 覆盖模型列表阶段，真实推理阶段用注入点
-// 替换，验证：候选顺序、成功组合、协议建议与错误脱敏；全程不出网。
+// TestLLMProbeLocal은 로컬 httptest로 모델 목록 단계를 커버하고, 실제 추론 단계는 주입점을 사용합니다.
+// 대체, 검증: 후보 순서, 성공 조합, 프로토콜 제안 및 오류 민감정보 제거; 전 과정 네트워크 미사용.
 func TestLLMProbeLocal(t *testing.T) {
 	const key = "sk-probe-secret"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
 			if r.Header.Get("Authorization") != "Bearer "+key {
-				// Anthropic 候选走 x-api-key，这里故意拒绝，逼出「备选协议」路径。
+				// Anthropic 후보는 x-api-key를 사용하지만, 여기서는 의도적으로 거부해 '대체 프로토콜' 경로를 강제로 타게 합니다.
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -129,8 +129,8 @@ func TestLLMProbeLocal(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var out struct {
-		OK      bool `json:"ok"`
-		Best    struct {
+		OK   bool `json:"ok"`
+		Best struct {
 			Provider string `json:"provider"`
 			BaseURL  string `json:"base_url"`
 			Reply    string `json:"reply"`
@@ -159,7 +159,7 @@ func TestLLMProbeLocal(t *testing.T) {
 	if len(chatCalls) == 0 || !strings.HasPrefix(chatCalls[len(chatCalls)-1], "openai|") {
 		t.Fatalf("chat stage should end on openai combo: %v", chatCalls)
 	}
-	// 错误脱敏：key 不得出现在任何 attempt 的错误里。
+	// 오류 마스킹: key는 어떤 attempt의 오류에도 나타나면 안 됩니다.
 	for _, a := range out.Attempts {
 		if strings.Contains(a.Error, key) {
 			t.Fatalf("API key leaked in probe error: %+v", a)
@@ -203,7 +203,7 @@ func TestLLMProbeNoModelUsesModelsStage(t *testing.T) {
 	}
 }
 
-// TestLLMProbeFailurePaths 验证全失败时 ok=false，并给出逐条结果（前端据此提示）。
+// TestLLMProbeFailurePaths는 전부 실패할 때 ok=false인지 검증하고 항목별 결과를 제공합니다(프런트엔드는 이를 바탕으로 안내).
 func TestLLMProbeFailurePaths(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "denied", http.StatusForbidden)
@@ -235,8 +235,8 @@ func TestLLMProbeFailurePaths(t *testing.T) {
 	}
 }
 
-// TestPGSaveProfileNormalizesBaseURLAndDefaults 验证保存时的地址归一与新建
-// 默认值补全；更新路径不覆盖已有值。
+// TestPGSaveProfileNormalizesBaseURLAndDefaults가 저장 시 주소 정규화와 신규 생성을 검증한다
+// 기본값을 보완하며, 업데이트 경로는 기존 값을 덮어쓰지 않습니다.
 func TestPGSaveProfileNormalizesBaseURLAndDefaults(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -288,7 +288,7 @@ func TestPGSaveProfileNormalizesBaseURLAndDefaults(t *testing.T) {
 		t.Fatalf("new profile defaults not filled: cw=%d max=%d field=%q", p.ContextWindowK, p.MaxTokens, p.MaxTokensField)
 	}
 
-	// 更新：显式值必须原样保留（不被默认值覆盖）。
+	// 업데이트: 명시적 값은 그대로 유지해야 함(기본값으로 덮어쓰지 않음).
 	rr = save(map[string]any{
 		"id": created.ID, "name": name, "format": "openai", "model": "gpt-5",
 		"base_url": "https://api.openai.com/v1", "context_window_k": 128,

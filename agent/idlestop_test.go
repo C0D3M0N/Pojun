@@ -12,7 +12,7 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// 假写回源：测试里手动推进写回计数。
+// 가짜 쓰기백 소스: 테스트에서 쓰기백 카운트를 수동으로 진행.
 type fakeWrites struct {
 	mu sync.Mutex
 	w  WriteCounts
@@ -30,21 +30,21 @@ func (f *fakeWrites) addFacts(n int) {
 	f.w.Facts += n
 }
 
-// 起跑宽限期要能跳过——测试不该真的等 3 分钟。
-// 这里直接改 start，让「已运行时长」超过宽限期。
+// 시작 유예 기간은 건너뛸 수 있어야 합니다—테스트가 실제로 3분을 기다려서는 안 됩니다.
+// 여기서는 start를 직접 바꿔 「실행 경과 시간」이 유예 기간을 넘게 한다.
 func ageStopper(s *idleStopper, d time.Duration) {
 	s.mu.Lock()
 	s.start = time.Now().Add(-d)
 	s.mu.Unlock()
 }
 
-// 连续无写回达到阈值时必须要求收场。
+// 연속으로 쓰기 반환이 없음이 임계값에 도달하면 반드시 마무리해야 합니다.
 func TestIdleStopFiresAfterNoWrites(t *testing.T) {
 	fw := &fakeWrites{}
 	s := newIdleStopper(fw.get)
-	ageStopper(s, time.Hour) // 越过起跑宽限期
+	ageStopper(s, time.Hour) // 시작 유예 기간 초과
 
-	// 前两轮：还没到阈值。
+	// 처음 두 라운드: 아직 임계값에 도달하지 않았습니다.
 	for i := 0; i < idleStopRounds-1; i++ {
 		if prevent, _ := s.check(); prevent {
 			t.Fatalf("第 %d 轮就要求收场了（阈值 %d 未到）", i+1, idleStopRounds)
@@ -59,22 +59,22 @@ func TestIdleStopFiresAfterNoWrites(t *testing.T) {
 	}
 }
 
-// 有写回就重置计数——持续产出的 worker 永远不该被收。
-// 这是「深度优先不受影响」这条设计的关键。
+// 쓰기 반환이 있으면 카운트를 재설정——지속적으로 산출하는 worker는 절대 회수되어서는 안 됩니다.
+// 이것은 '깊이 우선은 영향받지 않음'이라는 설계의 핵심입니다.
 func TestIdleStopResetsOnWrite(t *testing.T) {
 	fw := &fakeWrites{}
 	s := newIdleStopper(fw.get)
 	ageStopper(s, time.Hour)
 
-	// 连续两轮无写回。
+	// 연속 두 라운드 동안 write-back 없음.
 	s.check()
 	s.check()
-	// 第三轮有写回 → 计数归零。
+	// 세 번째 라운드에 쓰기 반환이 있으면 → 카운트가 0으로 돌아갑니다.
 	fw.addFacts(1)
 	if prevent, _ := s.check(); prevent {
 		t.Fatal("有写回时不该要求收场")
 	}
-	// 再连续 idleStopRounds 轮才该收。
+	// 다시 연속 idleStopRounds 라운드 후에야 마무리해야 한다.
 	for i := 0; i < idleStopRounds-1; i++ {
 		if prevent, _ := s.check(); prevent {
 			t.Fatalf("写回后计数应归零，第 %d 轮就收了", i+1)
@@ -85,11 +85,11 @@ func TestIdleStopResetsOnWrite(t *testing.T) {
 	}
 }
 
-// 起跑宽限期内不收场——worker 刚起手的前几轮可能在做准备工作。
+// 시작 유예 기간에는 종료하지 않는다 — worker가 막 시작한 초기 몇 라운드는 준비 작업 중일 수 있다.
 func TestIdleStopHasGracePeriod(t *testing.T) {
 	fw := &fakeWrites{}
 	s := newIdleStopper(fw.get)
-	// 刚起跑（start = now），宽限期没过。
+	// 막 시작함(start = now), 유예 기간이 지나지 않았습니다.
 	for i := 0; i < idleStopRounds+3; i++ {
 		if prevent, _ := s.check(); prevent {
 			t.Fatalf("起跑宽限期内不该收场（第 %d 轮）", i+1)
@@ -97,8 +97,8 @@ func TestIdleStopHasGracePeriod(t *testing.T) {
 	}
 }
 
-// 第一次触发是「提示模型写回」，不是直接终止——
-// 直接终止会把模型手里「探到了但还没写回」的东西全丢掉。
+// 첫 번째 트리거는 「모델에 쓰기 유도」이며 바로 종료가 아닙니다——
+// 즉시 종료하면 모델이 '탐색했지만 아직 기록하지 못한' 것을 전부 잃습니다.
 func TestIdleStopNudgesBeforeStopping(t *testing.T) {
 	fw := &fakeWrites{}
 	inner := &spyHook{}
@@ -106,8 +106,8 @@ func TestIdleStopNudgesBeforeStopping(t *testing.T) {
 	ageStopper(h.stop, time.Hour)
 
 	ctx := context.Background()
-	// 跑到达阈值的那一轮：这次调用会返回 blocking（提示），不是 prevent。
-	// 阈值是第 idleStopRounds 轮，所以前 idleStopRounds-1 轮都不触发。
+	// 임계값에 도달한 그 라운드에서는 이 호출이 blocking(알림)을 반환하며, prevent가 아닙니다.
+	// 임계값은 idleStopRounds번째 라운드이므로 앞의 idleStopRounds-1 라운드에서는 트리거되지 않는다.
 	var prevent bool
 	var blocking []string
 	for i := 0; i < idleStopRounds; i++ {
@@ -125,8 +125,8 @@ func TestIdleStopNudgesBeforeStopping(t *testing.T) {
 	if !strings.Contains(blocking[0], "写回") {
 		t.Errorf("提示语应说明要写回: %q", blocking[0])
 	}
-	// 提示之后还不停：再给 idleStopPreventRounds-idleStopRounds 轮写回机会，
-	// 到 prevent 轮才真的收场（v0.4.62：不再「提示后立即终止」，也不无限 block）。
+	// 알림 후에도 멈추지 않음: idleStopPreventRounds-idleStopRounds 라운드만큼 추가 쓰기 기회를 줌,
+	// prevent 라운드에 이르러서야 실제로 마무리됩니다(v0.4.62: 더 이상 '알림 후 즉시 종료'하지 않고 무한 block 도 하지 않음).
 	p := false
 	var msg string
 	for i := 0; i < idleStopPreventRounds-idleStopRounds; i++ {
@@ -140,7 +140,7 @@ func TestIdleStopNudgesBeforeStopping(t *testing.T) {
 	}
 }
 
-// 提示之后模型确实写回了 → 不该再收场（模型在正常收尾）。
+// 프롬프트 후 모델이 실제로 다시 작성했다 → 더 이상 마무리하지 말아야 함(모델이 정상적으로 마무리 중).
 func TestIdleStopStopsNudgingAfterWrite(t *testing.T) {
 	fw := &fakeWrites{}
 	h := wrapIdleStop(nil, fw.get, nil)
@@ -155,7 +155,7 @@ func TestIdleStopStopsNudgingAfterWrite(t *testing.T) {
 	if prevent || len(blocking) == 0 {
 		t.Fatal("第一次触发应是提示")
 	}
-	// 模型响应提示，写回了结果。
+	// 모델이 프롬프트에 응답하여 결과를 다시 기록했습니다.
 	fw.addFacts(1)
 	prevent, _, _ = h.Stop(ctx, nil)
 	if prevent {
@@ -163,10 +163,10 @@ func TestIdleStopStopsNudgingAfterWrite(t *testing.T) {
 	}
 }
 
-// inner（拦截管控）说要停就必须停——idle-stop 不能覆盖管控决定。
+// inner(차단/제어)가 중지하라고 하면 반드시 중지해야 합니다 — idle-stop이 제어 결정을 덮어쓸 수 없습니다.
 func TestIdleStopRespectsInnerStop(t *testing.T) {
-	// spyHook.Stop 恒返回 false（它只统计调用次数），这里用一个会真正
-	// 喊停的 inner。
+	// spyHook.Stop은 항상 false를 반환합니다(호출 횟수만 집계함). 여기서는 실제로
+	// 중지시키는 inner.
 	inner := &blockingHook{prevent: true, msg: "平台管控拦截"}
 	fw := &fakeWrites{}
 	h := wrapIdleStop(inner, fw.get, nil)
@@ -184,7 +184,7 @@ func TestIdleStopRespectsInnerStop(t *testing.T) {
 	}
 }
 
-// blockingHook 是一个会按预设返回的 hook（用于验证内层的停止决定透传）。
+// blockingHook은 미리 설정된 대로 반환하는 hook입니다(내부의 중지 결정이 전달되는지 검증하는 데 사용).
 type blockingHook struct {
 	prevent   bool
 	msg       string
@@ -200,7 +200,7 @@ func (b *blockingHook) Stop(context.Context, []llm.Message) (bool, []string, str
 	return b.prevent, nil, b.msg
 }
 
-// inner 说「继续」时，idle-stop 的判断仍然生效（两层独立）。
+// inner가 「계속」이라고 해도 idle-stop 판단은 여전히 적용됩니다(두 계층은 독립적).
 func TestIdleStopAppliesWhenInnerAllows(t *testing.T) {
 	inner := &spyHook{}
 	fw := &fakeWrites{}
@@ -221,7 +221,7 @@ func TestIdleStopAppliesWhenInnerAllows(t *testing.T) {
 	}
 }
 
-// 工具调用必须原样透传给 inner——idle-stop 是旁路，不能影响拦截。
+// 도구 호출은 그대로 inner에 전달되어야 합니다 — idle-stop은 우회 경로이며, 가로채기에 영향을 주면 안 됩니다.
 func TestIdleStopForwardsToolHooks(t *testing.T) {
 	inner := &spyHook{}
 	fw := &fakeWrites{}
@@ -236,7 +236,7 @@ func TestIdleStopForwardsToolHooks(t *testing.T) {
 	}
 }
 
-// 写回函数为 nil 时不能 panic（防御性：ToolSet 总是有的，但别依赖它）。
+// 쓰기 함수가 nil일 때 panic하면 안 됩니다(방어적: ToolSet은 항상 있지만 그것에 의존하지 마세요).
 func TestIdleStopNilWritesSafe(t *testing.T) {
 	s := newIdleStopper(nil)
 	ageStopper(s, time.Hour)
@@ -248,8 +248,8 @@ func TestIdleStopNilWritesSafe(t *testing.T) {
 	}
 }
 
-// 收场原因要写清「连续几轮无写回」——planner 靠它区分
-// 「被墙钟掐断」和「这个方向本身没东西了」，这两种在决策上完全相反。
+// 종료 사유에는 '연속 여러 라운드 쓰기 응답 없음'을 명확히 적어야 합니다 — planner가 이를 기준으로 구분합니다.
+// 「월 클록에 의해 중단됨」과 「이 방향 자체에는 더 이상 할 것이 없음」은 의사결정상 완전히 반대다.
 func TestIdleStopReasonExplainsWhy(t *testing.T) {
 	fw := &fakeWrites{}
 	s := newIdleStopper(fw.get)
@@ -265,9 +265,9 @@ func TestIdleStopReasonExplainsWhy(t *testing.T) {
 	}
 }
 
-// idleStopMessage 必须说清三件事：为什么停、要做什么、不要做什么。
-// 措辞直接影响模型的行为：说「预算耗尽被终止」会让模型以为被惩罚，
-// 于是倾向于把没验证的猜测也写成结论。
+// idleStopMessage는 세 가지를 분명히 말해야 함: 왜 멈췄는지, 무엇을 해야 하는지, 무엇을 하지 말아야 하는지.
+// 문구는 모델의 동작에 직접 영향을 줍니다: '예산 소진으로 종료됨'이라고 하면 모델이 처벌받았다고 생각하게 됩니다,
+// 그래서 검증되지 않은 추측도 결론으로 쓰는 경향이 있습니다.
 func TestIdleStopMessageContent(t *testing.T) {
 	for _, want := range []string{"写回", "insert_assets", "record_fact", "save_evidence", "负结果", "不要"} {
 		if !strings.Contains(idleStopMessage, want) {
@@ -276,8 +276,8 @@ func TestIdleStopMessageContent(t *testing.T) {
 	}
 }
 
-// 提示语里不能出现「预算耗尽」这类措辞——那会让模型误以为是被惩罚，
-// 从而把没验证的猜测也写成结论。
+// 프롬프트에 '예산 소진' 같은 표현이 들어가면 안 됩니다. 모델이 처벌받는다고 오해할 수 있기 때문입니다.
+// 그리하여 검증되지 않은 추측까지 결론으로 씀.
 func TestIdleStopMessageDoesNotSayBudget(t *testing.T) {
 	for _, bad := range []string{"预算耗尽", "被终止", "超时"} {
 		if strings.Contains(idleStopMessage, bad) {
@@ -286,20 +286,20 @@ func TestIdleStopMessageDoesNotSayBudget(t *testing.T) {
 	}
 }
 
-// 确认 idleStopHooks 满足 harness.HookRunner 接口。
+// idleStopHooks가 harness.HookRunner 인터페이스를 만족하는지 확인한다.
 var _ = func(h *idleStopHooks) harness.HookRunner { return h }
 
-// v0.4.62（issue #2）：提示后仍无写回，到 prevent 轮必须 cancel run context——
-// 只 block 工具调用的话模型会逐轮跟 hook 辩论烧 token（线上实测单意图被拦到
-// 「连续 20 轮」，journal 2583 条收场日志）。
+// v0.4.62(issue #2): 경고 후에도 쓰기 반영이 없으면 prevent 라운드에서 반드시 cancel run context해야 한다——
+// 도구 호출만 block하면 모델은 매 라운드 hook과 논쟁하며 token을 소모합니다(온라인 실측에서 단일 의도가 차단될 때까지
+// '연속 20라운드', journal 2583건의 종료 로그).
 func TestIdleStopCancelsRunAfterPreventRounds(t *testing.T) {
 	fw := &fakeWrites{}
 
 	var cancelled []error
 	h := wrapIdleStop(nil, fw.get, func(string) {}, func(err error) { cancelled = append(cancelled, err) })
-	ageStopper(h.stop, time.Hour) // 越过起跑宽限期（age 必须作用在 hooks 实际用的 stopper 上）
+	ageStopper(h.stop, time.Hour) // 시작 유예 기간을 넘김(age는 hooks가 실제로 사용하는 stopper에 적용되어야 함)
 
-	// 推进到 nudge 轮（rounds==idleStopRounds）：第一次 PreToolUse 应 block 并提示。
+	// nudge 라운드(rounds==idleStopRounds)로 진행: 첫 PreToolUse는 block하고 안내해야 함.
 	for i := 0; i < idleStopRounds; i++ {
 		h.PostToolUse(context.Background(), "Bash", nil, nil, false)
 	}
@@ -311,7 +311,7 @@ func TestIdleStopCancelsRunAfterPreventRounds(t *testing.T) {
 		t.Fatalf("nudge 轮不应 cancel")
 	}
 
-	// 提示后再无写回，推进到 prevent 轮：应 cancel(AbortIdleStop)。
+	// 프롬프트 후 쓰기 반환이 더 이상 없으면 prevent 라운드로 진행: cancel(AbortIdleStop)해야 함.
 	for i := idleStopRounds; i < idleStopPreventRounds; i++ {
 		h.PostToolUse(context.Background(), "Bash", nil, nil, false)
 	}
@@ -324,7 +324,7 @@ func TestIdleStopCancelsRunAfterPreventRounds(t *testing.T) {
 	}
 }
 
-// 提示后写回 → 计数重置，不再 cancel（给模型留写回机会）。
+// 프롬프트 후 write-back → 카운트 재설정, 더 이상 cancel하지 않음(모델에 write-back 기회를 남김).
 func TestIdleStopWriteAfterNudgeResets(t *testing.T) {
 	fw := &fakeWrites{}
 	s := newIdleStopper(fw.get)
@@ -337,9 +337,9 @@ func TestIdleStopWriteAfterNudgeResets(t *testing.T) {
 		h.PostToolUse(context.Background(), "Bash", nil, nil, false)
 	}
 	h.PreToolUse(context.Background(), "Bash", nil) // nudge
-	fw.addFacts(1)                                  // 模型写回了
+	fw.addFacts(1)                                  // 모델이 다시 기록했다
 	h.PostToolUse(context.Background(), "record_fact", nil, nil, false)
-	// 再推进多轮也不该 cancel（计数已重置）。
+	// 여러 라운드를 더 진행해도 cancel하면 안 됩니다(카운트가 재설정됨).
 	for i := 0; i < idleStopPreventRounds+2; i++ {
 		h.PostToolUse(context.Background(), "Bash", nil, nil, false)
 	}

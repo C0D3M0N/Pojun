@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// 覆盖归账（v0.4.27）：record_fact 自动锚定依赖 ResolveHostAssets 把事实文本里的
-// 主机/URL 反查回任务资产。这里验证三种命中（url 精确、url 前缀、host/root_domain）
-// 与上限截断。
+// 커버리지 귀속(v0.4.27): record_fact 자동 앵커링은 ResolveHostAssets에 의존해 사실 텍스트의
+// 호스트/URL 역조회로 작업 자산에 매핑됩니다. 여기서 세 가지 일치(url 정확, url 접두사, host/root_domain)를 검증합니다.
+// 및 상한 잘림.
 func TestResolveHostAssets(t *testing.T) {
 	d, as, _ := testSetup(t)
 	defer d.Close()
@@ -31,22 +31,22 @@ func TestResolveHostAssets(t *testing.T) {
 		t.Fatalf("upsert root: %v", err)
 	}
 
-	// URL 精确命中 endpoint（rank 0 排最前）。
+	// URL이 endpoint에 정확히 일치하면(rank 0이 맨 앞).
 	ids, err := as.ResolveHostAssets(taskID, nil, []string{"https://probe.example.com/prod-api/list"}, 5)
 	if err != nil || len(ids) == 0 || ids[0] != ep {
 		t.Fatalf("url exact: ids=%v err=%v want first=%d", ids, err, ep)
 	}
-	// host 命中 subdomain + root_domain（≥2 条）。
+	// host가 subdomain + root_domain에 매칭됨(≥2건).
 	ids, err = as.ResolveHostAssets(taskID, []string{"probe.example.com"}, nil, 5)
 	if err != nil || len(ids) < 2 {
 		t.Fatalf("host match: ids=%v err=%v want >=2", ids, err)
 	}
-	// 前缀命中（带 query 的变体 URL 也应命中同 endpoint）。
+	// 접두사 일치(query가 붙은 변형 URL도 같은 endpoint에 일치해야 한다).
 	ids, err = as.ResolveHostAssets(taskID, nil, []string{"https://probe.example.com/prod-api/list?page=1"}, 5)
 	if err != nil || len(ids) == 0 || ids[0] != ep {
 		t.Fatalf("url prefix: ids=%v err=%v want first=%d", ids, err, ep)
 	}
-	// max 截断。
+	// max 잘림.
 	ids, err = as.ResolveHostAssets(taskID, []string{"probe.example.com", "example.com"}, nil, 1)
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("max cap: ids=%v err=%v want 1", ids, err)
@@ -54,12 +54,12 @@ func TestResolveHostAssets(t *testing.T) {
 	_ = fmt.Sprint(root)
 }
 
-// 未测资产排序（v0.4.27）：静态资源沉底、同簇前缀相邻——不是严格断言顺序值，
-// 而是「无扩展路径排在静态资源前面」+「同前缀相邻」两个性质。
+// 미테스트 자산 정렬(v0.4.27): 정적 리소스는 맨 아래로, 동일 클러스터 접두사는 인접—엄격한 순서 값 단언은 아님,
+// 대신 '확장자 없는 경로가 정적 리소스보다 앞섬' + '동일 접두사 인접' 두 속성.
 func TestUntestedAssetsOrdering(t *testing.T) {
 	d, as, _ := testSetup(t)
 	defer d.Close()
-	// task_scope.task_id 有 FK → 先建真任务行。
+	// task_scope.task_id에 FK가 있음 → 먼저 실제 작업 행을 생성.
 	tkID, err := d.CreateTask("未测资产排序测试", "目标 ord.example.com", nil, 0, 0)
 	if err != nil {
 		t.Fatalf("create task: %v", err)
@@ -100,7 +100,7 @@ func TestUntestedAssetsOrdering(t *testing.T) {
 		got[a.Label] = a.Label
 	}
 	_ = got
-	// 静态两条应排在全部无扩展路径之后。
+	// 정적 두 항목은 모든 확장자 없는 경로 뒤에 와야 합니다.
 	staticSeenAt, pathSeenAt := -1, -1
 	for i, a := range backlog {
 		switch a.Label {
@@ -117,7 +117,7 @@ func TestUntestedAssetsOrdering(t *testing.T) {
 	if staticSeenAt >= 0 && staticSeenAt < len(backlog)-1 && staticSeenAt < pathSeenAt {
 		t.Fatalf("static asset not last: backlog=%v", backlog)
 	}
-	// 同簇相邻：两条 /prod-api/user/* 在列表里应连续。
+	// 동일 클러스터 인접: 두 개의 /prod-api/user/*는 목록에서 연속되어야 합니다.
 	pos := map[string]int{}
 	for i, a := range backlog {
 		pos[a.Label] = i

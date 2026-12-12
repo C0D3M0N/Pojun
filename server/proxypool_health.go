@@ -1,11 +1,11 @@
-// 代理池的主动健康检查与 Agent 侧工具。
+// 프록시 풀의 능동 헬스 체크와 Agent 측 도구.
 //
-// 被动熔断要等「连败 5 次」,而一个已经挂掉的代理再试 5 次只是白白拖慢请求。
-// 这里加一条后台巡检:每隔 N 分钟并发验证所有已启用上游,不通的立刻熔断。
+// 수동 회로 차단은 "5회 연속 실패"를 기다려야 하는데, 이미 죽은 프록시를 5번 더 시도하는 것은 요청만 괜히 느리게 만듭니다.
+// 여기에 백그라운드 점검을 추가합니다: N분마다 모든 활성화된 업스트림을 동시에 검증하고, 통하지 않는 것은 즉시 서킷 브레이커로 전환합니다.
 //
-// Agent 侧给两个工具:proxy_status(看池状态)与 proxy_report(上报「这个目标被限速/
-// 不通」,平台据此换出口)。Agent 不需要知道每条命令走了哪个代理——出口选择
-// 始终由平台按策略做,Agent 只负责反馈「这个出口对我不好使」。
+// Agent 측은 두 도구를 제공합니다: proxy_status(풀 상태 확인)와 proxy_report("이 대상이 속도 제한 중/
+// 연결 불가」, 플랫폼이 이에 따라 출구를 교체). Agent는 각 명령이 어느 프록시를 거쳤는지 알 필요가 없다——출구 선택
+// 항상 플랫폼이 정책에 따라 수행하고, Agent는 '이 출구가 나에게 잘 작동하지 않는다'만 피드백한다.
 package server
 
 import (
@@ -34,7 +34,7 @@ func (m *Manager) StartProxyPoolHealthCheck() {
 		return
 	}
 	go func() {
-		// 启动延迟：避开进程刚起来的流量高峰，也给 hostd/traffic 代理留出时间。
+		// 시작 지연: 프로세스가 막 시작할 때의 트래픽 피크를 피하고, hostd/traffic 프록시에 시간을 줍니다.
 		time.Sleep(90 * time.Second)
 		for {
 			m.RunProxyPoolHealthCheck()
@@ -50,13 +50,13 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 		return
 	}
 	if !m.proxyCheckInFlight.CompareAndSwap(false, true) {
-		return // 已有一轮在跑
+		return // 이미 한 라운드가 실행 중
 	}
 	defer m.proxyCheckInFlight.Store(false)
 
 	st := loadProxyPoolState(m.pg)
 	if !st.Enabled {
-		return // 总开关关闭：不做无意义的探测
+		return // 전체 스위치가 꺼져 있으면: 무의미한 프로브를 하지 않음
 	}
 	enabled := make([]traffic.PoolEntry, 0, len(st.Entries))
 	for _, e := range st.Entries {
@@ -85,9 +85,9 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 	}
 	if dead > 0 {
 		log.Printf("[proxypool] 헬스 체크: %d/%d개 업스트림 사용 불가, 서킷 브레이커 작동", dead, len(enabled))
-		// 本机 mihomo 进程死亡后自动拉起（仅当失败的出口是 loopback）：mihomo 是
-		// 平台自己管理的本地内核，没有 systemd 守护；不自动恢复会让录制代理整条
-		// 出口长期失效（任务 21 实测 6 小时无流量）。
+		// 로컬 mihomo 프로세스가 죽으면 자동 재기동(실패한 출구가 loopback인 경우에만): mihomo는
+		// 플랫폼이 자체 관리하는 로컬 커널로 systemd 데몬이 없습니다. 자동 복구하지 않으면 녹화 프록시 전체가
+		// 출구가 장기간 작동하지 않음(작업 21에서 6시간 동안 트래픽이 없음을 실측).
 		if dead == len(enabled) && m.mihomo != nil {
 			for _, e := range enabled {
 				u, err := url.Parse(e.URL)
@@ -104,8 +104,8 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 			}
 		}
 	}
-	// 池非空但 0 可用：必须显式告警。严格出口下请求会快速失败（不外泄真实 IP），
-	// 非严格模式才会回退直连/全局代理——文案必须区分，否则会误导 worker。
+	// 풀이 비어 있지 않지만 사용 가능한 항목이 0개: 반드시 명시적으로 경고해야 합니다. 엄격한 출구에서는 요청이 빠르게 실패합니다(실제 IP를 노출하지 않음),
+	// 비엄격 모드에서만 직접 연결/전역 프록시로 폴백합니다 — 문구를 반드시 구분해야 하며, 그렇지 않으면 worker를 오도합니다.
 	if n := m.traffic.ProxyPoolAvailable(); n == 0 && len(enabled) > 0 {
 		if m.traffic.StrictEgress() && m.traffic.ProxyPoolConfigured() {
 			log.Printf("[proxypool] 경고: 풀의 업스트림 %d개가 모두 사용 불가이고 strict egress가 직접 연결을 차단했습니다——대상 요청은 빠르게 실패합니다(실제 IP는 노출되지 않음). 업스트림을 복구하거나 strict egress를 일시적으로 비활성화해야 합니다", len(enabled))
@@ -113,7 +113,7 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 			log.Printf("[proxypool] 경고: 풀 내 %d개 업스트림이 모두 사용 불가하여 작업 이그레스가 직접 연결/전역 프록시로 폴백됨(실제 IP 노출)", len(enabled))
 		}
 	}
-	// 页面上的「最近检查」时间戳与手动验证共用同一份快照。
+	// 페이지의 「최근 검사」 타임스탬프는 수동 검증과 동일한 스냅샷을 공유합니다.
 	m.proxyCheckMu.Lock()
 	m.proxyCheckLast = map[string]any{
 		"at":       time.Now().Format(time.RFC3339),
@@ -123,12 +123,12 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 		"auto":     true,
 	}
 	m.proxyCheckMu.Unlock()
-	// 把熔断结果落盘：下一次重启仍然跳过这些死代理。
+	// 서킷 브레이커 결과를 디스크에 기록: 다음 재시작에서도 이 죽은 프록시들을 건너뜁니다.
 	m.persistProxyBreaks()
 }
 
-// restoreProxyBreaks 恢复上次进程保存的熔断状态：不恢复的话，重启后所有已判定
-// 不通的出口都会重新变「可用」，任务要白等一轮超时（现网 240 条里 231 条死代理）。
+// restoreProxyBreaks는 이전 프로세스가 저장한 서킷 브레이커 상태를 복원합니다: 복원하지 않으면 재시작 후 이미 판정된 모든
+// 연결되지 않는 아웃바운드는 모두 다시 「사용 가능」이 되며, 작업은 타임아웃 한 라운드를 헛되이 기다려야 합니다(운영망 240개 중 231개가 죽은 프록시).
 func (m *Manager) restoreProxyBreaks() {
 	if m == nil || m.traffic == nil || m.pg == nil {
 		return
@@ -146,7 +146,7 @@ func (m *Manager) restoreProxyBreaks() {
 	}
 }
 
-// persistProxyBreaks 把当前未到期的熔断状态写回 settings，跨重启保留。
+// persistProxyBreaks는 현재 만료되지 않은 회로 차단 상태를 settings에 다시 기록하여 재시작 후에도 유지합니다.
 func (m *Manager) persistProxyBreaks() {
 	if m == nil || m.traffic == nil || m.pg == nil {
 		return
@@ -161,8 +161,8 @@ func (m *Manager) persistProxyBreaks() {
 	}
 }
 
-// proxyTools 返回给 agent 的代理池工具。采集中关闭时池不生效,工具会明确说明
-// 这一点而不是报错——agent 需要知道「现在走的是直连/全局代理」。
+// proxyTools가 agent에 반환하는 프록시 풀 도구입니다. 수집 중 비활성화되면 풀은 효력이 없고, 도구가 이를 명확히 설명합니다
+// 오류가 아니라 이 점을——agent는 「현재 직결/전역 프록시를 사용 중」임을 알아야 합니다.
 func (s *Server) proxyTools() []actool.CoreTool {
 	proxyStatus := actool.Build(actool.Spec{
 		Name:        "proxy_status",

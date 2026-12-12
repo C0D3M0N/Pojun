@@ -17,8 +17,8 @@ type Tool struct {
 	Agents      []string        `json:"agents"`
 	Enabled     bool            `json:"enabled"`
 	Kind        string          `json:"kind"`     // builtin | command | script | http
-	Exec        json.RawMessage `json:"exec"`     // 自定义工具执行规格(kind!=builtin)
-	Deferred    bool            `json:"deferred"` // schema 延迟(走 SearchExtraTools/ExecuteExtraTool)
+	Exec        json.RawMessage `json:"exec"`     // 사용자 정의 도구 실행 사양(kind!=builtin)
+	Deferred    bool            `json:"deferred"` // schema 지연(SearchExtraTools/ExecuteExtraTool 경유)
 	Calls       int             `json:"calls"`    // runtime ledger aggregate; not stored in tools
 }
 
@@ -42,11 +42,11 @@ ON CONFLICT (key) DO NOTHING`, key, desc, schema, agents)
 	return err
 }
 
-// MergeToolSchemaProperty 给已存在的内置工具补一个新增参数（升级路径）。
+// MergeToolSchemaProperty는 기존 내장 도구에 새 매개변수를 추가합니다(업그레이드 경로).
 //
-// SeedTool 是 first-insert-only（保留 UI 编辑），因此老库里的行不会自动拿到新版本
-// 新增的参数——模型按 DB 行覆盖后的 schema 调用，缺字段等于新能力不可见。
-// 只在 properties 缺少 prop 时合并该字段并更新描述；其余参数/用户编辑保持不变。幂等。
+// SeedTool은 first-insert-only(UI 편집 보존)이므로 기존 DB의 행은 새 버전을 자동으로 받지 않습니다.
+// 신규 파라미터 — 모델은 DB 행으로 덮어쓴 schema대로 호출하므로, 필드 누락은 새 기능이 보이지 않는 것과 같습니다.
+// properties에 prop이 없을 때만 해당 필드를 병합하고 설명을 업데이트하며, 나머지 파라미터/사용자 편집은 그대로 유지합니다. 멱등.
 func (d *DB) MergeToolSchemaProperty(key, prop string, props map[string]any, desc string) error {
 	if len(props) == 0 {
 		return nil
