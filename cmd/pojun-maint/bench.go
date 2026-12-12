@@ -29,16 +29,16 @@ func runBench(args []string) {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("bench "+sub, flag.ExitOnError)
-	cfgPath := fs.String("config", "/opt/pojun/config.json", "POJUN config.json 路径")
-	scenarioPath := fs.String("scenario", "", "场景 manifest 文件或目录")
-	taskID := fs.Int64("task", 0, "score: 要评分的任务 ID")
-	outPath := fs.String("out", "", "输出 JSON 文件")
-	aPath := fs.String("a", "", "compare: 基线 RunResult JSON")
-	bPath := fs.String("b", "", "compare: 新 RunResult JSON")
-	mdPath := fs.String("markdown", "", "compare: 额外输出 Markdown 报告")
-	goldenPath := fs.String("golden", "", "retrieval: golden JSONL（缺省用内置小样本）")
-	buildGolden := fs.Bool("build-golden", false, "retrieval: 用库内 approved 标题生成 golden JSONL 到 --out")
-	goldenLimit := fs.Int("limit", 120, "retrieval --build-golden: 最多生成条数")
+	cfgPath := fs.String("config", "/opt/pojun/config.json", "POJUN config.json 경로")
+	scenarioPath := fs.String("scenario", "", "시나리오 manifest 파일 또는 디렉터리")
+	taskID := fs.Int64("task", 0, "score: 점수를 매길 작업 ID")
+	outPath := fs.String("out", "", "JSON 파일 출력")
+	aPath := fs.String("a", "", "compare: 기준선 RunResult JSON")
+	bPath := fs.String("b", "", "compare: 새 RunResult JSON")
+	mdPath := fs.String("markdown", "", "compare: Markdown 보고서 추가 출력")
+	goldenPath := fs.String("golden", "", "retrieval: golden JSONL(기본값은 내장 소규모 샘플)")
+	buildGolden := fs.Bool("build-golden", false, "retrieval: 라이브러리 내 approved 제목으로 golden JSONL을 --out에 생성")
+	goldenLimit := fs.Int("limit", 120, "retrieval --build-golden: 최대 생성 항목 수")
 	_ = fs.Parse(args[1:])
 
 	switch sub {
@@ -51,11 +51,11 @@ func runBench(args []string) {
 			fmt.Printf("OK  %-40s required=%d optional=%d stages=%d\n",
 				sc.ID, sc.RequiredCount(), len(sc.Expected)-sc.RequiredCount(), len(sc.Stages))
 		}
-		fmt.Printf("共 %d 个场景，全部通过校验\n", len(scs))
+		fmt.Printf("총 %d개 시나리오, 모두 검증 통과\n", len(scs))
 
 	case "score":
 		if strings.TrimSpace(*scenarioPath) == "" || *taskID <= 0 {
-			fail(fmt.Errorf("score 需要 --scenario 与 --task"))
+			fail(fmt.Errorf("score에는 --scenario와 --task가 필요합니다"))
 		}
 		sc, err := resolveScenario(*scenarioPath)
 		if err != nil {
@@ -67,7 +67,7 @@ func runBench(args []string) {
 		}
 		pg, err := db.OpenReadOnly(dsn)
 		if err != nil {
-			fail(fmt.Errorf("连接数据库失败：%w", err))
+			fail(fmt.Errorf("데이터베이스 연결 실패: %w", err))
 		}
 		defer pg.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -81,12 +81,12 @@ func runBench(args []string) {
 			if err := eval.WriteJSON(*outPath, res); err != nil {
 				fail(err)
 			}
-			fmt.Printf("已写入 %s\n", *outPath)
+			fmt.Printf("%s에 기록했습니다\n", *outPath)
 		}
 
 	case "compare":
 		if strings.TrimSpace(*aPath) == "" || strings.TrimSpace(*bPath) == "" {
-			fail(fmt.Errorf("compare 需要 --a 与 --b"))
+			fail(fmt.Errorf("compare에는 --a와 --b가 필요합니다"))
 		}
 		a, err := eval.ReadRunResult(*aPath)
 		if err != nil {
@@ -106,13 +106,13 @@ func runBench(args []string) {
 			if err := eval.WriteJSON(*outPath, cmp); err != nil {
 				fail(err)
 			}
-			fmt.Printf("已写入 %s\n", *outPath)
+			fmt.Printf("%s에 기록했습니다\n", *outPath)
 		}
 		if *mdPath != "" {
 			if err := os.WriteFile(*mdPath, []byte(md), 0o644); err != nil {
 				fail(err)
 			}
-			fmt.Printf("已写入 %s\n", *mdPath)
+			fmt.Printf("%s에 기록했습니다\n", *mdPath)
 		}
 		if cmp.Regressed {
 			os.Exit(1) // 回归时给 CI/脚本一个非零退出码
@@ -125,7 +125,7 @@ func runBench(args []string) {
 		}
 		pg, err := db.OpenReadOnly(dsn)
 		if err != nil {
-			fail(fmt.Errorf("连接数据库失败：%w", err))
+			fail(fmt.Errorf("데이터베이스 연결 실패: %w", err))
 		}
 		defer pg.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
@@ -136,12 +136,12 @@ func runBench(args []string) {
 				fail(err)
 			}
 			if *outPath == "" {
-				fail(fmt.Errorf("--build-golden 需要 --out <golden.jsonl>"))
+				fail(fmt.Errorf("--build-golden 사용 시 --out <golden.jsonl>이 필요합니다"))
 			}
 			if err := eval.WriteGoldenQueries(*outPath, queries); err != nil {
 				fail(err)
 			}
-			fmt.Printf("已用 %d 条 approved 标题生成 %s\n", len(queries), *outPath)
+			fmt.Printf("승인된 %d개의 제목으로 %s 생성 완료\n", len(queries), *outPath)
 			return
 		}
 		queries := eval.BuiltinGoldenQueries()
@@ -154,20 +154,20 @@ func runBench(args []string) {
 			source = *goldenPath
 		}
 		if len(queries) == 0 {
-			fail(fmt.Errorf("没有可评测的查询（golden 为空）"))
+			fail(fmt.Errorf("평가할 쿼리가 없습니다(golden이 비어 있음)"))
 		}
 		m := eval.EvaluateQueries(ctx, pg.KB(), queries)
-		fmt.Printf("检索评测：%d 条查询（来源 %s）\n", len(queries), source)
-		fmt.Printf("Recall@5=%.3f  MRR@10=%.3f  nDCG@10=%.3f  无结果率=%.1f%%  P95=%.0fms\n",
+		fmt.Printf("검색 평가: %d개 쿼리(출처 %s)\n", len(queries), source)
+		fmt.Printf("Recall@5=%.3f  MRR@10=%.3f  nDCG@10=%.3f  결과 없음 비율=%.1f%%  P95=%.0fms\n",
 			m.RecallAt5, m.MRRAt10, m.NDCGAt10, m.NoResultRate*100, m.P95LatencyMS)
 		if m.RecallAt5 == 0 && m.NoResultRate > 0 {
-			fmt.Println("提示：内置样本依赖随包 kb-pack 已导入且为 approved。若库是空的，先运行 pojun-maint library import。")
+			fmt.Println("힌트: 내장 샘플 의존성은 함께 제공된 kb-pack으로 가져왔으며 approved 상태입니다. 라이브러리가 비어 있으면 먼저 pojun-maint library import를 실행하세요.")
 		}
 		if *outPath != "" {
 			if err := eval.WriteJSON(*outPath, m); err != nil {
 				fail(err)
 			}
-			fmt.Printf("已写入 %s\n", *outPath)
+			fmt.Printf("%s에 기록했습니다\n", *outPath)
 		}
 
 	default:
@@ -182,7 +182,7 @@ func runBench(args []string) {
 func resolveScenario(arg string) (*eval.Scenario, error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
-		return nil, fmt.Errorf("--scenario 不能为空")
+		return nil, fmt.Errorf("--scenario는 비어 있을 수 없습니다")
 	}
 	if _, err := os.Stat(arg); err == nil {
 		return eval.LoadScenario(arg)
@@ -213,20 +213,20 @@ func resolveScenarios(arg string) ([]*eval.Scenario, error) {
 }
 
 func printRunResult(r *eval.RunResult) {
-	fmt.Printf("场景: %s (%s)\n", r.ScenarioID, r.ScenarioName)
-	fmt.Printf("任务: #%d  状态=%s  目标=%d/%d\n", r.TaskID, r.Status, r.GoalsMet, r.GoalsTotal)
-	fmt.Printf("结果: %s  %s\n", passText(r.Pass), r.PassReason)
-	fmt.Printf("必得项: %d/%d  预期命中(含可选): %d/%d  额外发现: %d  额外率: %.1f%%\n",
+	fmt.Printf("시나리오: %s (%s)\n", r.ScenarioID, r.ScenarioName)
+	fmt.Printf("작업: #%d  상태=%s  목표=%d/%d\n", r.TaskID, r.Status, r.GoalsMet, r.GoalsTotal)
+	fmt.Printf("결과: %s  %s\n", passText(r.Pass), r.PassReason)
+	fmt.Printf("필수 항목: %d/%d  예상 적중(선택 포함): %d/%d  추가 발견: %d  추가율: %.1f%%\n",
 		r.RequiredFound, r.RequiredTotal, r.ExpectedFound, len(r.Expected), r.UnexpectedN, r.ExtraRate*100)
-	fmt.Printf("证据完整度: %.1f%%  阶段覆盖: %d/%d\n", r.EvidenceCompleteness*100, r.StagesSeen, r.StageTotal)
-	dur := fmt.Sprintf("%.1f 分钟", r.DurationMinutes)
+	fmt.Printf("증거 완전성: %.1f%%  단계 커버리지: %d/%d\n", r.EvidenceCompleteness*100, r.StagesSeen, r.StageTotal)
+	dur := fmt.Sprintf("%.1f분", r.DurationMinutes)
 	if !r.DurationComparable {
-		dur += "（未终态，不参与超时判定）"
+		dur += "(최종 상태가 아니며 타임아웃 판정에 참여하지 않음)"
 	}
-	fmt.Printf("Token: in=%d out=%d  成本: $%.4f (known=%v)  耗时: %s  附件: %d\n",
+	fmt.Printf("Token: in=%d out=%d  비용: $%.4f (known=%v)  소요 시간: %s  첨부: %d\n",
 		r.TokensInput, r.TokensOutput, r.CostUSD, r.CostKnown, dur, r.Artifacts)
 	if len(r.BudgetNote) > 0 {
-		fmt.Printf("预算提示: %s\n", strings.Join(r.BudgetNote, "；"))
+		fmt.Printf("예산 알림: %s\n", strings.Join(r.BudgetNote, "；"))
 	}
 	for _, e := range r.Expected {
 		mark := "✗"
@@ -237,7 +237,7 @@ func printRunResult(r *eval.RunResult) {
 		if e.Optional {
 			opt = " (optional)"
 		}
-		fmt.Printf("  %s %s%s  证据=%d/%d\n", mark, e.VulnClass, opt, e.EvidenceRunes, e.MinEvidenceRunes)
+		fmt.Printf("  %s %s%s  증거=%d/%d\n", mark, e.VulnClass, opt, e.EvidenceRunes, e.MinEvidenceRunes)
 	}
 }
 

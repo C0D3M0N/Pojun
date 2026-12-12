@@ -44,7 +44,7 @@ func getJSON(ctx context.Context, rawURL string, headers map[string]string, prox
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return 0, nil, errOf("config", "额度查询地址无效")
+		return 0, nil, errOf("config", "할당량 조회 주소가 유효하지 않습니다")
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -59,9 +59,9 @@ func getJSON(ctx context.Context, rawURL string, headers map[string]string, prox
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(err.Error()), "timeout") {
-			return 0, nil, errOf("timeout", "额度查询超时")
+			return 0, nil, errOf("timeout", "할당량 조회 시간 초과")
 		}
-		return 0, nil, errOf("network", "网络不可达，额度没查到")
+		return 0, nil, errOf("network", "네트워크에 연결할 수 없어 할당량을 조회하지 못했습니다.")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -70,16 +70,16 @@ func getJSON(ctx context.Context, rawURL string, headers map[string]string, prox
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	if err != nil {
-		return 0, nil, errOf("network", "读取额度响应失败")
+		return 0, nil, errOf("network", "할당량 응답 읽기 실패")
 	}
 	if len(body) > maxBodyBytes {
-		return 0, nil, errOf("shape", "额度响应过大")
+		return 0, nil, errOf("shape", "할당량 응답이 너무 큼")
 	}
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.UseNumber()
 	var out map[string]any
 	if err := dec.Decode(&out); err != nil {
-		return 0, nil, errOf("shape", "额度响应不是预期的 JSON 对象")
+		return 0, nil, errOf("shape", "할당량 응답이 예상된 JSON 객체가 아닙니다")
 	}
 	return 0, out, nil
 }
@@ -95,7 +95,7 @@ func buildClient(proxy string) (*http.Client, error) {
 	if strings.TrimSpace(proxy) != "" {
 		u, err := url.Parse(strings.TrimSpace(proxy))
 		if err != nil || u.Host == "" {
-			return nil, errors.New("额度查询代理地址无效")
+			return nil, errors.New("할당량 조회 프록시 주소가 유효하지 않습니다")
 		}
 		tr.Proxy = http.ProxyURL(u)
 	}
@@ -112,16 +112,16 @@ func buildClient(proxy string) (*http.Client, error) {
 func statusError(status int) error {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return errOf("auth", "凭据无效或没有该套餐权限")
+		return errOf("auth", "자격 증명이 유효하지 않거나 해당 플랜에 대한 권한이 없습니다")
 	case http.StatusNotFound:
-		return errOf("no_plan", "该账号没有可查询的套餐额度")
+		return errOf("no_plan", "이 계정에는 조회 가능한 요금제 할당량이 없습니다")
 	case http.StatusTooManyRequests:
-		return errOf("http", "额度查询被限流，稍后重试")
+		return errOf("http", "할당량 조회가 속도 제한되었습니다. 잠시 후 다시 시도하세요.")
 	default:
 		if status >= 500 {
-			return errOf("http", "供应商暂时不可用（HTTP "+strconv.Itoa(status)+"）")
+			return errOf("http", "공급업체가 일시적으로 사용할 수 없습니다(HTTP "+strconv.Itoa(status)+"）")
 		}
-		return errOf("http", "额度查询失败（HTTP "+strconv.Itoa(status)+"）")
+		return errOf("http", "할당량 조회 실패 (HTTP "+strconv.Itoa(status)+"）")
 	}
 }
 

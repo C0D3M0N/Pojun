@@ -71,10 +71,10 @@ func MarkerOf(token string) string { return "validate:" + token + ":pass" }
 func inject(targetURL, param, probeValue string) (string, error) {
 	u, err := url.Parse(targetURL)
 	if err != nil {
-		return "", fmt.Errorf("目标 URL 解析失败: %w", err)
+		return "", fmt.Errorf("대상 URL 파싱 실패: %w", err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", fmt.Errorf("仅支持 http/https 目标: %s", targetURL)
+		return "", fmt.Errorf("http/https 대상만 지원: %s", targetURL)
 	}
 	q := u.Query()
 	q.Set(param, probeValue)

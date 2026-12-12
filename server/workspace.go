@@ -195,16 +195,16 @@ type wsEntry struct {
 func (s *Server) wsList(w http.ResponseWriter, r *http.Request) {
 	abs, ok := s.wsResolve(r.URL.Query().Get("path"))
 	if !ok {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	fi, err := os.Stat(abs)
 	if err != nil {
-		writeErr(w, 404, "路径不存在")
+		writeErr(w, 404, "경로가 존재하지 않습니다")
 		return
 	}
 	if !fi.IsDir() {
-		writeErr(w, 400, "不是目录")
+		writeErr(w, 400, "디렉터리가 아님")
 		return
 	}
 	ents, err := os.ReadDir(abs)
@@ -241,16 +241,16 @@ func (s *Server) wsList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) wsRead(w http.ResponseWriter, r *http.Request) {
 	abs, ok := s.wsResolve(r.URL.Query().Get("path"))
 	if !ok {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	fi, err := os.Stat(abs)
 	if err != nil {
-		writeErr(w, 404, "文件不存在")
+		writeErr(w, 404, "파일이 존재하지 않습니다")
 		return
 	}
 	if fi.IsDir() {
-		writeErr(w, 400, "是目录，不能作为文件读取")
+		writeErr(w, 400, "디렉터리이므로 파일로 읽을 수 없습니다")
 		return
 	}
 	if fi.Size() > maxWorkspaceRead {
@@ -281,16 +281,16 @@ func (s *Server) wsWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	abs, ok := s.wsResolve(req.Path)
 	if !ok || abs == filepath.Clean(s.m.dir) {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	// 覆盖系统数据目录里的文件同样会破坏数据（traffic 索引、证据 blob）。
 	if s.wsProtected(abs) {
-		writeErr(w, 403, "系统数据目录不可写入（"+strings.Join(workspaceProtectedDirs, " / ")+"）")
+		writeErr(w, 403, "시스템 데이터 디렉터리에 쓸 수 없음 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 		return
 	}
 	if fi, err := os.Stat(abs); err == nil && fi.IsDir() {
-		writeErr(w, 400, "目标是目录")
+		writeErr(w, 400, "대상이 디렉터리입니다")
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -315,11 +315,11 @@ func (s *Server) wsMkdir(w http.ResponseWriter, r *http.Request) {
 	}
 	abs, ok := s.wsResolve(req.Path)
 	if !ok || abs == filepath.Clean(s.m.dir) {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	if s.wsProtected(abs) {
-		writeErr(w, 403, "系统数据目录不可写入（"+strings.Join(workspaceProtectedDirs, " / ")+"）")
+		writeErr(w, 403, "시스템 데이터 디렉터리에 쓸 수 없음 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 		return
 	}
 	if err := os.MkdirAll(abs, 0o755); err != nil {
@@ -334,23 +334,23 @@ func (s *Server) wsMkdir(w http.ResponseWriter, r *http.Request) {
 func (s *Server) wsDelete(w http.ResponseWriter, r *http.Request) {
 	abs, ok := s.wsResolve(r.URL.Query().Get("path"))
 	if !ok {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	if abs == filepath.Clean(s.m.dir) {
-		writeErr(w, 400, "不能删除工作区根目录")
+		writeErr(w, 400, "작업 공간 루트 디렉터리는 삭제할 수 없습니다")
 		return
 	}
 	if s.wsProtected(abs) {
-		writeErr(w, 403, "系统数据目录不可删除（"+strings.Join(workspaceProtectedDirs, " / ")+"）")
+		writeErr(w, 403, "시스템 데이터 디렉터리는 삭제할 수 없습니다 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 		return
 	}
 	if s.wsSecret(abs) {
-		writeErr(w, 403, "平台密钥文件不可删除")
+		writeErr(w, 403, "플랫폼 키 파일은 삭제할 수 없습니다")
 		return
 	}
 	if _, err := os.Stat(abs); err != nil {
-		writeErr(w, 404, "路径不存在")
+		writeErr(w, 404, "경로가 존재하지 않습니다")
 		return
 	}
 	if err := os.RemoveAll(abs); err != nil {
@@ -364,12 +364,12 @@ func (s *Server) wsDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) wsDownload(w http.ResponseWriter, r *http.Request) {
 	abs, ok := s.wsResolve(r.URL.Query().Get("path"))
 	if !ok {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	fi, err := os.Stat(abs)
 	if err != nil || fi.IsDir() {
-		writeErr(w, 404, "文件不存在")
+		writeErr(w, 404, "파일이 존재하지 않습니다")
 		return
 	}
 	name := filepath.Base(abs)
@@ -382,25 +382,25 @@ func (s *Server) wsDownload(w http.ResponseWriter, r *http.Request) {
 func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 	dirAbs, ok := s.wsResolve(r.URL.Query().Get("path"))
 	if !ok {
-		writeErr(w, 400, "非法路径")
+		writeErr(w, 400, "잘못된 경로")
 		return
 	}
 	if s.wsProtected(dirAbs) {
-		writeErr(w, 403, "系统数据目录不可写入（"+strings.Join(workspaceProtectedDirs, " / ")+"）")
+		writeErr(w, 403, "시스템 데이터 디렉터리에 쓸 수 없음 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 		return
 	}
 	if fi, err := os.Stat(dirAbs); err != nil || !fi.IsDir() {
-		writeErr(w, 400, "目标目录不存在")
+		writeErr(w, 400, "대상 디렉터리가 존재하지 않습니다")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxWorkspaceUpload)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeErr(w, 400, "解析上传失败或超出大小限制："+err.Error())
+		writeErr(w, 400, "업로드 파싱 실패 또는 크기 제한 초과:"+err.Error())
 		return
 	}
 	files := r.MultipartForm.File["file"]
 	if len(files) == 0 {
-		writeErr(w, 400, "缺少上传文件(表单字段 file)")
+		writeErr(w, 400, "업로드 파일 누락(폼 필드 file)")
 		return
 	}
 	saved := 0
@@ -416,7 +416,7 @@ func (s *Server) wsUpload(w http.ResponseWriter, r *http.Request) {
 		// 目录本身可能安全，但同名文件可能是指向保护目录的符号链接；每个
 		// 最终目标都要按真实路径再检查一次。
 		if s.wsProtected(destAbs) {
-			writeErr(w, 403, "系统数据目录不可写入（"+strings.Join(workspaceProtectedDirs, " / ")+"）")
+			writeErr(w, 403, "시스템 데이터 디렉터리에 쓸 수 없음 ("+strings.Join(workspaceProtectedDirs, " / ")+"）")
 			return
 		}
 		if err := saveUpload(hdr, destAbs); err != nil {

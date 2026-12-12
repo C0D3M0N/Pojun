@@ -104,7 +104,7 @@ func (s *Server) enqueueArtifactPreview(a *db.TaskArtifact, force bool) {
 		case s.previewQ <- a.ID:
 		case <-s.previewStop:
 		case <-time.After(5 * time.Second):
-			_ = pg.SetTaskArtifactPreview(a.ID, "failed", 0, "预览队列繁忙，请稍后手动重试")
+			_ = pg.SetTaskArtifactPreview(a.ID, "failed", 0, "미리보기 큐가 사용 중입니다. 나중에 수동으로 다시 시도하세요.")
 		}
 	}()
 }
@@ -120,7 +120,7 @@ func (s *Server) recoverPendingPreviews() {
 	if err != nil || len(list) == 0 {
 		return
 	}
-	log.Printf("[artifact-preview] 恢复 %d 个未完成预览", len(list))
+	log.Printf("[artifact-preview] 미완료 미리보기 %d개를 복원했습니다", len(list))
 	for i := range list {
 		s.enqueueArtifactPreview(&list[i], false)
 	}
@@ -137,11 +137,11 @@ func (s *Server) generateArtifactPreview(id int64) {
 		return
 	}
 	if !docpreview.Supports(a.Name) {
-		_ = pg.SetTaskArtifactPreview(id, "skipped", 0, "非文档类型，无需预览")
+		_ = pg.SetTaskArtifactPreview(id, "skipped", 0, "문서 유형이 아니므로 미리보기 불필요")
 		return
 	}
 	if s.taskPreviewBytes(a.TaskID) > maxTaskPreviewBytes {
-		_ = pg.SetTaskArtifactPreview(id, "skipped", 0, "本任务预览图总量已达上限（100MB），可清理后重试")
+		_ = pg.SetTaskArtifactPreview(id, "skipped", 0, "이 작업의 미리보기 이미지 총량이 상한(100MB)에 도달했습니다. 정리 후 다시 시도하세요")
 		return
 	}
 	src := filepath.Join(s.m.dir, a.Storage)
@@ -151,7 +151,7 @@ func (s *Server) generateArtifactPreview(id int64) {
 		state, msg := "failed", err.Error()
 		if errors.Is(err, docpreview.ErrSofficeMissing) || errors.Is(err, docpreview.ErrPdftoppmMissing) {
 			state = "skipped"
-			msg += "；请在一键安装或「宿主环境」页安装 libreoffice + poppler-utils"
+			msg += "; 원클릭 설치 또는 「호스트 환경」 페이지에서 libreoffice + poppler-utils를 설치하세요"
 		}
 		_ = pg.SetTaskArtifactPreview(id, state, 0, msg)
 		log.Printf("[artifact-preview] #%d %s: %v", id, a.Name, err)
@@ -195,7 +195,7 @@ func (s *Server) serveArtifactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	a, err := pg.GetTaskArtifact(aid)
@@ -228,7 +228,7 @@ func (s *Server) regenerateArtifactPreview(w http.ResponseWriter, r *http.Reques
 	}
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	a, err := pg.GetTaskArtifact(aid)
@@ -237,7 +237,7 @@ func (s *Server) regenerateArtifactPreview(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !docpreview.Supports(a.Name) {
-		writeErr(w, 400, "该附件不是文档类型，无需生成预览")
+		writeErr(w, 400, "이 첨부 파일은 문서 형식이 아니므로 미리보기를 생성할 필요가 없습니다")
 		return
 	}
 	s.enqueueArtifactPreview(a, true)

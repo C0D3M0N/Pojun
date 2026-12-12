@@ -1,9 +1,9 @@
-> 短表「PP 打到模板 RCE」在后半「来源专题：prototype-pollution-advanced」下，用标题搜即可。主场是 Node 深合并；别的栈 JSON 也能合就仍可探一枪，gadget 对不上丢掉，不是禁打。
+> 짧은 표의 「PP에서 템플릿 RCE까지」는 후반 「출처 주제: prototype-pollution-advanced」 아래에 있으니 제목으로 검색하면 된다. 주 무대는 Node 깊은 병합이다; 다른 스택이라도 JSON 병합이 가능하면 여전히 한 번 시도해볼 수 있고, gadget이 맞지 않으면 버리면 되며, 금지된 것은 아니다.
 
 # prototype-pollution
 
 
-# 来源专题：prototype-pollution
+# 출처 주제: prototype-pollution
 
 # Prototype Pollution
 
@@ -178,25 +178,25 @@ Prioritize use on **authorized** targets; automated tools can cause side effects
 ---
 
 
-# 来源专题：prototype-pollution-advanced
+# 출처 주제: prototype-pollution-advanced
 
 # Prototype Pollution Advanced — RCE & Gadget Exploitation
 
-### PP 打到模板 RCE（短表有指针）
+### PP를 템플릿 RCE로 (짧은 표에 포인터 있음)
 
-认：Node / Express；JSON 或 query 能把 `__proto__` / `constructor.prototype` 写进去（先用 `{"__proto__":{"pptest123":"1"}}`，干净请求还看得到副作用）；后面有 `res.render`、EJS、Pug、Handlebars，或会 `child_process.spawn`。
+인식: Node / Express; JSON 또는 query로 `__proto__` / `constructor.prototype`을 써넣을 수 있음 (먼저 `{"__proto__":{"pptest123":"1"}}`로 확인하고, 깨끗한 요청에서도 부작용이 보여야 함); 뒤에 `res.render`, EJS, Pug, Handlebars가 있거나 `child_process.spawn`을 호출함.
 
-打：
+공격:
 
-1. 污染通了再打 gadget，不要一上来喷 RCE 串。
-2. EJS：`outputFunctionName` 注入；Pug：`block.type` + `val`；拦 `__proto__` 就换 `constructor.prototype`。
-3. 没有模板再试 `shell` + `NODE_OPTIONS`。命令用 `echo 标记 && id`，不要反弹。
+1. 오염이 통한 뒤에 gadget을 공격하라, 처음부터 RCE 문자열을 뿌리지 말 것.
+2. EJS: `outputFunctionName` 주입; Pug: `block.type` + `val`; `__proto__`가 막히면 `constructor.prototype`으로 바꿔라.
+3. 템플릿이 없으면 `shell` + `NODE_OPTIONS`를 시도하라. 명령은 `echo 마커 && id`를 사용하고, 리버스 셸은 쓰지 마라.
 
-算成：下一次模板渲染或 spawn 后，回包/日志出现指定标记或 `uid=`。只污染成功、命令没跑 → 还没成。
+성공으로 간주: 다음 템플릿 렌더링 또는 spawn 후 응답/로그에 지정된 마커나 `uid=`가 나타나야 함. 오염만 성공하고 명령이 실행되지 않았다면 → 아직 성공 아님.
 
-假点：只能改前端展示；没有模板/spawn gadget；污染一请求就没了、下一次 render 不跟。单站没中不删短表这行。Node 深合并优先开 gadget；别的栈合得进也可以探，对不上丢掉。
+가짜 포인트: 프런트엔드 표시만 바꿀 수 있음; 템플릿/spawn gadget이 없음; 오염이 요청 한 번으로 사라지고 다음 render에 이어지지 않음. 단일 사이트에서 미적중이어도 짧은 표에서 이 행은 삭제하지 않는다. Node 깊은 병합은 gadget을 우선 활성화하고, 다른 스택도 병합할 수 있으면 탐색해도 되며 맞지 않으면 버린다.
 
-gadget 表和 payload 见下面英文段 + 附件 KNOWN_GADGETS。
+gadget 표와 payload는 아래 영문 단락과 첨부 KNOWN_GADGETS를 참고.
 
 ## 1. SERVER-SIDE PP → RCE
 
@@ -519,7 +519,7 @@ Confirmed prototype pollution?
 ---
 
 
-## 附件：KNOWN_GADGETS
+## 첨부: KNOWN_GADGETS
 
 # Prototype Pollution — Known Gadgets Reference
 

@@ -333,7 +333,7 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		}
 		u, err := url.Parse(pu)
 		if err != nil {
-			return nil, fmt.Errorf("出口代理解析失败: %w", err)
+			return nil, fmt.Errorf("출구 프록시 구문 분석 실패: %w", err)
 		}
 		tr.Proxy = http.ProxyURL(u)
 	}
@@ -431,7 +431,7 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	out := httpOutcome{}
 	u, err := url.Parse(strings.TrimSpace(a.URL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		out.Err = fmt.Errorf("url 必须是绝对 http(s) 地址")
+		out.Err = fmt.Errorf("url은 절대 http(s) 주소여야 합니다")
 		return out
 	}
 	method := strings.ToUpper(strings.TrimSpace(a.Method))
@@ -462,14 +462,14 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	}
 	release, err := acquireProgramSlot(ctx, t.taskID, t.programMaxConcurrent)
 	if err != nil {
-		out.Err = fmt.Errorf("program 并发等待被取消: %w", err)
+		out.Err = fmt.Errorf("program 동시 대기가 취소되었습니다: %w", err)
 		return out
 	}
 	defer release()
 	// program profile 的 RPS 只作用于原生 HTTP 执行器（Bash/MCP 没有统一请求
 	// 入口，不做半套硬边界）；未配置 profile 时 waitProgramRPS 立即返回。
 	if err := waitProgramRPS(ctx, t.taskID); err != nil {
-		out.Err = fmt.Errorf("program RPS 等待被取消: %w", err)
+		out.Err = fmt.Errorf("program RPS 대기가 취소되었습니다: %w", err)
 		return out
 	}
 	follow := true
@@ -597,7 +597,7 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 			ContentType: resp.Header.Get("Content-Type"),
 			Bytes:       n,
 			SHA256:      hex.EncodeToString(h.Sum(nil)),
-			Note:        "http_request 目标响应体（隔离工件，默认不可执行）",
+			Note:        "http_request 대상 응답 본문(격리 아티팩트, 기본적으로 실행 불가)",
 		})
 	} else {
 		memBody, _ = io.ReadAll(io.LimitReader(resp.Body, 64<<20))
@@ -636,7 +636,7 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 		out.BodySnippet = string(head)
 	} else {
 		out.BodyTrunc = true
-		out.BodySnippet = fmt.Sprintf("[非文本响应 %s，%d 字节；完整内容见 body_file]", out.ContentType, n)
+		out.BodySnippet = fmt.Sprintf("[비텍스트 응답 %s, %d바이트; 전체 내용은 body_file 참조]", out.ContentType, n)
 	}
 	// 小于 64KB 且无截断的响应不保留文件，减少垃圾。
 	if filePath != "" && (n > 64<<10 || out.BodyTrunc) {
@@ -650,50 +650,50 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 func (t *ToolSet) httpRequest() actool.CoreTool {
 	return readTool(
 		"http_request",
-		"直接发一条 HTTP 请求并返回结构化结果（status/headers/正文片段/耗时/落盘指针）。"+
-			"这是**执行**工具，不是组命令：一次调用就拿到响应，不需要再调 Bash。走与 Bash 相同的记录代理，"+
-			"流量照常进流量查看器。\n"+
-			"会话：传 session=名字可复用任务级 cookie jar——先用 session_login 或 auth_request(session=…) 登录，"+
-			"后续 http_request(session=同名) 自动带登录态（多身份越权对照就用不同 session）。\n"+
-			"大响应：正文超过 max_body_chars 时只回片段，完整内容落盘并在 body_file 给出路径（可用 Bash grep/读取）。"+
-			"落盘文件在隔离目录(untrusted/)：目标递回内容默认不可执行，读取/静态分析不受影响。\n"+
-			"适合：接口探测、参数 fuzz、回显验证、改价/越权回读；批量探活仍用 http_probe。",
+		"HTTP 요청을 직접 보내고 구조화된 결과(status/headers/본문 조각/소요 시간/디스크 저장 포인터)를 반환합니다."+
+			"이것은 **실행** 도구이며 그룹 명령이 아닙니다: 한 번 호출하면 응답을 받으므로 Bash를 다시 호출할 필요가 없습니다. Bash와 동일한 기록 프록시를 사용하며,"+
+			"트래픽은 평소대로 트래픽 뷰어로 들어갑니다.\n"+
+			"세션: session=이름을 전달하면 작업 수준 cookie jar를 재사용할 수 있습니다——먼저 session_login 또는 auth_request(session=…)로 로그인하세요,"+
+			"이후 http_request(session=동일 이름)는 로그인 상태를 자동으로 포함합니다(다중 신원 권한 우회 대조에는 서로 다른 session을 사용하세요).\n"+
+			"큰 응답: 본문이 max_body_chars를 초과하면 조각만 반환하고, 전체 내용은 디스크에 저장하며 body_file에 경로를 제공합니다(Bash grep/읽기 사용 가능)."+
+			"디스크에 기록된 파일은 격리 디렉터리(untrusted/)에 있습니다: 대상이 반환한 내용은 기본적으로 실행할 수 없으며, 읽기/정적 분석에는 영향을 미치지 않습니다.\n"+
+			"적합: 인터페이스 탐지, 파라미터 fuzz, 에코 검증, 가격 변경/권한 초과 재조회; 대량 활성 확인은 계속 http_probe를 사용합니다.",
 		obj(map[string]any{
-			"url":              str("绝对 URL（http/https）"),
-			"method":           str("HTTP 方法，默认 GET"),
-			"headers":          str("请求头，每行一条 'Key: Value'（可选）"),
-			"user_agent":       str("自定义 User-Agent（可选；默认 Chrome/131 Windows。指纹对抗/伪装移动端/复现特定客户端时用）"),
-			"body":             str("请求体原文（可选）"),
-			"body_json":        str("请求体 JSON（可选，设置后自动带 Content-Type: application/json；与 body 二选一）"),
-			"session":          str("会话名：复用任务级 cookie jar（可选）"),
-			"follow_redirects": map[string]any{"type": "boolean", "description": "是否跟随重定向，默认 true"},
-			"insecure":         map[string]any{"type": "boolean", "description": "跳过 TLS 校验，默认 true（对齐 curl -k）"},
-			"timeout":          intp("超时秒数，默认 20，最大 120"),
-			"max_body_chars":   intp("正文内联片段上限（字符），默认 6000，最大 32000"),
-			"basic_auth":       str("Basic 认证 user:pass（可选）"),
+			"url":              str("절대 URL(http/https)"),
+			"method":           str("HTTP 메서드, 기본값 GET"),
+			"headers":          str("요청 헤더, 한 줄당 'Key: Value' 하나(선택 사항)"),
+			"user_agent":       str("사용자 지정 User-Agent(선택 사항; 기본값 Chrome/131 Windows. 지문 대응/모바일 위장/특정 클라이언트 재현 시 사용)"),
+			"body":             str("요청 본문 원문(선택 사항)"),
+			"body_json":        str("요청 본문 JSON(선택 사항, 설정 시 자동으로 Content-Type: application/json 포함; body와 둘 중 하나만 사용)"),
+			"session":          str("세션 이름: 작업 단위 cookie jar 재사용(선택 사항)"),
+			"follow_redirects": map[string]any{"type": "boolean", "description": "리다이렉트 추적 여부, 기본 true"},
+			"insecure":         map[string]any{"type": "boolean", "description": "TLS 검증 건너뛰기, 기본값 true(curl -k에 맞춤)"},
+			"timeout":          intp("타임아웃(초), 기본값 20, 최댓값 120"),
+			"max_body_chars":   intp("본문 인라인 스니펫 최대 길이(문자), 기본 6000, 최대 32000"),
+			"basic_auth":       str("Basic 인증 user:pass(선택 사항)"),
 		}, "url"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a httpArgs
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			if strings.TrimSpace(a.URL) == "" {
-				return actool.Errorf("url 必填"), nil
+				return actool.Errorf("url은 필수입니다"), nil
 			}
 			if t.dryRun && !isSafeHTTPMethod(a.Method) {
-				return actool.Errorf(fmt.Sprintf("dry-run 模式禁止状态变更请求（%s）；只允许 GET/HEAD/OPTIONS。需要登录会话时用 session_login（不受此限）。", strings.ToUpper(strings.TrimSpace(a.Method)))), nil
+				return actool.Errorf(fmt.Sprintf("dry-run 모드에서는 상태 변경 요청(%s)이 금지됩니다; GET/HEAD/OPTIONS만 허용됩니다. 로그인 세션이 필요하면 session_login을 사용하세요(이 제한은 적용되지 않음).", strings.ToUpper(strings.TrimSpace(a.Method)))), nil
 			}
 			var jar http.CookieJar
 			if strings.TrimSpace(a.Session) != "" {
 				p := t.sessionJarPath(a.Session)
 				if p == "" {
-					return actool.Errorf("session 名非法或任务工作目录不可用"), nil
+					return actool.Errorf("session 이름이 유효하지 않거나 작업 디렉터리를 사용할 수 없습니다"), nil
 				}
 				jar = newJarStore(p)
 			}
 			out := t.doHTTP(ctx, a, jar)
 			if out.Err != nil {
-				return actool.Errorf(fmt.Sprintf("请求失败：%v（若为连接错误，先用 proxy_status 确认出口是否可用，不要直接判目标封板）", out.Err)), nil
+				return actool.Errorf(fmt.Sprintf("요청 실패: %v (연결 오류라면 먼저 proxy_status로 출구가 사용 가능한지 확인하고, 대상을 바로 차단됐다고 판단하지 마세요)", out.Err)), nil
 			}
 			res := map[string]any{
 				"status":         out.Status,
@@ -711,7 +711,7 @@ func (t *ToolSet) httpRequest() actool.CoreTool {
 			if out.BodyFile != "" {
 				res["body_file"] = out.BodyFile
 				res["body_quarantined"] = true
-				res["body_quarantine_note"] = "目标响应体已落隔离目录(untrusted/)：默认不可执行/安装，读取与静态分析不受影响；确需执行时复制出隔离区并经审批。"
+				res["body_quarantine_note"] = "대상 응답 본문이 격리 디렉터리(untrusted/)에 저장되었습니다: 기본적으로 실행/설치할 수 없지만 읽기와 정적 분석에는 영향이 없습니다; 실행이 꼭 필요하면 격리 영역에서 복사한 후 승인을 받으세요."
 			}
 			if len(out.SetCookies) > 0 {
 				res["set_cookie_names"] = out.SetCookies
@@ -731,27 +731,27 @@ func (t *ToolSet) httpRequest() actool.CoreTool {
 func (t *ToolSet) sessionLogin() actool.CoreTool {
 	return readTool(
 		"session_login",
-		"登录接口并把会话写进任务级 cookie jar（后续 http_request/session_request 用同名 session 复用）。\n"+
-			"凭据优先从资产上已登记的 auth 取（给 asset_id + auth_index），避免明文在对话里搬运；"+
-			"也可显式给 username/password 或 token。\n"+
-			"支持 auth_mode：form（默认，application/x-www-form-urlencoded）、json、basic、bearer、cookie。\n"+
-			"返回 status、是否拿到 Set-Cookie（cookie_names）与正文片段——2xx 且 cookie_names 非空基本可判定登录成功；"+
-			"若返回登录页/401，换 auth_mode 或换资产上的另一条凭据（auth_index）。",
+		"로그인 인터페이스에 로그인하고 세션을 작업 수준 cookie jar에 기록하십시오(이후 http_request/session_request에서 같은 이름의 session으로 재사용).\n"+
+			"자격 증명은 자산에 이미 등록된 auth에서 우선 가져오며(asset_id + auth_index 제공), 대화에서 평문으로 옮기는 것을 피합니다;"+
+			"username/password 또는 token을 명시적으로 제공할 수도 있다.\n"+
+			"auth_mode 지원: form(기본값, application/x-www-form-urlencoded), json, basic, bearer, cookie.\n"+
+			"status, Set-Cookie(cookie_names) 획득 여부 및 본문 조각을 반환합니다. 2xx이고 cookie_names가 비어 있지 않으면 기본적으로 로그인 성공으로 판정할 수 있습니다;"+
+			"로그인 페이지/401이 반환되면 auth_mode를 바꾸거나 자산의 다른 자격 증명(auth_index)으로 변경하세요.",
 		obj(map[string]any{
-			"session":       str("会话名（字母数字-_），后续请求用它复用登录态"),
-			"url":           str("登录接口绝对 URL"),
-			"method":        str("HTTP 方法，默认 POST"),
-			"credential_id": intp("任务级多角色凭据 ID（#24；优先于 asset_id/显式字段；秘密由平台解析，不进入对话）"),
-			"asset_id":      intp("凭据登记在哪个资产上（可选；优先使用）"),
-			"auth_index":    intp("用该资产上的第几条凭据（从 0 开始，顺序同 list_assets 的 auth 数组；无效条目会明确报错）"),
-			"username":      str("用户名（可选，asset_id 为空时用）"),
-			"password":      str("密码（可选）"),
-			"token":         str("token/会话值（可选）"),
-			"auth_mode":     str("form|json|basic|bearer|cookie，默认 form"),
-			"user_field":    str("表单用户名字段名，默认 username"),
-			"pass_field":    str("表单密码字段名，默认 password"),
-			"extra_fields":  str("额外字段，'k=v&k2=v2' 形式（可选）"),
-			"header":        str("附加请求头，每行 'Key: Value'（可选，如 X-Requested-With: XMLHttpRequest）；传 User-Agent 可覆盖默认 Chrome UA"),
+			"session":       str("세션 이름(영문자/숫자-_), 이후 요청에서 이를 사용해 로그인 상태를 재사용"),
+			"url":           str("로그인 엔드포인트 절대 URL"),
+			"method":        str("HTTP 메서드, 기본 POST"),
+			"credential_id": intp("작업 수준 다중 역할 자격 증명 ID(#24; asset_id/명시적 필드보다 우선; 비밀은 플랫폼에서 해석되며 대화에 포함되지 않음)"),
+			"asset_id":      intp("자격 증명을 어느 자산에 등록할지(선택 사항; 우선 사용)"),
+			"auth_index":    intp("해당 자산의 몇 번째 자격 증명을 사용할지(0부터 시작, 순서는 list_assets의 auth 배열과 동일; 잘못된 항목은 명확히 오류 발생)"),
+			"username":      str("사용자 이름(선택, asset_id가 비어 있을 때 사용)"),
+			"password":      str("비밀번호(선택)"),
+			"token":         str("token/세션 값(선택 사항)"),
+			"auth_mode":     str("form|json|basic|bearer|cookie, 기본값 form"),
+			"user_field":    str("폼 사용자 이름 필드 이름, 기본값 username"),
+			"pass_field":    str("폼 비밀번호 필드 이름, 기본값 password"),
+			"extra_fields":  str("추가 필드, 'k=v&k2=v2' 형식(선택)"),
+			"header":        str("추가 요청 헤더, 줄마다 'Key: Value'(선택 사항, 예: X-Requested-With: XMLHttpRequest); User-Agent를 전달하면 기본 Chrome UA를 재정의할 수 있습니다"),
 		}, "session"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -772,11 +772,11 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.Session) == "" || (a.CredentialID <= 0 && strings.TrimSpace(a.URL) == "") {
-				return actool.Errorf("session 必填；使用显式登录时 url 必填（credential_id 会提供登录地址）"), nil
+				return actool.Errorf("session은 필수입니다; 명시적 로그인을 사용할 때 url은 필수입니다(credential_id가 로그인 주소를 제공합니다)"), nil
 			}
 			jarPath := t.sessionJarPath(a.Session)
 			if jarPath == "" {
-				return actool.Errorf("session 名非法或任务工作目录不可用"), nil
+				return actool.Errorf("session 이름이 유효하지 않거나 작업 디렉터리를 사용할 수 없습니다"), nil
 			}
 			user, pass, token := strings.TrimSpace(a.Username), a.Password, strings.TrimSpace(a.Token)
 			authKindLabel := "explicit"
@@ -784,17 +784,17 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 			var taskCred *db.TaskCredential
 			if a.CredentialID > 0 {
 				if t.taskCredResolver == nil {
-					return actool.Errorf("任务级凭据池未启用"), nil
+					return actool.Errorf("작업 수준 자격 증명 풀이 활성화되지 않았습니다"), nil
 				}
 				cred, err := t.taskCredResolver.ResolveTaskCredential(ctx, t.taskID, a.CredentialID)
 				if err != nil {
-					return actool.Errorf("读取任务凭据失败: " + err.Error()), nil
+					return actool.Errorf("작업 자격 증명 읽기 실패: " + err.Error()), nil
 				}
 				if cred == nil || cred.Config == nil || !cred.Config.Enabled {
-					return actool.Errorf("任务凭据不存在或未启用"), nil
+					return actool.Errorf("작업 자격 증명이 존재하지 않거나 활성화되지 않았습니다"), nil
 				}
 				if cred.LockedUntil != nil && cred.LockedUntil.After(time.Now()) {
-					return actool.Errorf(fmt.Sprintf("任务凭据 #%d(%s) 已因连续登录失败熔断到 %s；请换角色或通知操作员更新凭据", cred.ID, cred.Role, cred.LockedUntil.Format(time.RFC3339))), nil
+					return actool.Errorf(fmt.Sprintf("작업 자격 증명 #%d(%s)이(가) 연속 로그인 실패로 %s까지 차단되었습니다. 역할을 변경하거나 운영자에게 자격 증명 갱신을 알리세요.", cred.ID, cred.Role, cred.LockedUntil.Format(time.RFC3339))), nil
 				}
 				cfg := cred.Config
 				taskCred = cred
@@ -834,7 +834,7 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 				if cfg.HasTOTP && (mode == "form" || mode == "json") {
 					code, terr := totpCode(cfg.TOTPSecret, time.Now())
 					if terr != nil {
-						return actool.Errorf("TOTP 生成失败: " + terr.Error()), nil
+						return actool.Errorf("TOTP 생성 실패: " + terr.Error()), nil
 					}
 					if a.ExtraFields == "" {
 						a.ExtraFields = "totp=" + code
@@ -842,38 +842,38 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 						a.ExtraFields += "&totp=" + code
 					}
 				}
-				authKindLabel = fmt.Sprintf("任务凭据#%d(%s)", cred.ID, cred.Role)
+				authKindLabel = fmt.Sprintf("태스크 자격 증명#%d(%s)", cred.ID, cred.Role)
 			}
 			if a.AssetID > 0 && a.CredentialID <= 0 {
 				if t.as == nil {
-					return actool.Errorf("asset_id 需要 AssetStore（当前环境未启用）"), nil
+					return actool.Errorf("asset_id에는 AssetStore가 필요합니다(현재 환경에서 비활성화됨)"), nil
 				}
 				assets, err := t.as.GetByIDsInScope(t.taskID, []int64{a.AssetID})
 				if err != nil {
-					return actool.Errorf("读取资产失败: " + err.Error()), nil
+					return actool.Errorf("자산 읽기 실패: " + err.Error()), nil
 				}
 				if len(assets) == 0 {
-					return actool.Errorf(fmt.Sprintf("资产 %d 不在本任务范围内（或不存在）", a.AssetID)), nil
+					return actool.Errorf(fmt.Sprintf("자산 %d은(는) 이 작업 범위에 없거나 존재하지 않습니다", a.AssetID)), nil
 				}
 				entries := parseAuthEntries(assets[0].Auth)
 				if len(entries) == 0 {
-					return actool.Errorf(fmt.Sprintf("资产 %d 上没有登记凭据", a.AssetID)), nil
+					return actool.Errorf(fmt.Sprintf("자산 %d에 등록된 자격 증명이 없습니다", a.AssetID)), nil
 				}
 				idx := a.AuthIndex
 				if idx < 0 {
 					idx = 0
 				}
 				if idx >= len(entries) {
-					return actool.Errorf(fmt.Sprintf("资产 %d 只有 %d 条凭据，auth_index 越界", a.AssetID, len(entries))), nil
+					return actool.Errorf(fmt.Sprintf("자산 %d에는 자격 증명이 %d개뿐입니다. auth_index가 범위를 벗어났습니다", a.AssetID, len(entries))), nil
 				}
 				e := entries[idx]
 				if !e.valid() {
 					return actool.Errorf(fmt.Sprintf(
-						"资产 %d 的 auth_index=%d 不是有效凭据条目（无可用字段）；有效索引：%s。请改用其中一条（顺序同 list_assets 的 auth 数组）",
+						"자산 %d의 auth_index=%d는 유효한 자격 증명 항목이 아닙니다(사용 가능한 필드 없음). 유효한 인덱스: %s. 그중 하나를 사용하세요(list_assets의 auth 배열과 같은 순서)",
 						a.AssetID, idx, validAuthIndices(entries))), nil
 				}
 				user, pass, token = e.Username, e.Password, e.Token
-				authKindLabel = fmt.Sprintf("资产#%d 第 %d 条(%s)", a.AssetID, idx, authKind(e))
+				authKindLabel = fmt.Sprintf("자산#%d %d번째 항목(%s)", a.AssetID, idx, authKind(e))
 				// 预置凭据熔断：已因连续 401/403 熔断时，本地直接拒绝、不发任何
 				// 网络请求——这是它与「模型自己看 401 停手」的本质区别。凭据内容
 				// 变化（操作员改密）后哈希不同，熔断自动复位。
@@ -916,7 +916,7 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 				args.BodyJSON = string(b)
 			case "basic":
 				if user == "" && token == "" {
-					return actool.Errorf("basic 模式需要 username/password 或 token"), nil
+					return actool.Errorf("basic 모드에는 username/password 또는 token이 필요합니다"), nil
 				}
 				if token != "" && user == "" {
 					args.BasicAuth = token
@@ -925,12 +925,12 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 				}
 			case "bearer":
 				if token == "" {
-					return actool.Errorf("bearer 模式需要 token"), nil
+					return actool.Errorf("bearer 모드에는 token이 필요합니다"), nil
 				}
 				args.Headers = strings.TrimSpace(a.Header + "\nAuthorization: Bearer " + token)
 			case "cookie":
 				if token == "" && user == "" {
-					return actool.Errorf("cookie 模式需要 token 或 'name=value'"), nil
+					return actool.Errorf("cookie 모드에는 token 또는 'name=value'가 필요합니다"), nil
 				}
 				val := token
 				if val == "" {
@@ -969,7 +969,7 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 			}
 			out := t.doHTTP(ctx, args, newJarStore(jarPath))
 			if out.Err != nil {
-				return actool.Errorf(fmt.Sprintf("登录请求失败：%v（连接类错误先查 proxy_status，不要判目标封板）", out.Err)), nil
+				return actool.Errorf(fmt.Sprintf("로그인 요청 실패: %v(연결 계열 오류는 proxy_status를 먼저 확인하고, 대상이 차단되었다고 판단하지 마세요)", out.Err)), nil
 			}
 			res := map[string]any{
 				"session":      a.Session,
@@ -983,15 +983,15 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 			}
 			if taskCred != nil && t.taskCredResolver != nil {
 				if note, rerr := t.taskCredResolver.RecordTaskCredentialLogin(ctx, t.taskID, taskCred.ID, out.Status); rerr != nil {
-					res["credential_health_note"] = "凭据健康状态回写失败：" + rerr.Error()
+					res["credential_health_note"] = "자격 증명 상태 쓰기 실패:" + rerr.Error()
 				} else if note != "" {
 					res["credential_health_note"] = note
 				}
 			}
 			if len(out.SetCookies) == 0 {
-				res["note"] = "响应没有 Set-Cookie：可能是 token 走响应体的系统（从 body 里取 token，再 http_request 用 Authorization 头），也可能登录失败（看 status/body）。"
+				res["note"] = "응답에 Set-Cookie가 없습니다: token이 응답 본문으로 전달되는 시스템일 수 있습니다(body에서 token을 가져와 http_request에 Authorization 헤더로 사용). 또는 로그인 실패일 수 있습니다(status/body 확인)."
 			} else {
-				res["note"] = "会话已写入任务级 cookie jar；后续 http_request(session=同名) 或 session_request 自动带登录态。"
+				res["note"] = "세션이 작업 수준 cookie jar에 기록되었습니다. 이후 http_request(session=동일 이름) 또는 session_request는 로그인 상태를 자동으로 함께 전송합니다."
 			}
 			// 预置凭据熔断记账（issue #24）：401/403 计失败（连续 2 次熔断），
 			// 2xx 清零；其余状态码中性。传输错误已在上面返回，不计失败。

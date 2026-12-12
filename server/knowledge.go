@@ -39,19 +39,19 @@ func decodeKBRequest(w http.ResponseWriter, r *http.Request, req *kbEntryRequest
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "요청 본문이 너무 큽니다")
 		} else {
-			writeErr(w, http.StatusBadRequest, "读取请求失败")
+			writeErr(w, http.StatusBadRequest, "요청 읽기 실패")
 		}
 		return nil, false
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(body, &raw); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求不是合法 JSON")
+		writeErr(w, http.StatusBadRequest, "요청이 유효한 JSON이 아닙니다")
 		return nil, false
 	}
 	if err := json.Unmarshal(body, req); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求字段类型不匹配")
+		writeErr(w, http.StatusBadRequest, "요청 필드 유형 불일치")
 		return nil, false
 	}
 	present := make(map[string]struct{}, len(raw))
@@ -66,9 +66,9 @@ func writeKBErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, db.ErrKBEntryInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, db.ErrKBEntryNameConflict):
-		writeErr(w, http.StatusConflict, "同标题的知识条目已存在")
+		writeErr(w, http.StatusConflict, "같은 제목의 지식 항목이 이미 존재합니다")
 	case errors.Is(err, db.ErrKBEntryNotFound):
-		writeErr(w, http.StatusNotFound, "知识条目不存在")
+		writeErr(w, http.StatusNotFound, "지식 항목이 존재하지 않습니다")
 	default:
 		writeInternalError(w, "api", err)
 	}
@@ -192,7 +192,7 @@ func (s *Server) kbCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Title == nil || strings.TrimSpace(*req.Title) == "" {
-		writeErr(w, http.StatusBadRequest, "title 不能为空")
+		writeErr(w, http.StatusBadRequest, "title은 비어 있을 수 없습니다")
 		return
 	}
 	in := db.KBEntryInput{
@@ -317,7 +317,7 @@ func (s *Server) kbDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		writeErr(w, http.StatusNotFound, "知识条目不存在")
+		writeErr(w, http.StatusNotFound, "지식 항목이 존재하지 않습니다")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

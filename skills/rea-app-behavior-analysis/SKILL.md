@@ -1,130 +1,121 @@
 ---
 name: rea-app-behavior-analysis
-description: 需要观察目标 App 的运行时行为时使用——进程/文件/网络/调用行为、动态 Hook 与插桩、Android/iOS App 运行观察、Electron/浏览器 JS 运行行为、桌面端进程行为，以及「静态结论」与「运行事实」的对照验证。覆盖 frida/objection 动态插桩、流量捕获（平台 traffic/mitmproxy）、进程与系统调用观察（strace/gdb）、浏览器与 Electron 运行时观察（playwright-cli/--inspect）。静态解释不了的问题（真分支、密钥运行值、域名真实调用）必须走本技能拿运行事实，不猜。
+description: "대상 App의 런타임 동작을 관찰해야 할 때 사용하세요—프로세스/파일/네트워크/호출 동작, 동적 Hook 및 계측, Android/iOS App 실행 관찰, Electron/브라우저 JS 런타임 동작, 데스크톱 프로세스 동작, 그리고 「정적 결론」과 「실행 사실」의 대조 검증. frida/objection 동적 계측, 트래픽 캡처(플랫폼 traffic/mitmproxy), 프로세스 및 시스템 호출 관찰(strace/gdb), 브라우저와 Electron 런타임 관찰(playwright-cli/--inspect)을 포함합니다. 정적으로 설명할 수 없는 문제(실제 분기, 키 런타임 값, 도메인 실제 호출)는 반드시 이 스킬로 실행 사실을 확보하고 추측하지 마세요."
 tags:
   cwe: [CWE-321, CWE-312, CWE-295, CWE-798]
   attack: [T1059, T1120, T1518, T1409]
   class: [mobile, dynamic-analysis, runtime, reverse]
 ---
 
-# App 行为分析 · rea 方法论翻译
+# App 행동 분석 · rea 방법론 번역
 
-> **出处**：本技能的方法论翻译并适配自 [morluto/rea](https://github.com/morluto/rea)
-> （MIT License）的 `reverse-engineer-anything` 技能及其
-> `references/runtime-observation.md`（上游提交 eac728f39d5daa45654ba29363b13fe45a383973）。
-> 只做方法论与工具链映射，不搬运 rea 代码。上游原文镜像在 `references/upstream/`，
-> 由 `scripts/sync-rea-skills.sh` 按 pin 版本维护。
+> **출처**: 이 스킬의 방법론은 [morluto/rea](https://github.com/morluto/rea)
+> (MIT License)의 `reverse-engineer-anything` 스킬 및 그
+> `references/runtime-observation.md`(업스트림 커밋 eac728f39d5daa45654ba29363b13fe45a383973)에서 번역·적응한 것입니다.
+> 방법론과 도구 체인 매핑만 수행하며 rea 코드를 이식하지 않습니다. 업스트림 원문 미러는 `references/upstream/`에 있으며,
+> `scripts/sync-rea-skills.sh`가 pin 버전에 따라 유지 관리합니다.
 
-## 触发条件
+## 트리거 조건
 
-**用本技能**：静态拆解（`rea-binary-reversing` / `binary-mobile-reversing`）回答不了、
-必须看运行事实的问题——某个分支真走哪边、签名/密钥的运行值、App 真实调用的域名/接口、
-root/证书校验怎么过、Electron/浏览器页面的 JS 行为、进程写了哪些文件/连了哪些端口、
-以及「静态说它会做 X」的真伪验证。
+**이 스킬을 사용**: 정적 분해(`rea-binary-reversing` / `binary-mobile-reversing`)로는 답할 수 없고, 실행 사실을 직접 봐야 하는 질문 — 어떤 분기가 실제로 어느 쪽으로 가는지, 서명/키의 런타임 값, App이 실제로 호출하는 도메인/인터페이스, root/인증서 검증을 어떻게 통과하는지, Electron/브라우저 페이지의 JS 동작, 프로세스가 어떤 파일을 썼고 어떤 포트에 연결했는지, 그리고 「정적으로는 X를 한다」는 주장의 진위 검증.
 
-**不用本技能**：纯静态能回答的问题（字符串、导出表、常量）；没有设备/运行环境时，
-写清「需设备/需运行环境」后回到静态 + 流量模拟路径。
+**이 스킬을 사용하지 않음**: 순수 정적으로 답할 수 있는 질문(문자열, 내보내기 테이블, 상수); 기기/실행 환경이 없을 때는 「기기 필요/실행 환경 필요」를 명확히 적은 뒤 정적 + 트래픽 시뮬레이션 경로로 돌아간다.
 
-## 与平台的衔接
+## 플랫폼과의 연결
 
-| 场景 | 平台能力 |
+| 시나리오 | 플랫폼 기능 |
 |---|---|
-| 流量行为 | 平台流量捕获（traffic_*，默认开）或 mitmproxy；抓到的接口进 `insert_assets` |
-| 运行证据 | 关键输出（hook 日志、strace 片段、抓包文件）→ `save_evidence` 存档 |
-| 行为结论 | `record_fact`（写清观察环境：设备/进程/注入方式/时间窗） |
-| 后台长观察 | 长时间插桩/抓包 → `job_start` 后台作业 |
-| 静态↔动态对照 | 与 `rea-binary-reversing` 结论互链：同一行为两边各留一条 fact |
+| 트래픽 행위 | 플랫폼 트래픽 캡처(`traffic_*`, 기본 켜짐) 또는 mitmproxy; 캡처한 인터페이스는 `insert_assets`로 |
+| 실행 증거 | 핵심 출력(hook 로그, strace 조각, 캡처 파일) → `save_evidence` 보관 |
+| 행위 결론 | `record_fact` (관찰 환경 명시: 기기/프로세스/주입 방식/시간 창) |
+| 백그라운드 장기 관찰 | 장시간 계측/캡처 → `job_start` 백그라운드 작업 |
+| 정적↔동적 대조 | `rea-binary-reversing` 결론과 상호 링크: 동일 행위를 양쪽에 각각 fact 하나씩 남김 |
 
-## 核心纪律（rea 翻译）
+## 핵심 규율(rea 번역)
 
-1. **谁执行、就观察谁**：先确认执行者是哪个进程/页面/设备（adb 里可能是多进程，
-   浏览器里可能是 service worker），再挂观察面——挂错进程拿到的全是噪声。
-2. **运行观察是事实，静态解释是推断**：hook 到 `loadUrl("https://x")` 是事实；
-   静态看到字符串 `https://x` 只是候选。两者都要记录，但结论只建立在事实侧。
-3. **不扩大动作面**：观察就观察——注入、启动、附加本身会改变目标生命周期，
-   记录你做了什么（spawn/attach、改了什么 hook），不要顺手改目标行为再拿改过的行为当结论。
+1. **누가 실행하는지, 그 누구를 관찰한다**: 먼저 실행자가 어느 프로세스/페이지/기기인지 확인한다(adb에서는 다중 프로세스일 수 있고, 브라우저에서는 service worker일 수 있음). 그다음 관찰면을 붙인다 — 프로세스를 잘못 붙이면 잡히는 것은 전부 노이즈다.
+2. **실행 관찰은 사실, 정적 해석은 추론**: `loadUrl("https://x")`를 hook한 것은 사실이다; 정적으로 문자열 `https://x`를 본 것은 후보일 뿐이다. 둘 다 기록해야 하지만 결론은 사실 쪽에만 세운다.
+3. **동작면을 확대하지 않는다**: 관찰은 관찰일 뿐 — 주입, 시작, 부착 자체가 대상의 생명주기를 바꾼다. 무엇을 했는지(spawn/attach, 어떤 hook을 바꿨는지) 기록하고, 슬쩍 대상 행위를 바꾼 뒤 바뀐 행위를 결론으로 삼지 않는다.
 
-## 工作流
+## 워크플로
 
-### 1. 选观察面（按问题挑，不全家桶）
+### 1. 관찰 지점 선택(문제에 따라 고르고, 전부 다 담지 않기)
 
-| 要回答的问题 | 观察面 |
+| 답해야 할 질문 | 관찰 지점 |
 |---|---|
-| 调了哪些接口/域名、传了什么参数 | 流量捕获（平台 traffic 或 mitmproxy） |
-| 某函数真参/返回值、分支走向 | frida hook（函数入口/出口打日志） |
-| 校验怎么过（root/证书/签名/frida 检测） | frida hook 校验函数返回；按需 spawn 注入 |
-| 进程行为（文件/网络/子进程） | `strace -f -e trace=file,network`（桌面）或 `adb logcat` |
-| 浏览器/Electron 页面 JS 行为 | playwright-cli 场景回放 / Electron `--inspect` + CDP |
-| 内存中的密钥/字符串 | frida `Memory.scan` / gdb `find` |
+| 어떤 API/도메인을 호출했고 어떤 파라미터를 전달했는가 | 트래픽 캡처(플랫폼 traffic 또는 mitmproxy) |
+| 특정 함수의 실제 인자/반환값, 분기 흐름 | frida hook(함수 진입/종료에 로그 출력) |
+| 검증 통과 방식(root/인증서/서명/frida 탐지) | frida hook으로 검증 함수 반환값 후킹; 필요 시 spawn 주입 |
+| 프로세스 동작(파일/네트워크/자식 프로세스) | `strace -f -e trace=file,network`(데스크톱) 또는 `adb logcat` |
+| 브라우저/Electron 페이지 JS 동작 | playwright-cli 시나리오 재생 / Electron `--inspect` + CDP |
+| 메모리 내 키/문자열 | frida `Memory.scan` / gdb `find` |
 
-### 2. Android/iOS 动态链（真机或模拟器）
+### 2. Android/iOS 동적 체인(실기기 또는 에뮬레이터)
 
 ```bash
-frida-ps -U                          # 先确认目标进程名/pid（谁执行）
-frida -U -f <pkg> -l hook.js         # spawn 注入（要看启动早期行为用 spawn，否则 attach）
-objection -g <pkg> explore           # 快速交互：内存/文件/ssl pinning 探测
-adb logcat -s <tag>                  # 平台日志做交叉佐证
+frida-ps -U                          # 먼저 대상 프로세스 이름/pid 확인(누가 실행하는지)
+frida -U -f <pkg> -l hook.js         # spawn 주입(시작 초기 동작을 보려면 spawn, 아니면 attach)
+objection -g <pkg> explore           # 빠른 상호작용: 메모리/파일/SSL 피닝 탐지
+adb logcat -s <tag>                  # 플랫폼 로그로 교차 검증
 ```
 
-hook 模板（写进 hook.js，输入输出都打日志、带时间戳）：
+hook 템플릿(hook.js에 작성, 입력과 출력 모두 로그 출력, 타임스탬프 포함):
 
 ```js
 Java.perform(function () {
-  const Sign = Java.use('<签名类全名>');
-  Sign.<方法>.implementation = function () {
+  const Sign = Java.use('<서명 클래스 전체 이름>');
+  Sign.<메서드>.implementation = function () {
     console.log('[hook] in=' + JSON.stringify(Array.prototype.slice.call(arguments)));
-    const r = this.<方法>.apply(this, arguments);
+    const r = this.<메서드>.apply(this, arguments);
     console.log('[hook] out=' + r);
     return r;
   };
 });
 ```
 
-- **证书/root 校验**：只对自有测试包做 hook 绕过（frida 脚本或 objection `ssl pinning`），
-  目的是「能读到流量」的最小证明，不用于第三方生产。
-- **无设备**：回到静态 + 流量模拟（`binary-mobile-reversing` 的替代路径），明确写
-  「动态行为未确认，需设备」。
+- **인증서/root 검증**: 자체 테스트 패키지에만 hook 우회를 수행(frida 스크립트 또는 objection `ssl pinning`),
+  목적은 「트래픽을 읽을 수 있다」는 최소 증명이며, 서드파티 프로덕션에는 사용하지 않음.
+- **기기 없음**: 정적 + 트래픽 시뮬레이션으로 돌아감(`binary-mobile-reversing`의 대체 경로), 명확히 작성
+  「동적 동작 미확인, 기기 필요」.
 
-### 3. 桌面 / 原生进程
+### 3. 데스크톱 / 네이티브 프로세스
 
 ```bash
 strace -f -e trace=file,network,execve -o trace.log ./target 2>&1
-gdb -batch -ex 'break <sym>' -ex run -ex bt ./target     # 命中断点拿调用栈
-frida -f ./target -l hook.js                             # 原生函数 hook（按符号/偏移）
+gdb -batch -ex 'break <sym>' -ex run -ex bt ./target     # 중단점 적중 시 호출 스택 확보
+frida -f ./target -l hook.js                             # 네이티브 함수 hook(심볼/오프셋 기준)
 ```
 
-### 4. 浏览器 / Electron
+### 4. 브라우저 / Electron
 
-- SPA/登录态场景：`playwright-cli`（平台已装）做点击/导航/输入回放，配合平台流量
-  捕获拿行为 + 接口两路证据；
-- Electron：`--inspect` 或 CDP 读主进程 JS 行为；js_audit 拿静态面，运行行为用本链
-  路确认（如 preload 里 IPC 是否真被调用）；
-- 只观察页面行为，不修改 DOM 后把改过的行为当原行为记录。
+- SPA/로그인 상태 시나리오: `playwright-cli`(플랫폼에 설치됨)로 클릭/탐색/입력 재생, 플랫폼 트래픽
+  캡처와 함께 행동 + 인터페이스 두 경로의 증거를 확보;
+- Electron: `--inspect` 또는 CDP로 메인 프로세스 JS 동작 읽기; js_audit로 정적 측면을 확보하고, 실행 동작은 이 체인으로 확인(예: preload에서 IPC가 실제로 호출되는지);
+- 페이지 동작만 관찰하고, DOM을 수정한 뒤 변경된 동작을 원래 동작으로 기록하지 않는다.
 
-### 5. 静态 ↔ 动态对照（rea 的 signature 工作流）
+### 5. 정적 ↔ 동적 대조(rea의 signature 워크플로)
 
-对同一结论做两侧记录：
-- 静态侧：字节/字符串/反汇编事实（来自 `rea-binary-reversing` 的 fact）；
-- 动态侧：hook/抓包/日志事实（本技能）；
-- 对照结论：一致 → 升级置信度；不一致 → 以动态为准，静态侧 fact 注明「与运行事实冲突」。
-- 版本对比（rea 的 compare 流程）：两个版本各取同函数 hook 输出/同路径抓包，
-  差异按「事实差异」记录，不推断动机。
+동일한 결론에 대해 양측에 기록한다:
+- 정적 측: 바이트/문자열/디스어셈블리 사실(`rea-binary-reversing`의 fact에서 유래);
+- 동적 측: hook/패킷 캡처/로그 사실(본 스킬);
+- 대조 결론: 일치 → 신뢰도 상승; 불일치 → 동적 측을 기준으로 하고, 정적 측 fact에는 「실행 사실과 충돌」을 명시.
+- 버전 비교(rea의 compare 절차): 두 버전에서 각각 같은 함수의 hook 출력/같은 경로의 패킷 캡처를 취하고, 차이는 「사실 차이」로 기록하며 동기를 추론하지 않는다.
 
-## 输出规范
+## 출력 규격
 
-- fact 必带：观察环境（设备/进程/页面）、注入方式（spawn/attach）、时间窗、原始日志摘录；
-- hook 日志/抓包文件 → `save_evidence`（原样存，不加工）；
-- 结论只写「观察到什么」；「为什么这样」单独标注为推断；
-- 静态与动态冲突时，明确写谁覆盖谁，并保留两侧证据链接。
+- fact 필수 포함: 관찰 환경(디바이스/프로세스/페이지), 주입 방식(spawn/attach), 시간 창, 원본 로그 발췌;
+- hook 로그/패킷 캡처 파일 → `save_evidence`(원본 그대로 저장, 가공하지 않음);
+- 결론에는 「무엇을 관찰했는가」만 작성; 「왜 그런가」는 별도로 추론이라고 표시;
+- 정적과 동적이 충돌할 때는 누가 누구를 덮는지 명확히 쓰고 양측 증거 링크를 보존.
 
-## 工具链映射（rea bridge → 平台现有能力）
+## 도구 체인 매핑(rea bridge → 플랫폼 기존 역량)
 
-| rea 能力 | 平台落地方式 | 决策 |
+| rea 역량 | 플랫폼 구현 방식 | 결정 |
 |---|---|---|
-| frida 插桩（bridge/android） | Bash `frida`/`objection`（宿主环境，apk-reverse 自带脚本复用） | 直接映射 |
-| mitmproxy 流量（bridge/mitmproxy） | 平台 traffic 捕获 / mitmproxy 宿主 | 直接映射，平台优先 |
-| 进程捕获（bridge/process） | `strace`/`gdb`/`frida attach` | 直接映射 |
-| 浏览器场景回放（capture_browser_scenario） | `playwright-cli` skill | 直接映射 |
-| Electron 运行观察（list_electron_targets） | `--inspect` + CDP + js_audit | 直接映射 |
-| pwndbg/pwntools（bridge） | 宿主 gdb/pwntools，`rea-vuln-verification` 引用 | 复用宿主 |
-| AgentEnv 环境打包（environments/desktop-build） | 不搬（rea 独有产品形态，平台无对应概念） | 不搬，见 docs |
+| frida 계측(bridge/android) | Bash `frida`/`objection`(호스트 환경, apk-reverse 자체 스크립트 재사용) | 직접 매핑 |
+| mitmproxy 트래픽(bridge/mitmproxy) | 플랫폼 traffic 캡처 / mitmproxy 호스트 | 직접 매핑, 플랫폼 우선 |
+| 프로세스 캡처(bridge/process) | `strace`/`gdb`/`frida attach` | 직접 매핑 |
+| 브라우저 시나리오 재생(capture_browser_scenario) | `playwright-cli` skill | 직접 매핑 |
+| Electron 실행 관찰(list_electron_targets) | `--inspect` + CDP + js_audit | 직접 매핑 |
+| pwndbg/pwntools(bridge) | 호스트 gdb/pwntools, `rea-vuln-verification` 참조 | 호스트 재사용 |
+| AgentEnv 환경 패키징(environments/desktop-build) | 이전하지 않음(rea 고유 제품 형태, 플랫폼에 대응 개념 없음) | 이전하지 않음, docs 참조 |

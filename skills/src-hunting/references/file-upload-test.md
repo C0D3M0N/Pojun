@@ -1,180 +1,180 @@
-> 写不写只认 `~/.grok/rules/vuln-report-format.md`。本篇是测法：别停在能传能下，跟可执行/路径/SSRF/跨用户业务对象。
-> 短表指针用标题搜。PHP 马 / GIFAR / ImageTragick / 英文附件已砍；没对象存储不要空打跨桶。
+> 작성 여부는 오직 `~/.grok/rules/vuln-report-format.md`만 따릅니다. 이 글은 테스트 방법입니다: 업로드/다운로드 가능한지에서 멈추지 말고 실행 가능성/경로/SSRF/교차 사용자 비즈니스 객체까지 추적하세요.
+> 짧은 표 포인터는 제목으로 검색하세요. PHP 웹셸 / GIFAR / ImageTragick / 영문 첨부는 이미 제외했습니다; 객체 스토리지가 없으면 크로스 버킷을 빈 채로 찌르지 마세요.
 
-# 文件上传漏洞测试手册
+# 파일 업로드 취약점 테스트 매뉴얼
 
-## 测试流程（开场）
+## 테스트 흐름(도입)
 
-找上传点（头像/附件/导入/富文本）→ 先传正常文件看路径、是否重命名、落 CDN/OSS 还是本机、能不能直接打开。别停在能传能下：跟覆盖他人对象、带签读、可执行/路径/SSRF。后缀/Content-Type/解析绕过现场按栈自己变。
+업로드 지점(아바타/첨부/가져오기/리치 텍스트) 찾기 → 먼저 정상 파일을 업로드해 경로, 이름 변경 여부, CDN/OSS 또는 로컬 저장 여부, 바로 열 수 있는지 확인. 업로드·다운로드 가능에서 멈추지 말고: 다른 사람 객체 덮어쓰기, 서명된 읽기, 실행/경로/SSRF까지 따라가기. 확장자/Content-Type/파싱 우회는 현장 스택에 맞춰 달라짐.
 
-### STS / 对象 key 通配覆盖（短表有指针）
+### STS / 객체 key 와일드카드 덮어쓰기(짧은 표에 포인터 있음)
 
-认：对象存储（BOS/OSS/S3/TOS 一类）上传先申请 STS/预签名；对象 key 常是文件 md5；桶名按日期或批次递增。或 assumerole 一类领钥匙口，请求里的 `filename` / `Action` 会被拿去拼 Policy。下面 xluser / AES / `1.jpg` 是常见皮，**没有这字仍打通配**。
+식별: 객체 스토리지(BOS/OSS/S3/TOS 류) 업로드 시 먼저 STS/사전 서명을 신청; 객체 key는 보통 파일 md5; 버킷 이름은 날짜나 배치 기준으로 증가. 또는 assumerole 류의 키 발급 지점에서 요청의 `filename` / `Action`이 Policy 조합에 사용됨. 아래 xluser / AES / `1.jpg`는 흔한 껍데기이고, **이 글자가 없어도 와일드카드는 통함**.
 
-打：
+공격:
 
-1. 申请凭证的 `identifier` / `key` / `object` / `prefix` / `filename` **长度不校验**时，试 `*`、`**`，再试**置空**和 `/`（有的实现空前缀 = 整桶）  
-2. 一个 `*` 可能落到空桶；**两个以上**可能命中当前业务桶，凭证 `key` 变成通配当前桶  
-3. path / `actionName` / 拼进 Policy 的路径参试 `../../../`、`../../../&/../../`，看签出来的范围是不是扩到根  
-4. 别人文件的对象 key 往往是 md5：打开文档页，在 JS/接口里搜 `md5sum` / `md5`，不用下载、不用付费  
-5. 用刚领到的 STS，把上传 path 设成对方那个 md5，覆盖对象  
-6. assumerole 另打一枪：`filename=*-*`（或 `*`）、`Action=*`。有的实现是**后段 Policy 盖前段**，钥匙变成整桶。通了先 `list_objects`，再删/盖列出来的 key。**List/Delete 403 别停**：对任意 key GET/PUT。领钥 XHR 不带登录头也打。**sibling drive 匿名票 `illegal user id` 不等于本网关也拒**：匿名 xluser 票过闸的 STS 口照打。query `upload_dir`/`dir` 原样进 OSS Policy 时填 `*`。页面走 CDN 时，强制刷新或等缓存过完再验收  
-7. PUT 时头里试 `x-cos-acl: public-read`、`x-cos-grant-full-control: id="你的UIN"`（OSS/S3 对等头一样）。**对象真变成公有读、或控制权到你的 UIN** 才算；只 200 不算接管
-8. 没有「文件已存在」预言时仍猜短原文件名（`1.jpg`/`2.png`/`5.jpg`）匿名 GET CDN。token 口若前端写死 AES/盐，未登录自己算 sign，`filename=*` 常直接下发 appId+bucket，CDN 前缀拼出来就能下**他人证件照**  
-9. **落地页写死 supabase / nocode `role=anon` JWT 时，rest 表 CRUD 不是终点。** 带 `apikey` + `Authorization: Bearer` 打 `POST /storage/v1/object/{桶}/{官方前缀/探测key}`。官方封面/案例图常在 `use-cases/`、`covers/` 一类前缀。第一次 POST 自己的探测文件；同一对象名再 POST，头加 `x-upsert: true`，正文改成另一串标记。公开 `GET /storage/v1/object/public/{桶}/{key}` 对照两次正文。**不要真盖官方运营图**，同前缀能盖自己刚传的 = 官方同前缀同样能盖。打完 DELETE 探测文件。rest `/rest/v1/` 403 别停，存储 REST 常另开。
-10. **领钥口匿名可调时先别折腾通配（2026-09-22 补）**：上传/报名页加载即打的 `temp.secret`、`sts`、`getToken` 类 XHR（浏览器 network 一眼可见）不带登录也回凭证时，**原样领默认凭证**就打：假值对照（伪造 SecretId → `InvalidAccessKeyId`）→ 用真凭证对回包桶 `PutObject`（任意 key + 自定 Content-Type，嵌套路径也试）→ 桶域名匿名 GET 读回写入内容即成。参数化 `filename`/`Action` 通配是补充枪，不是前置。回包桶名每次可能不同（多桶轮换），按当次 `bucketName` 打。
+1. 자격 증명 신청의 `identifier` / `key` / `object` / `prefix` / `filename` **길이를 검증하지 않을** 때 `*`, `**`를 시도하고, 이어서 **비우기**와 `/`를 시도(어떤 구현은 빈 prefix = 전체 버킷)  
+2. `*` 하나는 빈 버킷에 떨어질 수 있음; **둘 이상**은 현재 업무 버킷에 맞을 수 있고 자격 증명 `key`가 현재 버킷을 와일드카드하게 됨  
+3. path / `actionName` / Policy에 끼워 넣는 경로 인자에 `../../../`, `../../../&/../../`를 시도해 서명된 범위가 루트까지 확장되는지 확인  
+4. 다른 사람 파일의 객체 key는 대개 md5: 문서 페이지를 열고 JS/인터페이스에서 `md5sum` / `md5`를 검색, 다운로드나 결제 불필요  
+5. 방금 받은 STS로 업로드 path를 상대의 그 md5로 설정해 객체를 덮어씀  
+6. assumerole은 별도로 한 번 더: `filename=*-*`(또는 `*`), `Action=*`. 어떤 구현은 **뒤쪽 Policy가 앞쪽을 덮어** 키가 전체 버킷이 됨. 통하면 먼저 `list_objects`, 그다음 나열된 key를 삭제/덮어쓰기. **List/Delete 403에서 멈추지 말 것**: 임의 key에 GET/PUT. 키 발급 XHR은 로그인 헤더 없이도 시도. **sibling drive 익명 티켓 `illegal user id`가 이 게이트웨이도 거부한다는 뜻은 아님**: 익명 xluser 티켓이 게이트를 통과한 STS 엔드포인트도 그대로 시도. query `upload_dir`/`dir`가 OSS Policy에 그대로 들어갈 때는 `*`를 채움. 페이지가 CDN을 탈 때는 강제 새로고침하거나 캐시가 지나간 뒤 검증  
+7. PUT 시 헤더에 `x-cos-acl: public-read`, `x-cos-grant-full-control: id="당신의 UIN"`를 시도(OSS/S3 대응 헤더도 동일). **객체가 실제로 public-read가 되거나 제어권이 당신의 UIN으로 넘어와야 인정; 200만으로는 인수 아님**
+8. 「파일이 이미 존재함」 예고가 없어도 짧은 원본 파일명(`1.jpg`/`2.png`/`5.jpg`)을 계속 추측해 익명 GET CDN. token 엔드포인트가 프런트에 AES/솔트를 하드코딩했다면 로그인 없이 직접 sign 계산, `filename=*`이 보통 appId+bucket을 바로 내려주고 CDN prefix를 조합하면 **타인 증명사진**을 받을 수 있음  
+9. **랜딩 페이지에 supabase / nocode `role=anon` JWT가 하드코딩되어 있을 때, rest 테이블 CRUD가 종점이 아님.** `apikey` + `Authorization: Bearer`를 붙여 `POST /storage/v1/object/{버킷}/{공식 접두사/프로브 key}`를 시도. 공식 커버/사례 이미지는 보통 `use-cases/`, `covers/` 같은 prefix에 있음. 처음에는 자신의 탐지 파일을 POST; 같은 객체명으로 다시 POST할 때 헤더에 `x-upsert: true` 추가, 본문은 다른 표식 문자열로 변경. 공개 `GET /storage/v1/object/public/{버킷}/{key}`로 두 번의 본문을 대조. **공식 운영 이미지를 실제로 덮지 말 것**, 같은 prefix에서 방금 올린 자신의 파일을 덮을 수 있음 = 공식 같은 prefix도 덮을 수 있음. 끝나면 탐지 파일 DELETE. rest `/rest/v1/` 403에서 멈추지 말 것, 스토리지 REST는 보통 따로 열림.
+10.**키 발급 엔드포인트가 익명으로 호출 가능하면 먼저 와일드카드를 붙잡지 말 것(2026-09-22 보충)**：업로드/신청 페이지 로드 시 바로 호출되는 `temp.secret`, `sts`, `getToken` 류 XHR(브라우저 network에서 바로 보임)이 로그인 없이도 자격 증명을 반환할 때, **기본 자격 증명을 그대로 발급받아** 바로 시도: 가짜 값 대조(위조 SecretId → `InvalidAccessKeyId`) → 진짜 자격 증명으로 응답의 버킷에 `PutObject`(임의 key + 사용자 지정 Content-Type, 중첩 경로도 시도) → 버킷 도메인으로 익명 GET해 기록한 내용이 읽히면 성공. `filename`/`Action` 매개변수화 와일드카드는 보충 수단이지 선행 조건이 아님. 응답 버킷명은 매번 다를 수 있음(다중 버킷 순환), 그때의 `bucketName` 기준으로 시도.
 
-算成：再打开/下载**对方那篇/那张图**，内容变成你传的；或 list 出别人的 key 并能删/盖；或官方前缀上 `x-upsert` 把探测文件盖成第二串标记（同前缀官方对象同一把钥）；或匿名领的默认凭证 PutObject 写入任意 key 后**桶域名匿名读回**（写通即成，不要求 List/Delete 也开）。只证明自己能传到自己的 key → 假点。
+성공으로 인정: **상대의 그 글/그 이미지**를 다시 열거나 다운로드했을 때 내용이 당신이 업로드한 것으로 바뀜; 또는 다른 사람의 key를 list로 조회하고 삭제/덮어쓰기 가능; 또는 공식 prefix에서 `x-upsert`로 탐지 파일을 두 번째 표식으로 덮어씀(같은 prefix 공식 객체는 같은 키); 또는 익명으로 받은 기본 자격 증명으로 PutObject로 임의 key에 쓴 뒤 **버킷 도메인에서 익명으로 다시 읽기**(쓰기 통과면 충분, List/Delete도 열려 있어야 할 필요 없음). 자신의 key로 업로드할 수 있다는 것만 증명 → 가짜 포인트.
 
-假点：`*` 只签发废桶；通配了但覆盖 403；改的是自己的对象；策略服务端写死盖不掉；只通自己前缀；CDN 一直不刷新看起来没盖上；**匿名领到的凭证 PutObject 也被拒（只有签名串没有可用权限）**。单站没中不删短表这行。
+가짜 포인트: `*`가 폐기된 버킷만 발급; 와일드카드지만 덮어쓰기 403; 수정한 것이 자신의 객체; 정책이 서버 측에 하드코딩되어 덮어쓸 수 없음; 자신의 prefix만 통과; CDN이 계속 새로고침되지 않아 덮어쓰지 않은 것처럼 보임; **익명으로 받은 자격 증명의 PutObject도 거부됨(서명 문자열만 있고 사용 가능한 권한 없음)**. 단일 사이트에서 안 맞았다고 짧은 표의 이 행을 삭제하지 않음.
 
-和 S3 预签名「改自己的 Content-Type」、和「带签 URL 改租户读他文件」、和下面「桶策略对匿名全开」「签名没绑 Host」「签名覆盖 Content-Type」都不是一条：本条是 **凭证范围被通配成整桶，覆盖或清掉他人对象**。
+S3 프리사인의 '자신의 Content-Type 변경', '서명된 URL로 테넌트를 바꿔 다른 사람 파일 읽기', 아래의 '버킷 정책이 익명에 전체 공개', '서명이 Host에 바인딩되지 않음', '서명이 Content-Type을 포함함'과 같은 항목이 아님: 이 항목은 **자격 증명 범위가 와일드카드로 전체 버킷이 되어 다른 사람의 객체를 덮어쓰거나 지우는 것**.
 
-### 签名没绑 Host（短表有指针）
+### 서명이 Host에 바인딩되지 않음(짧은 표에 포인터 있음)
 
-认：COS / OSS / S3 带签 URL；query 里 `q-header-list`、`SignedHeaders`、`X-Amz-SignedHeaders` **没有 host**。有对象存储带签才打，没有不要空换域名。
+인정: COS / OSS / S3 서명된 URL; query의 `q-header-list`, `SignedHeaders`, `X-Amz-SignedHeaders`에 **host가 없음**. 객체 스토리지 서명 URL이 있을 때만 시도하고, 없으면 괜히 도메인만 바꾸지 않음.
 
-打：
+공격:
 
-1. 看签名参数里签了哪些头。没有 `host` 再往下。  
-2. 把 URL 的主机换成**同账号另一个桶**的域名（证书 SAN、报错、控制台、JS 里抄），path 和签名 query 先不动。  
-3. 再加 `?uploads`（或已有 query 后 `&uploads`）打 ListMultipartUploads；能 GET 对象也打。
+1. 서명 파라미터에 어떤 헤더가 서명되었는지 본다. `host`가 없으면 계속 진행한다.  
+2. URL의 호스트를 **같은 계정의 다른 버킷** 도메인으로 바꾼다(인증서 SAN, 오류, 콘솔, JS에서 복사). path와 서명 query는 우선 그대로 둔다.  
+3. 그다음 `?uploads`(또는 기존 query 뒤에 `&uploads`)를 추가해 ListMultipartUploads를 호출한다; 객체 GET도 가능하면 호출한다.
 
-算成：列出或读到**别的桶**里的对象。只换域还是自己这个桶 → 没成。
+성공으로 간주: **다른 버킷**의 객체를 나열하거나 읽음. 도메인만 바꿔서 여전히 자기 버킷이면 → 실패.
 
-假点：签名罩住 Host；换域 403；只有自己这个桶。单站没中不删短表这行。
+가짜 포인트: 서명이 Host를 덮음; 도메인 바꾸면 403; 자기 버킷만. 단일 사이트에서 안 맞았다고 짧은 표의 이 행을 지우지는 않음.
 
-和 STS `*`（钥匙范围被通配）、和带签 URL 只改租户字段 **不是一条**：本条是 **Host 没进签名，同一把签能打到别的桶**。
+STS `*`(키 범위가 와일드카드됨)와, 서명된 URL에서 테넌트 필드만 바꾸는 것과 **같은 항목이 아님**: 이 항목은 **Host가 서명에 들어가지 않아 같은 서명으로 다른 버킷을 칠 수 있음**.
 
-### 签名覆盖 Content-Type（短表有指针）
+### 서명이 Content-Type을 덮음(짧은 표에 포인터 있음)
 
-认：对象内容你能控（自己传的或 STS 能盖的）；对象上的 Content-Type 被卡死（image/jpeg 一类）；手里有临时钥或能再出预签名。
+전제: 객체 내용을 제어할 수 있음(직접 업로드했거나 STS로 덮을 수 있음); 객체의 Content-Type이 고정됨(image/jpeg 류); 임시 키가 있거나 다시 프리사인할 수 있음.
 
-打：
+공격:
 
-1. 上传时改 CT 那一枪还打（`text/HtMl`、`text/html,image/png`）。那是「签的时候没把 CT 签进去」。  
-2. **事后再签**：用临时钥给**已有对象**出一枪带 `response-content-type=text/html`（COS/OSS 支持签名覆盖响应头）的 GET。  
-3. 用这把新签 URL 在浏览器打开，不要只看 curl 的 Content-Type。
+1. 업로드할 때 CT를 바꾸는 그 시도도 계속해 봄(`text/HtMl`, `text/html,image/png`). 그건 「서명할 때 CT를 서명에 넣지 않았음」이다.  
+2. **사후 서명**: 임시 키로 **기존 객체**에 `response-content-type=text/html`을 붙인 GET을 한 번 쏨(COS/OSS는 서명으로 응답 헤더 덮기를 지원).  
+3. 이 새 서명 URL을 브라우저에서 열어 볼 것, curl의 Content-Type만 보지 말 것.
 
-算成：浏览器当 HTML 执行（存储 XSS）。下载仍是附件/原 CT → 没成。
+계산상: 브라우저가 HTML로 실행(저장형 XSS). 다운로드는 여전히 첨부/원 CT → 실패.
 
-假点：签名接口拒这个参；只能改自己不可达的对象；`X-Content-Type-Options: nosniff` 且 CT 仍是图。单站没中不删短表这行。没对象存储、没临时钥不要空签。
+가짜 지점: 서명 인터페이스가 이 파라미터를 거부함; 자신만이 접근 불가한 객체만 변경 가능; `X-Content-Type-Options: nosniff`이고 CT는 여전히 이미지. 단일 사이트에서 맞지 않았다고 짧은 표의 이 행을 삭제하지 말 것. 객체 스토리지도 임시 키도 없으면 빈 서명하지 말 것.
 
-和「上传 PUT 时改 Content-Type」不是一条：那条改的是**写入时**的类型；本条是 **读的时候用签名把响应头盖成 HTML**。
+「업로드 PUT 시 Content-Type 변경」과 같은 항목이 아니다: 그 항목은 **쓸 때**의 타입을 바꾸는 것이고; 이 항목은 **읽을 때 서명으로 응답 헤더를 HTML로 덮어쓰는** 것이다.
 
-### webpack 明文对象存储永久钥（短表有指针）
+### webpack 평문 객체 스토리지 영구 키(짧은 표에 포인터 있음)
 
-认：管理台 / 运营后台 webpack 把生产 `accessKeyId`+`secretAccessKey`（MSS / S3 一类永久钥）打进 JS。或 Weblogic `/console/login/LoginForm.jsp` 内联 `_reportCfg` 一类的 `SRV_` 钥。上传签 `getUploadSign` 是前端 HMAC-SHA1 算 policy，不是走登录后的 STS 口。policy 里 `starts-with $key` 经常是空串。
+확인: 관리 콘솔 / 운영 백오피스 webpack이 프로덕션 `accessKeyId`+`secretAccessKey`(MSS / S3 같은 영구 키)를 JS에 넣음. 또는 Weblogic `/console/login/LoginForm.jsp`에 `_reportCfg` 같은 `SRV_` 키가 인라인됨. 업로드 서명 `getUploadSign`은 프런트엔드 HMAC-SHA1로 policy를 계산하는 것이며, 로그인 후 STS 엔드포인트를 거치는 것이 아님. policy의 `starts-with $key`는 종종 빈 문자열임.
 
-打（不登录）：
+공격(비로그인):
 
-1. 抄 online/prod 的 AK/SK（实值只进报告）  
-2. 自己算 POST policy，expiration 拉长，`starts-with $key` 按 JS 原样（空就空）  
-3. POST 桶：对照假签 `SignatureDoesNotMatch`、无签 `conditions has no signature`  
-4. 任意 key PUT 后 CDN GET；DELETE 自己刚传的证明钥能写。官方页面已经引用的对象试覆盖  
-5. List/PUT 403 别停：先 `GetBucketLocation`。对照假 AK `InvalidAccessKeyId`。页面桶名拼错（staic/static）试邻近  
+1. online/prod의 AK/SK를 복사(실값은 보고서에만)  
+2. 직접 POST policy를 계산하고 expiration을 늘리며, `starts-with $key`는 JS와 동일하게(비어 있으면 비운 채로)  
+3. POST 버킷: 가짜 서명 `SignatureDoesNotMatch`, 서명 없음 `conditions has no signature`와 대조  
+4. 임의 key PUT 후 CDN GET; 방금 업로드한 것을 DELETE하여 키가 쓸 수 있음을 증명. 공식 페이지가 이미 참조한 객체는 덮어쓰기 시도  
+5. List/PUT 403에서 멈추지 말 것: 먼저 `GetBucketLocation`. 가짜 AK `InvalidAccessKeyId`와 대조. 페이지 버킷 이름 오타(staic/static)면 인접 이름 시도  
 
-算成：完整永久云钥能签（真签 PUT 200 或 GetBucketLocation 出地域）。能盖官方已有对象更稳。
+계산상: 완전한 영구 클라우드 키로 서명 가능(실제 서명 PUT 200 또는 GetBucketLocation으로 리전 확인). 공식적으로 이미 존재하는 객체를 덮어쓸 수 있으면 더 안정적이다.
 
-假点：InvalidAccessKeyId；只能传到固定前缀；getUploadSign 其实是 SSO 接口没有本地钥；钥过期。密钥实值不进库。单站没中不删短表这行。
+오탐 지점: InvalidAccessKeyId; 고정 프리픽스로만 업로드 가능; getUploadSign은 실제로 SSO 인터페이스라 로컬 키가 없음; 키 만료. 키 실제 값은 DB에 넣지 않는다. 단일 사이트에서 적중하지 않아도 짧은 표의 이 행은 지우지 않는다.
 
-和 STS 通配（先申请临时票）、和桶策略对匿名全开（不用钥）、和 viewer XOR 藏 COS 永久钥（要解开再问 AccountId）都不是一条：本条是 **webpack 明文永久钥 + 前端自己算签**。
+STS 와일드카드(먼저 임시 티켓 신청), 버킷 정책의 익명 전체 허용(키 불필요), viewer XOR로 숨긴 COS 영구 키(풀어서 다시 AccountId를 물어야 함)와 같은 항목이 아니다: 이 항목은 **webpack 평문 영구 키 + 프런트엔드 자체 서명 계산**이다.
 
-### 桶策略对匿名全开（短表有指针）
+### 버킷 정책이 익명에 전체 허용(짧은 표에 포인터 있음)
 
-认：官网/控制台的图、使用指南、协议直接挂在 OSS / cloudrun 一类桶域名上；桶根或 `?policy` / GetBucketPolicy / 等价策略接口能拉开，语句是全 Allow。
+확인: 공식 사이트/콘솔의 이미지, 사용 가이드, 계약서가 OSS / cloudrun 같은 버킷 도메인에 직접 걸려 있음; 버킷 루트 또는 `?policy` / GetBucketPolicy / 동등한 정책 인터페이스로 열 수 있고, 문장은 전부 Allow다.
 
-打：
+공격:
 
-1. 策略能看就看；再对桶做 LIST（无 AK）  
-2. 对**已经在官网上引用的对象**试 PUT / 覆盖（不要去改桶策略本身）  
-3. 指南、协议、站点图优先；盖完用原来的官方 URL 打开验收  
+1. 정책을 볼 수 있으면 보고; 그다음 버킷에 LIST 수행(AK 없이)  
+2. **공식 사이트에서 이미 참조 중인 객체**에 PUT / 덮어쓰기 시도(버킷 정책 자체는 수정하지 말 것)  
+3. 가이드, 계약서, 사이트 이미지 우선; 덮어쓴 뒤 기존 공식 URL로 열어 검수  
 
-算成：官方那份指南/协议/图的内容变成你传的。只证明匿名能 LIST、或只能传到一个没人引用的新 key → 假点。
+간주: 공식 가이드/프로토콜/그림 내용이 당신이 업로드한 것으로 변함. 익명으로 LIST만 가능하거나, 아무도 참조하지 않는 새 key로만 업로드 가능 → 가짜 포인트.
 
-假点：策略只读不能写；PUT 只能落自己前缀；下到的本来就是公开静态页。单站没中不删短表这行。
+가짜 포인트: 정책이 읽기 전용이라 쓸 수 없음; PUT은 자기 prefix에만 떨어짐; 받은 것이 원래 공개 정적 페이지. 단일 사이트에서 안 맞았다고 짧은 표의 이 행을 지우지 않음.
 
-和 STS `*`（要先申请凭证、key 打成通配）、和 filename `../` 穿越租户目录、和 Azure 容器级 SAS 都不是一条：本条是 **桶策略对匿名放开，不用凭证**。
+STS `*`(먼저 자격 증명을 신청하고 key를 와일드카드로 만듦)와, filename `../`로 테넌트 디렉터리를 탈출하는 것, 그리고 Azure 컨테이너 수준 SAS는 같은 항목이 아님: 이 항목은 **버킷 정책이 익명에 열려 있어 자격 증명이 필요 없음**.
 
-### 存储代理 sign key=/（短表有指针）
+### 스토리지 프록시 sign key=/（짧은 표에 포인터 있음）
 
-认：业务网关把对象存储代理成 `/api/storage/sign`（或同类 sign），query 只吃 `key`。`key=/` 或 `key=.` 回 S3 `ListBucketResult` XML，不是申请 STS。
+인정: 비즈니스 게이트웨이가 오브젝트 스토리지를 `/api/storage/sign`(또는 동종 sign)으로 프록시하고, query는 `key`만 받음. `key=/` 또는 `key=.`는 S3 `ListBucketResult` XML을 반환하며, STS 신청이 아님.
 
-打（不登录）：
+공격(비로그인):
 
-1. GET `?key=/`（再试 `.`）。对照乱填 key 应 `NoSuchKey` / 400  
-2. 列表里抄业务前缀（`images/` `editor-` 一类）再 GET 同一口  
-3. 看对象是不是未公开素材，不要停在官网 Banner  
+1. GET `?key=/`（다시 `.` 시도）. 대조로 아무 key나 넣으면 `NoSuchKey` / 400이어야 함  
+2. 목록에서 비즈니스 prefix(`images/` `editor-` 류)를 베껴 같은 입구로 다시 GET  
+3. 오브젝트가 비공개 소재인지 확인하고, 공식 사이트 Banner에서 멈추지 말 것  
 
-算成：列出并读到他人未公开对象原文。
+성공 판정: 타인의 미공개 객체 원문을 나열하고 읽기.
 
-假点：只有 app-static 公开静态；`filename=` 400 当没口。单站没中不删短表这行。和 STS 通配（先领钥）、桶策略匿名全开（直打桶域）不是一条：本条是 **业务网关自己当 List/Get 代理**。
+가정: app-static만 공개 정적; `filename=` 400이면 구멍 없음으로 간주. 단일 사이트 미적중 시 단축표 이 행 삭제하지 않음. STS 와일드카드(키 먼저 발급), 버킷 정책 익명 전체 개방(버킷 도메인 직접 호출)과 같은 항목 아님: 이 항목은 **비즈니스 게이트웨이가 자체적으로 List/Get 프록시 역할**.
 
 
-### 制品下载详情把 uin 有无当登录闸（短表有指针）
+### 아티팩트 다운로드 상세에서 uin 유무를 로그인 게이트로 사용(단축표에 포인터 있음)
 
-认：软件/专有云/物料下载中心；详情 JSON 有 `DownloadURL`；前端从 Cookie 抄 `uin`/`skey` 拼 query。空身份时 URL 是空串、页面跳登录。
+확인: 소프트웨어/전용 클라우드/자료 다운로드 센터; 상세 JSON에 `DownloadURL` 있음; 프런트엔드가 Cookie에서 `uin`/`skey`를 복사해 query 구성. 신원이 비어 있으면 URL은 빈 문자열, 페이지는 로그인으로 이동.
 
-打：不登录 GET 详情，身份字段填非空假值（`uin=1`），不要 skey。对照空 uin。拿回的带签 URL Range GET 前几十字节看 ELF/PK。
+타격: 로그인 없이 GET 상세, 신원 필드에 비어 있지 않은 가짜 값(`uin=1`) 입력, skey 불필요. 빈 uin과 대조. 받아온 서명된 URL로 Range GET 처음 수십 바이트를 보고 ELF/PK 확인.
 
-算成：专有云安装包/内部部署文档真文件。空 uin 也出 URL → 完全无鉴权（另一条）。带签 403 / 只有公开说明书 → 没成。
+성공 판정: 전용 클라우드 설치 패키지/내부 배포 문서 실제 파일. 빈 uin에서도 URL 나옴 → 완전 무인증(다른 항목). 서명 URL 403 / 공개 설명서만 있음 → 실패.
 
-### 入驻 JS 写死 fileKey（短表有指针）
+### 입점 JS에 fileKey 하드코딩(단축 표에 포인터 있음)
 
-认：入驻/资质 SPA 打包 JS 的 mock 或演示 formData 写死一长串密文 `fileKey`。站点根 301 到新域，**旧 host 下载口可能还活**。不要把 mock 当占位丢掉，也不要把 301 当整站废。
+인식: 입점/자격 SPA 번들 JS의 mock 또는 데모 formData에 긴 암호문 `fileKey`가 하드코딩됨. 사이트 루트가 새 도메인으로 301, **구 host 다운로드 엔드포인트는 아직 살아있을 수 있음**. mock을 플레이스홀더라 버리지 말고, 301을 사이트 전체 폐기로 보지 말 것.
 
-打（不登录）：
+공격(비로그인):
 
-1. 跟新域 chunk 抄 `fileKey`  
-2. 打旧 host `/json/view/file/downloadFile?fileKey=`（或同类）  
-3. 对照：乱填 fileKey 应空/错，真 key 出图  
+1. 새 도메인 chunk에서 `fileKey` 복사  
+2. 구 host `/json/view/file/downloadFile?fileKey=`(또는 동류) 호출  
+3. 대조: fileKey를 아무렇게나 넣으면 비어 있거나 오류여야 하고, 진짜 key면 이미지가 나옴  
 
-算成：私有桶执照/证件原图真下到。
+성공으로 계산: 프라이빗 버킷의 라이선스/신분증 원본 이미지를 실제로 내려받음.
 
-假点：把 301 新域名当整站废；mock fileKey 当下占位且乱填也出同一张图。单站没中不删短表这行。密钥实值、完整 JS 不进本篇。
+함정: 301 새 도메인을 사이트 전체 폐기로 보기; mock fileKey를 그냥 플레이스홀더로 보고 아무렇게나 넣어도 같은 이미지가 나옴. 단일 사이트에서 안 맞았다고 단축 표의 이 행을 지우지 말 것. 키 실제 값, 전체 JS는 이 글에 넣지 않음.
 
-### 分享鉴权 false 仍下媒体（短表有指针）
+### 공유 인증 false여도 미디어 다운로드됨(단축 표에 포인터 있음)
 
-认：云录制分享；鉴权接口有 `download_enable`/`view_minutes_enable`。或会议 JSON 网关根本没有 `permission/auth`（404 别停）。
+인정: 클라우드 녹화 공유; 인증 인터페이스에 `download_enable`/`view_minutes_enable`이 있음. 또는 회의 JSON 게이트웨이에 `permission/auth`가 아예 없음(404에서 멈추지 말 것).
 
-打（不登录）：
+공격(비로그인):
 
-1. `download-multi-record-file` **和** `sign-multi-record-file` 都打（要 `auth_share_id`+`resource_type`）。国际 JSON 网关缺 `sharing_id` 只回 `2710500 参数非法`，`auth_share_id` 和 `sharing_id` 一起带才签发 MP4；缺了会当没洞。**POST JSON 报「录制 id 不能为空」别停，改 GET query 把 record_id / auth_share_id 放进 URL。**  
-2. 没有鉴权口不要当成没入口：直接打 `public/record-detail/download-multi-record-file`。  
-3. 纪要/时间线 `get-full-summary` / `query-timeline` 只填 `record_id` 也试，不要默认必须带 share。  
-4. COS 无 Referer 的 403 **不是终点**：带分享页 Referer 再 GET。  
-5. `permission/get-cfg` 看会不会吐同会其它 record。  
-6. 只拿到 url 没 GET 到 MP4 算半条，继续跟。  
+1. `download-multi-record-file` **와** `sign-multi-record-file`를 둘 다 요청하라(`auth_share_id`+`resource_type` 필요). 국제 JSON 게이트웨이는 `sharing_id`가 빠지면 `2710500 매개변수 불법`만 반환하고, `auth_share_id`와 `sharing_id`를 함께 보내야 MP4를 발급한다; 빠지면 취약점이 없는 것으로 본다. **POST JSON에서 「녹화 id는 비어 있을 수 없음」이 나와도 멈추지 말고, GET query로 바꿔 record_id / auth_share_id를 URL에 넣어라.**  
+2. 인증 엔드포인트가 없다고 진입점이 없다고 보지 말 것: 바로 `public/record-detail/download-multi-record-file`을 요청하라.  
+3. 회의록/타임라인 `get-full-summary` / `query-timeline`은 `record_id`만 채워도 시도하고, 기본적으로 share가 반드시 있어야 한다고 가정하지 말 것.  
+4. COS의 Referer 없는 403은 **끝이 아님**: 공유 페이지 Referer를 붙여 다시 GET하라.  
+5. `permission/get-cfg`가 같은 회의의 다른 record를 내뱉는지 봐라.  
+6. url만 얻고 MP4를 GET하지 못했으면 반쪽으로 치고 계속 따라가라.  
 
-算成：鉴权写 false 仍拉到真 MP4（ftypisom+体积）；或只要 record_id 出纪要全文（不是标题）。
+성공으로 계산: 인증을 false로 써도 진짜 MP4를 끌어옴(`ftypisom`+용량); 또는 `record_id`만으로 회의록 전문(제목이 아님)이 나옴.
 
-假点：鉴权真拦了、下不到文件；只有公开说明书；纪要只要标题没有正文。单站没中不删短表这行。
+오탐 지점: 인증이 실제로 막아서 파일을 받지 못함; 공개 설명서만 있음; 회의록은 제목만 있고 본문이 없음. 단일 사이트에서 안 맞았다고 짧은 표의 이 행을 삭제하지 말 것.
 
-### 密码分享回包带明文提取码（短表有指针）
+### 비밀번호 공유 응답에 평문 추출 코드가 포함됨(짧은 표에 포인터 있음)
 
-认：分享详情 JSON 一边 `need_pwd` / `auth_level`（或同类）表示要提取码，一边 auth 对象把明文提取码放进 `pass_word`（或同类）。或落地 HTML / `syncData` 内联同一明文码。
+인정: 공유 상세 JSON의 한쪽은 `need_pwd` / `auth_level`(또는 동종)로 추출 코드가 필요함을 나타내고, 다른 쪽 auth 객체는 평문 추출 코드를 `pass_word`(또는 동종)에 넣음. 또는 랜딩 HTML / `syncData`에 같은 평문 코드가 인라인됨.
 
-打（不登录）：
+공격(비로그인):
 
-1. 先空着提取码打查看口。对照：文件列表应空，闸字段应是要码。  
-2. 同一份回包里抄明文码，填回查看口。对照：空密时列表空、填了才出 `file_id`。  
-3. **落地 HTML / `syncData` 里已经有明文 `pass_word` 就直接抄**，不必先打 View CGI。  
-4. 拿 `file_id` 和这份码打下载口，跟到真文件头（PDF/ZIP 一类正文），不要停在 JSON 有码。
+1. 먼저 추출 코드를 비워 둔 채 조회 엔드포인트를 호출한다. 대조: 파일 목록은 비어 있어야 하고, 게이트 필드는 코드가 필요하다고 나와야 한다.  
+2. 같은 응답 패킷에서 평문 코드를 베껴 조회 엔드포인트에 다시 채워 넣는다. 대조: 코드가 비어 있으면 목록이 비고, 채워야만 `file_id`가 나온다.  
+3. **랜딩 HTML / `syncData`에 이미 평문 `pass_word`가 있으면 그대로 베낀다**, 굳이 View CGI를 먼저 호출할 필요는 없다.  
+4. `file_id`와 이 코드를 가지고 다운로드 엔드포인트를 호출해 실제 파일 헤더(PDF/ZIP 같은 본문)까지 따라간다, JSON에 코드가 있다고 멈추지 말 것.
 
-算成：拿到提取码并下到密码分享正文，不是空密直接出文件列表。
+성공 판정: 추출 코드를 얻고 비밀번호 공유 본문까지 다운로드한 것, 코드가 비어 있는데 파일 목록이 바로 나오는 것은 아니다.
 
-假点：`pass_word` 是哈希抄了登不进；空密 View 已经出文件（那是无提取码分享，不是这枪）。单站没中不删短表这行。
-密钥实值、完整 JS 不进本篇。
+함정: `pass_word`가 해시라서 베껴도 로그인할 수 없다; 코드가 비어 있는 View에서 이미 파일이 나온다(그건 추출 코드 없는 공유라 이번 건이 아니다). 단일 사이트에서 안 맞았다고 짧은 표의 이 줄을 지우지 않는다.
+키 실값, 전체 JS는 이 글에 넣지 않는다.
 
-## temp 上传无白名单 + 域名内 html 托管（短表有指针）
+## temp 업로드 화이트리스트 없음 + 도메인 내 html 호스팅(짧은 표에 포인터 있음)
 
-**形态**：业务上传口（照片/材料）挂在拦截器匿名白名单里，layui 前端 `exts: 'jpg|jpeg'` 只是前端行为，服务端不校验扩展名；落地目录在应用自己的静态前缀下（如 `/cdn/data/temp/<uuid>.<ext>`），同一域名可直接 GET。
+**형태**: 업무 업로드 엔드포인트(사진/자료)가 인터셉터 익명 화이트리스트에 걸려 있고, layui 프런트엔드 `exts: 'jpg|jpeg'`는 프런트엔드 동작일 뿐이며 서버는 확장자를 검증하지 않는다; 저장 디렉터리는 애플리케이션 자체의 정적 프리픽스 아래에 있다(예: `/cdn/data/temp/<uuid>.<ext>`), 같은 도메인에서 바로 GET 가능하다.
 
-**打法**：
-1. 不登录 multipart 直传 `.txt` 探服务端过滤（受理=无白名单）。
-2. 再传 `.html`，GET 落地路径看 `Content-Type`：`text/html` 内联渲染 = **官方域名钓鱼页托管**（比任意文件读更值钱的定性）。
-3. 传 `.jsp/.jspx` 验证是否解析（上传成功但 GET 404/原样字节=不解析，无 RCE，如实写）。
-4. 记频控/容量/过期机制有无；文件 UUID 重命名=不可覆盖他人文件。
+**공략법**:
+1. 로그인 없이 multipart로 `.txt`를 바로 업로드해 서버 측 필터링을 탐색한다(접수=화이트리스트 없음).
+2. 이어서 `.html`을 업로드하고, 저장 경로를 GET해 `Content-Type`을 확인한다: `text/html` 인라인 렌더링 = **공식 도메인 피싱 페이지 호스팅**(임의 파일 읽기보다 더 가치 있는 정성 판정).
+3. `.jsp/.jspx`를 업로드해 파싱 여부를 검증한다(업로드 성공이나 GET 404/원본 바이트=파싱 안 됨, RCE 없음, 사실대로 기록).
+4. 빈도 제한/용량/만료 메커니즘 유무를 기록한다; 파일 UUID 리네임=타인 파일 덮어쓰기 불가.
 
-**过门槛**：官方域名下 200 text/html 渲染自传页面（钓鱼托管成立）。
-**不过**：上传口要登录；服务端拒非图片后缀；落地按 octet-stream 强制下载。
+**기준 통과**: 공식 도메인에서 200 text/html로 자서전 페이지를 렌더링(피싱 호스팅 성립).
+**미통과**: 업로드 엔드포인트는 로그인이 필요하고; 서버는 비이미지 확장자를 거부하며; 저장 시 octet-stream으로 강제 다운로드한다.

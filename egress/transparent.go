@@ -124,12 +124,12 @@ func NewTransparent(cfg TransparentConfig) *Transparent {
 // 监听器并记录错误——调用方须 fail-closed。
 func (t *Transparent) Open() error {
 	if t == nil {
-		return errors.New("透明代理句柄为空")
+		return errors.New("투명 프록시 핸들이 비어 있습니다")
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.socks != nil {
-		return errors.New("透明代理已启动")
+		return errors.New("투명 프록시가 시작되었습니다")
 	}
 
 	chain, err := newUpstreamChain(t.cfg.Upstream, t.cfg.DialTimeout)
@@ -173,7 +173,7 @@ func (t *Transparent) Open() error {
 		}
 		t.tcp = tcp
 	} else {
-		log.Printf("[egress] 透明 TCP REDIRECT 仅支持 Linux（当前 %s/%s）：裸 socket 无法强制拦截，退化为 SOCKS5+DNS 模式", runtime.GOOS, runtime.GOARCH)
+		log.Printf("[egress] 투명 TCP REDIRECT는 Linux에서만 지원됩니다(현재 %s/%s): 원시 소켓은 강제로 가로챌 수 없어 SOCKS5+DNS 모드로 저하됩니다", runtime.GOOS, runtime.GOARCH)
 	}
 
 	dns, err := startDNSForwarder(dnsForwardConfig{
@@ -190,14 +190,14 @@ func (t *Transparent) Open() error {
 
 	if t.cfg.ApplyIPTables {
 		if !tproxySupported {
-			log.Printf("[egress] apply_iptables 仅 Linux 生效，当前平台忽略（无 REDIRECT 强制拦截）")
+			log.Printf("[egress] apply_iptables는 Linux에서만 적용되며 현재 플랫폼에서는 무시됩니다 (REDIRECT 강제 차단 없음)")
 		} else if err := applyRedirectRules(buildRedirectRules(t.cfg), t.cfg.NetNS); err != nil {
 			return rollback(err)
 		}
 	}
 
 	t.lastErr = nil
-	log.Printf("[egress] 透明代理转发已启用: socks5=%s tcp=%s dns=%s upstream=%s remote_dns=%s netns=%q apply_iptables=%v",
+	log.Printf("[egress] 투명 프록시 포워딩이 활성화되었습니다: socks5=%s tcp=%s dns=%s upstream=%s remote_dns=%s netns=%q apply_iptables=%v",
 		t.socks.addr(), tcpAddr(t.tcp), t.dns.addr(), chain.upstreamHostPort(), t.cfg.RemoteDNS, t.cfg.NetNS, t.cfg.ApplyIPTables)
 	if tproxySupported && !t.cfg.ApplyIPTables {
 		log.Printf("[egress] 提醒: apply_iptables 未开启，裸 socket 不会被强制拦截；等效规则可用 applyRedirectRules/buildRedirectRules 生成（见 docs/透明代理转发.md）")
@@ -323,7 +323,7 @@ func (t *Transparent) loopGuard() func(ip net.IP, port int) bool {
 
 func tcpAddr(s *tcpRedirectServer) string {
 	if s == nil {
-		return "n/a（非 Linux 不启用）"
+		return "n/a(Linux가 아니면 활성화되지 않음)"
 	}
 	return s.addr()
 }

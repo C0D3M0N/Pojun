@@ -51,11 +51,11 @@ func (s *Server) wireInterceptReviewer() {
 			}
 		}
 		if profileID == 0 {
-			return intercept.Decision{}, fmt.Errorf("未配置可用的裁判模型")
+			return intercept.Decision{}, fmt.Errorf("사용 가능한 판정 모델이 구성되지 않았습니다")
 		}
 		prov, _, ok := s.providerForProfile(profileID)
 		if !ok {
-			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("裁判模型 profile %d 不可用", profileID)
+			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("판정 모델 profile %d 사용 불가", profileID)
 		}
 		// Tag this call's usage as the "judge" lane so the config page can report
 		// how much the fallback approval has spent, separate from model profiles.
@@ -82,7 +82,7 @@ func (s *Server) wireInterceptReviewer() {
 		}
 		if v.Action == "" {
 			return intercept.Decision{ProfileID: profileID},
-				fmt.Errorf("模型裁决格式无效（需要 decision + 三段 comment）：原始回复 %.400q", text)
+				fmt.Errorf("모델 판정 형식이 유효하지 않습니다(decision + 3단 comment 필요): 원본 응답 %.400q", text)
 		}
 		return intercept.Decision{Action: v.Action, Message: v.Reason, ProfileID: profileID}, nil
 	})
@@ -440,12 +440,12 @@ func interceptFilterParams(q url.Values) (db.InterceptApprovalFilter, error) {
 	switch filter.Status {
 	case "", "pending", "allowed", "denied", "timeout":
 	default:
-		return filter, fmt.Errorf("status 必须是 pending、allowed、denied 或 timeout")
+		return filter, fmt.Errorf("status는 pending, allowed, denied 또는 timeout이어야 합니다")
 	}
 	switch filter.DecisionSource {
 	case "", "model", "rule", "unknown":
 	default:
-		return filter, fmt.Errorf("decision_source 必须是 model、rule 或 unknown")
+		return filter, fmt.Errorf("decision_source는 model, rule 또는 unknown이어야 합니다")
 	}
 	return filter, nil
 }
@@ -479,7 +479,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Decision != "allowed" && req.Decision != "denied" {
-		writeErr(w, 400, "decision 必须是 allowed 或 denied")
+		writeErr(w, 400, "decision은 allowed 또는 denied여야 합니다")
 		return
 	}
 	if err := s.m.interceptor.Decide(id, req.Decision == "allowed"); err != nil {
@@ -544,13 +544,13 @@ func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request)
 	switch req.FailAction {
 	case "allow", "ask", "deny":
 	default:
-		writeErr(w, 400, "fail_action 必须是 allow、ask 或 deny")
+		writeErr(w, 400, "fail_action은 allow, ask 또는 deny여야 합니다")
 		return
 	}
 	switch req.AskTimeoutAction {
 	case "allow", "deny":
 	default:
-		writeErr(w, 400, "ask_timeout_action 必须是 allow 或 deny")
+		writeErr(w, 400, "ask_timeout_action은 allow 또는 deny여야 합니다")
 		return
 	}
 	if err := s.m.interceptor.SetJudgeConfig(req); err != nil {
@@ -605,17 +605,17 @@ const (
 // 保留原始顺序；空项直接报错而不是丢弃——静默丢弃会让作者以为规则限定了工具。
 func normalizeInterceptToolScope(in []string) ([]string, error) {
 	if len(in) > maxInterceptToolScopeItems {
-		return nil, fmt.Errorf("tool_scope 最多 %d 项", maxInterceptToolScopeItems)
+		return nil, fmt.Errorf("tool_scope 최대 %d개 항목", maxInterceptToolScopeItems)
 	}
 	out := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))
 	for _, raw := range in {
 		s := strings.TrimSpace(raw)
 		if s == "" {
-			return nil, fmt.Errorf("tool_scope 不能包含空项")
+			return nil, fmt.Errorf("tool_scope에 빈 항목이 포함될 수 없습니다")
 		}
 		if len(s) > maxInterceptToolScopeLen {
-			return nil, fmt.Errorf("tool_scope 单项最长 %d 字符", maxInterceptToolScopeLen)
+			return nil, fmt.Errorf("tool_scope 단일 항목 최대 %d자", maxInterceptToolScopeLen)
 		}
 		if seen[s] {
 			continue
@@ -652,7 +652,7 @@ func buildInterceptRuleInput(req interceptRuleReq) (db.InterceptRuleInput, error
 	// match_target=tool_name 的规则本来就是按工具名匹配，再限定工具列表没有意义，
 	// 且会让「规则到底作用于谁」出现两个真相，直接拒绝。
 	if req.MatchTarget == "tool_name" && len(scope) > 0 {
-		return in, fmt.Errorf("match_target=tool_name 的规则按工具名匹配，不能再限定 tool_scope")
+		return in, fmt.Errorf("match_target=tool_name 규칙은 도구 이름으로 매칭되며 tool_scope를 추가로 제한할 수 없음")
 	}
 	in.ToolScope, in.ToolScopeSet = scope, true
 	return in, nil
@@ -660,29 +660,29 @@ func buildInterceptRuleInput(req interceptRuleReq) (db.InterceptRuleInput, error
 
 func validateInterceptRuleReq(req interceptRuleReq) error {
 	if req.Name == "" {
-		return fmt.Errorf("name 不能为空")
+		return fmt.Errorf("name은 비워 둘 수 없습니다")
 	}
 	switch req.MatchTarget {
 	case "tool_name", "tool_input":
 	default:
-		return fmt.Errorf("match_target 必须是 tool_name 或 tool_input")
+		return fmt.Errorf("match_target은(는) tool_name 또는 tool_input이어야 합니다")
 	}
 	switch req.MatchType {
 	case "string", "regex":
 	default:
-		return fmt.Errorf("match_type 必须是 string 或 regex")
+		return fmt.Errorf("match_type은 string 또는 regex여야 합니다")
 	}
 	if req.Pattern == "" {
-		return fmt.Errorf("pattern 不能为空")
+		return fmt.Errorf("pattern은 비어 있을 수 없습니다")
 	}
 	switch req.Action {
 	case "allow", "deny", "ask", "judge":
 	default:
-		return fmt.Errorf("action 必须是 allow、deny、ask 或 judge")
+		return fmt.Errorf("action은 allow, deny, ask 또는 judge여야 함")
 	}
 	if req.MatchType == "regex" {
 		if _, err := regexp.Compile(req.Pattern); err != nil {
-			return fmt.Errorf("pattern 不是有效正则：%w", err)
+			return fmt.Errorf("pattern이(가) 유효한 정규식이 아닙니다: %w", err)
 		}
 	}
 	// timeout_action 必须落在允许集合内。
@@ -695,10 +695,10 @@ func validateInterceptRuleReq(req interceptRuleReq) error {
 	switch req.TimeoutAction {
 	case "allow", "deny":
 	default:
-		return fmt.Errorf("timeout_action 必须是 allow 或 deny")
+		return fmt.Errorf("timeout_action은 allow 또는 deny여야 합니다")
 	}
 	if req.TimeoutEnabled && req.TimeoutSeconds <= 0 {
-		return fmt.Errorf("启用超时时 timeout_seconds 必须为正数")
+		return fmt.Errorf("타임아웃 활성화 시 timeout_seconds는 양수여야 합니다")
 	}
 	return nil
 }
@@ -760,11 +760,11 @@ func (s *Server) interceptExecution(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if conv == nil {
-				writeErr(w, http.StatusGone, "对话已被删除")
+				writeErr(w, http.StatusGone, "대화가 삭제되었습니다")
 				return
 			}
 		}
-		writeErr(w, 404, "审批记录已被删除或不存在")
+		writeErr(w, 404, "승인 기록이 삭제되었거나 존재하지 않습니다")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"conversation_id": target.ConversationID, "task_id": target.TaskID, "session": target.Session, "seq": target.Seq, "items": activityDTOs(target.Items)})

@@ -35,7 +35,7 @@ import (
 // 才删除，因为续传无法修复已损坏的字节。
 func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors []string, dir string, prog Progress) (string, error) {
 	if rel == nil {
-		return "", fmt.Errorf("缺少 Release 信息")
+		return "", fmt.Errorf("Release 정보 누락")
 	}
 	if prog == nil {
 		prog = func(Phase, int, string) {}
@@ -43,22 +43,22 @@ func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors
 	name := AssetName(rel.TagName, runtime.GOOS, runtime.GOARCH)
 	asset, ok := rel.FindAsset(name)
 	if !ok {
-		return "", fmt.Errorf("该版本没有提供 %s/%s 的发布包（缺少 %s）", runtime.GOOS, runtime.GOARCH, name)
+		return "", fmt.Errorf("이 버전은 %s/%s 릴리스 패키지를 제공하지 않습니다(%s 누락)", runtime.GOOS, runtime.GOARCH, name)
 	}
 
-	prog(PhaseDownload, 0, "获取校验和清单…")
+	prog(PhaseDownload, 0, "체크섬 목록 가져오는 중…")
 	sums, err := fetchSums(ctx, c, rel)
 	if err != nil {
 		return "", err
 	}
 	want, ok := sums[name]
 	if !ok {
-		return "", fmt.Errorf("%s 未收录 %s，拒绝安装未经校验的二进制", sumsAsset, name)
+		return "", fmt.Errorf("%s에 %s이(가) 등록되지 않아 검증되지 않은 바이너리 설치를 거부합니다", sumsAsset, name)
 	}
 
 	zipPath := filepath.Join(dir, name+".part")
 	urls := assetURLCandidates(ctx, c, mirrors, asset)
-	prog(PhaseDownload, 0, fmt.Sprintf("下载 %s（%s）…", name, humanSize(asset.Size)))
+	prog(PhaseDownload, 0, fmt.Sprintf("%s 다운로드 중(%s)…", name, humanSize(asset.Size)))
 	got, err := download(ctx, c, urls, asset, zipPath, prog)
 	if err != nil {
 		// 断点续传：网络类失败（含长度不符）一律保留 .part，下一次升级从
@@ -67,10 +67,10 @@ func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors
 		return "", err
 	}
 
-	prog(PhaseVerify, -1, "校验 SHA256…")
+	prog(PhaseVerify, -1, "SHA256 검증 중…")
 	if !strings.EqualFold(got, want) {
 		_ = os.Remove(zipPath)
-		return "", fmt.Errorf("SHA256 不匹配：期望 %s，实际 %s（下载损坏或被篡改）", short(want), short(got))
+		return "", fmt.Errorf("SHA256 불일치: 예상 %s, 실제 %s (다운로드 손상 또는 변조됨)", short(want), short(got))
 	}
 	return zipPath, nil
 }
@@ -82,7 +82,7 @@ func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors
 func ExtractMember(zipPath, baseName, dst string) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return fmt.Errorf("打开发布包: %w", err)
+		return fmt.Errorf("릴리스 패키지 열기: %w", err)
 	}
 	defer zr.Close()
 
@@ -92,29 +92,29 @@ func ExtractMember(zipPath, baseName, dst string) error {
 		}
 		rc, err := entry.Open()
 		if err != nil {
-			return fmt.Errorf("读取 %s: %w", entry.Name, err)
+			return fmt.Errorf("읽기 %s: %w", entry.Name, err)
 		}
 		defer rc.Close()
 
 		f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 		if err != nil {
-			return fmt.Errorf("写出 %s: %w", baseName, err)
+			return fmt.Errorf("%s 쓰기: %w", baseName, err)
 		}
 		defer f.Close()
 
 		n, err := io.Copy(f, io.LimitReader(rc, maxBinarySize+1))
 		if err != nil {
-			return fmt.Errorf("解压 %s: %w", entry.Name, err)
+			return fmt.Errorf("압축 해제 %s: %w", entry.Name, err)
 		}
 		if n > maxBinarySize {
-			return fmt.Errorf("发布包内的 %s 超过 %s，拒绝解压", baseName, humanSize(maxBinarySize))
+			return fmt.Errorf("배포 패키지 내 %s이(가) %s을(를) 초과하여 압축 해제를 거부합니다", baseName, humanSize(maxBinarySize))
 		}
 		if n == 0 {
-			return fmt.Errorf("发布包内的 %s 是空文件", baseName)
+			return fmt.Errorf("배포 패키지 내의 %s는 빈 파일입니다", baseName)
 		}
 		return f.Sync()
 	}
-	return fmt.Errorf("发布包里没有找到 %s", baseName)
+	return fmt.Errorf("릴리스 패키지에서 %s을(를) 찾지 못했습니다", baseName)
 }
 
 // ReplaceBinary 原子地把 newPath 装到 target（保留旧版为 target+".prev"）。
@@ -125,15 +125,15 @@ func ReplaceBinary(newPath, target string) error {
 	_ = os.Remove(prev)
 	if _, err := os.Stat(target); err == nil {
 		if err := os.Rename(target, prev); err != nil {
-			return fmt.Errorf("备份当前版本: %w", err)
+			return fmt.Errorf("현재 버전 백업: %w", err)
 		}
 	}
 	if err := os.Rename(newPath, target); err != nil {
 		// 装不上就把旧的放回去，否则下次重启没有可执行文件。
 		if rerr := os.Rename(prev, target); rerr != nil {
-			return fmt.Errorf("装入新版本失败(%v)，且恢复旧版本失败: %w", err, rerr)
+			return fmt.Errorf("새 버전 설치 실패(%v), 이전 버전 복구도 실패: %w", err, rerr)
 		}
-		return fmt.Errorf("装入新版本: %w", err)
+		return fmt.Errorf("새 버전 탑재: %w", err)
 	}
 	_ = os.Chmod(target, 0o755)
 	return nil
@@ -155,7 +155,7 @@ const smokeTimeout = 30 * time.Second
 // （pojun 用 -h；pojun-hostd 用 -version，因为它 -h 也会 exit 0 但输出更短）。
 func smokeTestWithArgs(bin string, args []string) error {
 	if err := os.Chmod(bin, 0o755); err != nil {
-		return fmt.Errorf("赋予执行权限: %w", err)
+		return fmt.Errorf("실행 권한 부여: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), smokeTimeout)
 	defer cancel()
@@ -164,14 +164,14 @@ func smokeTestWithArgs(bin string, args []string) error {
 	cmd.Env = append(os.Environ(), smokeEnv+"=1")
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		return fmt.Errorf("冒烟测试超时（新二进制无响应）")
+		return fmt.Errorf("스모크 테스트 시간 초과(새 바이너리 무응답)")
 	}
 	if err != nil {
 		snippet := strings.TrimSpace(string(out))
 		if len(snippet) > 300 {
 			snippet = snippet[:300] + "…"
 		}
-		return fmt.Errorf("冒烟测试失败: %v: %s", err, snippet)
+		return fmt.Errorf("스모크 테스트 실패: %v: %s", err, snippet)
 	}
 	return nil
 }

@@ -36,15 +36,15 @@ const (
 // errDataSourceUnavailable 是密码相关读操作失败时统一的回复。这些 handler 绝不能
 // 把"读不到"当成"没有设置"：authInit 曾因此在数据库报错时放行，让未认证请求覆盖
 // 掉已有的管理员密码。
-const errDataSourceUnavailable = "数据源暂时不可用，请稍后重试"
+const errDataSourceUnavailable = "데이터 소스를 일시적으로 사용할 수 없습니다. 나중에 다시 시도하세요"
 
 // validatePassword 返回空串表示通过，否则返回可直接展示给用户的中文原因。
 func validatePassword(pw string) string {
 	if utf8.RuneCountInString(pw) < minPasswordRunes {
-		return fmt.Sprintf("密码长度至少 %d 位", minPasswordRunes)
+		return fmt.Sprintf("비밀번호 길이는 최소 %d자 이상이어야 합니다", minPasswordRunes)
 	}
 	if len(pw) > maxPasswordBytes {
-		return fmt.Sprintf("密码长度不能超过 %d 字节", maxPasswordBytes)
+		return fmt.Sprintf("비밀번호 길이는 %d바이트를 초과할 수 없습니다", maxPasswordBytes)
 	}
 	return ""
 }
@@ -64,7 +64,7 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 			if data, rerr := os.ReadFile(legacy); rerr == nil {
 				if werr := os.WriteFile(path, data, 0o600); werr == nil {
 					_ = os.Remove(legacy)
-					log.Printf("[auth] JWT key 已从 %s 迁移到 %s（移出可浏览工作区）", legacy, path)
+					log.Printf("[auth] JWT key가 %s에서 %s로 마이그레이션되었습니다(탐색 가능한 작업 공간 밖으로 이동)", legacy, path)
 				}
 			}
 		}
@@ -83,7 +83,7 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 	if err := os.WriteFile(path, buf, 0600); err != nil {
 		return nil, fmt.Errorf("write jwt key: %w", err)
 	}
-	log.Printf("[auth] 新 JWT key 已写入 %s", path)
+	log.Printf("[auth] 새 JWT key가 %s에 기록되었습니다", path)
 	return buf, nil
 }
 
@@ -111,7 +111,7 @@ func (s *Server) rotateJWTKey() error {
 		return fmt.Errorf("write jwt key: %w", err)
 	}
 	s.jwtKey.Store(buf)
-	log.Printf("[auth] JWT key 已轮换（改密码），全部旧会话失效")
+	log.Printf("[auth] JWT key가 교체됨(비밀번호 변경), 모든 이전 세션 무효화됨")
 	return nil
 }
 
@@ -251,13 +251,13 @@ func (l *loginLimiter) globallyLocked() (bool, time.Duration) {
 func loginGuard(w http.ResponseWriter, r *http.Request, action string) bool {
 	ip := clientIP(r)
 	if ok, wait := loginLimit.allow(ip); !ok {
-		log.Printf("[auth] %s 限流触发 ip=%s 剩余=%s", action, ip, wait.Truncate(time.Second))
-		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请稍后再试")
+		log.Printf("[auth] %s 속도 제한 트리거됨 ip=%s 남음=%s", action, ip, wait.Truncate(time.Second))
+		writeErr(w, http.StatusTooManyRequests, "시도가 너무 많습니다. 잠시 후 다시 시도하세요")
 		return false
 	}
 	if action == "login-fail" {
 		loginLimit.recordFail(ip)
-		log.Printf("[auth] 登录失败 ip=%s", ip)
+		log.Printf("[auth] 로그인 실패 ip=%s", ip)
 		time.Sleep(loginFailureMinDelay)
 	}
 	return true
@@ -345,18 +345,18 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 		}
 		tok := extractToken(r)
 		if tok == "" {
-			writeErr(w, 401, "未授权")
+			writeErr(w, 401, "권한 없음")
 			return
 		}
 		key := s.currentJWTKey()
 		if !verifyJWT(tok, key) {
-			writeErr(w, 401, "token 无效或已过期")
+			writeErr(w, 401, "token이 유효하지 않거나 만료되었습니다")
 			return
 		}
 		// 审计 B1：签名/过期之外再查会话吊销（哨兵 iat / jti 集合，内存缓存）。
 		iat, jti, _ := parseTokenClaims(tok, key)
 		if s.revocations().revoked(jti, iat) {
-			writeErr(w, 401, "会话已被吊销，请重新登录")
+			writeErr(w, 401, "세션이 해지되었습니다. 다시 로그인하세요.")
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -373,7 +373,7 @@ const setupTokenFilename = "setup-token"
 // 返回 (token, 文件路径, err)。
 func ensureSetupToken(dataDir string) (string, string, error) {
 	if strings.TrimSpace(dataDir) == "" {
-		return "", "", errors.New("dataDir 为空，无法生成 setup token")
+		return "", "", errors.New("dataDir이 비어 있어 setup token을 생성할 수 없습니다")
 	}
 	path := filepath.Join(dataDir, setupTokenFilename)
 	if b, err := os.ReadFile(path); err == nil {
@@ -424,27 +424,27 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if existing != "" {
-		writeErr(w, 403, "密码已设置")
+		writeErr(w, 403, "비밀번호가 설정되었습니다")
 		return
 	}
 	// 审计 B2：未初始化实例必须携带 setup token（data/setup-token，0600），
 	// 否则公网上任何先到的请求都能设置密码接管实例。成功后删除文件。
 	token, tokenPath, terr := ensureSetupToken(s.dataDir)
 	if terr != nil {
-		writeErr(w, 503, "生成 setup token 失败: "+terr.Error())
+		writeErr(w, 503, "setup token 생성 실패: "+terr.Error())
 		return
 	}
 	if r.Header.Get("X-Setup-Token") != token {
 		w.Header().Set("X-Setup-Token-Path", tokenPath)
-		writeErr(w, 403, "首次初始化需要 setup token：读取服务器上的 "+tokenPath+
-			"，放在请求头 X-Setup-Token 中重试（本地部署见启动日志）")
+		writeErr(w, 403, "최초 초기화에는 setup token이 필요합니다: 서버에 있는 "+tokenPath+
+			", 요청 헤더 X-Setup-Token에 넣고 다시 시도하세요(로컬 배포는 시작 로그 참조)")
 		return
 	}
 	var req struct {
 		Password string `json:"password"`
 	}
 	if err := decode(r, &req); err != nil || req.Password == "" {
-		writeErr(w, 400, "密码不能为空")
+		writeErr(w, 400, "비밀번호는 비워 둘 수 없습니다")
 		return
 	}
 	if msg := validatePassword(req.Password); msg != "" {
@@ -453,7 +453,7 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeErr(w, 500, "密码加密失败")
+		writeErr(w, 500, "비밀번호 암호화 실패")
 		return
 	}
 	// 用 INSERT ... ON CONFLICT DO NOTHING 而不是 upsert：上面那次 GetSetting 只是
@@ -461,17 +461,17 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 	// 这期间别的请求完全可能先把密码设好，而读检查本身也可能因故障而失效。
 	inserted, err := pg.InsertSettingIfAbsent(authPassKey, string(hash))
 	if err != nil {
-		writeErr(w, 500, "保存失败: "+err.Error())
+		writeErr(w, 500, "저장 실패: "+err.Error())
 		return
 	}
 	if !inserted {
-		writeErr(w, 403, "密码已设置")
+		writeErr(w, 403, "비밀번호가 설정되었습니다")
 		return
 	}
 	_ = os.Remove(filepath.Join(s.dataDir, setupTokenFilename))
 	tok, err := signJWT(s.currentJWTKey())
 	if err != nil {
-		writeErr(w, 500, "token 生成失败")
+		writeErr(w, 500, "token 생성 실패")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"token": tok})
@@ -486,7 +486,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !verifyJWT(extractToken(r), s.currentJWTKey()) {
-		writeErr(w, 401, "未授权")
+		writeErr(w, 401, "권한 없음")
 		return
 	}
 	var req struct {
@@ -494,11 +494,11 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		NewPassword string `json:"new_password"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if req.NewPassword == "" {
-		writeErr(w, 400, "新密码不能为空")
+		writeErr(w, 400, "새 비밀번호는 비어 있을 수 없습니다")
 		return
 	}
 	if msg := validatePassword(req.NewPassword); msg != "" {
@@ -511,27 +511,27 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok || hash == "" {
-		writeErr(w, 403, "密码未初始化，请先设置密码")
+		writeErr(w, 403, "비밀번호가 초기화되지 않았습니다. 먼저 비밀번호를 설정하세요")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.OldPassword)); err != nil {
-		writeErr(w, 401, "当前密码错误")
+		writeErr(w, 401, "현재 비밀번호가 올바르지 않습니다")
 		return
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		writeErr(w, 500, "密码加密失败")
+		writeErr(w, 500, "비밀번호 암호화 실패")
 		return
 	}
 	if err := pg.SetSetting(authPassKey, string(newHash)); err != nil {
-		writeErr(w, 500, "保存失败: "+err.Error())
+		writeErr(w, 500, "저장 실패: "+err.Error())
 		return
 	}
 	// 轮换签名 key：旧密码可能已经泄露（改密码本身往往就是怀疑泄露的动作），
 	// 不轮换的话用旧 token 的会话全部存活到自然过期。
 	if err := s.rotateJWTKey(); err != nil {
 		// 密码已改成功、轮换失败：不回滚（密码改了比没改安全），但要显式告警。
-		log.Printf("[auth] 改密码后 JWT key 轮换失败: %v（旧 token 仍然有效，请重启服务强制轮换）", err)
+		log.Printf("[auth] 비밀번호 변경 후 JWT key 로테이션 실패: %v (기존 token이 여전히 유효하므로 서비스를 재시작해 강제 로테이션하세요)", err)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -543,7 +543,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	// 全局锁窗口内把管理员永久挡在门外（DoS 管理员）。
 	globalLocked, globalWait := loginLimit.globallyLocked()
 	if ipLocked, ipWait := loginLimit.perIPLocked(clientIP(r)); ipLocked {
-		writeErr(w, 429, fmt.Sprintf("尝试过于频繁（IP 锁定 %s），请稍后再试", ipWait.Truncate(time.Second)))
+		writeErr(w, 429, fmt.Sprintf("시도가 너무 빈번합니다(IP 잠금 %s). 잠시 후 다시 시도하세요.", ipWait.Truncate(time.Second)))
 		return
 	}
 	pg := s.pg(w)
@@ -555,11 +555,11 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if req.Username != "POJUN" && req.Username != "ARTEX" { // v0.4.19 改名：兼容旧用户名
-		writeErr(w, 401, "用户名或密码错误")
+		writeErr(w, 401, "사용자 이름 또는 비밀번호가 올바르지 않습니다")
 		return
 	}
 	hash, ok, err := pg.GetSetting(authPassKey)
@@ -568,7 +568,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok || hash == "" {
-		writeErr(w, 403, "密码未初始化，请先设置密码")
+		writeErr(w, 403, "비밀번호가 초기화되지 않았습니다. 먼저 비밀번호를 설정하세요")
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
@@ -577,17 +577,17 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 			// 用垃圾请求永久续锁）；正确的密码已在上方路径被放行。
 			loginLimit.recordFail(clientIP(r))
 			time.Sleep(loginFailureMinDelay)
-			writeErr(w, 429, fmt.Sprintf("尝试过于频繁（全局锁定 %s）——正确的密码会在下一次尝试时放行", globalWait.Truncate(time.Second)))
+			writeErr(w, 429, fmt.Sprintf("시도가 너무 많습니다(전역 잠금 %s) —— 올바른 비밀번호는 다음 시도에서 허용됩니다", globalWait.Truncate(time.Second)))
 			return
 		}
 		loginGuard(w, r, "login-fail")
-		writeErr(w, 401, "用户名或密码错误")
+		writeErr(w, 401, "사용자 이름 또는 비밀번호가 올바르지 않습니다")
 		return
 	}
 	loginLimit.recordSuccess(clientIP(r))
 	tok, err := signJWT(s.currentJWTKey())
 	if err != nil {
-		writeErr(w, 500, "token 生成失败")
+		writeErr(w, 500, "token 생성 실패")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"token": tok})

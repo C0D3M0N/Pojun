@@ -371,7 +371,7 @@ func (s *idleStopper) preventRoundsLocked() int {
 }
 
 func (s *idleStopper) reasonLocked() string {
-	return fmt.Sprintf("连续%d轮无写回（本轮写回 %d 条，产出率已归零；价值分 %.1f，工具成功 %d/失败 %d，深挖 %d，高价值命中 %d）",
+	return fmt.Sprintf("연속 %d회 쓰기 없음(이번 회차 쓰기 %d건, 산출률 0으로 회귀; 가치 점수 %.1f, 도구 성공 %d/실패 %d, 심층 탐색 %d, 고가치 적중 %d)",
 		s.rounds, s.totalLocked(), s.value.score, s.value.success, s.value.failure, s.value.depthProgress, s.value.highValueHits)
 }
 
@@ -518,9 +518,9 @@ func (h *idleStopHooks) PreToolUse(ctx context.Context, name string, input []byt
 		if h.cancel != nil {
 			h.cancel(AbortIdleStop)
 		}
-		return true, idleStopMessage + "（已多次提示未收场，本轮就此结束）", nil
+		return true, idleStopMessage + "(여러 번 알렸지만 마무리되지 않아 이번 턴은 여기서 종료합니다)", nil
 	}
-	return true, idleStopMessage + "（请立即写回并停止调用工具；再继续将结束本轮）", nil
+	return true, idleStopMessage + "(즉시 다시 작성해 반환하고 도구 호출을 중지하세요. 계속하면 이번 라운드는 종료됩니다)", nil
 }
 
 // PostToolUse 推进「一轮」的计数：一次工具执行 = 一轮。
@@ -569,7 +569,7 @@ func (h *idleStopHooks) Stop(ctx context.Context, messages []llm.Message) (bool,
 	// 提示后仍无写回：到 prevent 轮才真收场（未到只提醒，避免 Stop 路径
 	// 比 PreToolUse 更早切断）。prevent 轮随价值分动态后移。
 	if rounds < h.stop.preventRounds() {
-		return false, []string{idleStopMessage + "（请立即写回并停止调用工具；再继续将结束本轮）"}, ""
+		return false, []string{idleStopMessage + "(즉시 다시 작성해 반환하고 도구 호출을 중지하세요. 계속하면 이번 라운드는 종료됩니다)"}, ""
 	}
 	if h.onStop != nil {
 		h.onStop(reason)
@@ -607,22 +607,22 @@ var idleStopWriteTools = map[string]bool{
 // 说清「为什么收」很重要：模型看到「预算耗尽被终止」会以为是被惩罚，于是
 // 倾向于把还没验证的东西也写成结论；看到「这个方向没有新产出，请把已确认的
 // 写回并停手」它会正确地把已确认的收好。
-const idleStopMessage = "本轮已连续多轮没有任何写回——这个方向暂时探不到新东西了。请立即停止调用工具，转入收尾：\n\n" +
-	"1. 把**已经确认**的结果写回（这四种都算产出，写回后计数会重置）：\n" +
-	"   - 结论/观察/排除 → record_fact（**负结果也算**：「测了 X，无 Y，现象 Z」是一条事实）\n" +
-	"   - 新资产 → insert_assets；确认漏洞 → report_finding；现场证据 → save_evidence\n" +
-	"2. 写回完成后，用一句话纯文本总结你探到了什么、卡在哪里，结束本轮。\n\n" +
-	"3. 若本轮已有高价值验证结果（critical/high、audit 通过、已拿到数据样本），**先 report_finding + save_evidence，再 record_fact**——不要只留一段文字总结，那不算落库。\n\n" +
-	"这不是惩罚，是给你一次把成果落库的机会——已写回的内容全部保留。不要为了「有产出」把没验证的猜测写成事实。"
+const idleStopMessage = "이번 라운드는 연속 여러 라운드 동안 아무런 쓰기 반환이 없었다—이 방향에서는 당분간 새로운 것을 탐색할 수 없다. 즉시 도구 호출을 중지하고 마무리로 전환하라:\n\n" +
+	"1. **이미 확인된** 결과를 기록합니다(이 네 가지 모두 산출물로 간주되며, 기록 후 카운트가 재설정됩니다):\n" +
+	"   - 결론/관찰/배제 → record_fact（**부정 결과도 사실입니다**: 「X를 측정했고, Y는 없으며, 현상은 Z」는 하나의 사실입니다）\n" +
+	"   - 신규 자산 → insert_assets；확인된 취약점 → report_finding；현장 증거 → save_evidence\n" +
+	"2. 기록 완료 후, 무엇을 탐색했고 어디서 막혔는지 한 문장의 순수 텍스트로 요약하고 이번 라운드를 종료하세요.\n\n" +
+	"3. 이번 라운드에 이미 고가치 검증 결과가 있다면(critical/high, audit 통과, 데이터 샘플 확보), **먼저 report_finding + save_evidence를 하고, 그다음 record_fact** — 텍스트 요약 한 단락만 남기지 말 것, 그것은 저장으로 치지 않는다.\n\n" +
+	"이것은 처벌이 아니라, 결과를 DB에 저장할 기회입니다——이미 기록된 내용은 모두 유지됩니다. 「산출물이 있다」는 이유로 검증되지 않은 추측을 사실로 작성하지 마세요."
 
 // logIdleStop 记一条收场日志（统一格式，便于事后统计）。
 func logIdleStop(worker string, taskID int64, intentID int64, reason string) {
-	log.Printf("[worker %s] task %d intent #%d 无增量自动收场: %s", worker, taskID, intentID, reason)
+	log.Printf("[worker %s] task %d intent #%d 증분 없어 자동 종료: %s", worker, taskID, intentID, reason)
 }
 
 // summarizeWriteDelta 描述一轮的写回增量（调试/日志用）。
 func summarizeWriteDelta(cur, prev WriteCounts) string {
-	return fmt.Sprintf("事实+%d 资产+%d 漏洞+%d",
+	return fmt.Sprintf("사실+%d 자산+%d 취약점+%d",
 		cur.Facts-prev.Facts, cur.Assets-prev.Assets, cur.Findings-prev.Findings)
 }
 

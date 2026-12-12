@@ -208,35 +208,35 @@ func intp(v int) *int { return &v }
 // 注：planner/worker/mainagent/auto 的交互式 shell 默认由下方 interactive_shell_default_v1
 // 块统一置 true（尊重后续 toggle）；这里的 interactiveShell 只给需要「建行即默认开」的新 agent。
 var builtinAgents = []builtinAgent{
-	{"goals", "目标拆解", "goals", "把渗透任务目标拆解成若干独立、可验证的子目标。", []promptVar{
-		{"EngagementDescription", "任务描述（测试对象/背景）", "测试 example.com 站点", "exploration"},
+	{"goals", "목표 분해", "goals", "침투 작업 목표를 여러 개의 독립적이고 검증 가능한 하위 목표로 분해합니다.", []promptVar{
+		{"EngagementDescription", "작업 설명(테스트 대상/배경)", "example.com 사이트 테스트", "exploration"},
 		// Now 是全局 runtime 变量(见 server.globalPromptVars),不再在各 agent 目录里
 		// 重复定义,否则 withGlobalVars 追加时会与全局项撞名。
 	}, false, nil},
-	{"planner", "规划", "planner", "读取态势、判定目标，只在确有未覆盖的新方向时补充探索意图（每任务一个规划循环）。", []promptVar{
-		{"Goal", "任务总目标", "拿下 example.com 的管理员权限", "exploration"},
-		{"AssetSummary", "资产计数/类型分布摘要(可选)", "domain:3 ip:5 site:2", "distilled"},
+	{"planner", "계획", "planner", "상황을 읽고 목표를 판단하며, 실제로 커버되지 않은 새 방향이 있을 때만 탐색 의도를 추가한다(작업당 계획 루프 1회).", []promptVar{
+		{"Goal", "작업 전체 목표", "example.com의 관리자 권한 획득", "exploration"},
+		{"AssetSummary", "자산 수/유형 분포 요약(선택)", "domain:3 ip:5 site:2", "distilled"},
 	}, false, nil},
-	{"mainagent", "主", "main", "人机接口：观察进展，把人的意图落成 hint 或高优先级意图。", []promptVar{
-		{"Goal", "当前任务目标", "拿下 example.com 的管理员权限", "exploration"},
-		{"AssetSummary", "开局态势摘要(可选)", "domain:3 ip:5", "distilled"},
-		{"FindingsSummary", "已确认漏洞摘要(可选)", "high:1 medium:2", "distilled"},
+	{"mainagent", "메인", "main", "인간-기계 인터페이스: 진행 상황을 관찰하고, 사람의 의도를 hint 또는 높은 우선순위 의도로 구체화한다.", []promptVar{
+		{"Goal", "현재 작업 목표", "example.com의 관리자 권한 획득", "exploration"},
+		{"AssetSummary", "초기 상황 요약(선택)", "domain:3 ip:5", "distilled"},
+		{"FindingsSummary", "확인된 취약점 요약(선택)", "high:1 medium:2", "distilled"},
 	}, false, nil},
-	{"worker", "执行", "worker", "领取一条意图执行，把发现的事实/漏洞写回知识图谱后停止。", []promptVar{
-		{"ProxyAddr", "记录代理地址(驱动 if 双文案)", "127.0.0.1:8080", "runtime"},
-		{"WorkerName", "worker 自我标识(可选)", "worker-1", "runtime"},
+	{"worker", "실행", "worker", "의도 하나를 받아 실행하고, 발견한 사실/취약점을 지식 그래프에 기록한 뒤 중지한다.", []promptVar{
+		{"ProxyAddr", "프록시 주소 기록(if 이중 문구 구동)", "127.0.0.1:8080", "runtime"},
+		{"WorkerName", "worker 자기 식별(선택)", "worker-1", "runtime"},
 	}, false, nil},
 	// Auto:内置「平台操作」agent。不参与渗透编排循环,经对话页驱动,用工具操作平台。
-	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
+	{"auto", "Auto", "assistant", "플랫폼 조작 도우미: 도구로 작업(생성/조회/일시정지/힌트 제공)과 자산을 관리하고, skill 생성/수정, 사용자 정의 도구, MCP를 만들 수 있다.", nil, false, nil},
 	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
-	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	{"pentest", "침투 테스트", "assistant", "독립 침투 agent: 한 명이 정찰→공격 표면 탐색→심층 익스플로잇→검증→마무리까지 전 과정을 수행하며, 스스로 계획하고 실행하고 적대적 검증을 한다.", nil, true, intp(0)},
 	// 规划纠偏（S2）：任务绑定会话，只读态势 + 调整优先级/暂停恢复/纠偏终止，
 	// 不创建意图（规划者是唯一意图写者）。对话页选择器按 key 过滤掉它。
-	{"planreview", "规划纠偏", "assistant", "任务级规划纠偏：读态势、调优先级、暂停/恢复待领意图、给运行中意图纠偏或终止，并把新方向作为提案交给规划者。", nil, false, nil},
+	{"planreview", "계획 교정", "assistant", "작업 단위 계획 교정: 상황을 읽고 우선순위를 조정하며, 수령 대기 인텐트를 일시중지/재개하고, 실행 중인 인텐트를 교정하거나 종료하며, 새 방향을 제안으로 플래너에게 전달한다.", nil, false, nil},
 	// AI 环境修复（issue #104）：宿主环境页一键触发，读体检、批量安装缺失工具、
 	// 读进度并汇报失败原因。工具面只有 hostenv 三件（无 shell/文件/联网），
 	// 对话页选择器按 key 过滤掉它。
-	{"hostfix", "环境修复", "assistant", "宿主环境修复助手：读体检结果、批量安装缺失工具、确认安装结果并解释失败原因。", nil, false, nil},
+	{"hostfix", "환경 복구", "assistant", "호스트 환경 복구 도우미: 진단 결과를 읽고 누락된 도구를 일괄 설치하며, 설치 결과를 확인하고 실패 원인을 설명한다.", nil, false, nil},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
@@ -373,10 +373,10 @@ func (d *DB) seedDefaultAssetInterceptRules() error {
 		pattern string
 		note    string
 	}{
-		{"fuzzy_domain", ".gov", "[内置] 政府网站 (.gov)"},
-		{"fuzzy_domain", ".gov.cn", "[内置] 政府网站 (.gov.cn)"},
-		{"fuzzy_domain", ".edu", "[内置] 教育网站 (.edu)"},
-		{"fuzzy_domain", ".edu.cn", "[内置] 教育网站 (.edu.cn)"},
+		{"fuzzy_domain", ".gov", "[내장] 정부 웹사이트 (.gov)"},
+		{"fuzzy_domain", ".gov.cn", "[내장] 정부 웹사이트 (.gov.cn)"},
+		{"fuzzy_domain", ".edu", "[내장] 교육 웹사이트 (.edu)"},
+		{"fuzzy_domain", ".edu.cn", "[내장] 교육 사이트 (.edu.cn)"},
 	}
 	for _, r := range rules {
 		if _, err := d.Exec(`
@@ -522,7 +522,7 @@ func (d *DB) seedDefaultInterceptRulesV2() error {
 // 从内置规则表派生（而不是另抄一份）——规则的 pattern 只有一处定义，
 // 避免「改了表里的、忘了改常量里的」这种漂移。保留这个名字是为了让
 // 单元测试能在没有数据库的情况下直接断言这条正则。
-var deleteEndpointPathPattern = builtinRulePattern("[内置] 删除类接口路径")
+var deleteEndpointPathPattern = builtinRulePattern("[내장] 삭제 계열 인터페이스 경로")
 
 func (d *DB) seedDefaultInterceptRulesV3() error {
 	return d.seedBuiltinInterceptRulesBatch("v3", "intercept_default_rules_v3")
@@ -542,7 +542,7 @@ func (d *DB) seedDefaultInterceptRulesV4() error {
 	}
 	// 按名补种：flag 早退也可能吞掉新规则（v0.3.86 全新装→v0.3.87 升级的实例）。
 	for _, r := range builtinInterceptRules {
-		if r.name != "[内置] 启停回连接收器" {
+		if r.name != "[내장] 콜백 수신기 시작/중지" {
 			continue
 		}
 		var exists bool
@@ -625,11 +625,11 @@ func (d *DB) migrateBuiltinRulePatterns() error {
 	}
 	updates := []struct{ name, pattern string }{
 		{
-			"[内置] 删除系统关键目录",
+			"[내장] 시스템 핵심 디렉터리 삭제",
 			`\brm\b[^"'\n]{0,60}["'\s](/(?:etc|bin|usr|boot|var|lib|sys|proc|dev|sbin|root)(?:["'\s]|$|/(?:["'\s]|$)))`,
 		},
 		{
-			"[内置] 关机 / 重启",
+			"[내장] 종료 / 재시작",
 			`(?:^|[;&|]\s*|\b(?:sudo|doas)\s+)(?:shutdown|reboot|halt|poweroff)\b|\binit\s+[06]\b`,
 		},
 	}
@@ -640,14 +640,14 @@ func (d *DB) migrateBuiltinRulePatterns() error {
 	}
 	// 新增「清空系统关键目录」这条（rm -rf /var/lib/* 整棵清空）。
 	// 旧的「删除系统关键目录」收窄后不再覆盖这个形态，需要单独一条。
-	const clearName = "[内置] 清空系统关键目录"
+	const clearName = "[내장] 시스템 핵심 디렉터리 비우기"
 	if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
 SELECT $1, true, 100, 'tool_input', 'regex', $2, 'deny', $3, false, 60, 'allow'
 WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		clearName,
 		`\brm\b[^"'\n]{0,120}["'\s][^"'\n]{0,80}/(?:etc|bin|usr|boot|var|lib|sys|proc|dev|sbin|root)/\*`,
-		"禁止清空系统关键目录下的内容",
+		"시스템 핵심 디렉터리 내용 비우기 금지",
 	); err != nil {
 		return fmt.Errorf("rule %q: %w", clearName, err)
 	}
@@ -887,7 +887,7 @@ UPDATE intercept_rules
    SET timeout_enabled = true,
        timeout_seconds = 180,
        timeout_action = 'allow'
- WHERE name = '[内置] 启停回连接收器'
+ WHERE name = '[내장] 콜백 수신기 시작/중지'
    AND timeout_action <> 'allow'`); err != nil {
 		return err
 	}

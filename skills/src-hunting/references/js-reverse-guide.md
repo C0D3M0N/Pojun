@@ -1,32 +1,32 @@
-# JS 逆向配合接口挖掘指南
+# JS 리버싱을 활용한 API 발굴 가이드
 
-> 进站强制步骤见 `dig-scope` §4.1：**不只抽 `/api/` path**。盐、密文 id 公钥、hidden/admin 路由、写死的演示号有就进清单，没有写「无」。演示号当钥匙，不是登录框字典。
+> 사이트 진입 시 필수 단계는 `dig-scope` §4.1 참고: **`/api/` path만 추출하지 말 것**. salt, 암호문 id 공개키, hidden/admin 라우트, 하드코딩된 데모 계정이 있으면 목록에 넣고, 없으면 「없음」이라고 씁니다. 데모 계정은 열쇠로 쓰는 것이지 로그인 폼 사전이 아닙니다.
 
-## 使用场景
+## 사용 시나리오
 
-- 页面接口有加密参数，无法直接用 curl 重放
-- 需要从前端 JS 发现隐藏 API 接口
-- 需要了解签名/token 生成逻辑以构造任意请求
-- 路由表里 hidden/admin、webpack 异步 chunk、写死演示号/测试租户
+- 페이지 인터페이스에 암호화된 파라미터가 있어 curl로 직접 재전송할 수 없음
+- 프론트엔드 JS에서 숨겨진 API 인터페이스를 발견해야 함
+- 임의 요청을 구성하기 위해 서명/token 생성 로직을 이해해야 함
+- 라우트 테이블의 hidden/admin, webpack 비동기 chunk, 하드코딩된 데모 번호/테스트 테넌트
 
 ---
 
-## 流程一：接口发现
+## 프로세스 1: 인터페이스 발견
 
-### 1. 查看网络请求
+### 1. 네트워크 요청 확인
 
-使用 js-reverse MCP 工具（浏览器已打开目标页面时）：
+js-reverse MCP 도구 사용(브라우저에서 대상 페이지를 이미 연 경우):
 
 ```
-操作: list_network_requests()
-筛选: resourceTypes=["xhr", "fetch"]
-关注: 含用户数据的接口（/user/, /api/, /order/, /account/）
+작업: list_network_requests()
+필터: resourceTypes=["xhr", "fetch"]
+주의: 사용자 데이터를 포함한 인터페이스(/user/, /api/, /order/, /account/)
 ```
 
-### 2. 从 JS 源码批量提取接口
+### 2. JS 소스 코드에서 인터페이스 일괄 추출
 
 ```javascript
-// 在 evaluate_script 中执行，提取页面所有 XHR 路径
+// evaluate_script에서 실행하여 페이지의 모든 XHR 경로 추출
 () => {
   const scripts = Array.from(document.querySelectorAll('script[src]'))
     .map(s => s.src);
@@ -35,88 +35,88 @@
 ```
 
 ```bash
-# 下载所有 JS 文件，grep 接口路径
+# 모든 JS 파일 다운로드 후 API 경로 grep
 for url in $(cat js_files.txt); do
   curl -s "$url" | grep -oP '"(/api/[^"]+)"' | tr -d '"'
 done | sort -u > discovered_apis.txt
 
-# 关键词搜索
+# 키워드 검색
 grep -E "(userId|uid|token|sign|order|payment)" discovered_apis.txt
 ```
 
-### 3. 使用 search_in_sources 搜索
+### 3. search_in_sources로 검색하기
 
 ```
-search_in_sources("userId")          // 找用户ID相关接口
-search_in_sources("/api/")           // 找所有 API 路径
-search_in_sources("Authorization")   // 找 token 设置位置
-search_in_sources("signature")       // 找签名参数
+search_in_sources("userId")          // 사용자 ID 관련 API 찾기
+search_in_sources("/api/")           // 모든 API 경로 찾기
+search_in_sources("Authorization")   // token 설정 위치 찾기
+search_in_sources("signature")       // 서명 파라미터 찾기
 ```
 
 ---
 
-## 流程二：加密参数分析
+## 절차 2: 암호화 파라미터 분석
 
-适用于请求中有 `sign`/`_token`/`x-sign` 等加密参数。
+요청에 `sign`/`_token`/`x-sign` 등의 암호화 파라미터가 있는 경우에 적용됩니다.
 
-### Step 1: XHR 断点定位
+### Step 1: XHR 중단점 위치 파악
 
 ```
 1. break_on_xhr("/api/target-endpoint")
-2. 在页面触发对应操作
-3. 执行暂停后: get_paused_info()
-4. 查看调用栈，找到设置加密参数的函数
+2. 페이지에서 해당 작업 트리거
+3. 실행 일시 중지 후: get_paused_info()
+4. 호출 스택을 확인해 암호화 파라미터를 설정하는 함수를 찾으세요
 ```
 
-### Step 2: 分析调用栈
+### Step 2: 호출 스택 분석
 
 ```
-get_paused_info() 返回示例:
+get_paused_info() 반환 예시:
   Frame 0: setRequestHeader (XMLHttpRequest)
-  Frame 1: signRequest (utils.js:342)     ← 关注这里
+  Frame 1: signRequest (utils.js:342)     ← 여기를 주목하세요
   Frame 2: sendApiRequest (api.js:89)
   Frame 3: onClick (page.js:234)
 ```
 
-定位到 Frame 1，读取源码：
+Frame 1을 찾아 소스 코드를 읽습니다:
 
 ```
 get_script_source(url="utils.js", startLine=335, endLine=355)
 ```
 
-### Step 3: 提取签名逻辑
+### Step 3: 서명 로직 추출
 
-常见签名算法模式：
+일반적인 서명 알고리즘 패턴:
 
 ```javascript
-// 模式 1: 参数排序 + MD5
+// 패턴 1: 파라미터 정렬 + MD5
 function signRequest(params) {
   const sorted = Object.keys(params).sort().map(k => `${k}=${params[k]}`).join('&');
   return md5(sorted + SECRET_KEY);
 }
 
-// 模式 2: timestamp + nonce + HMAC
+// 패턴 2: timestamp + nonce + HMAC
 function sign(data) {
   const ts = Date.now();
   const nonce = Math.random().toString(36).substr(2);
   return hmacSha256(ts + nonce + JSON.stringify(data), APP_SECRET);
 }
 
-// 模式 3: 固定 salt 拼接
+// 패턴 3: 고정 salt 연결
 const sign = md5(userId + ':' + timestamp + ':' + SALT);
 ```
 
-### Step 4: 在浏览器中执行签名函数
+### Step 4: 브라우저에서 서명 함수 실행
 
 ```javascript
-// evaluate_script 直接调用页面内的签名函数
+// evaluate_script로 페이지 내 서명 함수를 직접 호출
 () => {
-  // 如果函数在全局作用域
+  // 함수가 전역 스코프에 있는 경우
   return window.signRequest({userId: "victim_id", action: "getInfo"});
 }
 ```
 
-### Step 5: Python 复现签名
+### Step 5: Python으로 서명 재현
 
 ```python
 import hashlib
@@ -125,62 +125,62 @@ import time
 import random
 import string
 
-# MD5 签名复现
+# MD5 서명 재현
 def sign_request(params: dict, secret_key: str) -> str:
     sorted_str = '&'.join(f"{k}={params[k]}" for k in sorted(params.keys()))
     return hashlib.md5((sorted_str + secret_key).encode()).hexdigest()
 
-# HMAC-SHA256 签名复现
+# HMAC-SHA256 서명 재현
 def sign_hmac(data: str, app_secret: str) -> str:
     ts = str(int(time.time() * 1000))
     nonce = ''.join(random.choices(string.ascii_lowercase, k=8))
     msg = ts + nonce + data
     return hmac.new(app_secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
 
-# 验证：Python 结果应与浏览器 JS 执行结果一致
+# 검증: Python 결과는 브라우저 JS 실행 결과와 일치해야 합니다
 ```
 
 ---
 
-## 流程三：隐藏接口发现
+## 흐름 3: 숨겨진 인터페이스 발견
 
-### 从 Webpack chunk 中提取
+### Webpack chunk에서 추출
 
 ```bash
-# 找 chunk 文件
+# chunk 파일 찾기
 curl -s "https://target.com" | grep -oP 'chunk\.[a-z0-9]+\.js'
 
-# 下载所有 chunk
+# 모든 chunk 다운로드
 for chunk in $(curl -s "https://target.com" | grep -oP '"/static/js/[^"]+\.js"' | tr -d '"'); do
   curl -s "https://target.com$chunk" >> all_js.txt
 done
 
-# 提取路径
+# 경로 추출
 grep -oP '"(/[a-z]+){1,5}"' all_js.txt | sort -u | grep -v node_modules
 ```
 
-### 从路由配置提取
+### 라우트 설정에서 추출
 
 ```bash
-# Vue/React 路由配置
+# Vue/React 라우팅 설정
 grep -oP 'path:\s*["\x27][^"'\'']+' all_js.txt
 grep -oP '"route":\s*["\x27][^"'\'']+' all_js.txt
 
-# Axios 基础 URL
+# Axios 기본 URL
 grep -oP 'baseURL:\s*["\x27][^"'\'']+' all_js.txt
 grep -oP 'BASE_API\s*=\s*["\x27][^"'\'']+' all_js.txt
 ```
 
 ---
 
-## 流程四：API 参数枚举
+## 절차 4: API 파라미터 열거
 
-发现接口后，枚举参数找越权/注入点：
+인터페이스를 발견한 후 파라미터를 열거하여 권한 초과/인젝션 지점을 찾습니다:
 
 ```python
 import requests
 
-# 对发现的接口逐个测试
+# 발견된 인터페이스를 하나씩 테스트
 discovered_apis = [
     "/api/v1/user/info",
     "/api/v1/order/list",
@@ -194,7 +194,7 @@ for api in discovered_apis:
     r = session.get(f"https://target.com{api}")
     print(f"[{r.status_code}] {api} - {len(r.text)} bytes")
     if r.status_code == 200:
-        # 记录响应中的 ID 字段，用于后续越权测试
+        # 응답의 ID 필드를 기록하여 이후 권한 우회 테스트에 사용
         data = r.json()
-        print(f"  响应字段: {list(data.keys()) if isinstance(data, dict) else 'array'}")
+        print(f"  응답 필드: {list(data.keys()) if isinstance(data, dict) else 'array'}")
 ```

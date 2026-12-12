@@ -1,30 +1,30 @@
 # recon-and-methodology
 
-> **测绘节奏只认** `dig-scope` §1.0.1 / §2.1：只搜**当前这一个**种子；本种子剩余活面没挖完禁止新搜。认到短表形态只打当前站，禁止拿 Morph 去全网 FOFA。优质根域只回灌，本种子挖完才搜。
+> **매핑 리듬은 오직** `dig-scope` §1.0.1 / §2.1**만 따른다**: **현재 이 하나의** 시드만 검색한다; 이 시드의 남은 활성 표면을 다 파기 전에는 새 검색을 금지한다. 짧은 표 형태가 확인되면 현재 사이트만 공격하고, Morph로 전체 네트워크 FOFA를 검색하는 것을 금지한다. 우수 루트 도메인은 환류만 하며, 이 시드를 다 파낸 뒤에만 검색한다.
 >
-> **全量 nuclei 不当进度。** nuclei 只在需要已知 CVE / 暴露面（actuator、swagger、已知中间件）时辅助；禁止把「全量模板扫一遍」当本站矩阵。
+> **전체 nuclei는 진행 상황으로 치지 않는다.** nuclei는 알려진 CVE / 노출면(actuator, swagger, 알려진 미들웨어)이 필요할 때만 보조로 사용한다; 「전체 템플릿 한 번 스캔」을 이 사이트의 매트릭스로 삼는 것을 금지한다.
 >
-> 调搜用 MCP `fofa`（`fofa__get_alerts`），不要自己 curl。Key 在 `~/.grok/config.toml` `[mcp_servers.fofa.env]`：主号 → backup → backup2，`fofa.py` 遇 429/820041 自动切。限流闸认 `dig-scope` §2.1.4。**禁止**把 email / key 写进本文件或对话。
+> 검색 조정은 MCP `fofa`(`fofa__get_alerts`)를 사용하고, 직접 curl하지 마라. Key는 `~/.grok/config.toml`의 `[mcp_servers.fofa.env]`에 있다: 주 계정 → backup → backup2, `fofa.py`는 429/820041을 만나면 자동 전환한다. 레이트 리밋 게이트는 `dig-scope` §2.1.4를 따른다. **금지** email / key를 이 파일이나 대화에 작성하는 것.
 
-### FOFA 最短语法（备忘，不是开场）
+### FOFA 최단 문법(메모, 서두 아님)
 
 ```
-qbase64：查询语句 UTF-8 再 Base64
+qbase64: 쿼리 문을 UTF-8로 인코딩한 뒤 Base64
 fields：host,ip,port,title,server
-size：先小后翻；本种子结果可翻页，不是换种子
+size: 작게 시작한 뒤 페이지를 넘김; 이 시드의 결과는 페이지 전환 가능하며 시드를 바꾸는 것이 아님
 
 domain="target.com"
 header="application/json"
 body="actuator"
 port="8080"
 server="nginx" && domain="target.com"
-cert.subject="品牌"
+cert.subject="브랜드"
 icon_hash="xxx"
 status_code="200"
-组合 && ；排除 !=
+조합 && ; 제외 !=
 ```
 
-Quake / 凤鸟只补**当前种子**缺口，不当开场必跑。语法对照与 ROI 过滤见下文各节；过滤仍服从 `dig-scope` 去废 / 去非存活 / 股权闸。
+Quake / 봉조는 **현재 시드** 결손만 보충하며, 오프닝 필수 실행으로 두지 않는다. 문법 대조와 ROI 필터링은 아래 각 절을 참고; 필터링은 여전히 `dig-scope` 폐기 제거 / 비생존 제거 / 지분 게이트를 따른다.
 
 # Recon and Methodology
 
@@ -220,7 +220,7 @@ https://target.com/backup.zip
 
 ## 7. ZSEANO'S TESTING METHODOLOGY
 
-> **节奏不听本节。** 自由跳 / 一种子 / 力气先砸哪认 `dig-scope` + `src-value` §1.1。本节只当：参数怎么想、错误页/旧版本/移动端 API 别漏。命令和思路仍用。
+> **템포는 이 절을 따르지 않습니다.** 자유 점프 / 단일 시드 / 어디에 먼저 힘을 쓸지는 `dig-scope` + `src-value` §1.1을 따르세요. 이 절은 오직 다음만 다룹니다: 파라미터를 어떻게 생각할지, 오류 페이지/구버전/모바일 API를 놓치지 말 것. 명령과 사고방식은 그대로 사용합니다.
 
 ### Core Philosophy
 1. **Go deep on one program** rather than spread across many — learn the application thoroughly
@@ -254,7 +254,7 @@ For each input point:
 
 ## 8. BUG BOUNTY PROGRAM TRIAGE (WHERE TO SPEND TIME)
 
-> **节奏不听本节。** 自由跳种子/换站认 `dig-scope`；力气先砸哪认 `src-value` §1.1。下面 Priority 不是第二套测绘，也不是 SRC 定级。命令和参数思路仍用。
+> **템포는 이 절을 따르지 않습니다.** 자유 점프 시드/사이트 전환은 `dig-scope`를 따르고; 어디에 먼저 힘을 쓸지는 `src-value` §1.1을 따르세요. 아래 Priority는 두 번째 매핑 세트도 아니고 SRC 등급 책정도 아닙니다. 명령과 파라미터 접근 방식은 그대로 사용합니다.
 
 ### High-Value Target Selection
 ```
@@ -279,12 +279,12 @@ Priority 5: Import/export, template rendering → XXE, SSTI
 
 ## 9. NUCLEI TEMPLATES (AUTOMATED SCANNING)
 
-全量模板扫一遍不当进度。只在已知 CVE / 暴露面需要时收窄模板。
+전체 템플릿을 한 번 훑는 것은 진척이 아닙니다. 알려진 CVE / 노출 표면이 필요할 때만 템플릿을 좁히세요.
 
-平台配了出口代理时（Bash 里 `$EGRESS_PROXY` 非空），手工 `nuclei` 命令必须带 `-proxy "$EGRESS_PROXY"`，否则直连会暴露真实 IP；`scan_with_nuclei` 已自动带，不要重复加。示例用 `${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}`：未配置代理时整段自动省略，避免空 `-proxy` 让 nuclei 报错。
+플랫폼에 이그레스 프록시가 구성된 경우(Bash에서 `$EGRESS_PROXY`가 비어 있지 않음), 수동 `nuclei` 명령에는 반드시 `-proxy "$EGRESS_PROXY"`를 붙여야 합니다. 그렇지 않으면 직접 연결로 실제 IP가 노출됩니다; `scan_with_nuclei`는 이미 자동으로 붙이므로 중복 추가하지 마세요. 예시는 `${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}`를 사용합니다: 프록시가 구성되지 않았을 때 전체 구문이 자동으로 생략되어 빈 `-proxy` 때문에 nuclei가 오류를 내는 일을 피합니다.
 
 ```bash
-# 收窄：已知 CVE / 暴露面，不要当开场全量
+# 좁히기: 알려진 CVE / 노출면, 시작부터 전체로 하지 말 것
 nuclei -u https://target.com -t cves/ -severity critical,high ${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}
 nuclei -u https://target.com -t exposures/ ${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}
 nuclei -u https://target.com -t misconfiguration/ ${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}
@@ -298,7 +298,7 @@ cat subdomains.txt | nuclei -t exposures/ -t misconfiguration/ -o exposed.txt ${
 ## 10. COMMON MISCONFIGURATIONS (QUICK WINS)
 
 ```
-□ CORS: SRC 永久跳过（不挖不写；见 cors-vuln-report-priority）— 勿当 quick win
+□ CORS: SRC 영구 건너뛰기(조사·작성 안 함; cors-vuln-report-priority 참조) — quick win으로 취급하지 말 것
 □ S3 bucket public: curl https://target.s3.amazonaws.com/
 □ Directory listing: response contains "Index of /"
 □ .git exposed: curl https://target.com/.git/config

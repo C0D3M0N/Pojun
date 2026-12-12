@@ -9,36 +9,36 @@ import (
 
 func init() {
 	register(&Template{
-		Meta:   Meta{ID: "deepseek", Label: "DeepSeek 余额", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
+		Meta:   Meta{ID: "deepseek", Label: "DeepSeek 잔액", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
 		Detect: detectDeepSeek,
 		Query:  queryDeepSeekBalance,
 	})
 	register(&Template{
-		Meta:   Meta{ID: "siliconflow", Label: "硅基流动余额", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
+		Meta:   Meta{ID: "siliconflow", Label: "SiliconFlow 잔액", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
 		Detect: detectSiliconFlow,
 		Query:  querySiliconFlowBalance,
 	})
 	register(&Template{
-		Meta:   Meta{ID: "openrouter", Label: "OpenRouter 余额", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
+		Meta:   Meta{ID: "openrouter", Label: "OpenRouter 잔액", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
 		Detect: detectOpenRouter,
 		Query:  queryOpenRouterBalance,
 	})
 	register(&Template{
-		Meta:   Meta{ID: "stepfun", Label: "阶跃星辰余额", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
+		Meta:   Meta{ID: "stepfun", Label: "StepFun 잔액", AutoDetect: true, UsesProfileAPIKey: true, ShowBalance: true},
 		Detect: detectStepFun,
 		Query:  queryStepFunBalance,
 	})
 	register(&Template{
-		Meta:  Meta{ID: "zhipu_balance", Label: "智谱 GLM 余额（按量）", AutoDetect: false, UsesProfileAPIKey: true, ShowBalance: true},
+		Meta:  Meta{ID: "zhipu_balance", Label: "Zhipu GLM 잔액(종량제)", AutoDetect: false, UsesProfileAPIKey: true, ShowBalance: true},
 		Query: queryZhipuBalance,
 	})
 	register(&Template{
-		Meta: Meta{ID: "newapi", Label: "New API 中转站", NeedsCredential: true, CredentialLabel: "访问令牌（Access Token）",
-			NeedsAccountID: true, AccountIDLabel: "用户 ID", ShowBalance: true, CredentialRequired: true},
+		Meta: Meta{ID: "newapi", Label: "New API 중계소", NeedsCredential: true, CredentialLabel: "액세스 토큰(Access Token)",
+			NeedsAccountID: true, AccountIDLabel: "사용자 ID", ShowBalance: true, CredentialRequired: true},
 		Query: queryNewAPI,
 	})
 	register(&Template{
-		Meta:  Meta{ID: "sub2api", Label: "Sub2API 中转站", AutoDetect: false, UsesProfileAPIKey: true, ShowBalance: true},
+		Meta:  Meta{ID: "sub2api", Label: "Sub2API 중계소", AutoDetect: false, UsesProfileAPIKey: true, ShowBalance: true},
 		Query: querySub2API,
 	})
 }
@@ -54,12 +54,12 @@ func queryDeepSeekBalance(ctx context.Context, p Profile, c Credentials) (Snapsh
 	}
 	infos := arr(body["balance_infos"])
 	if len(infos) == 0 {
-		return Snapshot{}, errOf("shape", "DeepSeek 余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "DeepSeek 잔액 응답 형식을 인식할 수 없음")
 	}
 	info := obj(infos[0])
 	total, ok := numField(info, "total_balance")
 	if !ok {
-		return Snapshot{}, errOf("shape", "DeepSeek 余额响应缺少 total_balance")
+		return Snapshot{}, errOf("shape", "DeepSeek 잔액 응답에 total_balance가 없습니다")
 	}
 	unit := strField(info, "currency")
 	if unit == "" {
@@ -90,7 +90,7 @@ func querySiliconFlowBalance(ctx context.Context, p Profile, c Credentials) (Sna
 		total, ok = numField(data, "balance")
 	}
 	if !ok {
-		return Snapshot{}, errOf("shape", "硅基流动余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "실리콘플로우 잔액 응답 형식 인식 불가")
 	}
 	unit := "CNY"
 	if domain == "api.siliconflow.com" {
@@ -112,7 +112,7 @@ func queryOpenRouterBalance(ctx context.Context, p Profile, c Credentials) (Snap
 	credits, ok1 := numField(data, "total_credits")
 	used, ok2 := numField(data, "total_usage")
 	if !ok1 || !ok2 {
-		return Snapshot{}, errOf("shape", "OpenRouter 余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "OpenRouter 잔액 응답 형식을 인식할 수 없습니다")
 	}
 	remaining := credits - used
 	return Snapshot{Balance: &Balance{Remaining: ptr(remaining), Used: ptr(used), Total: ptr(credits), Unit: "USD"}}, nil
@@ -129,7 +129,7 @@ func queryStepFunBalance(ctx context.Context, p Profile, c Credentials) (Snapsho
 	}
 	balance, ok := numField(body, "balance")
 	if !ok {
-		return Snapshot{}, errOf("shape", "阶跃星辰余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "스텝펀 잔액 응답 형식을 인식할 수 없습니다")
 	}
 	return Snapshot{Balance: &Balance{Remaining: ptr(balance), Unit: "CNY"}}, nil
 }
@@ -151,7 +151,7 @@ func queryZhipuBalance(ctx context.Context, p Profile, c Credentials) (Snapshot,
 		return Snapshot{}, statusError(status)
 	}
 	if success, ok := body["success"].(bool); ok && !success {
-		return Snapshot{}, errOf("http", "智谱余额接口返回失败")
+		return Snapshot{}, errOf("http", "Zhipu 잔액 API가 실패를 반환했습니다")
 	}
 	data := obj(body["data"])
 	if data == nil {
@@ -162,7 +162,7 @@ func queryZhipuBalance(ctx context.Context, p Profile, c Credentials) (Snapshot,
 		avail, ok = numField(data, "balance")
 	}
 	if !ok {
-		return Snapshot{}, errOf("shape", "智谱余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Zhipu 잔액 응답 형식을 인식할 수 없음")
 	}
 	return Snapshot{Balance: &Balance{Remaining: ptr(avail), Unit: unit}}, nil
 }
@@ -172,10 +172,10 @@ func queryZhipuBalance(ctx context.Context, p Profile, c Credentials) (Snapshot,
 func serviceBase(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", fmt.Errorf("中转站地址无效")
+		return "", fmt.Errorf("중계소 주소가 유효하지 않습니다")
 	}
 	if u.User != nil {
-		return "", fmt.Errorf("中转站地址不能带账号信息")
+		return "", fmt.Errorf("중계 서버 주소에는 계정 정보를 포함할 수 없습니다")
 	}
 	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/v1")
 	u.RawQuery, u.Fragment = "", ""
@@ -188,14 +188,14 @@ func queryNewAPI(ctx context.Context, p Profile, c Credentials) (Snapshot, error
 		token = strings.TrimSpace(c.APIKey)
 	}
 	if token == "" {
-		return Snapshot{}, errOf("config", "New API 需要访问令牌")
+		return Snapshot{}, errOf("config", "New API에는 액세스 토큰이 필요합니다")
 	}
 	base, err := serviceBase(p.BaseURL)
 	if err != nil {
 		return Snapshot{}, errOf("config", err.Error())
 	}
 	if strings.TrimSpace(c.AccountID) == "" {
-		return Snapshot{}, errOf("config", "New API 需要用户 ID")
+		return Snapshot{}, errOf("config", "New API에는 사용자 ID가 필요합니다")
 	}
 	status, body, err := getJSON(ctx, base+"/api/user/self", map[string]string{
 		"Authorization": "Bearer " + token,
@@ -208,13 +208,13 @@ func queryNewAPI(ctx context.Context, p Profile, c Credentials) (Snapshot, error
 		return Snapshot{}, statusError(status)
 	}
 	if success, ok := body["success"].(bool); ok && !success {
-		return Snapshot{}, errOf("http", "New API 返回失败（令牌或用户 ID 不正确）")
+		return Snapshot{}, errOf("http", "New API 응답 실패(토큰 또는 사용자 ID가 올바르지 않음)")
 	}
 	data := obj(body["data"])
 	quota, ok1 := numField(data, "quota")
 	used, _ := numField(data, "used_quota")
 	if !ok1 {
-		return Snapshot{}, errOf("shape", "New API 余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "New API 잔액 응답 형식을 인식할 수 없습니다")
 	}
 	const perUSD = 500000.0
 	remaining := quota / perUSD
@@ -241,7 +241,7 @@ func querySub2API(ctx context.Context, p Profile, c Credentials) (Snapshot, erro
 		return Snapshot{}, statusError(status)
 	}
 	if valid, ok := body["isValid"].(bool); ok && !valid {
-		return Snapshot{}, errOf("auth", "Sub2API 返回凭据无效")
+		return Snapshot{}, errOf("auth", "Sub2API가 반환한 자격 증명이 유효하지 않습니다")
 	}
 	snap := Snapshot{Plan: strField(body, "planName")}
 	unit := strField(body, "unit")
@@ -266,7 +266,7 @@ func querySub2API(ctx context.Context, p Profile, c Credentials) (Snapshot, erro
 		}
 	}
 	if !hasRemaining && !hasTotal {
-		return Snapshot{}, errOf("shape", "Sub2API 余额响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Sub2API 잔액 응답 형식을 인식할 수 없습니다")
 	}
 	b := &Balance{Unit: unit}
 	if hasRemaining {
@@ -280,7 +280,7 @@ func querySub2API(ctx context.Context, p Profile, c Credentials) (Snapshot, erro
 	}
 	snap.Balance = b
 	if snap.Plan == "" && snap.Balance == nil {
-		return Snapshot{}, errOf("shape", "Sub2API 没有可展示的余额")
+		return Snapshot{}, errOf("shape", "Sub2API에 표시할 수 있는 잔액이 없습니다")
 	}
 	return snap, nil
 }

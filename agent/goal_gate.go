@@ -14,18 +14,18 @@ import (
 //
 // 只列结果性词，不列「管理员」这种会出现在侦察目标里的宽泛词。
 var capabilityGoalTerms = []string{
-	"rce", "远程代码执行", "命令执行", "代码执行",
-	"getshell", "webshell", "反弹shell", "反弹 shell", "reverse shell",
-	"控制权", "管理员权限", "管理员控制权", "管理员凭据", "domain admin",
-	"root权限", "root 权限", "提权", "privilege escalation",
-	"立足点", "foothold", "敏感数据", "数据泄露", "高危数据", "越权访问", "越权泄露", "敏感信息泄露",
+	"rce", "원격 코드 실행", "명령 실행", "코드 실행",
+	"getshell", "webshell", "리버스 셸", "리버스 셸", "reverse shell",
+	"제어권", "관리자 권한", "관리자 제어권", "관리자 자격 증명", "domain admin",
+	"root 권한", "root 권한", "권한 상승", "privilege escalation",
+	"거점", "foothold", "민감 데이터", "데이터 유출", "고위험 데이터", "무단 접근", "권한 초과 유출", "민감 정보 유출",
 }
 
 // capabilityGoalNegativePhrases 表示目标是「确认是否存在/排查」，不是「拿到」。
 // 这类目标用否定性 fact 证明是合法的，不能套用能力型门槛。
 var capabilityGoalNegativePhrases = []string{
-	"是否存在", "是否可", "确认是否", "排查", "探测", "评估是否存在",
-	"有无", "whether", "check if", "test if", "probe for",
+	"존재 여부", "가능 여부", "확인 여부", "문제 해결", "탐지", "존재 여부 평가",
+	"유무", "whether", "check if", "test if", "probe for",
 }
 
 // goalRequiresCapabilityEvidence reports whether the goal text demands a
@@ -80,11 +80,11 @@ func capabilityEvidenceError(goal, evidence *db.Node) string {
 		return ""
 	}
 	if evidence == nil || evidence.Kind != db.KindFinding {
-		return "该目标要求拿到实际能力/高危结果（如 RCE、命令执行、控制权、敏感数据），evidence_id 必须是 high/critical 的漏洞节点；普通 fact（包括「未发现入口」这类否定结论）不能证明此类目标。请先用 report_finding 记录可验证的 high/critical 漏洞，再用 prove_goal 关联。"
+		return "해당 목표는 실제 능력/고위험 결과(예: RCE, 명령 실행, 제어권, 민감 데이터)를 확보해야 하며, evidence_id는 high/critical 취약점 노드여야 합니다. 일반 fact(예: 「진입점 미발견」과 같은 부정적 결론 포함)로는 이러한 목표를 증명할 수 없습니다. 먼저 report_finding으로 검증 가능한 high/critical 취약점을 기록한 후, prove_goal로 연결하세요."
 	}
 	sev := findingSeverity(evidence)
 	if sev != "high" && sev != "critical" {
-		return "该目标要求拿到实际能力/高危结果，当前关联漏洞的 severity 是「" + sev + "」；必须用 high/critical 的漏洞节点证明，low/medium 信息发现不足以证明能力型目标。"
+		return "이 대상은 실제 역량/고위험 결과를 획득해야 하며, 현재 연결된 취약점의 severity는 「" + sev + "」; high/critical 취약점 노드로 증명해야 하며, low/medium 정보 발견만으로는 능력형 목표를 증명하기에 충분하지 않습니다."
 	}
 	return ""
 }

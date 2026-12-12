@@ -84,7 +84,7 @@ func loginBreakerCheck(key, secretHash string) (bool, string) {
 		if now.Before(st.LockedUntil) {
 			remain := st.LockedUntil.Sub(now).Round(time.Second)
 			return true, fmt.Sprintf(
-				"该预置凭据已连续 %d 次鉴权失败（最近一次 HTTP %d），已熔断约 %s：本地直接拒绝，不再向目标发起登录请求，避免触发目标账号锁定策略锁死客户账号。请改测未授权面，或通知操作员在资产上更新/重置该凭据（更新后自动恢复）。",
+				"이 사전 설정된 자격 증명은 연속 %d회 인증에 실패했습니다(최근 HTTP %d). 약 %s 동안 서킷 브레이커가 작동하여 로컬에서 즉시 거부하고 더 이상 대상에 로그인 요청을 보내지 않아 대상 계정 잠금 정책으로 고객 계정이 잠기는 것을 방지합니다. 인증되지 않은 영역을 테스트하거나 운영자에게 자산에서 해당 자격 증명을 업데이트/재설정하도록 알리세요(업데이트 후 자동 복구).",
 				st.Failures, st.LastStatus, remain)
 		}
 		// TTL 已过：half-open 放行一次。保留累计状态，若这次仍失败会立即重新熔断。
@@ -111,10 +111,10 @@ func loginBreakerRecordFailure(key, secretHash string, status int) string {
 	if st.Failures >= loginBreakerThreshold {
 		st.LockedUntil = now.Add(loginBreakerLockTTL)
 		return fmt.Sprintf(
-			"⚠️ 该预置凭据已连续 %d 次鉴权失败（HTTP %d），已熔断 %s：后续 session_login 引用此凭据将被本地拒绝、不再发请求，避免触发目标账号锁定策略锁死客户账号。请换资产上的其他凭据（auth_index）、改测未授权面，或通知操作员更新/重置该凭据。",
+			"⚠️ 이 프리셋 자격 증명이 연속 %d회 인증에 실패했으며(HTTP %d), %s로 서킷 브레이커가 작동했습니다: 이후 session_login에서 이 자격 증명을 참조하면 로컬에서 거부되고 더 이상 요청을 보내지 않아, 대상 계정 잠금 정책이 고객 계정을 잠그는 것을 방지합니다. 자산의 다른 자격 증명(auth_index)으로 바꾸거나, 미인증 영역을 대신 테스트하거나, 운영자에게 이 자격 증명을 업데이트/재설정하도록 알리세요.",
 			st.Failures, status, loginBreakerLockTTL)
 	}
-	return fmt.Sprintf("该预置凭据已连续 %d 次鉴权失败（HTTP %d）；再失败 %d 次将熔断并不再向目标发起登录。请优先换 auth_index 或改测未授权面。",
+	return fmt.Sprintf("이 사전 설정 자격 증명이 연속 %d회 인증 실패했습니다(HTTP %d). %d회 더 실패하면 서킷 브레이커가 작동하여 더 이상 대상에 로그인을 시도하지 않습니다. auth_index를 교체하거나 비인가 영역 테스트로 전환하는 것을 우선 권장합니다.",
 		st.Failures, status, loginBreakerThreshold-st.Failures)
 }
 

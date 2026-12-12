@@ -27,7 +27,7 @@ func (s *Server) buildPayload(ctx context.Context, taskID int64, in payload.Buil
 		return nil, nil, err
 	}
 	if !res.Scan.Clean {
-		return nil, nil, errors.New("自检未通过：生成物包含平台标识、私钥等禁止内容，已拒绝落盘")
+		return nil, nil, errors.New("자체 검사 실패: 생성물에 플랫폼 식별자, 개인 키 등 금지 내용이 포함되어 저장이 거부되었습니다")
 	}
 	day := time.Now().Format("20060102")
 	dir := filepath.Join(s.dataDir, "payloads", day)
@@ -62,17 +62,17 @@ func (s *Server) payloadLabBuild(w http.ResponseWriter, r *http.Request) {
 		Encoders []string          `json:"encoders"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if strings.TrimSpace(req.Template) == "" {
-		writeErr(w, 400, "template 必填")
+		writeErr(w, 400, "template 필수")
 		return
 	}
 	if req.TaskID > 0 {
 		var exists bool
 		if err := s.m.pg.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, req.TaskID).Scan(&exists); err != nil || !exists {
-			writeErr(w, 400, "任务不存在或已删除")
+			writeErr(w, 400, "작업이 존재하지 않거나 삭제되었습니다")
 			return
 		}
 	}
@@ -100,7 +100,7 @@ func (s *Server) payloadLabDownload(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	b, err := s.m.pg.GetPayloadBuild(id)
 	if err != nil || b == nil {
-		writeErr(w, http.StatusNotFound, "构建记录不存在")
+		writeErr(w, http.StatusNotFound, "빌드 기록이 없습니다")
 		return
 	}
 	// Path 是平台写入的相对路径；复核仍在 data/payloads 下，防穿越。
@@ -108,12 +108,12 @@ func (s *Server) payloadLabDownload(w http.ResponseWriter, r *http.Request) {
 	full := filepath.Join(s.dataDir, clean)
 	rel, err := filepath.Rel(filepath.Join(s.dataDir, "payloads"), full)
 	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-		writeErr(w, http.StatusBadRequest, "构建路径非法")
+		writeErr(w, http.StatusBadRequest, "빌드 경로가 유효하지 않습니다")
 		return
 	}
 	data, err := os.ReadFile(full)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "产物文件不存在（可能已被清理）")
+		writeErr(w, http.StatusNotFound, "산출물 파일이 존재하지 않습니다(이미 정리되었을 수 있음)")
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -126,7 +126,7 @@ func (s *Server) payloadLabScan(w http.ResponseWriter, r *http.Request) {
 		Source string `json:"source"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	writeJSON(w, 200, payload.Scan(req.Source))

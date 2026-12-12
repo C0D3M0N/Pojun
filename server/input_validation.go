@@ -35,7 +35,7 @@ var validMCPTransports = map[string]bool{
 func checkEnum(field, value string, allowed map[string]bool) string {
 	v := strings.TrimSpace(value)
 	if v == "" {
-		return fmt.Sprintf("%s 不能为空", field)
+		return fmt.Sprintf("%s은(는) 비워 둘 수 없습니다", field)
 	}
 	if !allowed[v] {
 		keys := make([]string, 0, len(allowed))
@@ -44,7 +44,7 @@ func checkEnum(field, value string, allowed map[string]bool) string {
 		}
 		// 固定顺序，避免每次报错文案都不一样。
 		sort.Strings(keys)
-		return fmt.Sprintf("%s 取值无效: %q，可用值: %s", field, value, strings.Join(keys, ", "))
+		return fmt.Sprintf("%s 값이 유효하지 않음: %q, 사용 가능한 값: %s", field, value, strings.Join(keys, ", "))
 	}
 	return ""
 }

@@ -148,23 +148,23 @@ func (s *Server) sessionRevokeAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, _, ok := parseTokenClaims(extractToken(r), s.currentJWTKey()); !ok {
-		writeErr(w, 401, "未授权")
+		writeErr(w, 401, "권한 없음")
 		return
 	}
 	var req struct {
 		Confirm bool `json:"confirm"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if !req.Confirm {
-		writeErr(w, 400, "缺少确认标志：请求体需携带 {\"confirm\":true}（该操作会登出所有会话，包括当前会话）")
+		writeErr(w, 400, "확인 플래그 누락: 요청 본문에 {\"confirm\":true}를 포함해야 합니다(이 작업은 현재 세션을 포함한 모든 세션을 로그아웃합니다)")
 		return
 	}
 	now := time.Now().Unix()
 	if err := pg.SetSetting(authRevokeAllBeforeKey, strconv.FormatInt(now, 10)); err != nil {
-		writeErr(w, 500, "保存失败: "+err.Error())
+		writeErr(w, 500, "저장 실패: "+err.Error())
 		return
 	}
 	s.revocations().update(now, "")
@@ -180,11 +180,11 @@ func (s *Server) sessionRevokeCurrent(w http.ResponseWriter, r *http.Request) {
 	}
 	_, jti, ok := parseTokenClaims(extractToken(r), s.currentJWTKey())
 	if !ok {
-		writeErr(w, 401, "未授权")
+		writeErr(w, 401, "권한 없음")
 		return
 	}
 	if jti == "" {
-		writeErr(w, 400, "当前会话无会话标识（旧版签发的 token），请改用「吊销所有会话」或修改密码")
+		writeErr(w, 400, "현재 세션에 세션 식별자가 없습니다(구버전에서 발급된 token). 「모든 세션 폐기」를 사용하거나 비밀번호를 변경하세요")
 		return
 	}
 	raw, _, err := pg.GetSetting(authRevokedJtisKey)
@@ -196,11 +196,11 @@ func (s *Server) sessionRevokeCurrent(w http.ResponseWriter, r *http.Request) {
 	list = append(list, revokedJti{JTI: jti, At: time.Now().Unix()})
 	b, err := json.Marshal(list)
 	if err != nil {
-		writeErr(w, 500, "序列化失败")
+		writeErr(w, 500, "직렬화 실패")
 		return
 	}
 	if err := pg.SetSetting(authRevokedJtisKey, string(b)); err != nil {
-		writeErr(w, 500, "保存失败: "+err.Error())
+		writeErr(w, 500, "저장 실패: "+err.Error())
 		return
 	}
 	s.revocations().update(0, jti)

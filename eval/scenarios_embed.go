@@ -36,18 +36,18 @@ func BuiltinScenarioIDs() []string {
 func BuiltinScenario(id string) (*Scenario, error) {
 	id = strings.TrimSuffix(strings.TrimSpace(id), ".json")
 	if id == "" || strings.ContainsAny(id, `/\`) {
-		return nil, fmt.Errorf("内置场景 ID 非法: %q", id)
+		return nil, fmt.Errorf("내장 시나리오 ID가 유효하지 않습니다: %q", id)
 	}
 	b, err := builtinScenarios.ReadFile("scenarios/" + id + ".json")
 	if err != nil {
-		return nil, fmt.Errorf("内置场景 %q 不存在（可用: %s）", id, strings.Join(BuiltinScenarioIDs(), ", "))
+		return nil, fmt.Errorf("내장 시나리오 %q가 존재하지 않습니다 (사용 가능: %s)", id, strings.Join(BuiltinScenarioIDs(), ", "))
 	}
 	var sc Scenario
 	if err := json.Unmarshal(b, &sc); err != nil {
-		return nil, fmt.Errorf("内置场景 %s: %w", id, err)
+		return nil, fmt.Errorf("내장 시나리오 %s: %w", id, err)
 	}
 	if err := sc.Validate(); err != nil {
-		return nil, fmt.Errorf("内置场景 %s: %w", id, err)
+		return nil, fmt.Errorf("내장 시나리오 %s: %w", id, err)
 	}
 	return &sc, nil
 }
@@ -64,7 +64,7 @@ func BuiltinScenarios() ([]*Scenario, error) {
 		out = append(out, sc)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("没有内置场景")
+		return nil, fmt.Errorf("내장된 시나리오가 없습니다")
 	}
 	return out, nil
 }

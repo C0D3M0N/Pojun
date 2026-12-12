@@ -1,189 +1,189 @@
-# APK 安全测试速查
+# APK 보안 테스트 치트시트
 
-> 基于 OWASP MASTG（Mobile Application Security Testing Guide）整理。
-> 覆盖静态分析、动态分析、网络通信、数据存储、认证授权、代码保护六大维度。
-
----
-
-## 静态分析检查清单
-
-### Manifest 审计
-
-```text
-□ android:debuggable="true" → 可调试（生产环境不应出现）
-□ android:allowBackup="true" → 数据可备份提取
-□ android:exported="true" 的组件 → 暴露的 Activity/Service/Receiver/Provider
-□ 自定义权限 protectionLevel → 是否为 normal（应为 signature）
-□ intent-filter 中的 scheme → 自定义 deeplink 是否可被劫持
-□ android:usesCleartextTraffic="true" → 允许明文 HTTP
-□ minSdkVersion 过低 → 可能缺少安全特性
-```
-
-### 代码审计关键点
-
-```text
-□ 硬编码密钥/Token（搜索 "key"、"secret"、"password"、"api_key"）
-□ 不安全的随机数（java.util.Random 而非 SecureRandom）
-□ 不安全的加密（ECB 模式、DES、MD5 用于密码）
-□ WebView 配置（setJavaScriptEnabled + addJavascriptInterface = RCE 风险）
-□ SQL 注入（rawQuery 拼接用户输入）
-□ 路径遍历（ContentProvider 的 openFile 未校验路径）
-□ 日志泄露（Log.d/Log.i 输出敏感信息）
-□ 剪贴板泄露（ClipboardManager 存储敏感数据）
-□ 隐式 Intent 泄露（sendBroadcast 未指定包名）
-```
-
-### 第三方库审计
-
-```text
-□ 过时的 OkHttp/Retrofit 版本（已知漏洞）
-□ 过时的 WebView 内核
-□ 含已知漏洞的 SDK（检查 CVE）
-□ 广告 SDK 数据收集范围
-□ 推送 SDK 配置（是否泄露 token）
-```
+> OWASP MASTG(Mobile Application Security Testing Guide)를 기반으로 정리했습니다.
+> 정적 분석, 동적 분석, 네트워크 통신, 데이터 저장, 인증 및 권한 부여, 코드 보호의 여섯 가지 차원을 다룹니다.
 
 ---
 
-## 动态分析检查清单
+## 정적 분석 체크리스트
 
-### Frida Hook 优先目标
+### Manifest 감사
 
-| 目标 | Hook 点 | 目的 |
+```text
+□ android:debuggable="true" → 디버깅 가능(프로덕션 환경에 있으면 안 됨)
+□ android:allowBackup="true" → 데이터 백업 및 추출 가능
+□ android:exported="true"인 컴포넌트 → 노출된 Activity/Service/Receiver/Provider
+□ 사용자 정의 권한 protectionLevel → normal인지 여부(signature여야 함)
+□ intent-filter의 scheme → 사용자 정의 deeplink가 하이재킹될 수 있는지
+□ android:usesCleartextTraffic="true" → 평문 HTTP 허용
+□ minSdkVersion이 너무 낮음 → 보안 기능이 누락될 수 있음
+```
+
+### 코드 감사 핵심 포인트
+
+```text
+□ 하드코딩된 키/Token ("key", "secret", "password", "api_key" 검색)
+□ 안전하지 않은 난수 (SecureRandom 대신 java.util.Random)
+□ 안전하지 않은 암호화 (ECB 모드, DES, 비밀번호에 MD5 사용)
+□ WebView 설정 (setJavaScriptEnabled + addJavascriptInterface = RCE 위험)
+□ SQL 인젝션 (rawQuery에 사용자 입력 연결)
+□ 경로 순회(ContentProvider의 openFile 경로 미검증)
+□ 로그 유출(Log.d/Log.i에서 민감 정보 출력)
+□ 클립보드 유출(ClipboardManager에 민감 데이터 저장)
+□ 암시적 Intent 유출(sendBroadcast에 패키지명 미지정)
+```
+
+### 서드파티 라이브러리 감사
+
+```text
+□ 구버전 OkHttp/Retrofit(알려진 취약점)
+□ 구버전 WebView 엔진
+□ 알려진 취약점이 있는 SDK(CVE 확인)
+□ 광고 SDK 데이터 수집 범위
+□ 푸시 SDK 설정(token 유출 여부)
+```
+
+---
+
+## 동적 분석 체크리스트
+
+### Frida Hook 우선 대상
+
+| 대상 | Hook 지점 | 목적 |
 |------|---------|------|
-| 登录认证 | `LoginActivity.login()` | 观察凭证处理 |
-| 签名生成 | `*Sign*`、`*sign*`、`*encrypt*` | 还原签名算法 |
-| SSL Pinning | `CertificatePinner.check` | 绕过抓包 |
-| Root 检测 | `*root*`、`*su*`、`*magisk*` | 绕过检测 |
-| 加密操作 | `javax.crypto.Cipher` | 提取密钥/IV |
-| Token 存储 | `SharedPreferences.getString` | 观察 token 读写 |
-| 网络请求 | `OkHttpClient.newCall` | 观察请求构造 |
+| 로그인 인증 | `LoginActivity.login()` | 자격 증명 처리 관찰 |
+| 서명 생성 | `*Sign*`, `*sign*`, `*encrypt*` | 서명 알고리즘 복원 |
+| SSL Pinning | `CertificatePinner.check` | 패킷 캡처 우회 |
+| Root 탐지 | `*root*`, `*su*`, `*magisk*` | 탐지 우회 |
+| 암호화 작업 | `javax.crypto.Cipher` | 키/IV 추출 |
+| Token 저장 | `SharedPreferences.getString` | token 읽기/쓰기 관찰 |
+| 네트워크 요청 | `OkHttpClient.newCall` | 요청 구성 관찰 |
 
-### 常用 Frida 一行命令
+### 자주 사용하는 Frida 한 줄 명령
 
 ```bash
-# 追踪所有加密操作
+# 모든 암호화 작업 추적
 frida-trace -U -f com.target.app -j '*Cipher*!*'
 
-# 追踪所有 HTTP 请求
+# 모든 HTTP 요청 추적
 frida-trace -U -f com.target.app -j '*OkHttp*!*'
 
-# 追踪 SharedPreferences 读写
+# SharedPreferences 읽기/쓰기 추적
 frida-trace -U -f com.target.app -j '*SharedPreferences*!*'
 
-# 追踪所有 native 函数调用
+# 모든 native 함수 호출 추적
 frida-trace -U -f com.target.app -i 'Java_*'
 ```
 
-### Objection 快速命令
+### Objection 빠른 명령
 
 ```bash
-# 连接
+# 연결
 objection -g com.target.app explore
 
-# 常用命令
+# 자주 쓰는 명령
 android hooking list activities
 android hooking list services
 android sslpinning disable
 android root disable
 android clipboard monitor
-env                              # 查看应用目录
-sqlite connect <db_path>         # 连接数据库
+env                              # 앱 디렉터리 확인
+sqlite connect <db_path>         # 데이터베이스 연결
 ```
 
 ---
 
-## 网络通信安全
+## 네트워크 통신 보안
 
-### 抓包配置
+### 패킷 캡처 설정
 
 ```text
-方法 1: 系统代理 + Burp/mitmproxy
-- 设置 WiFi 代理 → Burp 监听地址
-- 安装 CA 证书到设备
-- Android 7+ 需要 network_security_config 或 Frida 绕过
+방법 1: 시스템 프록시 + Burp/mitmproxy
+- WiFi 프록시 설정 → Burp 수신 주소
+- 기기에 CA 인증서 설치
+- Android 7+에서는 network_security_config 또는 Frida 우회가 필요함
 
-方法 2: VPN 模式（推荐）
-- 使用 HttpCanary / Packet Capture
-- 不需要 root，不需要配置代理
-- 但无法解密 SSL Pinning 的流量
+방법 2: VPN 모드(권장)
+- HttpCanary / Packet Capture 사용
+- root 필요 없음, 프록시 설정 필요 없음
+- 단, SSL Pinning 트래픽은 복호화할 수 없음
 
-方法 3: Frida + r2frida
-- 直接在进程内拦截网络调用
-- 不受代理/VPN 限制
+방법 3: Frida + r2frida
+- 프로세스 내에서 직접 네트워크 호출 가로채기
+- 프록시/VPN 제한 없음
 ```
 
-### 检查项
+### 검사 항목
 
 ```text
-□ 是否使用 HTTPS（所有 API 调用）
-□ 是否有 SSL Pinning（证书绑定）
-□ 证书验证是否正确（不接受自签名）
-□ 是否有证书透明度（CT）检查
-□ API 密钥是否在请求中明文传输
-□ Token 是否有过期机制
-□ 是否有请求签名防篡改
-□ 是否有重放攻击防护（nonce/timestamp）
-□ WebSocket 是否加密
-□ 是否有敏感数据在 URL 参数中（会被日志记录）
+□ HTTPS 사용 여부(모든 API 호출)
+□ SSL Pinning(인증서 고정) 여부
+□ 인증서 검증 정상 여부(자체 서명 불허)
+□ 인증서 투명성(CT) 검사 여부
+□ API 키 요청 내 평문 전송 여부
+□ Token 만료 메커니즘 여부
+□ 요청 서명을 통한 변조 방지 여부
+□ 재전송 공격 방어 여부(nonce/timestamp)
+□ WebSocket 암호화 여부
+□ URL 파라미터에 민감 데이터 포함 여부(로그에 기록됨)
 ```
 
 ---
 
-## 数据存储安全
+## 데이터 저장 보안
 
-### 检查位置
+### 검사 위치
 
-| 位置 | 风险 | 检查命令 |
+| 위치 | 위험 | 검사 명령 |
 |------|------|---------|
-| SharedPreferences | 明文存储 token/密码 | `adb shell cat /data/data/pkg/shared_prefs/*.xml` |
-| SQLite 数据库 | 未加密的敏感数据 | `adb pull /data/data/pkg/databases/` |
-| 外部存储 | 任何应用可读 | `adb shell ls /sdcard/Android/data/pkg/` |
-| 应用日志 | 泄露调试信息 | `adb logcat \| grep pkg` |
-| 备份文件 | allowBackup=true | `adb backup -f backup.ab pkg` |
-| 键盘缓存 | 输入历史 | 检查 `inputType` 是否为 `textPassword` |
-| 截图保护 | 敏感页面可截图 | 检查 `FLAG_SECURE` |
+| SharedPreferences | token/비밀번호를 평문 저장 | `adb shell cat /data/data/pkg/shared_prefs/*.xml` |
+| SQLite 데이터베이스 | 암호화되지 않은 민감 데이터 | `adb pull /data/data/pkg/databases/` |
+| 외부 저장소 | 모든 앱에서 읽을 수 있음 | `adb shell ls /sdcard/Android/data/pkg/` |
+| 애플리케이션 로그 | 디버그 정보 유출 | `adb logcat \| grep pkg` |
+| 백업 파일 | allowBackup=true | `adb backup -f backup.ab pkg` |
+| 키보드 캐시 | 입력 이력 | `inputType`이 `textPassword`인지 확인 |
+| 화면 캡처 보호 | 민감한 페이지 캡처 가능 | `FLAG_SECURE` 확인 |
 
-### 加密存储方案对比
+### 암호화 저장 방식 비교
 
-| 方案 | 安全性 | 说明 |
+| 방안 | 보안성 | 설명 |
 |------|--------|------|
-| SharedPreferences 明文 | ❌ | root 后直接读取 |
-| EncryptedSharedPreferences | ✓ | AndroidX Security 库 |
-| SQLCipher | ✓ | 加密 SQLite |
-| Android Keystore | ✓✓ | 硬件级密钥保护 |
-| 自定义 AES 加密 | ⚠️ | 取决于密钥管理 |
+| SharedPreferences 평문 | ❌ | root 후 직접 읽기 |
+| EncryptedSharedPreferences | ✓ | AndroidX Security 라이브러리 |
+| SQLCipher | ✓ | SQLite 암호화 |
+| Android Keystore | ✓✓ | 하드웨어 수준 키 보호 |
+| 사용자 정의 AES 암호화 | ⚠️ | 키 관리에 따라 달라짐 |
 
 ---
 
-## 认证与授权
+## 인증 및 권한 부여
 
-### 常见漏洞
+### 일반적인 취약점
 
-| 漏洞 | 测试方法 |
+| 취약점 | 테스트 방법 |
 |------|---------|
-| 弱密码策略 | 尝试 123456、password 等 |
-| 无锁定机制 | 暴力破解登录接口 |
-| Token 不过期 | 登出后重放旧 token |
-| 越权访问 | 修改请求中的 user_id |
-| 短信验证码可爆破 | 4/6 位数字无频率限制 |
-| OAuth 配置错误 | redirect_uri 可篡改 |
-| 生物认证绕过 | Hook BiometricPrompt |
-| 设备绑定绕过 | 修改 device_id |
+| 약한 비밀번호 정책 | 123456, password 등 시도 |
+| 잠금 메커니즘 없음 | 로그인 인터페이스 브루트 포스 |
+| Token 만료되지 않음 | 로그아웃 후 이전 token 재사용 |
+| 권한 초과 접근 | 요청의 user_id 수정 |
+| SMS 인증 코드 무차별 대입 가능 | 4/6자리 숫자에 빈도 제한 없음 |
+| OAuth 구성 오류 | redirect_uri 변조 가능 |
+| 생체 인증 우회 | BiometricPrompt 후킹 |
+| 기기 바인딩 우회 | device_id 수정 |
 
-### 测试 Payload
+### 테스트 Payload
 
 ```bash
-# 越权测试
+# 권한 우회 테스트
 curl -H "Authorization: Bearer USER_A_TOKEN" \
      "https://api.target.com/users/USER_B_ID/profile"
 
-# Token 重放
-# 1. 正常登录获取 token
-# 2. 登出
-# 3. 用旧 token 请求 → 应该返回 401
+# Token 재전송
+# 1. 정상 로그인으로 token 획득
+# 2. 로그아웃
+# 3. 이전 token으로 요청 → 401 반환 예상
 
-# 短信验证码爆破
+# SMS 인증번호 브루트포스
 for code in $(seq 0000 9999); do
     curl -X POST "https://api.target.com/verify" \
          -d "phone=13800138000&code=$code"
@@ -192,39 +192,39 @@ done
 
 ---
 
-## 代码保护评估
+## 코드 보호 평가
 
-| 保护措施 | 检测方法 | 绕过难度 |
+| 보호 조치 | 탐지 방법 | 우회 난이도 |
 |---------|---------|---------|
-| ProGuard 混淆 | jadx 查看类名是否为 a/b/c | 低（只是重命名） |
-| 字符串加密 | 搜索解密函数，Hook 获取明文 | 中 |
-| 反调试 | 尝试 attach debugger | 中（Frida 可绕过） |
-| Root 检测 | 在 root 设备上运行 | 中（通用脚本绕过） |
-| 模拟器检测 | 在模拟器上运行 | 低-中 |
-| 完整性校验 | 修改 APK 后安装 | 中（patch 校验函数） |
-| 加固/壳 | 查看入口类和 .so | 中-高（需脱壳） |
-| Native 保护 | 核心逻辑在 .so | 高（需 IDA 分析） |
-| VMP 虚拟化 | 代码被虚拟化执行 | 极高 |
+| ProGuard 난독화 | jadx로 클래스명이 a/b/c인지 확인 | 낮음(단순 이름 변경) |
+| 문자열 암호화 | 복호화 함수를 검색하고 Hook으로 평문 획득 | 중간 |
+| 안티 디버깅 | debugger attach 시도 | 중간(Frida로 우회 가능) |
+| Root 탐지 | root 기기에서 실행 | 중간(범용 스크립트로 우회) |
+| 에뮬레이터 탐지 | 에뮬레이터에서 실행 | 낮음-중간 |
+| 무결성 검증 | APK 수정 후 설치 | 중간(검증 함수 patch) |
+| 강화/패킹 | 진입 클래스 및 .so 확인 | 중간-높음(언패킹 필요) |
+| Native 보호 | 핵심 로직이 .so에 있음 | 높음(IDA 분석 필요) |
+| VMP 가상화 | 코드가 가상화되어 실행됨 | 매우 높음 |
 
 ---
 
-## 快速测试流程（30 分钟）
+## 빠른 테스트 절차(30분)
 
 ```text
-1. [5min] 解包 + Manifest 审计
+1. [5min] 앱 언패킹 + Manifest 점검
    apktool d app.apk
-   检查 debuggable/allowBackup/exported/cleartext
+   debuggable/allowBackup/exported/cleartext 확인
 
-2. [10min] 代码快速审计
+2. [10min] 코드 빠른 점검
    jadx -d out app.apk
-   搜索: password, key, secret, token, http://
+   검색: password, key, secret, token, http://
 
-3. [5min] 网络测试
-   配置代理 → 操作 APP → 检查是否有明文/弱加密
+3. [5min] 네트워크 테스트
+   프록시 설정 → APP 조작 → 평문/약한 암호화 여부 확인
 
-4. [5min] 存储检查
-   adb shell → 检查 shared_prefs 和 databases
+4. [5min] 저장소 점검
+   adb shell → shared_prefs 및 databases 확인
 
-5. [5min] 动态验证
-   Frida hook 关键函数 → 确认发现
+5. [5min] 동적 검증
+   Frida hook 핵심 함수 → 발견 내용 확인
 ```

@@ -1,52 +1,51 @@
 ---
 name: binary-mobile-reversing
-description: 目标有 APP(APK/IPA)、桌面客户端或需要逆向二进制找接口/密钥/漏洞时调用——静态分析、Jadx/apktool、移动端常见漏洞（硬编码密钥、导出组件、证书校验绕过、WebView），以及从逆向结果回到服务端测试的路径。
+description: "대상에 APP(APK/IPA), 데스크톱 클라이언트가 있거나 바이너리를 리버싱해 인터페이스/키/취약점을 찾아야 할 때 사용하세요 — 정적 분석, Jadx/apktool, 모바일 흔한 취약점(하드코딩된 키, 내보낸 컴포넌트, 인증서 검증 우회, WebView), 그리고 리버싱 결과에서 서버 측 테스트로 돌아가는 경로."
 tags:
   cwe: [CWE-798, CWE-312, CWE-926, CWE-295]
   attack: [T1409, T1552.001]
   class: [mobile, reverse, apk, ipa, binary]
 ---
+# 모바일 / 바이너리 리버싱 빠른 참조
 
-# 移动端 / 二进制逆向速查
+## APK 정적 분석
 
-## APK 静态分析
-
-1. `apktool d app.apk -o out/`：资源、`AndroidManifest.xml`（导出组件/权限/deep-link）；
-2. `jadx -d src/ app.apk`：Java 源码还原；
-3. 找秘密（全文写 fact）：
+1. `apktool d app.apk -o out/`: 리소스, `AndroidManifest.xml`(내보낸 컴포넌트/권한/deep-link);
+2. `jadx -d src/ app.apk`: Java 소스 복원;
+3. 비밀 정보 찾기(전체 내용에 fact 기록):
    ```bash
    grep -rnE "https?://|api[_-]?key|secret|token|password|AKID|accessKey" src/ | head -50
    gitleaks detect --source src/ 2>/dev/null
    ```
-4. 抓接口：`okhttp`/`retrofit` 注解、`/api/` 常量、加密参数构造逻辑（签名算法）；
-5. 导出组件：`adb shell dumpsys package <pkg> | grep -A2 exported`，`activity`/`service`/`receiver` 可导出 → 启动参数注入。
+4. 인터페이스 캡처: `okhttp`/`retrofit` 어노테이션, `/api/` 상수, 암호화 파라미터 구성 로직(서명 알고리즘);
+5. 내보낸 컴포넌트: `adb shell dumpsys package <pkg> | grep -A2 exported`, `activity`/`service`/`receiver` 내보내기 가능 → 시작 파라미터 주입.
 
-## IPA / 桌面端
+## IPA / 데스크톱
 
-- IPA 解包 `unzip app.ipa`，Mach-O 用 `strings`/`otool`；Flutter 用 `flutter_engine` 特征；
-- Electron：`app.asar` 解包（`npx asar extract`）→ 找 preload 与 IPC 面；
-- 二进制：`strings -n8` 找 URL/密钥；`radare2/Cutter`、`ghidra` 反编译（宿主工具按需装）。
+- IPA 언패킹 `unzip app.ipa`, Mach-O는 `strings`/`otool` 사용; Flutter는 `flutter_engine` 특징 사용;
+- Electron: `app.asar` 언패킹(`npx asar extract`) → preload와 IPC 표면 찾기;
+- 바이너리: `strings -n8`로 URL/키 찾기; `radare2/Cutter`, `ghidra` 디컴파일(호스트 도구는 필요에 따라 설치).
 
-## 移动端常见漏洞验证
+## 모바일 흔한 취약점 검증
 
-| 漏洞 | 验证方式 |
+| 취약점 | 검증 방식 |
 |---|---|
-| 硬编码密钥 | 从包内提取 AK/SK/token→直接调 API 验证（能列数据/调接口即 L3） |
-| 未授权/越权 API | 从逆向得到接口→无 token 调→返回业务数据 |
-| 导出组件 | `adb shell am start -n pkg/.Activity --es key value` 验证能否拉起并携带参数 |
-| 证书校验绕过 | 仅对自有测试包做（Frida/objection），不用于第三方生产；证明可中间人即可 |
-| WebView 注入 | deep-link 参数进入 `loadUrl`/`addJavascriptInterface` → 构造 URL 验证 |
-| 备份/调试 | `android:allowBackup=true` → `adb backup` 导出数据；`debuggable=true` |
+| 하드코딩된 키 | 패키지 내부에서 AK/SK/token 추출→직접 API 호출로 검증(데이터 조회/인터페이스 호출 가능 시 L3) |
+| 미인증/권한 초과 API | 리버싱으로 인터페이스 획득→token 없이 호출→비즈니스 데이터 반환 |
+| 익스포트된 컴포넌트 | `adb shell am start -n pkg/.Activity --es key value`로 실행 및 파라미터 전달 가능 여부 검증 |
+| 인증서 검증 우회 | 자체 테스트 패키지에만 수행(Frida/objection), 서드파티 프로덕션에는 미사용; 중간자 공격 가능성만 증명하면 됨 |
+| WebView 주입 | deep-link 파라미터가 `loadUrl`/`addJavascriptInterface`로 진입 → URL 구성하여 검증 |
+| 백업/디버깅 | `android:allowBackup=true` → `adb backup`으로 데이터 내보내기; `debuggable=true` |
 
-## 从客户端回到服务端
+## 클라이언트에서 서버로
 
-- 逆向得到的接口/参数/签名算法是**测试服务端的钥匙**：
-  用脚本还原签名 → 直接打 API 做越权/注入（比在 APP 里点快得多）；
-- 客户端校验（签名/加密）通常服务端不校验——重点验证服务端是否真的校验；
-- 接口清单落 fact，交给 `api-security-testing` 继续。
+- 리버싱으로 얻은 인터페이스/파라미터/서명 알고리즘은 **서버 테스트의 열쇠**입니다:
+  스크립트로 서명을 복원 → 직접 API를 호출해 권한 초과/주입 수행(APP에서 클릭하는 것보다 훨씬 빠름);
+- 클라이언트 검증(서명/암호화)은 보통 서버에서 검증하지 않음——서버가 실제로 검증하는지 중점 확인;
+- 인터페이스 목록은 fact에 기록하고 `api-security-testing`에 넘겨 계속 진행.
 
-## 工具与边界
+## 도구와 경계
 
-- 工具：jadx/apktool/frida/objection/radare2/ghidra（宿主环境页按需装）；
-- 只逆授权目标的包；不破解付费/版权保护用于非测试目的；
-- 证书校验绕过只对自有测试环境做，生产目标只做「能读到流量」的最小证明。
+- 도구: jadx/apktool/frida/objection/radare2/ghidra(호스트 환경 페이지에서 필요 시 설치);
+- 권한이 부여된 대상의 패키지만 리버싱; 비테스트 목적으로 유료/저작권 보호를 크랙하지 않음;
+- 인증서 검증 우회는 자체 테스트 환경에서만 수행하고, 프로덕션 대상에서는 「트래픽을 읽을 수 있음」만을 보이는 최소 증명만 수행.

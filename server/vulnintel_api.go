@@ -23,13 +23,13 @@ import (
 
 // 情报配置（对外脱敏：key/token 只回 set 布尔与尾号）。
 type vulnintelConfigDTO struct {
-	Enabled        bool   `json:"enabled"`
-	NvdAPIKey      string `json:"nvd_api_key"` // 写入用；读取时为掩码
-	NvdKeySet      bool   `json:"nvd_key_set"`
-	GitHubToken    string `json:"github_token"` // 写入用；读取时为掩码
-	GitHubSet      bool   `json:"github_token_set"`
-	Proxy          string `json:"proxy"`
-	PocEnabled     bool   `json:"poc_enabled"`
+	Enabled     bool   `json:"enabled"`
+	NvdAPIKey   string `json:"nvd_api_key"` // 写入用；读取时为掩码
+	NvdKeySet   bool   `json:"nvd_key_set"`
+	GitHubToken string `json:"github_token"` // 写入用；读取时为掩码
+	GitHubSet   bool   `json:"github_token_set"`
+	Proxy       string `json:"proxy"`
+	PocEnabled  bool   `json:"poc_enabled"`
 	// EPSSEnabled 控制 FIRST EPSS 每日评分同步（默认关闭）。
 	EPSSEnabled    bool   `json:"epss_enabled"`
 	BackfillDays   int    `json:"backfill_days"`
@@ -61,7 +61,7 @@ func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	m := s.m
 	if m == nil || m.vulnintel == nil {
-		writeErr(w, 503, "漏洞情报库未初始化")
+		writeErr(w, 503, "취약점 정보 라이브러리가 초기화되지 않았습니다")
 		return
 	}
 	st := m.vulnintel.StatusSnapshot(r.Context())
@@ -97,7 +97,7 @@ func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	st["sync_running"] = running
 	st["sync_started_at"] = startedAt
 	st["sync_phase"] = m.SyncPhase()
-	st["next_tick_hint"] = "定时同步每 6 小时一轮（启动后约 90 秒跑第一轮）"
+	st["next_tick_hint"] = "정기 동기화는 6시간마다 한 라운드(시작 후 약 90초에 첫 라운드 실행)"
 	st["nuclei"] = nucleiTemplatesStatus(m.nucleiDir)
 	writeJSON(w, 200, st)
 }
@@ -129,12 +129,12 @@ type nucleiTemplatesDTO struct {
 func nucleiTemplatesStatus(dir string) nucleiTemplatesDTO {
 	out := nucleiTemplatesDTO{Dir: dir}
 	if dir == "" {
-		out.Hint = "模板目录未配置"
+		out.Hint = "템플릿 디렉터리가 구성되지 않았습니다"
 		return out
 	}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
-		out.Hint = "模板树尚未克隆：点上方「立即同步」拉取（失败时看同步日志里的代理问题）"
+		out.Hint = "템플릿 트리가 아직 클론되지 않았습니다: 위의 「지금 동기화」를 눌러 가져오세요(실패 시 동기화 로그의 프록시 문제를 확인하세요)"
 		return out
 	}
 	out.Exists = true
@@ -157,9 +157,9 @@ func nucleiTemplatesStatus(dir string) nucleiTemplatesDTO {
 		}
 	}
 	if out.Templates == 0 {
-		out.Hint = "目录存在但没有 yaml 模板——克隆未完成或被中断，删除该目录后点「立即同步」重来"
+		out.Hint = "디렉터리는 존재하지만 yaml 템플릿이 없습니다 — 클론이 완료되지 않았거나 중단되었습니다. 해당 디렉터리를 삭제한 후 「즉시 동기화」를 눌러 다시 시도하세요"
 	} else {
-		out.Hint = fmt.Sprintf("已就绪：%d 个模板", out.Templates)
+		out.Hint = fmt.Sprintf("준비됨: 템플릿 %d개", out.Templates)
 	}
 	return out
 }
@@ -266,7 +266,7 @@ func (s *Server) vulnintelSyncNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.m.SyncVulnIntelNow() {
-		writeErr(w, 409, "已有一轮同步在进行中（可点「中断」后再发起）")
+		writeErr(w, 409, "이미 동기화가 진행 중입니다('중단'을 누른 후 다시 시작할 수 있음)")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"accepted": true})
@@ -279,7 +279,7 @@ func (s *Server) vulnintelSyncCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.m.CancelVulnIntelSync() {
-		writeErr(w, 409, "当前没有在跑的同步轮")
+		writeErr(w, 409, "현재 실행 중인 동기화 라운드가 없습니다")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"cancelling": true})
@@ -390,25 +390,25 @@ func vulnIntelErrorHint(err string) string {
 		return ""
 	case strings.Contains(e, "proxyconnect") || strings.Contains(e, "socks") ||
 		strings.Contains(e, "proxy is unreachable"):
-		return "代理连不上：检查代理地址/端口是否可用，或清空「同步代理」改走系统配置里的装机代理。"
+		return "프록시에 연결할 수 없음: 프록시 주소/포트가 사용 가능한지 확인하거나, 「동기화 프록시」를 비우고 시스템 설정의 설치 프록시를 사용하세요."
 	case strings.Contains(e, "no such host") || strings.Contains(e, "dial tcp: lookup"):
-		return "DNS 解析失败：直连解析不了该域名（常见于 cisa.gov / github.com）。填写一个能出网的代理即可。"
+		return "DNS 해석 실패: 직접 연결로는 해당 도메인을 해석할 수 없음(cisa.gov / github.com에서 흔함). 외부 통신이 가능한 프록시를 입력하면 됨."
 	case strings.Contains(e, "context deadline") || strings.Contains(e, "client.timeout"):
-		return "请求超时：网络慢或代理节点不可用。换一个代理，或增大「单轮上限」让重试有更多时间。"
+		return "요청 시간 초과: 네트워크가 느리거나 프록시 노드를 사용할 수 없습니다. 다른 프록시로 바꾸거나 「단일 라운드 상한」을 늘려 재시도 시간을 더 확보하세요."
 	case strings.Contains(e, "status 401"):
-		return "401 未授权：API Key / Token 无效或过期，重新填一个。"
+		return "401 미승인: API Key / Token이 유효하지 않거나 만료되었습니다. 다시 입력하세요."
 	case strings.Contains(e, "status 403"):
-		return "403 被拒：多为触发了数据源限速（NVD 匿名仅 5 次/30 秒）。填 NVD API Key 或换代理。"
+		return "403 거부: 대개 데이터 소스 속도 제한 때문입니다(NVD 익명은 30초당 5회만 가능). NVD API Key를 입력하거나 프록시를 변경하세요."
 	case strings.Contains(e, "status 404"):
-		return "404：数据源路径变了，或代理返回了拦截页。点上方「测试连通性」看是哪一环。"
+		return "404: 데이터 소스 경로가 변경되었거나 프록시가 차단 페이지를 반환했습니다. 위쪽의 「연결 테스트」를 클릭해 어느 단계인지 확인하세요."
 	case strings.Contains(e, "429") || strings.Contains(e, "rate limit"):
-		return "被限速：稍后自动重试（游标会续跑），或配置 NVD API Key / GitHub Token 提升配额。"
+		return "속도 제한됨: 잠시 후 자동 재시도(커서가 이어서 실행됨), 또는 NVD API Key / GitHub Token을 구성하여 할당량을 높이세요."
 	case strings.Contains(e, "x509") || strings.Contains(e, "tls"):
-		return "TLS 证书校验失败：多半是代理做了 MITM。用带 CA 的记录代理，或换普通 http 代理。"
+		return "TLS 인증서 검증 실패: 대부분 프록시가 MITM을 수행했기 때문입니다. CA가 포함된 기록 프록시를 사용하거나 일반 http 프록시로 전환하세요."
 	case strings.Contains(e, "i/o timeout"):
-		return "连接超时：换代理或稍后重试。"
+		return "연결 시간 초과: 프록시를 변경하거나 나중에 다시 시도하세요."
 	default:
-		return "看完整错误；先点「测试连通性」区分是网络/代理问题还是数据源问题。"
+		return "전체 오류를 확인하고, 먼저 「연결 테스트」를 눌러 네트워크/프록시 문제인지 데이터 소스 문제인지 구분하세요."
 	}
 }
 

@@ -90,7 +90,7 @@ func (j *Job) append(line string) {
 		b := j.buf.Bytes()
 		keep := b[len(b)-maxLogBytes:]
 		j.buf.Reset()
-		j.buf.WriteString("…(前段日志已截断)…\n")
+		j.buf.WriteString("…(앞부분 로그는 잘렸습니다)…\n")
 		j.buf.Write(keep)
 	}
 	j.Log = j.buf.String()
@@ -170,17 +170,17 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 	}
 	tool, ok := hosttools.Lookup(toolID)
 	if !ok {
-		return nil, fmt.Errorf("未知工具 id: %q(不在白名单内)", toolID)
+		return nil, fmt.Errorf("알 수 없는 도구 id: %q(화이트리스트에 없음)", toolID)
 	}
 	if tool.Kind == hosttools.KindManual {
-		return nil, fmt.Errorf("%s 官方只提供交互式安装器,不支持一键安装", tool.Name)
+		return nil, fmt.Errorf("%s은(는) 공식적으로 대화형 설치 프로그램만 제공하며 원클릭 설치를 지원하지 않습니다", tool.Name)
 	}
 	cleanProxy, err := ValidateProxy(proxy)
 	if err != nil {
 		return nil, err
 	}
 	if tool.AvailableInPath() {
-		return nil, fmt.Errorf("%s 已安装", tool.Name)
+		return nil, fmt.Errorf("%s 설치됨", tool.Name)
 	}
 
 	ctx, cancel := context.WithCancel(parent)
@@ -201,13 +201,13 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 		case s.sem <- struct{}{}:
 		case <-ctx.Done():
 			j.setState(StateCancelled)
-			j.append("[cancel] 任务在排队时被取消\n")
+			j.append("[cancel] 작업이 대기열에서 취소되었습니다\n")
 			return
 		}
 		defer func() { <-s.sem }()
 		if ctx.Err() != nil {
 			j.setState(StateCancelled)
-			j.append("[cancel] 任务在排队时被取消\n")
+			j.append("[cancel] 작업이 대기열에서 취소되었습니다\n")
 			return
 		}
 		j.setState(StateRunning)
@@ -219,7 +219,7 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 		switch {
 		case ctx.Err() != nil:
 			j.setState(StateCancelled)
-			j.append("[cancel] 已取消\n")
+			j.append("[cancel] 취소됨\n")
 		case err != nil:
 			j.setErr(err)
 			j.setState(StateFailed)
@@ -229,13 +229,13 @@ func (s *Server) start(parent context.Context, toolID, proxy string, sources Ins
 			// 或装完仍是旧版本。不复检的话，任务显示「安装完成」而体检页
 			// 继续显示缺失，用户会反复点安装（2026-11-28 审计发现的死循环）。
 			if !tool.AvailableInPath() {
-				err = fmt.Errorf("%s 安装命令已结束，但工具仍不可用", tool.Name)
+				err = fmt.Errorf("%s 설치 명령이 종료되었지만 도구는 여전히 사용할 수 없습니다", tool.Name)
 				j.setErr(err)
 				j.setState(StateFailed)
 				j.append(fmt.Sprintf("[fail] %v\n", err))
 			} else {
 				j.setState(StateDone)
-				j.append("[ok] 安装完成\n")
+				j.append("[ok] 설치 완료\n")
 			}
 		}
 		s.logger.Printf("[audit] install end job=%s tool=%s state=%s exit=%d err=%v",
@@ -308,7 +308,7 @@ func (s *Server) run(ctx context.Context, j *Job, tool hosttools.Tool, proxy str
 		}
 		return s.execLogged(ctx, j, "/bin/sh", []string{"-c", tool.Script}, proxyEnv(proxy))
 	}
-	return 1, fmt.Errorf("不支持的安装方式: %s", tool.Kind)
+	return 1, fmt.Errorf("지원되지 않는 설치 방식: %s", tool.Kind)
 }
 
 // execLogged 执行一条命令,输出实时追加到任务日志。
@@ -337,7 +337,7 @@ func (s *Server) execLogged(ctx context.Context, j *Job, name string, argv []str
 		return 0, nil
 	}
 	if ee, ok := err.(*exec.ExitError); ok {
-		return ee.ExitCode(), fmt.Errorf("%s 退出码 %d", name, ee.ExitCode())
+		return ee.ExitCode(), fmt.Errorf("%s 종료 코드 %d", name, ee.ExitCode())
 	}
 	return 1, err
 }
@@ -351,17 +351,17 @@ func (w *logWriter) Write(p []byte) (int, error) {
 
 func (s *Server) runApt(ctx context.Context, j *Job, tool hosttools.Tool, proxy, preset string) (int, error) {
 	if s.pkgMgr == PkgNone {
-		return 1, fmt.Errorf("本机未检测到 apt/dnf")
+		return 1, fmt.Errorf("이 시스템에서 apt/dnf가 감지되지 않았습니다")
 	}
 	var sourceArgs []string
 	if s.pkgMgr == PkgApt && preset != "" {
 		args, cleanup, err := aptSourceArgs("/etc/apt", preset)
 		if err != nil {
-			return 1, fmt.Errorf("准备 APT 镜像: %w", err)
+			return 1, fmt.Errorf("APT 미러 준비: %w", err)
 		}
 		defer cleanup()
 		sourceArgs = args
-		j.append(fmt.Sprintf("[*] APT 镜像: %s\n", preset))
+		j.append(fmt.Sprintf("[*] APT 미러: %s\n", preset))
 	}
 	// 先刷新索引;失败不致命(可能只是某个源不可达),继续尝试安装
 	update := aptUpdateArgv(s.pkgMgr, proxy)
@@ -373,7 +373,7 @@ func (s *Server) runApt(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 	}
 	env := []string{"DEBIAN_FRONTEND=noninteractive"}
 	if code, err := s.execLogged(ctx, j, update[0], updateArgs, env); err != nil {
-		j.append(fmt.Sprintf("[warn] 索引刷新失败(退出码 %d),继续尝试安装\n", code))
+		j.append(fmt.Sprintf("[warn] 인덱스 새로 고침 실패(종료 코드 %d), 설치를 계속 시도\n", code))
 	}
 	argv, err := aptArgv(tool, s.pkgMgr, proxy)
 	if err != nil {
@@ -387,7 +387,7 @@ func (s *Server) runPip(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 	env := proxyEnv(proxy)
 	if index := pypiIndex(preset); index != "" {
 		env = append(env, "PIP_INDEX_URL="+index)
-		j.append(fmt.Sprintf("[*] PyPI 镜像: %s\n", preset))
+		j.append(fmt.Sprintf("[*] PyPI 미러: %s\n", preset))
 	}
 	code, err := s.execLogged(ctx, j, argv[0], argv[1:], env)
 	if err == nil {
@@ -399,7 +399,7 @@ func (s *Server) runPip(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 	// 2) 仍失败再换 --ignore-installed（Debian/Ubuntu 的 dist-packages 没有 RECORD
 	//    文件，pip 卸载会报 uninstall-no-record-file）。
 	for attempt := 1; attempt <= 2; attempt++ {
-		j.append(fmt.Sprintf("[warn] pip 安装失败，%ds 后重试（第 %d/2 次）\n", attempt*5, attempt))
+		j.append(fmt.Sprintf("[warn] pip 설치 실패, %d초 후 재시도(%d/2번째)\n", attempt*5, attempt))
 		select {
 		case <-ctx.Done():
 			return code, err
@@ -410,7 +410,7 @@ func (s *Server) runPip(ctx context.Context, j *Job, tool hosttools.Tool, proxy,
 			return code, nil
 		}
 	}
-	j.append("[warn] pip 仍失败，改用 --ignore-installed 重试\n")
+	j.append("[warn] pip가 계속 실패하여 --ignore-installed로 재시도\n")
 	argv = appendIgnoreInstalled(argv)
 	return s.execLogged(ctx, j, argv[0], argv[1:], env)
 }
@@ -450,10 +450,10 @@ func proxyEnv(proxy string) []string {
 func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, proxy string) (int, error) {
 	client := httpClient(proxy)
 
-	j.append(fmt.Sprintf("[*] 解析 %s 最新版本…\n", tool.Repo))
+	j.append(fmt.Sprintf("[*] %s 최신 버전 분석 중…\n", tool.Repo))
 	tag, err := latestTag(ctx, client, GitHubAPITagURL(tool))
 	if err != nil {
-		return 1, fmt.Errorf("解析最新版本失败(可配置安装代理后重试): %w", err)
+		return 1, fmt.Errorf("최신 버전 파싱 실패(설치 프록시 구성 후 재시도 가능): %w", err)
 	}
 	// 资产名支持 "候选1||候选2" 多候选：上游资产命名随版本/架构变化（feroxbuster
 	// v2.14 起 arm64 只发 .zip），404 时依次尝试每个候选。
@@ -470,7 +470,7 @@ func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, pro
 	var blob []byte
 	var lastErr error
 	for _, u := range urls {
-		j.append(fmt.Sprintf("[*] 下载 %s\n", u))
+		j.append(fmt.Sprintf("[*] 다운로드 %s\n", u))
 
 		for attempt := 1; attempt <= 3; attempt++ {
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -489,7 +489,7 @@ func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, pro
 			}
 			lastErr = err
 			if attempt < 3 {
-				j.append(fmt.Sprintf("[warn] 下载失败（%v），%d 秒后重试…\n", err, attempt*2))
+				j.append(fmt.Sprintf("[warn] 다운로드 실패(%v), %d초 후 재시도…\n", err, attempt*2))
 				select {
 				case <-ctx.Done():
 					return 1, ctx.Err()
@@ -503,9 +503,9 @@ func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, pro
 		// 全部重试失败 → 换下一个候选资产（未命中 404 时换 URL 也没意义，直接结束）
 	}
 	if lastErr != nil {
-		return 1, fmt.Errorf("下载失败: %w", lastErr)
+		return 1, fmt.Errorf("다운로드 실패: %w", lastErr)
 	}
-	j.append(fmt.Sprintf("[*] 已下载 %.1f MB,解压…\n", float64(len(blob))/(1<<20)))
+	j.append(fmt.Sprintf("[*] %.1f MB 다운로드 완료, 압축 해제 중…\n", float64(len(blob))/(1<<20)))
 
 	// 归档格式各家不一：ProjectDiscovery 系是 .zip，gitleaks/chisel/amass 是
 	// .tar.gz 或 .gz，feroxbuster 是 .tar.gz。按内容嗅探决定走哪条解压路径，
@@ -527,7 +527,7 @@ func installFromArchive(j *Job, blob []byte, tool hosttools.Tool) (int, error) {
 	if len(blob) > 4 && blob[0] == 'P' && blob[1] == 'K' {
 		zr, err := zip.NewReader(bytes.NewReader(blob), int64(len(blob)))
 		if err != nil {
-			return 1, fmt.Errorf("压缩包无法解析: %w", err)
+			return 1, fmt.Errorf("압축 파일을 해석할 수 없습니다: %w", err)
 		}
 		return installFromZip(j, zr, tool)
 	}
@@ -535,7 +535,7 @@ func installFromArchive(j *Job, blob []byte, tool hosttools.Tool) (int, error) {
 	if len(blob) > 2 && blob[0] == 0x1f && blob[1] == 0x8b {
 		gr, err := gzip.NewReader(bytes.NewReader(blob))
 		if err != nil {
-			return 1, fmt.Errorf("gzip 无法解析: %w", err)
+			return 1, fmt.Errorf("gzip을 파싱할 수 없습니다: %w", err)
 		}
 		defer gr.Close()
 		// 单文件 gz（内部就是那个二进制）或 tar.gz
@@ -555,7 +555,7 @@ func installFromArchive(j *Job, blob []byte, tool hosttools.Tool) (int, error) {
 	if data, ok := findInTar(blob, tool); ok {
 		return installBinary(j, tool, data)
 	}
-	return 1, fmt.Errorf("无法识别的归档格式")
+	return 1, fmt.Errorf("인식할 수 없는 아카이브 형식")
 }
 
 // findInTar 在 tar（tar.gz 解压后）里找目标二进制的内容。
@@ -593,12 +593,12 @@ func installBinary(j *Job, tool hosttools.Tool, data []byte) (int, error) {
 		dst = filepath.Join(binDir, tool.Bin)
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return 1, fmt.Errorf("创建目录失败: %w", err)
+		return 1, fmt.Errorf("디렉터리 생성 실패: %w", err)
 	}
 	tmp := dst + ".tmp"
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 	if err != nil {
-		return 1, fmt.Errorf("写入 %s 失败: %w", tmp, err)
+		return 1, fmt.Errorf("%s 쓰기 실패: %w", tmp, err)
 	}
 	if _, err := out.Write(data); err != nil {
 		out.Close()
@@ -640,12 +640,12 @@ func installFromZip(j *Job, zr *zip.Reader, tool hosttools.Tool) (int, error) {
 			dst = filepath.Join(binDir, tool.Bin)
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return 1, fmt.Errorf("创建目录失败: %w", err)
+			return 1, fmt.Errorf("디렉터리 생성 실패: %w", err)
 		}
 		tmp := dst + ".tmp"
 		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 		if err != nil {
-			return 1, fmt.Errorf("写入 %s 失败: %w", tmp, err)
+			return 1, fmt.Errorf("%s 쓰기 실패: %w", tmp, err)
 		}
 		if _, err := io.Copy(out, io.LimitReader(rc, 256<<20)); err != nil {
 			out.Close()
@@ -667,7 +667,7 @@ func installFromZip(j *Job, zr *zip.Reader, tool hosttools.Tool) (int, error) {
 		j.append(fmt.Sprintf("[ok] %s → %s\n", want, dst))
 		return 0, nil
 	}
-	return 1, fmt.Errorf("压缩包里找不到二进制 %q", want)
+	return 1, fmt.Errorf("압축 파일에서 바이너리 %q를 찾을 수 없습니다", want)
 }
 
 // ── 辅助 ─────────────────────────────────────────
@@ -729,7 +729,7 @@ func latestTagViaAPI(ctx context.Context, client *http.Client, apiURL string) (s
 		return "", err
 	}
 	if payload.TagName == "" {
-		return "", fmt.Errorf("响应里没有 tag_name")
+		return "", fmt.Errorf("응답에 tag_name이 없습니다")
 	}
 	return payload.TagName, nil
 }
@@ -748,7 +748,7 @@ func latestTagViaRedirect(ctx context.Context, client *http.Client, url string) 
 	defer resp.Body.Close()
 	loc := resp.Header.Get("Location")
 	if loc == "" {
-		return "", fmt.Errorf("HTTP %d 且无 Location", resp.StatusCode)
+		return "", fmt.Errorf("HTTP %d, Location 없음", resp.StatusCode)
 	}
 	if i := strings.LastIndex(loc, "/tag/"); i >= 0 {
 		tag := strings.TrimSuffix(loc[i+len("/tag/"):], "/")
@@ -756,7 +756,7 @@ func latestTagViaRedirect(ctx context.Context, client *http.Client, url string) 
 			return tag, nil
 		}
 	}
-	return "", fmt.Errorf("Location 里没有 tag: %s", loc)
+	return "", fmt.Errorf("Location에 tag가 없음: %s", loc)
 }
 
 // ── HTTP ─────────────────────────────────────────
@@ -787,18 +787,18 @@ func (s *Server) Handler() http.Handler {
 			Mirrors []string `json:"mirrors"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
-			writeJSON(w, 400, map[string]any{"error": "请求体不是合法 JSON"})
+			writeJSON(w, 400, map[string]any{"error": "요청 본문이 유효한 JSON이 아닙니다"})
 			return
 		}
 		if !ValidVersionTag(req.Tag) {
-			writeJSON(w, 400, map[string]any{"error": "版本号格式非法: " + req.Tag})
+			writeJSON(w, 400, map[string]any{"error": "버전 번호 형식이 잘못되었습니다: " + req.Tag})
 			return
 		}
 		// 审计 B9：拒绝降级。换装到更低版本只允许通过重跑 install.sh 显式完成——
 		// 版本对齐请求来自主程序，主程序自身可能被手动降级/回滚，自动把助手也
 		// 拽回旧版等于把已知修复静默撤销。
 		if cmp, comparable := selfupdate.CompareVersions(s.Version, req.Tag); comparable && cmp > 0 {
-			writeJSON(w, 400, map[string]any{"error": fmt.Sprintf("拒绝降级：助手当前 %s 高于目标 %s；确需降级请重跑 install.sh", s.Version, req.Tag)})
+			writeJSON(w, 400, map[string]any{"error": fmt.Sprintf("다운그레이드 거부: 어시스턴트 현재 %s가 대상 %s보다 높습니다. 정말 다운그레이드해야 하면 install.sh를 다시 실행하세요", s.Version, req.Tag)})
 			return
 		}
 		cleanProxy, err := ValidateProxy(req.Proxy)
@@ -811,18 +811,18 @@ func (s *Server) Handler() http.Handler {
 		// 仅 https 前缀、去空、数量上限（sanitizeMirrors 在 selfupgrade.go）。
 		cleanMirrors := sanitizeMirrors(req.Mirrors)
 		if !s.upgrading.CompareAndSwap(false, true) {
-			writeJSON(w, 409, map[string]any{"error": "已有一个自我换装在进行中"})
+			writeJSON(w, 409, map[string]any{"error": "이미 진행 중인 자체 재장착이 있습니다"})
 			return
 		}
 		writeJSON(w, 202, map[string]any{"ok": true, "target": req.Tag})
 		// 用进程级 ctx：请求一返回它就被取消，下载会当场中断（同一课踩过一次）。
 		go func() {
 			if err := s.UpgradeSelf(s.base, req.Tag, cleanProxy, cleanMirrors); err != nil {
-				log.Printf("[hostd] 自我换装失败：%v", err)
+				log.Printf("[hostd] 자체 교체 실패: %v", err)
 				s.upgrading.Store(false)
 				return
 			}
-			log.Printf("[hostd] 已换装到 %s，退出由 systemd 重启", req.Tag)
+			log.Printf("[hostd] %s로 전환되었으며, systemd에 의해 재시작되도록 종료합니다", req.Tag)
 			// 留一点时间把日志刷出去再退；Restart=always 会把新版本拉起来。
 			time.Sleep(300 * time.Millisecond)
 			os.Exit(0)
@@ -840,7 +840,7 @@ func (s *Server) Handler() http.Handler {
 			Sources InstallSources `json:"sources"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
-			writeJSON(w, 400, map[string]any{"error": "请求体不是合法 JSON"})
+			writeJSON(w, 400, map[string]any{"error": "요청 본문이 유효한 JSON이 아닙니다"})
 			return
 		}
 		job, err := s.start(s.base, req.ToolID, req.Proxy, req.Sources)
@@ -858,7 +858,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		job, ok := s.Get(r.PathValue("id"))
 		if !ok {
-			writeJSON(w, 404, map[string]any{"error": "任务不存在"})
+			writeJSON(w, 404, map[string]any{"error": "작업이 존재하지 않습니다"})
 			return
 		}
 		writeJSON(w, 200, job)
@@ -866,7 +866,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /jobs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		if !s.Cancel(r.PathValue("id")) {
-			writeJSON(w, 404, map[string]any{"error": "任务不存在"})
+			writeJSON(w, 404, map[string]any{"error": "작업이 존재하지 않습니다"})
 			return
 		}
 		// 带上快照：200 只代表取消请求已受理，任务若已是终态则状态不变；
@@ -891,7 +891,7 @@ func (s *Server) Handler() http.Handler {
 			TTLSeconds int `json:"ttl_seconds"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
-			writeJSON(w, 400, map[string]any{"error": "请求体不是合法 JSON"})
+			writeJSON(w, 400, map[string]any{"error": "요청 본문이 유효한 JSON이 아닙니다"})
 			return
 		}
 		ttl := time.Duration(req.TTLSeconds) * time.Second
@@ -911,7 +911,7 @@ func (s *Server) Handler() http.Handler {
 			LeaseID string `json:"lease_id"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
-			writeJSON(w, 400, map[string]any{"error": "请求体不是合法 JSON"})
+			writeJSON(w, 400, map[string]any{"error": "요청 본문이 유효한 JSON이 아닙니다"})
 			return
 		}
 		if err := s.fw.release(r.Context(), req.LeaseID); err != nil {
@@ -946,7 +946,7 @@ func Listen(socketPath string, mode os.FileMode, group string) (net.Listener, er
 			}
 		} else {
 			ln.Close()
-			return nil, fmt.Errorf("找不到属组 %q: %w", group, err)
+			return nil, fmt.Errorf("소유 그룹 %q을(를) 찾을 수 없습니다: %w", group, err)
 		}
 	}
 	return ln, nil

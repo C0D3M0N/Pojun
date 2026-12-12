@@ -96,7 +96,7 @@ func evaluateAutoFinish(round int64, idle int, active bool, coveragePct int, cfg
 		return "", "", false
 	}
 	if cfg.MaxRounds > 0 && round >= int64(cfg.MaxRounds) {
-		return "auto_rounds", fmt.Sprintf("达到最大规划轮数 %d", cfg.MaxRounds), true
+		return "auto_rounds", fmt.Sprintf("최대 계획 라운드 수 %d에 도달", cfg.MaxRounds), true
 	}
 	if round < int64(cfg.MinRounds) {
 		return "", "", false
@@ -105,10 +105,10 @@ func evaluateAutoFinish(round int64, idle int, active bool, coveragePct int, cfg
 		return "", "", false
 	}
 	if cfg.CoveragePct > 0 && idle >= 1 && coveragePct >= cfg.CoveragePct {
-		return "auto_coverage", fmt.Sprintf("资产覆盖率 %d%% ≥ %d%%（且连续 %d 轮无新增）", coveragePct, cfg.CoveragePct, idle), true
+		return "auto_coverage", fmt.Sprintf("자산 커버리지 %d%% ≥ %d%% (연속 %d회 신규 없음)", coveragePct, cfg.CoveragePct, idle), true
 	}
 	if idle >= cfg.IdleRounds {
-		return "auto_idle", fmt.Sprintf("连续 %d 轮无新增（第 %d 轮）", idle, round), true
+		return "auto_idle", fmt.Sprintf("연속 %d회 신규 항목 없음(%d번째 라운드)", idle, round), true
 	}
 	return "", "", false
 }
@@ -138,7 +138,7 @@ func (e *Engine) recordAndEvaluateAutoFinish(t *Task, round int64, triggers []ag
 	}
 	facts, findings, err := pg.CountExplorationProgress(t.ExpID)
 	if err != nil {
-		log.Printf("[auto-finish] task %s 读取进度失败: %v", t.ID, err)
+		log.Printf("[auto-finish] task %s 진행률 읽기 실패: %v", t.ID, err)
 		return
 	}
 	tested := int64(0)
@@ -155,7 +155,7 @@ func (e *Engine) recordAndEvaluateAutoFinish(t *Task, round int64, triggers []ag
 	}
 	idle, err := pg.RecordTaskProgress(t.ID, round, facts, findings, tested)
 	if err != nil {
-		log.Printf("[auto-finish] task %s 记录进度失败: %v", t.ID, err)
+		log.Printf("[auto-finish] task %s 진행 상황 기록 실패: %v", t.ID, err)
 		return
 	}
 	if freshDirection(triggers) {
@@ -167,14 +167,14 @@ func (e *Engine) recordAndEvaluateAutoFinish(t *Task, round int64, triggers []ag
 	if a, err := t.Store.HasActiveIntent(); err == nil {
 		active = a
 	} else {
-		log.Printf("[auto-finish] task %s 读取 frontier 失败，暂不判定: %v", t.ID, err)
+		log.Printf("[auto-finish] task %s frontier 읽기 실패, 판정 보류: %v", t.ID, err)
 		return
 	}
 	reason, detail, ok := evaluateAutoFinish(round, idle, active, coveragePct, cfg)
 	if !ok {
 		return
 	}
-	log.Printf("[auto-finish] task %s 触发收尾：%s（round=%d idle=%d active=%v coverage=%d%%）",
+	log.Printf("[auto-finish] task %s 마무리 트리거됨: %s (round=%d idle=%d active=%v coverage=%d%%)",
 		t.ID, detail, round, idle, active, coveragePct)
 	t.requestSettle(reason, detail)
 }
@@ -200,7 +200,7 @@ func (e *Engine) maybePendingSettle(ctx context.Context, t *Task) bool {
 			return false
 		}
 		if active {
-			log.Printf("[settle] task %s 挂起收尾(%s)等待在跑意图结束", t.ID, reason)
+			log.Printf("[settle] task %s 마무리 보류(%s), 실행 중인 인텐트 종료 대기 중", t.ID, reason)
 			return false
 		}
 	}
@@ -215,7 +215,7 @@ func (e *Engine) maybePendingSettle(ctx context.Context, t *Task) bool {
 		}
 		if open {
 			t.clearSettle()
-			log.Printf("[settle] task %s 撤销 goal_met 收尾：目标集已变化，仍有未达成目标", t.ID)
+			log.Printf("[settle] task %s goal_met 마무리 취소: 목표 집합이 변경되어 미달성 목표가 남아 있음", t.ID)
 			return false
 		}
 	}

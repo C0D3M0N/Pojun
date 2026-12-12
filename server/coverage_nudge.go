@@ -54,16 +54,16 @@ func (e *Engine) nudgeCoverageGaps(t *Task) {
 		}
 		samples := strings.Join(gap.Samples, "、")
 		if samples == "" {
-			samples = "（用 list_untested_assets 查看样本）"
+			samples = "(list_untested_assets로 샘플 보기)"
 		}
-		msg := fmt.Sprintf("覆盖矩阵缺口：%s 类资产有 %d 个尚未测试【%s】。建议对 %s 派 1 条该类意图——%s "+
-			"summary 写清目标 endpoint、工具与判据；若该类对本目标明确不适用，派一条极小确认意图或用 fact 说明不适用，不要静默跳过。",
+		msg := fmt.Sprintf("커버리지 매트릭스 결손: %s 유형 자산 중 %d개가 아직 테스트되지 않음【%s】. %s에 해당 유형의 의도 1건을 할당하는 것을 권장——%s "+
+			"summary에 목표 endpoint, 도구, 판정 기준을 명확히 작성하세요; 해당 유형이 이 목표에 명확히 적용되지 않으면 아주 작은 확인 의도를 하나 보내거나 fact로 적용되지 않음을 설명하고, 조용히 건너뛰지 마세요.",
 			gap.AssetType, gap.Untested, agent.DimensionLabel(gap.Dimension), samples, agent.DimensionTip(gap.Dimension))
 		t.trigMu.Lock()
 		t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "coverage_gap", Detail: msg})
 		t.trigMu.Unlock()
 		_ = e.m.pg.SetSetting(settingKey, strconv.FormatInt(time.Now().Unix(), 10))
-		log.Printf("[coverage] task %s 缺口提醒：%s×%s 未测 %d", t.ID, gap.AssetType, gap.Dimension, gap.Untested)
+		log.Printf("[coverage] task %s 공백 알림: %s×%s 미테스트 %d", t.ID, gap.AssetType, gap.Dimension, gap.Untested)
 		nudged++
 	}
 	if nudged > 0 {

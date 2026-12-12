@@ -1,6 +1,6 @@
-# 逐服务命令与判据
+# 서비스별 명령과 판단 기준
 
-> 只列常用命令；版本差异先 `--help`。所有命令替换 `<host>`、`<user>`、`<pass>`。
+> 자주 쓰는 명령만 나열한다; 버전 차이는 먼저 `--help`로 확인한다. 모든 명령에서 `<host>`, `<user>`, `<pass>`를 치환한다.
 
 ## FTP（21）
 
@@ -10,13 +10,13 @@ user anonymous anonymous@example.com
 ls -la
 bye
 EOF
-# 或
+# 또는
 curl -sS --max-time 5 ftp://anonymous:anonymous@<host>/
 nmap -Pn -p21 --script ftp-anon,ftp-syst <host>
 ```
 
-判据：匿名列目录/下载成功；banner 见 `vsftpd 2.3.4` 等版本线索。
-假点：仅 220 banner，登录 530；匿名可登录但目录为空。
+판단 기준: 익명으로 디렉터리 목록/다운로드 성공; banner에서 `vsftpd 2.3.4` 등 버전 단서 확인.
+오탐 포인트: 220 banner만 있고 로그인 530; 익명 로그인 가능하나 디렉터리 비어 있음.
 
 ## SSH（22）
 
@@ -25,8 +25,8 @@ ssh -vvv -o BatchMode=yes <user>@<host> 2>&1 | grep -i 'authentications that can
 nxc ssh <host> -u users.txt -p passwords.txt --continue-on-success
 ```
 
-判据：口令/密钥登录成功；`auth methods` 只有 `publickey` 时先找密钥。
-假点：banner 版本 ≠ 可利用；fail2ban 会封 IP。
+판단 기준: 암호/키 로그인 성공; `auth methods`에 `publickey`만 있으면 먼저 키를 찾는다.
+오탐 포인트: banner 버전 ≠ 악용 가능; fail2ban은 IP를 차단한다.
 
 ## SMTP（25/465/587）
 
@@ -38,8 +38,8 @@ MAIL FROM:<a@example.com>
 RCPT TO:<b@example.com>
 ```
 
-判据：VRFY/EXPN 返回用户；RCPT 对存在/不存在用户响应不同；开放中继（`nmap --script smtp-open-relay`）。
-假点：25 关闭但 587 开；全部 250 是统一响应。
+판단 기준: VRFY/EXPN이 사용자를 반환; RCPT는 존재/존재하지 않는 사용자에 대해 응답이 다름; 오픈 릴레이(`nmap --script smtp-open-relay`).
+오탐 포인트: 25는 닫혀 있지만 587은 열려 있음; 모두 250은 통일 응답.
 
 ## DNS（53）
 
@@ -49,8 +49,8 @@ dig @<host> version.bind CH TXT
 dnsrecon -d example.com -n <host>
 ```
 
-判据：AXFR 返回完整区域；开放递归；版本泄露。
-假点：AXFR 被 ACL 拒绝；只递归不传送。
+판단 기준: AXFR이 전체 존을 반환; 오픈 재귀; 버전 노출.
+오탐 포인트: AXFR이 ACL에 의해 거부됨; 재귀만 하고 전송하지 않음.
 
 ## SMB（139/445）
 
@@ -62,8 +62,8 @@ smbclient -L //<host>/ -N
 smbclient //<host>/<share> -N -c 'recurse ON; ls'
 ```
 
-判据：空会话/guest 列共享；可读共享里有配置/备份/脚本；`--pass-pol` 读到锁定策略。
-假点：可列共享但读 0 字节；SMB1 关闭；签名强制。
+판정 기준: 널 세션/guest로 공유를 나열함; 읽을 수 있는 공유에 구성/백업/스크립트가 있음; `--pass-pol`로 잠금 정책을 읽음.
+오탐 지점: 공유를 나열할 수 있지만 0바이트를 읽음; SMB1 꺼짐; 서명 강제.
 
 ## LDAP（389/636）
 
@@ -73,8 +73,8 @@ ldapsearch -x -H ldap://<host> -b "dc=example,dc=com" "(objectClass=user)" sAMAc
 nxc ldap <host> -u '' -p '' --users
 ```
 
-判据：匿名读 namingContexts/用户；有凭据读全量用户/组/描述字段。
-假点：匿名只能读 RootDSE；636 需要证书。
+판정 기준: 익명으로 namingContexts/사용자를 읽음; 자격 증명으로 전체 사용자/그룹/설명 필드를 읽음.
+오탐 지점: 익명은 RootDSE만 읽을 수 있음; 636은 인증서가 필요함.
 
 ## Kerberos（88）
 
@@ -83,8 +83,8 @@ nxc kerberos <host> -u users.txt -p ''
 impacket-GetNPUsers example.com/ -usersfile users.txt -no-pass -dc-ip <host>
 ```
 
-判据：无预认证账号返回 AS-REP；用户枚举响应差异。
-假点：时钟偏差 >5 分钟失败；账号不存在与禁用响应可能相同。
+판정 기준: 사전 인증 없는 계정이 AS-REP를 반환함; 사용자 열거 응답 차이.
+오탐 지점: 시계 오차 >5분이면 실패; 계정 없음과 비활성화 응답이 같을 수 있음.
 
 ## MSSQL（1433）
 
@@ -94,8 +94,8 @@ nxc mssql <host> -u sa -p <pass> -q 'SELECT @@version'
 impacket-mssqlclient <user>:<pass>@<host> -windows-auth
 ```
 
-判据：登录成功；`SELECT IS_SRVROLEMEMBER('sysadmin')` 为 1；`xp_cmdshell` 可用。
-假点：登录成功但无 `xp_cmdshell`；只能读当前库。
+판정 기준: 로그인 성공; `SELECT IS_SRVROLEMEMBER('sysadmin')`가 1; `xp_cmdshell` 사용 가능.
+오탐 지점: 로그인은 성공하지만 `xp_cmdshell`이 없음; 현재 데이터베이스만 읽을 수 있음.
 
 ## MySQL（3306）
 
@@ -104,8 +104,8 @@ mysql -h <host> -u root -p'' -e 'SELECT VERSION(); SHOW DATABASES;'
 nxc mysql <host> -u root -p ''
 ```
 
-判据：root 空/弱口令；`SHOW DATABASES` 多库；`FILE` 权限可读写文件。
-假点：`root` 只允许 localhost；`FILE` 被收回。
+판정 기준: root 빈/약한 비밀번호; `SHOW DATABASES` 다중 데이터베이스; `FILE` 권한으로 파일 읽기/쓰기 가능.
+오탐 지점: `root`는 localhost만 허용; `FILE`이 회수됨.
 
 ## PostgreSQL（5432）
 
@@ -114,8 +114,8 @@ psql "host=<host> user=postgres password=<pass> dbname=postgres" -c 'SELECT vers
 nxc postgresql <host> -u postgres -p postgres
 ```
 
-判据：弱口令/trust；`pg_read_file`/`COPY ... PROGRAM` 可用。
-假点：`pg_hba.conf` 只允许内网；超级用户被限制。
+판정 기준: 약한 비밀번호/trust; `pg_read_file`/`COPY ... PROGRAM` 사용 가능.
+오탐 지점: `pg_hba.conf`가 내부망만 허용; 슈퍼 사용자가 제한됨.
 
 ## Redis（6379）
 
@@ -127,8 +127,8 @@ redis-cli -h <host> KEYS '*'
 redis-cli -h <host> GET <key>
 ```
 
-判据：无认证 `INFO` 返回；可读写 key；`CONFIG SET dir` 可写（RDB 写文件面）。
-假点：`NOAUTH`/`DENIED`；只读副本；protected-mode 拒绝远程。
+판정 기준: 인증 없이 `INFO` 반환; key 읽기/쓰기 가능; `CONFIG SET dir` 쓰기 가능(RDB 파일 쓰기 표면).
+오탐: `NOAUTH`/`DENIED`; 읽기 전용 복제본; protected-mode가 원격 거부.
 
 ## MongoDB（27017）
 
@@ -137,8 +137,8 @@ mongosh "mongodb://<host>:27017" --quiet --eval 'db.adminCommand({listDatabases:
 mongosh "mongodb://<host>:27017/<db>" --quiet --eval 'db.getCollectionNames()'
 ```
 
-判据：无认证列库/集合/文档；有凭据读业务库。
-假点：`unauthorized`；只能读 `admin` 的版本信息。
+판정 기준: 인증 없이 데이터베이스/컬렉션/문서 나열; 자격 증명으로 업무 DB 읽기.
+오탐: `unauthorized`; `admin`의 버전 정보만 읽을 수 있음.
 
 ## Elasticsearch（9200）
 
@@ -148,8 +148,8 @@ curl -sS http://<host>:9200/_cat/indices?v
 curl -sS 'http://<host>:9200/<index>/_search?size=1'
 ```
 
-判据：无认证返回集群信息/索引/文档；有凭据读业务索引。
-假点：401/403；只开 `_cluster/health`。
+판정 기준: 인증 없이 클러스터 정보/인덱스/문서 반환; 자격 증명으로 업무 인덱스 읽기.
+오탐: 401/403; `_cluster/health`만 열려 있음.
 
 ## Docker API（2375/2376）
 
@@ -161,8 +161,8 @@ docker -H tcp://<host>:2375 ps
 docker -H tcp://<host>:2375 exec <id> id
 ```
 
-判据：列容器/镜像；`exec` 成功；挂载宿主目录。
-假点：只开 `/version`；2376 需要客户端证书；socket 代理限制路径。
+판정 기준: 컨테이너/이미지 나열; `exec` 성공; 호스트 디렉터리 마운트.
+오탐: `/version`만 열려 있음; 2376은 클라이언트 인증서 필요; socket 프록시가 경로 제한.
 
 ## Kubernetes（6443/10250/2379）
 
@@ -175,8 +175,8 @@ curl -sS http://<host>:2379/v2/keys
 kubectl --server=https://<host>:6443 --token=<t> auth can-i --list
 ```
 
-判据：列 namespace/pod/secret；Kubelet 匿名 `/pods`；etcd 读 keys。
-假点：401/403；Kubelet 只开 `/metrics`；etcd 只开 `/health`。
+판정 기준: namespace/pod/secret 나열; Kubelet 익명 `/pods`; etcd keys 읽기.
+오탐: 401/403; Kubelet은 `/metrics`만 열려 있음; etcd는 `/health`만 열려 있음.
 
 ## IPMI（623/UDP）
 
@@ -186,8 +186,8 @@ ipmitool -I lanplus -H <host> -U ADMIN -P ADMIN user list
 nmap -sU -p623 --script ipmi-cipher-zero <host>
 ```
 
-判据：默认凭据登录；读用户/电源状态；SOL 可用。
-假点：RMCP+ 认证失败；只响应 cipher 0。
+판정 기준: 기본 자격 증명 로그인; 사용자/전원 상태 읽기; SOL 사용 가능.
+오탐: RMCP+ 인증 실패; cipher 0에만 응답.
 
 ## SNMP（161/UDP）
 
@@ -197,8 +197,8 @@ snmpwalk -v2c -c private <host> 1.3.6.1.2.1.25.4.2.1.2
 snmp-check <host> -c public
 ```
 
-判据：public/private 读系统/进程/接口/软件；可写 OID。
-假点：超时；只返回 sysDescr。
+판정 기준: public/private 읽기 시스템/프로세스/인터페이스/소프트웨어; 쓰기 가능 OID.
+함정 포인트: 타임아웃; sysDescr만 반환.
 
 ## RDP（3389）
 
@@ -208,8 +208,8 @@ xfreerdp /v:<host> /u:<user> /p:<pass> /cert:ignore
 nmap -p3389 --script rdp-enum-encryption <host>
 ```
 
-判据：登录成功；NLA 关闭；证书信息泄露主机名/域。
-假点：NLA 强制；账号锁定。
+판정 기준: 로그인 성공; NLA 비활성화; 인증서 정보로 호스트 이름/도메인 유출.
+함정 포인트: NLA 강제; 계정 잠금.
 
 ## WinRM（5985/5986）
 
@@ -219,5 +219,5 @@ nxc winrm <host> -u <user> -H <ntlm> -x hostname
 evil-winrm -i <host> -u <user> -p <pass>
 ```
 
-判据：命令执行成功；`whoami /priv` 看到高权限。
-假点：5985 关闭；只允许 Kerberos；HTTP 被代理拦。
+판정 기준: 명령 실행 성공; `whoami /priv`에서 높은 권한 확인.
+함정 포인트: 5985 닫힘; Kerberos만 허용; HTTP가 프록시에 의해 차단됨.

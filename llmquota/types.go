@@ -119,17 +119,17 @@ func Detect(p Profile) string {
 func WindowLabel(key string) string {
 	switch key {
 	case "five_hour", "rolling", "session":
-		return "5 小时"
+		return "5시간"
 	case "weekly", "weekly_limit", "seven_day":
-		return "每周"
+		return "매주"
 	case "monthly", "30_day":
-		return "每月"
+		return "매월"
 	case "seven_day_opus":
-		return "每周 Opus"
+		return "매주 Opus"
 	case "seven_day_sonnet":
-		return "每周 Sonnet"
+		return "매주 Sonnet"
 	case "seven_day_fable":
-		return "每周 Fable"
+		return "매주 Fable"
 	default:
 		return key
 	}

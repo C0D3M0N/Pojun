@@ -65,7 +65,7 @@ func (s *Server) listSSHProviders(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createSSHProvider(w http.ResponseWriter, r *http.Request) {
 	if s.vault == nil {
-		writeErr(w, 503, "凭据保险库未初始化")
+		writeErr(w, 503, "자격 증명 보관소가 초기화되지 않았습니다")
 		return
 	}
 	var req struct {
@@ -78,11 +78,11 @@ func (s *Server) createSSHProvider(w http.ResponseWriter, r *http.Request) {
 		CredentialID int64  `json:"credential_id"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if strings.TrimSpace(req.Host) == "" || req.Port <= 0 || strings.TrimSpace(req.User) == "" {
-		writeErr(w, 400, "host/port/user 必填")
+		writeErr(w, 400, "host/port/user 필수")
 		return
 	}
 	credID := req.CredentialID
@@ -96,13 +96,13 @@ func (s *Server) createSSHProvider(w http.ResponseWriter, r *http.Request) {
 			TaskID: 0, Kind: kind, Username: req.User, Secret: req.Secret, Meta: meta,
 		}, "admin")
 		if err != nil {
-			writeErr(w, 500, "保存跳板凭据失败: "+err.Error())
+			writeErr(w, 500, "점프 호스트 자격 증명 저장 실패: "+err.Error())
 			return
 		}
 		credID = id
 	}
 	if credID <= 0 {
-		writeErr(w, 400, "需要 secret 或 credential_id")
+		writeErr(w, 400, "secret 또는 credential_id 필요")
 		return
 	}
 	rows := s.loadSSHProviders()
@@ -131,7 +131,7 @@ func (s *Server) createSSHProvider(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteSSHProvider(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if id <= 0 {
-		writeErr(w, 400, "id 非法")
+		writeErr(w, 400, "id가 유효하지 않습니다")
 		return
 	}
 	var removed sshProviderRow
@@ -154,7 +154,7 @@ func (s *Server) deleteSSHProvider(w http.ResponseWriter, r *http.Request) {
 		out = append(out, x)
 	}
 	if !found {
-		writeErr(w, 404, "跳板不存在")
+		writeErr(w, 404, "점프 호스트가 없습니다")
 		return
 	}
 	if err := s.saveSSHProviders(out); err != nil {
@@ -195,12 +195,12 @@ func (s *Server) sshProviderAuth(ctx context.Context, credID int64) (egress.Auth
 	return egress.Auth{PrivateKey: it.Secret}, nil
 }
 
-var errProviderCredMissing = errors.New("跳板凭据不存在（可能已被删除）")
+var errProviderCredMissing = errors.New("점프 호스트 자격 증명이 존재하지 않습니다(삭제되었을 수 있음).")
 
 func (s *Server) startSSHProvider(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if id <= 0 || s.egress == nil {
-		writeErr(w, 400, "id 非法或 SSH 跳板未初始化")
+		writeErr(w, 400, "id가 유효하지 않거나 SSH 점프 호스트가 초기화되지 않았습니다")
 		return
 	}
 	var row *sshProviderRow
@@ -212,7 +212,7 @@ func (s *Server) startSSHProvider(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if row == nil {
-		writeErr(w, 404, "跳板不存在")
+		writeErr(w, 404, "점프 호스트가 없습니다")
 		return
 	}
 	auth, err := s.sshProviderAuth(r.Context(), row.CredentialID)
@@ -224,7 +224,7 @@ func (s *Server) startSSHProvider(w http.ResponseWriter, r *http.Request) {
 		ID: row.ID, Name: row.Name, Host: row.Host, Port: row.Port, User: row.User,
 	}, auth)
 	if err != nil {
-		writeErr(w, 500, "启动跳板失败: "+err.Error())
+		writeErr(w, 500, "점프보드 시작 실패: "+err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "socks_addr": addr})
@@ -233,7 +233,7 @@ func (s *Server) startSSHProvider(w http.ResponseWriter, r *http.Request) {
 func (s *Server) stopSSHProvider(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if id <= 0 || s.egress == nil {
-		writeErr(w, 400, "id 非法")
+		writeErr(w, 400, "id가 유효하지 않습니다")
 		return
 	}
 	stopped := s.egress.Stop(id)
@@ -244,12 +244,12 @@ func (s *Server) stopSSHProvider(w http.ResponseWriter, r *http.Request) {
 func (s *Server) useSSHProvider(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if id <= 0 || s.egress == nil {
-		writeErr(w, 400, "id 非法")
+		writeErr(w, 400, "id가 유효하지 않습니다")
 		return
 	}
 	addr, _, ok := s.egress.Status(id)
 	if !ok {
-		writeErr(w, 400, "跳板尚未启动")
+		writeErr(w, 400, "점프 호스트가 아직 시작되지 않았습니다")
 		return
 	}
 	st := s.loadProxyPool()
@@ -274,7 +274,7 @@ func (s *Server) useSSHProvider(w http.ResponseWriter, r *http.Request) {
 	// 只落库不热应用会让接口返回 ok 但运行中的 traffic/agent 仍用旧出口；
 	// 这里立即把新池推给 MITM 代理（v0.7.6）。
 	if err := s.applyProxyPool(*st); err != nil {
-		writeErr(w, 500, "已保存但热应用失败: "+err.Error())
+		writeErr(w, 500, "저장되었지만 핫 적용에 실패했습니다: "+err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "socks_addr": addr})

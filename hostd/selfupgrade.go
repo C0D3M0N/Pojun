@@ -49,14 +49,14 @@ func sanitizeMirrors(in []string) []string {
 func (s *Server) UpgradeSelf(ctx context.Context, tag, proxy string, mirrors []string) error {
 	tag = strings.TrimSpace(tag)
 	if !ValidVersionTag(tag) {
-		return fmt.Errorf("版本号格式非法: %q", tag)
+		return fmt.Errorf("버전 번호 형식이 잘못됨: %q", tag)
 	}
 	if s.SelfPath == "" {
-		return fmt.Errorf("未知自身路径，无法换装")
+		return fmt.Errorf("자신의 경로를 알 수 없어 교체할 수 없습니다")
 	}
 	dir := filepath.Dir(s.SelfPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("准备目标目录 %s: %w", dir, err)
+		return fmt.Errorf("대상 디렉터리 %s 준비: %w", dir, err)
 	}
 
 	c := selfupdate.NewClient(proxy)
@@ -76,10 +76,10 @@ func (s *Server) UpgradeSelf(ctx context.Context, tag, proxy string, mirrors []s
 	tmp := filepath.Join(dir, ".pojun-hostd.new")
 	defer func() { _ = os.Remove(tmp) }()
 	if err := selfupdate.ExtractMember(zipPath, "pojun-hostd", tmp); err != nil {
-		return fmt.Errorf("发布包里没有 pojun-hostd：%w", err)
+		return fmt.Errorf("릴리스 패키지에 pojun-hostd가 없습니다: %w", err)
 	}
 	if err := selfupdate.SmokeTestBinary(tmp, "-version"); err != nil {
-		return fmt.Errorf("新版本无法在当前系统运行：%w", err)
+		return fmt.Errorf("새 버전은 현재 시스템에서 실행할 수 없습니다: %w", err)
 	}
 	if err := selfupdate.ReplaceBinary(tmp, s.SelfPath); err != nil {
 		return err

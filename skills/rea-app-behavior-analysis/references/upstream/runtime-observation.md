@@ -1,9 +1,9 @@
 <!--
-  由 scripts/sync-rea-skills.sh 生成的上游原文镜像（勿手改，下次同步会覆盖）。
-  来源: https://github.com/morluto/rea (MIT License)
-  上游技能: .agents/skills/reverse-engineer-anything/references/runtime-observation.md
-  上游提交: eac728f39d5daa45654ba29363b13fe45a383973
-  上游 blob sha1: 4522dc7453b8f70f7d4052a486e20d2604f05067
+  scripts/sync-rea-skills.sh가 생성한 업스트림 원문 미러(직접 수정 금지, 다음 동기화 시 덮어씀).
+  출처: https://github.com/morluto/rea (MIT License)
+  업스트림 스킬: .agents/skills/reverse-engineer-anything/references/runtime-observation.md
+  업스트림 커밋: eac728f39d5daa45654ba29363b13fe45a383973
+  업스트림 blob sha1: 4522dc7453b8f70f7d4052a486e20d2604f05067
 -->
 
 # Runtime observation

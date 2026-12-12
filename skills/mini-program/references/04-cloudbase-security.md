@@ -1,67 +1,67 @@
-# 04 · 云开发（CloudBase）安全
+# 04 · 클라우드 개발(CloudBase) 보안
 
-## 攻击面
+## 공격 표면
 
-1. **envId 泄露**：`wx.cloud.init({env:"xxx"})`；envId 非密钥，但可定位环境。
-2. **云函数名枚举**：`wx.cloud.callFunction({name})` 全提取；函数名暴露业务（`adminDeleteUser`、`getAllOrders`）。
-3. **云函数鉴权缺失**：默认规则 `{"*":{"invoke":"auth != null"}}` 只要求登录；函数内不校验角色/归属即未授权/越权。安全规则只支持登录/匿名判断，细粒度权限必须在函数内实现。
-4. **云函数 IDOR**：参数直接拼 `openid/userId/orderId`；可信身份是 `getWXContext().OPENID`。
-5. **云函数注入/SSRF/RCE**：用户可控 URL → SSRF（`http://metadata.tencentyun.com/latest/meta-data/`、内网）；`child_process.exec`/`eval`/`new Function`/`fs.readFile` 拼接 → 命令执行/任意文件读写；NoSQL 注入（`$ne/$gt/$where`）。
-6. **数据库规则**：
-   - `read:true` → 所有登录用户可读全表；`write:true` → 可写全表。
-   - `auth.openid != null` → 只校验登录，不校验归属。
-   - 规则要求查询条件是规则子集；`doc.get()` 只带 `_id` 常不满足；须 `where({_id,_openid:'{openid}'})`。
-   - `get()` 跨文档引用可遍历。
-   - `aggregate/watch/count` 也要测规则约束。
-7. **云存储规则**：`read:true` 任意下载 fileID；`write:true` 任意上传/覆盖；服务端/控制台始终全权限；fileID 可预测可枚举。
-8. **HTTP API**：`tcb/invokecloudfunction` 需 access_token；AppSecret 泄露即可调用；云函数 HTTP 触发器可能公网。
-9. **环境共享/多小程序**：A 用户可能访问 B 应用数据；测跨 appid 边界。
-10. **未登录模式/单页模式**：`auth == null`；规则 `read:true` 时匿名可读。
+1. **envId 누출**: `wx.cloud.init({env:"xxx"})`; envId는 키가 아니지만 환경을 특정할 수 있다.
+2. **클라우드 함수 이름 열거**: `wx.cloud.callFunction({name})` 전부 추출; 함수 이름이 비즈니스 로직을 노출한다(`adminDeleteUser`, `getAllOrders`).
+3. **클라우드 함수 인증 누락**: 기본 규칙 `{"*":{"invoke":"auth != null"}}`은 로그인만 요구; 함수 내에서 역할/소유권을 검증하지 않으면 미인가/월권. 보안 규칙은 로그인/익명 판단만 지원하므로 세밀한 권한은 함수 내에서 구현해야 한다.
+4. **클라우드 함수 IDOR**: 매개변수에 `openid/userId/orderId`를 직접 결합; 신뢰할 수 있는 신원은 `getWXContext().OPENID`이다.
+5. **클라우드 함수 인젝션/SSRF/RCE**: 사용자 제어 URL → SSRF(`http://metadata.tencentyun.com/latest/meta-data/`, 내부망); `child_process.exec`/`eval`/`new Function`/`fs.readFile` 문자열 결합 → 명령 실행/임의 파일 읽기·쓰기; NoSQL 인젝션(`$ne/$gt/$where`).
+6. **데이터베이스 규칙**:
+   - `read:true` → 모든 로그인 사용자가 전체 테이블 읽기 가능; `write:true` → 전체 테이블 쓰기 가능.
+   - `auth.openid != null` → 로그인만 검증하고 소유권은 검증하지 않음.
+   - 규칙은 조회 조건이 규칙의 부분집합일 것을 요구; `doc.get()`에 `_id`만 전달하면 종종 충족하지 못함; `where({_id,_openid:'{openid}'})`가 필요.
+   - `get()` 교차 문서 참조로 순회 가능.
+   - `aggregate/watch/count`도 규칙 제약을 테스트해야 함.
+7. **클라우드 스토리지 규칙**: `read:true`이면 임의의 fileID 다운로드 가능; `write:true`이면 임의 업로드/덮어쓰기 가능; 서버/콘솔은 항상 전체 권한; fileID는 예측 및 열거 가능.
+8. **HTTP API**: `tcb/invokecloudfunction`은 access_token 필요; AppSecret 누출 시 호출 가능; 클라우드 함수 HTTP 트리거는 공용 인터넷에 노출될 수 있음.
+9. **환경 공유/다중 미니프로그램**: A 사용자가 B 앱 데이터에 접근할 수 있음; 앱 간 appid 경계를 테스트.
+10. **비로그인 모드/단일 페이지 모드**: `auth == null`; 규칙이 `read:true`이면 익명 읽기 가능.
 
-## 测试步骤
+## 테스트 단계
 
-1. 反编译 → 提取 `wx.cloud.init`/`env`/`callFunction name`/`collection(...)`/`uploadFile` 路径。
-2. 自己账号走正常业务，记录每函数调用与参数。
-3. 每函数参数最小化/置空/类型混淆/换 ID/加 openid；观察错误是否泄露函数名/集合名/堆栈。
-4. 数据库：客户端 SDK 直查 `db.collection('x').get()`；全量 → `read:true`；再测 `where({_openid})`/`doc(id).get()`/`update/remove`/`count/aggregate/watch`。
-5. 存储：`downloadFile({fileID})`；他人 fileID、可预测路径、任意上传、覆盖、删除。
-6. 云函数内部：SSRF（collaborator 域名）、命令注入（无害 echo）、路径遍历、NoSQL 注入（`$ne`）。
-7. 拿到 AppSecret/AK/SK：先做最小化只读验证。
-8. 证据：envId、函数名、集合名、请求/响应、A/B 数据对比、规则配置截图。
+1. 디컴파일 → `wx.cloud.init`/`env`/`callFunction name`/`collection(...)`/`uploadFile` 경로 추출.
+2. 본인 계정으로 정상 비즈니스 흐름을 수행하며 각 함수 호출과 매개변수 기록.
+3. 각 함수 매개변수 최소화/비우기/타입 혼동/ID 교체/openid 추가; 오류가 함수명/컬렉션명/스택을 누출하는지 관찰.
+4. 데이터베이스: 클라이언트 SDK로 `db.collection('x').get()` 직접 조회; 전체 조회 → `read:true`; 이어서 `where({_openid})`/`doc(id).get()`/`update/remove`/`count/aggregate/watch` 테스트.
+5. 스토리지: `downloadFile({fileID})`; 타인 fileID, 예측 가능 경로, 임의 업로드, 덮어쓰기, 삭제.
+6. 클라우드 함수 내부: SSRF(collaborator 도메인), 명령 인젝션(무해한 echo), 경로 순회, NoSQL 인젝션(`$ne`).
+7. AppSecret/AK/SK 획득: 먼저 최소한의 읽기 전용 검증 수행.
+8. 증거: envId, 함수명, 컬렉션명, 요청/응답, A/B 데이터 비교, 규칙 설정 스크린샷.
 
-## 云数据库规则速查
+## 클라우드 데이터베이스 규칙 요약
 
-| 规则 | 风险 |
+| 규칙 | 위험 |
 |---|---|
-| `"read": true` | 所有登录用户可读全表 |
-| `"write": true` | 所有登录用户可写全表 |
-| `"read": "auth != null"` | 只校验登录，不校验归属 |
-| `"read": "doc._openid == auth.openid"` | 查询必须带 `_openid` 条件，否则可能绕过/报错 |
-| `"read": "auth.openid in get('database.collection.roles').where({...}).get().data.map(...)"` | 复杂规则要测 `get()` 遍历与性能 |
+| `"read": true` | 모든 로그인 사용자가 전체 테이블 읽기 가능 |
+| `"write": true` | 모든 로그인 사용자가 전체 테이블 쓰기 가능 |
+| `"read": "auth != null"` | 로그인만 검증하고 소유권은 검증하지 않음 |
+| `"read": "doc._openid == auth.openid"` | 조회 시 반드시 `_openid` 조건을 포함해야 하며, 그렇지 않으면 우회/오류가 발생할 수 있음 |
+| `"read": "auth.openid in get('database.collection.roles').where({...}).get().data.map(...)"` | 복잡한 규칙은 `get()` 순회와 성능을 테스트해야 함 |
 
-## 云函数安全清单
+## 클라우드 함수 보안 체크리스트
 
-- [ ] `getWXContext().OPENID` 是否用于身份，而不是入参 `openid`。
-- [ ] 角色/归属是否在函数内校验。
-- [ ] 管理员函数是否只允许管理员调用。
-- [ ] 入参是否进入 SQL/NoSQL/命令/URL/文件路径。
-- [ ] 错误是否回显堆栈/集合名/内网地址。
-- [ ] 环境变量/日志是否泄露密钥。
-- [ ] HTTP 触发器是否公网可直接调用。
-- [ ] 是否有未使用的测试函数/调试函数。
+- [ ] `getWXContext().OPENID`가 입력 매개변수 `openid`가 아니라 신원 식별에 사용되는지.
+- [ ] 역할/소속이 함수 내에서 검증되는지.
+- [ ] 관리자 함수는 관리자만 호출할 수 있는지.
+- [ ] 입력 인자가 SQL/NoSQL/명령/URL/파일 경로에 들어가는지.
+- [ ] 오류가 스택/컬렉션 이름/내부 네트워크 주소를 그대로 반환하는지.
+- [ ] 환경 변수/로그가 키를 유출하는지.
+- [ ] HTTP 트리거를 공인망에서 직접 호출할 수 있는지.
+- [ ] 사용하지 않는 테스트 함수/디버그 함수가 있는지.
 
-## 云存储清单
+## 클라우드 스토리지 체크리스트
 
-- [ ] `read/write` 规则。
-- [ ] fileID 是否可枚举（时间戳/自增/用户 ID）。
-- [ ] 临时 URL 有效期。
-- [ ] 上传类型/大小/后缀限制。
-- [ ] 覆盖/删除权限。
-- [ ] 是否可上传 HTML/SVG/JS 并被 CDN 以可执行类型返回。
+- [ ] `read/write` 규칙.
+- [ ] fileID가 열거 가능한지(타임스탬프/자동 증가/사용자 ID).
+- [ ] 임시 URL 유효 기간.
+- [ ] 업로드 유형/크기/확장자 제한.
+- [ ] 덮어쓰기/삭제 권한.
+- [ ] HTML/SVG/JS를 업로드할 수 있고 CDN이 실행 가능한 유형으로 반환하는지.
 
-## 证据口径
+## 증거 기준
 
-- 未授权云函数：envId + 函数名 + 请求参数 + 返回数据（他人字段）。
-- 开放数据库：集合名 + 查询 + A/B 数据对比。
-- 开放存储：fileID + 下载内容 + 上传结果。
-- 规则错误：规则配置截图（授权情况下）+ 复现请求。
+- 권한 없는 클라우드 함수: envId + 함수 이름 + 요청 파라미터 + 반환 데이터(다른 사용자의 필드).
+- 개방된 데이터베이스: 컬렉션 이름 + 쿼리 + A/B 데이터 비교.
+- 개방된 스토리지: fileID + 다운로드 내용 + 업로드 결과.
+- 규칙 오류: 규칙 설정 스크린샷(권한이 있는 경우) + 재현 요청.

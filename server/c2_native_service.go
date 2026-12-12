@@ -23,23 +23,23 @@ import (
 
 func (s *Server) createC2ListenerRow(ctx context.Context, taskID int64, name, bindHost, baseURL, kind string, port int) (*db.C2Listener, error) {
 	if s.c2native == nil {
-		return nil, errors.New("原生 C2 未初始化")
+		return nil, errors.New("네이티브 C2가 초기화되지 않았습니다")
 	}
 	if taskID <= 0 {
-		return nil, errors.New("task_id 必填")
+		return nil, errors.New("task_id는 필수입니다")
 	}
 	var exists bool
 	if err := s.m.pg.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, taskID).Scan(&exists); err != nil || !exists {
-		return nil, errors.New("任务不存在或已删除")
+		return nil, errors.New("작업이 존재하지 않거나 삭제되었습니다")
 	}
 	if kind == "" {
 		kind = "http"
 	}
 	if kind != "http" {
-		return nil, errors.New("v1 仅支持 kind=http")
+		return nil, errors.New("v1은 kind=http만 지원합니다")
 	}
 	if port < 1024 || port > 65535 {
-		return nil, errors.New("端口必须在 1024-65535 之间")
+		return nil, errors.New("포트는 1024-65535 사이여야 합니다")
 	}
 	bindHost = strings.TrimSpace(bindHost)
 	if bindHost == "" {
@@ -47,10 +47,10 @@ func (s *Server) createC2ListenerRow(ctx context.Context, taskID int64, name, bi
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
-		return nil, errors.New("base_url 必须是 http(s) 绝对地址")
+		return nil, errors.New("base_url은 http(s) 절대 주소여야 합니다")
 	}
 	if u, err := url.Parse(baseURL); err != nil || u.Host == "" {
-		return nil, errors.New("base_url 非法")
+		return nil, errors.New("base_url이 유효하지 않음")
 	}
 	if strings.TrimSpace(name) == "" {
 		name = "c2-" + strconv.FormatInt(time.Now().Unix()%100000, 10)
@@ -63,43 +63,43 @@ func (s *Server) createC2ListenerRow(ctx context.Context, taskID int64, name, bi
 	if err := s.c2native.StartHTTP(ctx, row.ID); err != nil {
 		_ = s.m.pg.SetC2ListenerStatus(row.ID, "error")
 		_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: row.ID, Level: "error", Category: "listener", Message: err.Error()})
-		return nil, fmt.Errorf("监听器已创建但启动失败: %w", err)
+		return nil, fmt.Errorf("리스너가 생성되었지만 시작에 실패했습니다: %w", err)
 	}
 	return row, nil
 }
 
 func (s *Server) generateC2Payload(ctx context.Context, l *db.C2Listener, osName, format string, ttlMinutes int, actor string) (map[string]any, error) {
 	if s.vault == nil {
-		return nil, errors.New("凭据保险库未初始化，无法生成载荷")
+		return nil, errors.New("자격 증명 보관소가 초기화되지 않아 페이로드를 생성할 수 없습니다")
 	}
 	if l == nil {
-		return nil, errors.New("监听器不存在")
+		return nil, errors.New("리스너가 존재하지 않습니다")
 	}
 	switch strings.ToLower(strings.TrimSpace(osName)) {
 	case "windows", "win", "linux", "unix", "macos", "darwin", "":
 	default:
-		return nil, fmt.Errorf("暂不支持 os=%s（可用 windows/linux）", osName)
+		return nil, fmt.Errorf("os=%s은(는) 아직 지원되지 않습니다 (사용 가능: windows/linux)", osName)
 	}
 	if strings.EqualFold(strings.TrimSpace(format), "bash") {
-		return nil, errors.New("v1 不提供 Bash 植入体：请用 python 或 powershell")
+		return nil, errors.New("v1은 Bash 임플란트를 제공하지 않습니다: python 또는 powershell을 사용하세요")
 	}
 	if ttlMinutes <= 0 {
 		ttlMinutes = 24 * 60
 	}
 	if ttlMinutes > 30*24*60 {
-		return nil, errors.New("payload 有效期最多 30 天")
+		return nil, errors.New("payload 유효 기간 최대 30일")
 	}
 	payloadToken := c2RandHex(24)
 	secretBytes := make([]byte, 32)
 	if _, err := rand.Read(secretBytes); err != nil {
-		return nil, errors.New("生成随机密钥失败")
+		return nil, errors.New("랜덤 키 생성 실패")
 	}
 	secret := base64.StdEncoding.EncodeToString(secretBytes)
 	meta, _ := json.Marshal(map[string]any{"purpose": "c2-payload", "listener_id": l.ID, "host": l.BaseURL})
 	credID, err := s.vault.Save(ctx, vault.SaveInput{TaskID: l.TaskID, Kind: "key",
 		Username: "c2-payload", Secret: secret, Meta: meta}, actor)
 	if err != nil {
-		return nil, fmt.Errorf("保存 bootstrap secret 失败: %w", err)
+		return nil, fmt.Errorf("bootstrap secret 저장 실패: %w", err)
 	}
 	exp := time.Now().Add(time.Duration(ttlMinutes) * time.Minute)
 	p := &db.C2Payload{ListenerID: l.ID, TokenHash: c2native.TokenHash(payloadToken), SecretRef: credID,
@@ -115,9 +115,9 @@ func (s *Server) generateC2Payload(ctx context.Context, l *db.C2Listener, osName
 		return nil, err
 	}
 	_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: l.ID, Level: "info", Category: "payload",
-		Message: "生成载荷 #" + strconv.FormatInt(p.ID, 10) + " os=" + osName})
+		Message: "페이로드 생성 #" + strconv.FormatInt(p.ID, 10) + " os=" + osName})
 	return map[string]any{"payload_id": p.ID, "script": script, "expires_at": exp,
-		"note": "脚本含 bootstrap secret，只显示这一次；落盘/分发由操作者自行负责"}, nil
+		"note": "스크립트에 bootstrap secret이 포함되어 있으며 이번 한 번만 표시됩니다. 저장/배포는 운영자가 직접 책임져야 합니다"}, nil
 }
 
 func (s *Server) c2ListenerOwned(taskID, listenerID int64) (*db.C2Listener, error) {
@@ -126,10 +126,10 @@ func (s *Server) c2ListenerOwned(taskID, listenerID int64) (*db.C2Listener, erro
 		return nil, err
 	}
 	if l == nil {
-		return nil, errors.New("监听器不存在")
+		return nil, errors.New("리스너가 존재하지 않습니다")
 	}
 	if taskID > 0 && l.TaskID != taskID {
-		return nil, errors.New("监听器不属于当前任务")
+		return nil, errors.New("리스너가 현재 작업에 속하지 않습니다")
 	}
 	return l, nil
 }
@@ -140,14 +140,14 @@ func (s *Server) c2SessionOwned(taskID, sessionID int64) (*db.C2Session, error) 
 		return nil, err
 	}
 	if sess == nil {
-		return nil, errors.New("C2 会话不存在")
+		return nil, errors.New("C2 세션이 존재하지 않습니다")
 	}
 	l, err := s.m.pg.GetC2Listener(sess.ListenerID)
 	if err != nil {
 		return nil, err
 	}
 	if l == nil || (taskID > 0 && l.TaskID != taskID) {
-		return nil, errors.New("C2 会话不属于当前任务")
+		return nil, errors.New("C2 세션이 현재 작업에 속하지 않습니다")
 	}
 	return sess, nil
 }
@@ -155,7 +155,7 @@ func (s *Server) c2SessionOwned(taskID, sessionID int64) (*db.C2Session, error) 
 func (s *Server) c2TaskOwned(taskID, taskRowID int64) (*db.C2Task, error) {
 	var sessID int64
 	if err := s.m.pg.QueryRow(`SELECT session_id FROM c2_tasks WHERE id=$1`, taskRowID).Scan(&sessID); err != nil {
-		return nil, errors.New("C2 任务不存在")
+		return nil, errors.New("C2 작업이 존재하지 않습니다")
 	}
 	if _, err := s.c2SessionOwned(taskID, sessID); err != nil {
 		return nil, err
@@ -263,25 +263,25 @@ func (s *Server) C2ApproveTask(ctx context.Context, taskID, taskRowID int64, app
 		// 否则 agent 工具拒绝后任务仍留在待办里、还能被再次批准。
 		sessID, listenerID, err := s.m.pg.RejectC2Task(taskRowID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("任务不在待审批状态")
+			return errors.New("작업이 승인 대기 상태가 아닙니다")
 		}
 		if err != nil {
 			return err
 		}
 		_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: listenerID, SessionID: sessID,
-			Level: "warn", Category: "approval", Message: fmt.Sprintf("任务 #%d 已被拒绝", taskRowID)})
+			Level: "warn", Category: "approval", Message: fmt.Sprintf("작업 #%d이(가) 거부되었습니다", taskRowID)})
 		return nil
 	}
 	sessID, listenerID, err := s.m.pg.ApproveC2TaskRefs(taskRowID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("任务不在待审批状态")
+		return errors.New("작업이 승인 대기 상태가 아닙니다")
 	}
 	if err != nil {
 		return err
 	}
 	// 审批通过与拒绝都要留事件（审计对称）。
 	_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: listenerID, SessionID: sessID,
-		Level: "info", Category: "approval", Message: fmt.Sprintf("任务 #%d 已批准", taskRowID)})
+		Level: "info", Category: "approval", Message: fmt.Sprintf("작업 #%d 승인됨", taskRowID)})
 	return nil
 }
 

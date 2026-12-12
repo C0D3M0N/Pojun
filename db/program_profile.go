@@ -61,13 +61,13 @@ func (p *ProgramProfile) Normalize() error {
 	p.Platform = strings.ToLower(strings.TrimSpace(p.Platform))
 	p.Handle = strings.TrimSpace(p.Handle)
 	if len([]rune(p.Platform)) > 32 {
-		return fmt.Errorf("platform 超过 32 字")
+		return fmt.Errorf("platform이 32자를 초과했습니다")
 	}
 	if len([]rune(p.Handle)) > 128 {
-		return fmt.Errorf("handle 超过 128 字")
+		return fmt.Errorf("handle이 128자를 초과합니다")
 	}
 	if hasProfileControl(p.Platform) || hasProfileControl(p.Handle) {
-		return fmt.Errorf("platform/handle 含控制字符")
+		return fmt.Errorf("platform/handle에 제어 문자가 포함됨")
 	}
 	var err error
 	if p.Scope, err = normalizeProfileList(p.Scope, ProgramProfileMaxScope, ProgramProfileMaxItemRunes); err != nil {
@@ -88,27 +88,27 @@ func (p *ProgramProfile) Normalize() error {
 	p.WindowStart = strings.TrimSpace(p.WindowStart)
 	p.WindowEnd = strings.TrimSpace(p.WindowEnd)
 	if (p.WindowStart == "") != (p.WindowEnd == "") {
-		return fmt.Errorf("window_start/window_end 必须同时配置")
+		return fmt.Errorf("window_start/window_end는 반드시 함께 설정해야 합니다")
 	}
 	if p.WindowStart != "" {
 		if _, err := time.Parse("15:04", p.WindowStart); err != nil {
-			return fmt.Errorf("window_start 必须是 HH:MM")
+			return fmt.Errorf("window_start는 HH:MM이어야 합니다")
 		}
 		if _, err := time.Parse("15:04", p.WindowEnd); err != nil {
-			return fmt.Errorf("window_end 必须是 HH:MM")
+			return fmt.Errorf("window_end는 HH:MM 형식이어야 합니다")
 		}
 	}
 	p.Timezone = strings.TrimSpace(p.Timezone)
 	if p.Timezone != "" {
 		if _, err := time.LoadLocation(p.Timezone); err != nil {
-			return fmt.Errorf("timezone 非法: %v", err)
+			return fmt.Errorf("timezone이 유효하지 않습니다: %v", err)
 		}
 	}
 	if p.MaxConcurrent < 0 || p.MaxConcurrent > ProgramProfileMaxConcurrent {
-		return fmt.Errorf("max_concurrent 必须在 0-%d 之间", ProgramProfileMaxConcurrent)
+		return fmt.Errorf("max_concurrent는 0-%d 사이여야 합니다", ProgramProfileMaxConcurrent)
 	}
 	if math.IsNaN(p.RPS) || math.IsInf(p.RPS, 0) || p.RPS < 0 || p.RPS > ProgramProfileMaxRPS {
-		return fmt.Errorf("rps 必须在 0-%d 之间", ProgramProfileMaxRPS)
+		return fmt.Errorf("rps는 0-%d 사이여야 합니다", ProgramProfileMaxRPS)
 	}
 	if p.RPS > 0 {
 		p.RPS = float64(int(p.RPS*100+0.5)) / 100
@@ -149,17 +149,17 @@ func normalizeHostList(in []string, maxItems int) ([]string, error) {
 			continue
 		}
 		if hasProfileControl(s) || len([]rune(s)) > 253 {
-			return nil, fmt.Errorf("host 含控制字符或超过 253 字")
+			return nil, fmt.Errorf("host에 제어 문자가 포함되었거나 253자를 초과했습니다")
 		}
 		if strings.ContainsAny(s, "/?#@ 	") {
-			return nil, fmt.Errorf("host 不能包含 URL/路径/空白: %q", s)
+			return nil, fmt.Errorf("host에는 URL/경로/공백을 포함할 수 없습니다: %q", s)
 		}
 		if strings.HasPrefix(s, "*.") {
 			if len(s) <= 2 {
-				return nil, fmt.Errorf("通配 host 非法: %q", s)
+				return nil, fmt.Errorf("잘못된 와일드카드 host: %q", s)
 			}
 		} else if strings.Contains(s, "*") {
-			return nil, fmt.Errorf("只支持 *.example.com 形式通配: %q", s)
+			return nil, fmt.Errorf("*.example.com 형식의 와일드카드만 지원합니다: %q", s)
 		}
 		if seen[s] {
 			continue
@@ -167,7 +167,7 @@ func normalizeHostList(in []string, maxItems int) ([]string, error) {
 		seen[s] = true
 		out = append(out, s)
 		if len(out) > maxItems {
-			return nil, fmt.Errorf("超过 %d 条", maxItems)
+			return nil, fmt.Errorf("%d개 초과", maxItems)
 		}
 	}
 	return out, nil
@@ -182,10 +182,10 @@ func normalizeProfileList(in []string, maxItems, maxRunes int) ([]string, error)
 			continue
 		}
 		if len([]rune(s)) > maxRunes {
-			return nil, fmt.Errorf("单条超过 %d 字", maxRunes)
+			return nil, fmt.Errorf("단일 항목이 %d자 초과", maxRunes)
 		}
 		if hasProfileControl(s) {
-			return nil, fmt.Errorf("含控制字符")
+			return nil, fmt.Errorf("제어 문자 포함")
 		}
 		k := strings.ToLower(s)
 		if seen[k] {
@@ -194,7 +194,7 @@ func normalizeProfileList(in []string, maxItems, maxRunes int) ([]string, error)
 		seen[k] = true
 		out = append(out, s)
 		if len(out) > maxItems {
-			return nil, fmt.Errorf("超过 %d 条", maxItems)
+			return nil, fmt.Errorf("%d개 초과", maxItems)
 		}
 	}
 	return out, nil
@@ -220,10 +220,10 @@ func (d *DB) GetTaskProgramProfile(taskID string) (*ProgramProfile, bool, error)
 	}
 	var p ProgramProfile
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, true, fmt.Errorf("program profile JSON 损坏: %w", err)
+		return nil, true, fmt.Errorf("program profile JSON 손상: %w", err)
 	}
 	if err := p.Normalize(); err != nil {
-		return nil, true, fmt.Errorf("program profile 非法: %w", err)
+		return nil, true, fmt.Errorf("program profile이 잘못됨: %w", err)
 	}
 	if p.IsZero() {
 		return nil, true, nil

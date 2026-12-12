@@ -13,10 +13,10 @@ import (
 func TestClampIntentSummaryTruncates(t *testing.T) {
 	long := strings.Repeat("探测目标主机的登录面并尝试默认口令", 60)
 	got := clampIntentSummary(long)
-	if utf8.RuneCountInString(got) > maxIntentSummaryRunes+40 {
+	if utf8.RuneCountInString(got) > maxIntentSummaryRunes {
 		t.Fatalf("截断后仍过长: %d rune", utf8.RuneCountInString(got))
 	}
-	if !strings.Contains(got, "截断") {
+	if !strings.Contains(got, "잘렸") {
 		t.Errorf("截断后应有标记: %q", got[:min(80, len(got))])
 	}
 	// 头部必须保留——目标+做什么在开头。

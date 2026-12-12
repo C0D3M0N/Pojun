@@ -66,12 +66,12 @@ func main() {
 		return
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	cfgPath := fs.String("config", "/opt/pojun/config.json", "POJUN config.json 路径")
-	dataDir := fs.String("data", "", "数据目录（默认取 config 目录下的 data）")
-	force := fs.Bool("force", false, "reset-prompts: 覆盖自定义编辑；previews: 重新生成已 ready 的预览")
-	taskID := fs.Int64("task", 0, "previews: 只处理指定任务 ID")
-	all := fs.Bool("all", false, "previews: 处理所有任务")
-	outPath := fs.String("out", "", "scope-audit: 把逐行结果写成 JSON 文件（只读，不删除任何数据）")
+	cfgPath := fs.String("config", "/opt/pojun/config.json", "POJUN config.json 경로")
+	dataDir := fs.String("data", "", "데이터 디렉터리(config 디렉터리 아래의 data가 기본)")
+	force := fs.Bool("force", false, "reset-prompts: 사용자 지정 편집 덮어쓰기; previews: 이미 ready 상태인 미리보기 다시 생성")
+	taskID := fs.Int64("task", 0, "previews: 지정된 작업 ID만 처리")
+	all := fs.Bool("all", false, "previews: 모든 작업 처리")
+	outPath := fs.String("out", "", "scope-audit: 줄별 결과를 JSON 파일로 작성합니다(읽기 전용, 데이터 삭제 없음).")
 	_ = fs.Parse(os.Args[2:])
 
 	dsn, err := loadDSN(*cfgPath)
@@ -80,13 +80,13 @@ func main() {
 	}
 	pg, err := db.Open(dsn)
 	if err != nil {
-		fail(fmt.Errorf("连接数据库失败：%w", err))
+		fail(fmt.Errorf("데이터베이스 연결 실패: %w", err))
 	}
 	if *dataDir == "" {
 		*dataDir = filepath.Join(filepath.Dir(*cfgPath), "data")
 	}
 	if err := pg.EnsureTaskArtifactsTable(); err != nil {
-		fail(fmt.Errorf("建表失败：%w", err))
+		fail(fmt.Errorf("테이블 생성 실패: %w", err))
 	}
 
 	switch cmd {
@@ -111,7 +111,7 @@ func main() {
 func auditAutoScope(pg *db.DB, outPath string) {
 	items, err := pg.Assets().AuditAutoScope()
 	if err != nil {
-		fail(fmt.Errorf("审计失败：%w", err))
+		fail(fmt.Errorf("감사 실패: %w", err))
 	}
 	byReason := map[string]int{}
 	tasks := map[int64]bool{}
@@ -123,14 +123,14 @@ func auditAutoScope(pg *db.DB, outPath string) {
 			bad++
 		}
 	}
-	fmt.Printf("auto 范围行 %d（任务 %d 个）：应保留 %d，建议清理 %d\n", len(items), len(tasks), len(items)-bad, bad)
+	fmt.Printf("auto 범위 줄 %d(작업 %d개): 유지해야 함 %d, 정리 권장 %d\n", len(items), len(tasks), len(items)-bad, bad)
 	for _, reason := range []string{"ok", "no-baseline", "infra-blacklist", "outside-baseline"} {
 		if n := byReason[reason]; n > 0 {
 			fmt.Printf("  %-18s %d\n", reason, n)
 		}
 	}
 	if bad > 0 {
-		fmt.Println("\n建议清理（仅列出前 50 条；--out 可拿全量 JSON）：")
+		fmt.Println("\n정리 제안(앞 50개만 나열; --out으로 전체 JSON 획득 가능):")
 		shown := 0
 		for _, it := range items {
 			if it.Allowed {
@@ -155,9 +155,9 @@ func auditAutoScope(pg *db.DB, outPath string) {
 		if err := os.WriteFile(outPath, raw, 0o600); err != nil {
 			fail(err)
 		}
-		fmt.Printf("\n全量清单已写入 %s（0600）\n", outPath)
+		fmt.Printf("\n전체 목록이 %s에 기록되었습니다(0600)\n", outPath)
 	}
-	fmt.Println("\n注意：本命令只读，不删除任何范围行；清理需先备份并人工确认。")
+	fmt.Println("\n주의: 이 명령은 읽기 전용이며 어떤 범위 행도 삭제하지 않습니다; 정리는 먼저 백업하고 수동 확인해야 합니다.")
 }
 
 func fail(err error) {
@@ -169,7 +169,7 @@ func fail(err error) {
 func loadDSN(path string) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("读取配置失败：%w", err)
+		return "", fmt.Errorf("구성 읽기 실패: %w", err)
 	}
 	var c struct {
 		Database struct {
@@ -191,7 +191,7 @@ func loadDSN(path string) (string, error) {
 		return strings.TrimSpace(d.DSN), nil
 	}
 	if d.Host == "" || d.User == "" || d.DBName == "" {
-		return "", fmt.Errorf("config.json 缺少 database 配置")
+		return "", fmt.Errorf("config.json에 database 구성이 없습니다")
 	}
 	if d.Port == 0 {
 		d.Port = 5432
@@ -207,7 +207,7 @@ func loadDSN(path string) (string, error) {
 func scanArtifacts(pg *db.DB, dataDir string) {
 	tasks, err := pg.ListTasks()
 	if err != nil {
-		fail(fmt.Errorf("读取任务失败：%w", err))
+		fail(fmt.Errorf("작업 읽기 실패: %w", err))
 	}
 	totalAdded, totalSkipped := 0, 0
 	for _, t := range tasks {
@@ -276,18 +276,18 @@ func scanArtifacts(pg *db.DB, dataDir string) {
 			return nil
 		})
 		if added > 0 || skipped > 0 {
-			fmt.Printf("[task %s] 补登记 %d 张，跳过重复 %d 张\n", taskID, added, skipped)
+			fmt.Printf("[task %s] %d장 추가 등록, 중복 %d장 건너뜀\n", taskID, added, skipped)
 		}
 		totalAdded += added
 		totalSkipped += skipped
 	}
-	fmt.Printf("\n完成：共补登记 %d 张，跳过 %d 张\n", totalAdded, totalSkipped)
+	fmt.Printf("\n완료: 총 %d장 보충 등록, %d장 건너뜀\n", totalAdded, totalSkipped)
 }
 
 // generatePreviews 为历史 Office/PDF 附件补生成取样预览（v0.4.21）。
 // 用法：--task <id> 或 --all；--force 重新生成已 ready 的。
 func generatePreviews(pg *db.DB, dataDir string, onlyTask int64, all, force bool) {
-	fmt.Printf("[previews] LibreOffice/pdftoppm 可用性：soffice=%v pdftoppm=%v\n", func() bool {
+	fmt.Printf("[previews] LibreOffice/pdftoppm 사용 가능 여부: soffice=%v pdftoppm=%v\n", func() bool {
 		s, _ := docpreview.Available()
 		return s
 	}(), func() bool {
@@ -304,13 +304,13 @@ func generatePreviews(pg *db.DB, dataDir string, onlyTask int64, all, force bool
 		}
 		taskIDs = ids
 	} else {
-		fail(fmt.Errorf("previews 需要 --task <id> 或 --all"))
+		fail(fmt.Errorf("previews에는 --task <id> 또는 --all이 필요합니다"))
 	}
 	totalReady, totalSkip, totalFail := 0, 0, 0
 	for _, taskID := range taskIDs {
 		list, err := pg.ListTaskArtifacts(taskID)
 		if err != nil {
-			fmt.Printf("[task %s] 读取附件失败：%v\n", taskID, err)
+			fmt.Printf("[task %s] 첨부 파일 읽기 실패: %v\n", taskID, err)
 			continue
 		}
 		for _, a := range list {
@@ -335,11 +335,11 @@ func generatePreviews(pg *db.DB, dataDir string, onlyTask int64, all, force bool
 				continue
 			}
 			_ = pg.SetTaskArtifactPreview(a.ID, "ready", pages, "")
-			fmt.Printf("[task %s] #%d %s → ready（%d 页）\n", taskID, a.ID, a.Name, pages)
+			fmt.Printf("[task %s] #%d %s → ready(%d 페이지)\n", taskID, a.ID, a.Name, pages)
 			totalReady++
 		}
 	}
-	fmt.Printf("\n完成：生成 %d，跳过 %d，失败 %d\n", totalReady, totalSkip, totalFail)
+	fmt.Printf("\n완료: 생성 %d, 건너뜀 %d, 실패 %d\n", totalReady, totalSkip, totalFail)
 }
 
 func fileSHA(path string) (string, error) {
@@ -381,7 +381,7 @@ func register(pg *db.DB, dataDir, taskID, path, taskRoot, sha string, size int64
 	kind, mime := kindByExt(name)
 	a := &db.TaskArtifact{
 		TaskID: taskID, Name: name, Kind: kind, Mime: mime,
-		SizeBytes: size, SHA256: sha, Note: "工作目录历史文件：" + rel,
+		SizeBytes: size, SHA256: sha, Note: "작업 디렉터리의 이전 파일:" + rel,
 		Storage: dstRel,
 	}
 	if err := pg.InsertTaskArtifact(context.Background(), a); err != nil {
@@ -420,7 +420,7 @@ func resetPrompts(pg *db.DB, force bool) {
 	seeds["retester"] = agent.KoreanPrompt("retester", agent.RetesterDefaultPrompt)
 	list, err := pg.ListAgents()
 	if err != nil {
-		fail(fmt.Errorf("读取 agents 失败：%w", err))
+		fail(fmt.Errorf("agents 읽기 실패: %w", err))
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
 	changed := 0
@@ -434,23 +434,23 @@ func resetPrompts(pg *db.DB, force bool) {
 			cur = ""
 		}
 		if cur == tmpl {
-			fmt.Printf("[%s] 已是最新\n", a.Key)
+			fmt.Printf("[%s] 최신 상태입니다\n", a.Key)
 			continue
 		}
 		changed++
 		if !force {
-			fmt.Printf("[%s] 与内置版本不同（当前 %d 字节，内置 %d 字节）；加 --force 写回\n",
+			fmt.Printf("[%s] 내장 버전과 다름(현재 %d바이트, 내장 %d바이트); --force를 추가해 다시 쓰기\n",
 				a.Key, len(cur), len(tmpl))
 			continue
 		}
 		ver, err := pg.ResetPromptToDefault(a.ID, tmpl)
 		if err != nil {
-			fmt.Printf("[%s] 写回失败：%v\n", a.Key, err)
+			fmt.Printf("[%s] 쓰기 실패: %v\n", a.Key, err)
 			continue
 		}
-		fmt.Printf("[%s] 已更新到内置版本 v%d\n", a.Key, ver)
+		fmt.Printf("[%s] 내장 버전 v%d로 업데이트되었습니다\n", a.Key, ver)
 	}
-	fmt.Printf("\n完成：%d 个 agent 有差异\n", changed)
+	fmt.Printf("\n완료: %d개 agent에 차이가 있음\n", changed)
 }
 
 // fixArtifactPermissions 修复历史附件权限（v0.4.18）：早期 pojun-maint 以 root
@@ -477,5 +477,5 @@ func fixArtifactPermissions(dataDir string) {
 		}
 		return nil
 	})
-	fmt.Printf("完成：已修复 %d 个附件文件权限（目录 0750 / 文件 0644）\n", fixed)
+	fmt.Printf("완료: 첨부 파일 %d개의 권한을 수정했습니다(디렉터리 0750 / 파일 0644)\n", fixed)
 }

@@ -70,46 +70,46 @@ func triageCore(f *db.DBFinding, payload map[string]any, trafficCount int, merge
 	ev := strings.TrimSpace(f.Evidence)
 	switch {
 	case ev == "":
-		add("evidence_present", "fail", "证据为空：没有任何请求/响应或命令输出，不能交付")
+		add("evidence_present", "fail", "증거가 없습니다: 요청/응답이나 명령 출력이 전혀 없으므로 전달할 수 없습니다")
 	default:
 		runes := len([]rune(ev))
 		if runes < 120 {
-			add("evidence_depth", "warn", fmt.Sprintf("证据只有 %d 字，复核者无法独立重放；建议补原始请求/响应（≥120 字）", runes))
+			add("evidence_depth", "warn", fmt.Sprintf("증거가 %d자뿐이어서 검토자가 독립적으로 재현할 수 없습니다. 원본 요청/응답(≥120자) 보완을 권장합니다", runes))
 		} else {
-			add("evidence_depth", "pass", fmt.Sprintf("%d 字", runes))
+			add("evidence_depth", "pass", fmt.Sprintf("%d자", runes))
 		}
 	}
 	audit := auditFindingPayload(f, payload, trafficCount)
 	switch audit.Status {
 	case "pass":
-		add("verification", "pass", "策略="+audit.Strategy)
+		add("verification", "pass", "정책="+audit.Strategy)
 	case "needs_human":
-		add("verification", "warn", "策略=manual："+audit.Note)
+		add("verification", "warn", "정책=manual: "+audit.Note)
 	default:
-		add("verification", "fail", "策略="+audit.Strategy+" 未通过："+strings.Join(audit.Missing, "、"))
+		add("verification", "fail", "정책="+audit.Strategy+" 통과하지 못함:"+strings.Join(audit.Missing, "、"))
 	}
 	if trafficCount > 0 {
-		add("traffic_bound", "pass", fmt.Sprintf("%d 条", trafficCount))
+		add("traffic_bound", "pass", fmt.Sprintf("%d개", trafficCount))
 	} else {
-		add("traffic_bound", "warn", "未绑定流量；HTTP 漏洞请在漏洞页补绑原始交换，TCP/无包可忽略")
+		add("traffic_bound", "warn", "트래픽이 바인딩되지 않았습니다. HTTP 취약점은 취약점 페이지에서 원본 교환을 추가로 바인딩하세요. TCP/패킷 없음은 무시할 수 있습니다")
 	}
 	if len(mergeCandidates) > 0 {
 		ids := make([]string, 0, len(mergeCandidates))
 		for _, id := range mergeCandidates {
 			ids = append(ids, fmt.Sprintf("#%d", id))
 		}
-		add("duplicate", "warn", "同任务存在疑似同根因记录："+strings.Join(ids, "、")+"；交付前核对，确认同源就合并")
+		add("duplicate", "warn", "동일 작업에 동일 근본 원인으로 의심되는 기록이 있습니다:"+strings.Join(ids, "、")+"; 전달 전 확인하고 동일 출처면 병합")
 	} else {
-		add("duplicate", "pass", "无同根因候选")
+		add("duplicate", "pass", "동일 근본 원인 후보 없음")
 	}
 	// 判定顺序：已合并/重复状态 → 证据硬缺口 → 其余提示。
 	switch {
 	case f.Status == db.FindingDuplicate:
 		out.Verdict = TriageDuplicate
-		out.Note = "该记录已是重复/已合并状态：不要重复上报，交付时以目标记录为准。"
+		out.Note = "해당 레코드는 이미 중복/병합됨 상태입니다: 중복 보고하지 말고, 전달 시 대상 레코드를 기준으로 하세요."
 	case len(out.Missing) > 0:
 		out.Verdict = TriageNeedsEvidence
-		out.Note = "证据硬缺口：" + strings.Join(out.Missing, "、") + "。补齐后再交付；报告里不要写成已确认。"
+		out.Note = "증거 하드 갭:" + strings.Join(out.Missing, "、") + ". 보완한 후 전달하세요. 보고서에는 확인된 것으로 쓰지 마세요."
 	default:
 		out.Verdict = TriagePass
 		for _, c := range out.Checks {
@@ -119,9 +119,9 @@ func triageCore(f *db.DBFinding, payload map[string]any, trafficCount int, merge
 			}
 		}
 		if out.Verdict == TriageReview {
-			out.Note = "可以记录，但交付前建议按 warn 项补齐；报告里区分「已确认」与「待补证」。"
+			out.Note = "기록은 가능하지만 인도 전 warn 항목을 보완하는 것이 좋습니다; 보고서에서는 「확인됨」과 「증거 보완 필요」를 구분하세요."
 		} else {
-			out.Note = "确定性检查通过（不代表人工终审）。"
+			out.Note = "결정적 검사 통과(수동 최종 검토를 의미하지 않음)."
 		}
 	}
 	return out
@@ -131,36 +131,36 @@ func triageCore(f *db.DBFinding, payload map[string]any, trafficCount int, merge
 func (t *ToolSet) triageFindingTool() actool.CoreTool {
 	return t.readExpTool(
 		"triage_finding",
-		"独立只读出货前体检（确定性，不调模型、不改库）：证据是否可重放、verification 策略是否通过、"+
-			"流量是否绑定、是否存在同根因重复、资产是否属于本任务。返回 verdict=pass/review/needs_evidence/duplicate，"+
-			"以及 missing 清单与重复候选。\n"+
-			"用途：交付/写报告前对 critical/high 逐条跑一遍；verdict 不是拒绝，报告里要如实标注「已确认」还是「待补证」。",
+		"독립 읽기 전용 출하 전 점검(결정적, 모델 호출 없음, DB 변경 없음): 증거 재생 가능 여부, verification 정책 통과 여부,"+
+			"트래픽 바인딩 여부, 동일 근본 원인 중복 존재 여부, 자산이 이 작업에 속하는지 여부. verdict=pass/review/needs_evidence/duplicate 반환,"+
+			"및 missing 목록과 중복 후보.\n"+
+			"용도: 납품/보고서 작성 전에 critical/high를 항목별로 한 번씩 실행; verdict는 거부가 아니며, 보고서에는 '확인됨'인지 '증빙 보완 필요'인지 사실대로 표기해야 합니다.",
 		obj(map[string]any{
-			"finding_id": idp("漏洞记录的独立 ID（findings.id，不是图节点 ID）"),
+			"finding_id": idp("취약점 기록의 독립 ID(findings.id, 그래프 노드 ID 아님)"),
 		}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				FindingID int64 `json:"finding_id"`
 			}
 			if uErr := json.Unmarshal(in, &a); uErr != nil {
-				return actool.Errorf(fmt.Sprintf("参数不是合法 JSON：%v", uErr)), nil
+				return actool.Errorf(fmt.Sprintf("파라미터가 유효한 JSON이 아닙니다: %v", uErr)), nil
 			}
 			if a.FindingID <= 0 {
-				return actool.Errorf("finding_id 必填（findings.id）"), nil
+				return actool.Errorf("finding_id는 필수입니다(findings.id)"), nil
 			}
 			pg := t.pg()
 			if pg == nil {
-				return actool.Errorf("triage_finding 需要数据库上下文"), nil
+				return actool.Errorf("triage_finding에는 데이터베이스 컨텍스트가 필요합니다"), nil
 			}
 			f, err := pg.GetFinding(a.FindingID)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("读取 finding 失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("finding 읽기 실패: %v", err)), nil
 			}
 			if f == nil {
-				return actool.Errorf("finding 不存在"), nil
+				return actool.Errorf("finding이 존재하지 않습니다"), nil
 			}
 			if f.TaskID == nil || (t.taskID > 0 && *f.TaskID != t.taskID) {
-				return actool.Errorf("该漏洞不属于本任务（跨任务 triage 无意义）"), nil
+				return actool.Errorf("이 취약점은 본 작업에 속하지 않음(작업 간 triage는 무의미)"), nil
 			}
 			payload := map[string]any{}
 			if f.NodeID != nil && t.ts != nil {
@@ -180,7 +180,7 @@ func (t *ToolSet) triageFindingTool() actool.CoreTool {
 			out := triageCore(f, payload, trafficCount, ids)
 			// 资产归属：triage 工具独有的检查（报告回执里没有 asset store 上下文）。
 			if len(f.AssetIDs) == 0 {
-				out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "warn", Detail: "finding 未锚定任何资产"})
+				out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "warn", Detail: "finding이 어떤 자산에도 연결되어 있지 않습니다"})
 				if out.Verdict == TriagePass {
 					out.Verdict = TriageReview
 				}
@@ -197,12 +197,12 @@ func (t *ToolSet) triageFindingTool() actool.CoreTool {
 						}
 					}
 					if inScope == 0 {
-						out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "warn", Detail: "锚定资产未与任务范围关联（可能跨范围）"})
+						out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "warn", Detail: "앵커된 자산이 작업 범위와 연결되지 않았습니다(범위를 벗어났을 수 있음)"})
 						if out.Verdict == TriagePass {
 							out.Verdict = TriageReview
 						}
 					} else {
-						out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "pass", Detail: fmt.Sprintf("%d 个资产属于本任务", inScope)})
+						out.Checks = append(out.Checks, TriageCheck{Name: "scope_asset", Status: "pass", Detail: fmt.Sprintf("이 작업에 속한 자산 %d개", inScope)})
 					}
 				}
 			}

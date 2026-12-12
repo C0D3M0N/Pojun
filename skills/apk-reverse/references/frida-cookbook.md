@@ -1,19 +1,19 @@
-# Frida 实战脚本速查
+# Frida 실전 스크립트 빠른 참조
 
-> 精选自 [awesome-frida](https://github.com/dweinstein/awesome-frida)、[Frida-Mobile-Scripts](https://github.com/m0bilesecurity/Frida-Mobile-Scripts)、[frida-codeshare-scripts](https://github.com/zengfr/frida-codeshare-scripts) 等开源项目。
-> 按场景分类，直接复制使用。
+> [awesome-frida](https://github.com/dweinstein/awesome-frida), [Frida-Mobile-Scripts](https://github.com/m0bilesecurity/Frida-Mobile-Scripts), [frida-codeshare-scripts](https://github.com/zengfr/frida-codeshare-scripts) 등 오픈 소스 프로젝트에서 엄선했습니다.
+> 시나리오별로 분류되어 있으며, 바로 복사하여 사용할 수 있습니다.
 
 ---
 
-## 通用 Hook 模板
+## 범용 Hook 템플릿
 
-### Hook 任意 Java 方法
+### 임의의 Java 메서드 Hook
 
 ```javascript
 Java.perform(function() {
     var TargetClass = Java.use("com.target.ClassName");
     
-    // Hook 无参方法
+    // 매개변수 없는 메서드 Hook
     TargetClass.methodName.implementation = function() {
         console.log("[*] methodName called");
         var ret = this.methodName();
@@ -21,7 +21,7 @@ Java.perform(function() {
         return ret;
     };
     
-    // Hook 有参方法
+    // 매개변수 있는 메서드 Hook
     TargetClass.methodName.overload('java.lang.String', 'int').implementation = function(str, num) {
         console.log("[*] methodName(" + str + ", " + num + ")");
         var ret = this.methodName(str, num);
@@ -31,7 +31,7 @@ Java.perform(function() {
 });
 ```
 
-### Hook 构造函数
+### 생성자 Hook
 
 ```javascript
 Java.perform(function() {
@@ -43,7 +43,7 @@ Java.perform(function() {
 });
 ```
 
-### 枚举所有方法
+### 모든 메서드 열거
 
 ```javascript
 Java.perform(function() {
@@ -57,9 +57,9 @@ Java.perform(function() {
 
 ---
 
-## 加密/签名 Hook
+## 암호화/서명 Hook
 
-### Hook AES 加解密
+### AES 암복호화 Hook
 
 ```javascript
 Java.perform(function() {
@@ -74,14 +74,14 @@ Java.perform(function() {
         return result;
     };
     
-    // 捕获密钥
+    // 키 캡처
     var SecretKeySpec = Java.use("javax.crypto.spec.SecretKeySpec");
     SecretKeySpec.$init.overload('[B', 'java.lang.String').implementation = function(key, algo) {
         console.log("[SecretKeySpec] algo=" + algo + " key=" + bytesToHex(key));
         this.$init(key, algo);
     };
     
-    // 捕获 IV
+    // IV 캡처
     var IvParameterSpec = Java.use("javax.crypto.spec.IvParameterSpec");
     IvParameterSpec.$init.overload('[B').implementation = function(iv) {
         console.log("[IvParameterSpec] iv=" + bytesToHex(iv));
@@ -145,16 +145,16 @@ Java.perform(function() {
 
 ---
 
-## 网络请求 Hook
+## 네트워크 요청 Hook
 
-### Hook OkHttp3 请求/响应
+### Hook OkHttp3 요청/응답
 
 ```javascript
 Java.perform(function() {
     var OkHttpClient = Java.use("okhttp3.OkHttpClient");
     var Interceptor = Java.use("okhttp3.Interceptor");
     
-    // Hook newCall 获取请求 URL
+    // newCall Hook하여 요청 URL 가져오기
     var RealCall = Java.use("okhttp3.RealCall");
     RealCall.execute.implementation = function() {
         var request = this.request();
@@ -170,7 +170,7 @@ Java.perform(function() {
 });
 ```
 
-### Hook URL 连接
+### Hook URL 연결
 
 ```javascript
 Java.perform(function() {
@@ -201,9 +201,9 @@ Java.perform(function() {
 
 ---
 
-## 绕过类 Hook
+## 우회 유형 Hook
 
-### 通用 SSL Pinning 绕过
+### 일반 SSL Pinning 우회
 
 ```javascript
 Java.perform(function() {
@@ -246,11 +246,11 @@ Java.perform(function() {
 });
 ```
 
-### 通用 Root 检测绕过
+### 일반 Root 탐지 우회
 
 ```javascript
 Java.perform(function() {
-    // File.exists 绕过
+    // File.exists 우회
     var File = Java.use("java.io.File");
     var rootPaths = ["su", "Superuser", "magisk", "busybox", "xposed", 
                      "/system/xbin/su", "/system/bin/su", "/sbin/su",
@@ -267,7 +267,7 @@ Java.perform(function() {
         return this.exists();
     };
     
-    // Runtime.exec 绕过
+    // Runtime.exec 우회
     var Runtime = Java.use("java.lang.Runtime");
     Runtime.exec.overload('java.lang.String').implementation = function(cmd) {
         if (cmd.indexOf("su") !== -1 || cmd.indexOf("which") !== -1) {
@@ -277,13 +277,13 @@ Java.perform(function() {
         return this.exec(cmd);
     };
     
-    // Build.TAGS 绕过
+    // Build.TAGS 우회
     var Build = Java.use("android.os.Build");
     Build.TAGS.value = "release-keys";
 });
 ```
 
-### 反调试绕过
+### 안티 디버깅 우회
 
 ```javascript
 Java.perform(function() {
@@ -294,7 +294,7 @@ Java.perform(function() {
         return false;
     };
     
-    // TracerPid 检测绕过（native 层）
+    // TracerPid 탐지 우회(native 계층)
     var fopen = Module.findExportByName("libc.so", "fopen");
     Interceptor.attach(fopen, {
         onEnter: function(args) {
@@ -302,14 +302,14 @@ Java.perform(function() {
         },
         onLeave: function(retval) {
             if (this.path && this.path.indexOf("/proc/") !== -1 && this.path.indexOf("/status") !== -1) {
-                // 可以进一步 hook fgets 修改 TracerPid
+                // 추가로 fgets를 hook하여 TracerPid 수정 가능
             }
         }
     });
 });
 ```
 
-### 模拟器检测绕过
+### 에뮬레이터 탐지 우회
 
 ```javascript
 Java.perform(function() {
@@ -332,7 +332,7 @@ Java.perform(function() {
 
 ---
 
-## 数据存储 Hook
+## 데이터 저장 Hook
 
 ### Hook SharedPreferences
 
@@ -375,9 +375,9 @@ Java.perform(function() {
 
 ---
 
-## 脱壳 Hook
+## 언패킹 Hook
 
-### 通用 DEX Dump
+### 범용 DEX Dump
 
 ```javascript
 Java.perform(function() {
@@ -390,7 +390,7 @@ Java.perform(function() {
                     var dexFile = dexElements[i].dexFile.value;
                     if (dexFile) {
                         console.log("[DEX] " + dexFile.getName());
-                        // 可以进一步 dump dex 内容
+                        // 추가로 dex 내용을 dump 가능
                     }
                 }
             } catch(e) {}
@@ -416,10 +416,10 @@ Java.perform(function() {
 
 ---
 
-## 实用工具函数
+## 유틸리티 함수
 
 ```javascript
-// 字节数组转十六进制
+// 바이트 배열을 16진수로 변환
 function bytesToHex(bytes) {
     if (!bytes) return "null";
     var hex = [];
@@ -429,13 +429,13 @@ function bytesToHex(bytes) {
     return hex.join('');
 }
 
-// 打印调用栈
+// 호출 스택 출력
 function printStack() {
     console.log(Java.use("android.util.Log").getStackTraceString(
         Java.use("java.lang.Throwable").$new()));
 }
 
-// 打印对象所有字段
+// 객체의 모든 필드 출력
 function printFields(obj) {
     var fields = obj.class.getDeclaredFields();
     fields.forEach(function(field) {
@@ -446,7 +446,7 @@ function printFields(obj) {
     });
 }
 
-// 搜索内存中的类实例
+// 메모리 내 클래스 인스턴스 검색
 function findInstances(className) {
     Java.choose(className, {
         onMatch: function(instance) {
@@ -460,13 +460,13 @@ function findInstances(className) {
 
 ---
 
-## 参考资源
+## 참고 자료
 
-| 资源 | 说明 | 链接 |
+| 리소스 | 설명 | 링크 |
 |------|------|------|
-| Frida 官方文档 | API 参考 | https://frida.re/docs/ |
-| Frida CodeShare | 社区脚本分享 | https://codeshare.frida.re/ |
-| awesome-frida | 资源大全 | https://github.com/dweinstein/awesome-frida |
-| frida-codeshare-scripts | 全网最全脚本收集 | https://github.com/zengfr/frida-codeshare-scripts |
-| Objection | Frida 封装工具 | https://github.com/sensepost/objection |
-| r2frida | radare2 + Frida 集成 | https://github.com/nowsecure/r2frida |
+| Frida 공식 문서 | API 참조 | https://frida.re/docs/ |
+| Frida CodeShare | 커뮤니티 스크립트 공유 | https://codeshare.frida.re/ |
+| awesome-frida | 리소스 모음 | https://github.com/dweinstein/awesome-frida |
+| frida-codeshare-scripts | 전체 네트워크에서 가장 완전한 스크립트 수집 | https://github.com/zengfr/frida-codeshare-scripts |
+| Objection | Frida 래핑 도구 | https://github.com/sensepost/objection |
+| r2frida | radare2 + Frida 통합 | https://github.com/nowsecure/r2frida |

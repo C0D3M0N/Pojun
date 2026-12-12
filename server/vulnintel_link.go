@@ -30,7 +30,7 @@ func (m *Manager) linkVulnIntelAssets() {
 	since := time.Now().Add(-7 * 24 * time.Hour) // 与增量窗口重叠,防漏
 	res, err := vi.LinkAssetsToVulns(ctx, since)
 	if err != nil {
-		log.Printf("[vulnintel] 资产联动查询失败: %v", err)
+		log.Printf("[vulnintel] 자산 연동 조회 실패: %v", err)
 		return
 	}
 	if len(res.Matches) == 0 {
@@ -56,7 +56,7 @@ func (m *Manager) linkVulnIntelAssets() {
 	expOf := map[int64]int64{}
 	rows, err := m.pg.Query(`SELECT id, exploration_id FROM tasks WHERE id = ANY($1)`, taskIDs)
 	if err != nil {
-		log.Printf("[vulnintel] 资产联动取任务失败: %v", err)
+		log.Printf("[vulnintel] 자산 연동 작업 가져오기 실패: %v", err)
 		return
 	}
 	for rows.Next() {
@@ -78,7 +78,7 @@ func (m *Manager) linkVulnIntelAssets() {
 		// 同资产段("资产(id=N)")的不再挂。hint 数量按任务可控(上限 500)。
 		recent, err := ts.ListByKind(db.KindHint, 500)
 		if err != nil {
-			log.Printf("[vulnintel] 任务 %d 读 hint 失败(跳过防抖): %v", taskID, err)
+			log.Printf("[vulnintel] 작업 %d에서 hint 읽기 실패(디바운스 건너뜀): %v", taskID, err)
 			recent = nil
 		}
 		alerted := map[int64]bool{}
@@ -107,22 +107,22 @@ func (m *Manager) linkVulnIntelAssets() {
 			text := intelHintPrefix + vulnintel.FormatHint(ms, assetID)
 			// "human" 作者位 = 平台注入的提示,与 UI 手工 add_hint 同源可见。
 			if _, err := ts.AddNode(db.KindHint, map[string]any{"text": text}, 0, "active", "human", []int64{assetID}); err != nil {
-				log.Printf("[vulnintel] 任务 %d 挂情报 hint 失败: %v", taskID, err)
+				log.Printf("[vulnintel] 작업 %d에 인텔 hint 연결 실패: %v", taskID, err)
 				continue
 			}
 			added++
 		}
 	}
-	log.Printf("[vulnintel] 资产联动:命中资产 %d,挂 hint %d 条(任务 %d 个)",
+	log.Printf("[vulnintel] 자산 연동: 적중 자산 %d, hint %d건 연결(작업 %d개)",
 		res.MatchedAssets, added, len(perTask))
 }
 
 // intelHintPrefix 是联动 hint 的判重前缀(FormatHint 正文以 "[情报联动]" 开头,
 // 前缀加在同一处,防抖匹配走它)。
-const intelHintPrefix = "[情报联动]"
+const intelHintPrefix = "[인텔리전스 연동]"
 
 // assetTag returns the substring FormatHint writes for one asset, used for
 // dedup matching against existing hints' text.
 func assetTag(assetID int64) string {
-	return fmt.Sprintf("资产(id=%d)", assetID)
+	return fmt.Sprintf("자산(id=%d)", assetID)
 }

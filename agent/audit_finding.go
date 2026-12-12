@@ -42,14 +42,14 @@ func deriveVerificationStrategy(evidence string, trafficCount int) string {
 	}
 	low := strings.ToLower(evidence)
 	switch {
-	case containsAny(low, "oracle", "validator", "阴性", "对照组", "control group"):
+	case containsAny(low, "oracle", "validator", "음성", "대조군", "control group"):
 		return "oracle"
-	case containsAny(low, "账号a", "账号b", "用户a", "用户b", "双账号", "different user", "another account", "a/b"):
+	case containsAny(low, "계정 a", "계정 b", "사용자a", "사용자b", "이중 계정", "different user", "another account", "a/b"):
 		return "dual_identity"
 	case containsAny(low, "curl ", "sqlmap", "nuclei", "python ", "http_request", "payload") &&
-		containsAny(low, "200", "响应", "回显", "output", "response"):
+		containsAny(low, "200", "응답", "에코", "output", "response"):
 		return "poc_replay"
-	case containsAny(low, "读取", "数据", "订单", "余额", "文件", "命令", "权限", "影响"):
+	case containsAny(low, "읽기", "데이터", "주문", "잔액", "파일", "명령", "권한", "영향"):
 		return "effect_proof"
 	}
 	return "manual"
@@ -83,41 +83,41 @@ func auditFindingPayload(f *db.DBFinding, payload map[string]any, trafficCount i
 		}
 		out.Checks = append(out.Checks, VerificationStep{Name: name, Status: st, Detail: detail})
 	}
-	add("evidence_present", strings.TrimSpace(f.Evidence) != "", "必须包含可核验的请求/响应或命令输出")
+	add("evidence_present", strings.TrimSpace(f.Evidence) != "", "검증 가능한 요청/응답 또는 명령 출력을 포함해야 합니다")
 	switch strategy {
 	case "http_diff":
-		add("traffic_pair", trafficCount >= 2, fmt.Sprintf("需要至少 2 条流量（baseline+proof），当前 %d 条", trafficCount))
+		add("traffic_pair", trafficCount >= 2, fmt.Sprintf("최소 2개의 트래픽(baseline+proof)이 필요하며, 현재 %d개", trafficCount))
 	case "dual_identity":
-		add("dual_identity", containsAny(strings.ToLower(f.Evidence), "账号a", "账号b", "用户a", "用户b", "双账号", "different user", "another account", "a/b"),
-			"需要 A/B 双身份对照（两个账号的请求/响应）")
+		add("dual_identity", containsAny(strings.ToLower(f.Evidence), "계정 a", "계정 b", "사용자a", "사용자b", "이중 계정", "different user", "another account", "a/b"),
+			"A/B 이중 신원 대조 필요(두 계정의 요청/응답)")
 	case "effect_proof":
 		runes := len([]rune(strings.TrimSpace(f.Evidence)))
-		add("impact_evidence", runes >= 120 && containsAny(strings.ToLower(f.Evidence), "读取", "数据", "订单", "余额", "文件", "命令", "权限", "影响"),
-			fmt.Sprintf("需要可证明危害的影响证据（≥120 字且含影响字段），当前 %d 字", runes))
+		add("impact_evidence", runes >= 120 && containsAny(strings.ToLower(f.Evidence), "읽기", "데이터", "주문", "잔액", "파일", "명령", "권한", "영향"),
+			fmt.Sprintf("피해를 입증할 수 있는 영향 증거 필요(≥120자 및 영향 필드 포함), 현재 %d자", runes))
 	case "poc_replay":
 		low := strings.ToLower(f.Evidence)
 		add("replayable_command", containsAny(low, "curl ", "sqlmap", "nuclei", "python ", "http_request", "payload") &&
-			containsAny(low, "200", "响应", "回显", "output", "response"),
-			"需要可重放的命令/请求与对应输出")
+			containsAny(low, "200", "응답", "에코", "output", "response"),
+			"재현 가능한 명령/요청과 해당 출력 필요")
 	case "oracle":
-		add("oracle_evidence", containsAny(strings.ToLower(f.Evidence), "oracle", "validator", "阴性", "对照组", "control"),
-			"需要 oracle/阴性对照结果")
+		add("oracle_evidence", containsAny(strings.ToLower(f.Evidence), "oracle", "validator", "음성", "대조군", "control"),
+			"oracle/음성 대조 결과가 필요합니다")
 	case "manual":
 		out.Status = "needs_human"
-		out.Note = "验证策略为 manual：需要人工复核证据"
+		out.Note = "검증 정책이 manual: 증거를 수동으로 검토해야 합니다"
 		return out
 	default:
-		add("known_strategy", false, "未知策略；可选："+strings.Join([]string{"http_diff", "dual_identity", "effect_proof", "poc_replay", "oracle", "manual"}, "/"))
+		add("known_strategy", false, "알 수 없는 정책; 선택 가능:"+strings.Join([]string{"http_diff", "dual_identity", "effect_proof", "poc_replay", "oracle", "manual"}, "/"))
 	}
 	for _, c := range out.Checks {
 		if c.Status == "fail" {
 			out.Status = "fail"
-			out.Note = "独立复核未通过：按 missing 补齐证据后再上报/出报告"
+			out.Note = "독립 검토 미통과: missing에 따라 증거를 보완한 후 다시 보고/보고서 작성"
 			return out
 		}
 	}
 	out.Status = "pass"
-	out.Note = "独立复核通过（确定性检查，不代表人工终审）"
+	out.Note = "독립 검토 통과(결정적 검사이며 수동 최종 검토를 의미하지 않음)"
 	return out
 }
 
@@ -126,14 +126,14 @@ func auditFindingPayload(f *db.DBFinding, payload map[string]any, trafficCount i
 func (t *ToolSet) auditFindingTool() actool.CoreTool {
 	return readTool(
 		"audit_finding",
-		"独立只读复核一个已登记漏洞（确定性，不调用模型、不改库）：读取 finding 证据与 verification_strategy，"+
-			"检查是否满足对应策略（http_diff 需要 baseline+proof 两条流量；dual_identity 需要 A/B 双身份；"+
-			"effect_proof 需要影响证据；poc_replay 需要可重放命令；oracle 需要对照结果）。"+
-			"返回 pass/fail/needs_human + missing。critical/high 上报后、prove_goal/出报告前调用。",
-		obj(map[string]any{"finding_id": idp("漏洞记录 ID（report_finding 返回的 finding_id）")}, "finding_id"),
+		"등록된 취약점 1건을 독립적 읽기 전용으로 재검토(결정적, 모델 호출 없음, DB 변경 없음): finding 증거와 verification_strategy를 읽고,"+
+			"해당 정책 충족 여부를 확인합니다(http_diff는 baseline+proof 두 트래픽 필요, dual_identity는 A/B 이중 신원 필요;"+
+			"effect_proof에는 영향 증거가 필요함; poc_replay에는 재생 가능한 명령이 필요함; oracle에는 대조 결과가 필요함)."+
+			"pass/fail/needs_human + missing을 반환합니다. critical/high 보고 후, prove_goal/보고서 생성 전에 호출합니다.",
+		obj(map[string]any{"finding_id": idp("취약점 기록 ID(report_finding에서 반환된 finding_id)")}, "finding_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.ts == nil {
-				return actool.Errorf("audit_finding 需要任务上下文"), nil
+				return actool.Errorf("audit_finding에는 작업 컨텍스트가 필요합니다"), nil
 			}
 			var a struct {
 				FindingID int64 `json:"finding_id"`
@@ -142,17 +142,17 @@ func (t *ToolSet) auditFindingTool() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			if a.FindingID <= 0 {
-				return actool.Errorf("finding_id 必须为正整数"), nil
+				return actool.Errorf("finding_id는 양의 정수여야 합니다"), nil
 			}
 			f, err := t.ts.Finding(a.FindingID)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
 			if f == nil {
-				return actool.Errorf(fmt.Sprintf("finding %d 不存在或不属于本任务", a.FindingID)), nil
+				return actool.Errorf(fmt.Sprintf("finding %d이(가) 존재하지 않거나 이 작업에 속하지 않습니다", a.FindingID)), nil
 			}
 			if f.TaskID == nil || *f.TaskID != t.taskID {
-				return actool.Errorf(fmt.Sprintf("finding %d 不属于当前任务，禁止跨任务复核", a.FindingID)), nil
+				return actool.Errorf(fmt.Sprintf("finding %d이(가) 현재 작업에 속하지 않아 교차 작업 재검토가 금지됩니다", a.FindingID)), nil
 			}
 			var payload map[string]any
 			if f.NodeID != nil {

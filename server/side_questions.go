@@ -168,7 +168,7 @@ func (s *Server) drainTaskSideQuestions(ctx context.Context, taskID string) erro
 	defer s.side.mu.Unlock()
 	for _, snap := range s.side.pending {
 		if snap.Parent.TaskID == id {
-			return errors.New("旁路上下文尚未保存，请重试")
+			return errors.New("바이패스 컨텍스트가 아직 저장되지 않음. 다시 시도하세요")
 		}
 	}
 	return nil
@@ -196,16 +196,16 @@ func (s *Server) sideProvider(model sidequestion.Model) (llm.Provider, error) {
 		// agent that has an override.
 		prof, err := s.m.pg.ProfileByID(model.ProfileID)
 		if err != nil || prof == nil {
-			return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+			return nil, errors.New("모델 구성이 삭제되었거나 변경되었습니다. 먼저 메인 Agent를 실행하여 컨텍스트를 업데이트하세요")
 		}
 		current, exists := s.profileConfig(prof)
 		if !exists {
-			return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+			return nil, errors.New("모델 구성이 삭제되었거나 변경되었습니다. 먼저 메인 Agent를 실행하여 컨텍스트를 업데이트하세요")
 		}
 		effort, _ := s.resolveEffort(model.AgentKey, prof)
 		current = applyEffortToConfig(current, effort)
 		if sideModel(current, model.ProfileID, model.Name, model.AgentKey).Identity != model.Identity {
-			return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+			return nil, errors.New("모델 구성이 삭제되었거나 변경되었습니다. 먼저 메인 Agent를 실행하여 컨텍스트를 업데이트하세요")
 		}
 		p, _, ok = s.providerForAgentProfile(model.AgentKey, model.ProfileID)
 	} else {
@@ -213,11 +213,11 @@ func (s *Server) sideProvider(model sidequestion.Model) (llm.Provider, error) {
 		p, cfg, ok = s.llmDirect, s.llmCfg, s.llmOn
 		s.cfgMu.Unlock()
 		if ok && sideModel(cfg, model.ProfileID, model.Name, model.AgentKey).Identity != model.Identity {
-			return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+			return nil, errors.New("모델 구성이 삭제되었거나 변경되었습니다. 먼저 메인 Agent를 실행하여 컨텍스트를 업데이트하세요")
 		}
 	}
 	if !ok || p == nil {
-		return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+		return nil, errors.New("모델 구성이 삭제되었거나 변경되었습니다. 먼저 메인 Agent를 실행하여 컨텍스트를 업데이트하세요")
 	}
 	return p, nil
 }
@@ -225,7 +225,7 @@ func (s *Server) sideProvider(model sidequestion.Model) (llm.Provider, error) {
 func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string) (sidequestion.Parent, bool) {
 	p := sidequestion.Parent{}
 	if s.side == nil || s.m.pg == nil {
-		writeErr(w, 503, "旁路服务不可用")
+		writeErr(w, 503, "바이패스 서비스 사용 불가")
 		return p, false
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -257,7 +257,7 @@ func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string)
 		return p, false
 	}
 	if pt == nil || s.engine.IsDeleting(t.ID) {
-		writeErr(w, 409, "任务已归档或正在删除")
+		writeErr(w, 409, "작업이 보관되었거나 삭제 중입니다")
 		return p, false
 	}
 	p.TaskID, p.ExplorationID = id, t.ExpID
@@ -277,7 +277,7 @@ func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string)
 			return p, false
 		}
 		if n.State == "stopped" {
-			writeErr(w, 409, "Worker 已删除")
+			writeErr(w, 409, "Worker가 삭제됨")
 			return p, false
 		}
 		p.IntentID = iid
@@ -364,13 +364,13 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 	}
 	in.Question = strings.TrimSpace(in.Question)
 	if in.Question == "" || len([]rune(in.Question)) > 4000 || !validWorkerMessageRequestID(in.ClientID) {
-		writeErr(w, 400, "问题须为 1–4000 字符，并提供有效请求 ID")
+		writeErr(w, 400, "질문은 1–4000자여야 하며 유효한 요청 ID를 제공해야 함")
 		return
 	}
 	s.side.commands.Lock()
 	defer s.side.commands.Unlock()
 	if p.TaskID > 0 && s.engine.IsDeleting(strconv.FormatInt(p.TaskID, 10)) {
-		writeErr(w, 409, "任务正在归档或删除")
+		writeErr(w, 409, "작업이 아카이브 또는 삭제 중입니다")
 		return
 	}
 	if existing, err := s.m.pg.ExistingSideRequest(r.Context(), key, in.ClientID); err != nil {
@@ -378,14 +378,14 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		return
 	} else if existing != nil {
 		if existing.Question != in.Question {
-			writeErr(w, 409, "同一请求 ID 不能用于不同问题")
+			writeErr(w, 409, "동일한 요청 ID는 서로 다른 문제에 사용할 수 없습니다")
 			return
 		}
 		writeJSON(w, 200, existing)
 		return
 	}
 	if snap == nil {
-		writeErr(w, 409, "尚无上下文快照，请先运行主 Agent")
+		writeErr(w, 409, "아직 컨텍스트 스냅샷이 없습니다. 먼저 메인 Agent를 실행하세요.")
 		return
 	}
 	provider, err := s.sideProvider(snap.Model)
@@ -407,7 +407,7 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		return
 	}
 	if full {
-		writeErr(w, 429, "旁路请求已达并发上限，请稍后重试")
+		writeErr(w, 429, "바이패스 요청이 동시 한도에 도달했습니다. 잠시 후 다시 시도하세요.")
 		return
 	}
 	agentQuestion, ok := s.prepareChatMentionMessage(w, in.Question)
@@ -503,10 +503,10 @@ func (s *Server) runSide(ctx context.Context, cancel context.CancelFunc, e sideq
 	e.Status = "completed"
 	if ctx.Err() != nil {
 		e.Status = "cancelled"
-		e.Error = "回答已停止"
+		e.Error = "응답이 중지되었습니다"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			e.Status = "failed"
-			e.Error = "旁路回答超过 120 秒，已停止"
+			e.Error = "바이패스 응답이 120초를 초과하여 중지되었습니다"
 		}
 	} else if runErr != nil {
 		e.Status = "failed"

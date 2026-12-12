@@ -138,22 +138,22 @@ Probe (adjust for app root and naming conventions):
 
 ## 5. DECISION TREE
 
-1. **Probe `/.git/HEAD`** → `ref: refs/heads/` pattern? → run **git-dumper / GitTools / GitHacker**; review `config` and `logs/HEAD` for secrets.
-2. **Else probe `/.svn/wc.db` or `entries`** → success? → **svn-extractor** or manual `wc.db` + pristine recovery.
-3. **Else probe `/.hg/requires`** → success? → **mercurial dumper**.
-4. **Else probe `/.bzr/README`** → Bazaar tooling or manual path walk.
-5. **Parallel**: fetch **`/.DS_Store`**, **`/.env`**, common **backup extensions** on app root and parent paths.
-6. **Interpret status codes**: **403 on directory** + **200 on specific files** → treat as **high priority** for file-by-file extraction.
-7. **已经进了 Git 产品网页**（不是扫 `/.git` 的阶段）：README / 议题当 HTML 渲、组员只填数字 ID、克隆列表不隔离 → 接到 `xss-test.md` §8 特权上下文，**不替代**上面的路径泄露探针。
+1. **`/.git/HEAD` 프로브** → `ref: refs/heads/` 패턴? → **git-dumper / GitTools / GitHacker** 실행; `config`와 `logs/HEAD`에서 시크릿 검토.
+2. **아니면 `/.svn/wc.db` 또는 `entries` 프로브** → 성공? → **svn-extractor** 또는 수동 `wc.db` + pristine 복구.
+3. **아니면 `/.hg/requires` 프로브** → 성공? → **mercurial dumper**.
+4. **아니면 `/.bzr/README` 프로브** → Bazaar 도구 또는 수동 경로 탐색.
+5. **병렬**: 앱 루트와 상위 경로에서 **`/.DS_Store`**, **`/.env`**, 흔한 **백업 확장자**를 가져오기.
+6. **상태 코드 해석**: **디렉터리에 403** + **특정 파일에 200** → 파일별 추출 **우선순위 높음**으로 처리.
+7. **이미 Git 제품 웹 페이지에 진입한 상태**(`/.git` 스캔 단계가 아님): README / 이슈를 HTML로 렌더링, 팀원은 숫자 ID만 입력, 클론 목록 미격리 → `xss-test.md` §8 권한 컨텍스트로 이어짐, 위의 경로 유출 프로브를 **대체하지 않음**.
 
 ---
 
-## 6. 活的 Git 产品（和 §1 路径泄露并列，不互相取代）
+## 6. 살아 있는 Git 제품(§1 경로 유출과 나란히 다루며, 서로를 대체하지 않음)
 
-`/.git/HEAD` 是仓库文件漏到公网。进了工蜂 / GitLab / 自研 Git 网页之后，面还在业务里：
+`/.git/HEAD`는 저장소 파일이 공용 인터넷으로 유출된 것입니다. Gongfeng / GitLab / 자체 개발 Git 웹 페이지에 들어간 뒤에도 공격 표면은 여전히 비즈니스 로직 안에 있습니다:
 
-- README、Wiki、议题、评论：按存储 XSS 打；有桌面客户端就再看它是不是把同一段 HTML 当特权页渲（`xss-test.md` §8）
-- 加组员 / 邀请：顺序 `user_id` + 批量写（`idor-test.md` §4 / §8），不是新洞种
-- 克隆 / 仓库列表不按人隔离：你的仓出现在对方客户端里，只是把上面那条 XSS 送过去
+- README, Wiki, 이슈, 댓글: 저장형 XSS로 공격; 데스크톱 클라이언트가 있으면 같은 HTML 조각을 권한 페이지로 렌더링하는지도 확인(`xss-test.md` §8)
+- 팀원 추가 / 초대: 순차 `user_id` + 일괄 쓰기(`idor-test.md` §4 / §8), 새로운 취약점 유형은 아님
+- 클론 / 저장소 목록이 사용자별로 격리되지 않음: 당신의 저장소가 상대 클라이언트에 나타나는 것은 위의 XSS를 전달하는 것일 뿐
 
-没前端、只摸到裸 `.git` → 仍走 §1～§5，别为了客户端空等。
+프런트엔드가 없고 날것의 `.git`만 닿은 경우 → 여전히 §1～§5를 진행하고, 클라이언트 때문에 헛되이 기다리지 말 것.

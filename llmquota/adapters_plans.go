@@ -9,7 +9,7 @@ import (
 
 func init() {
 	register(&Template{
-		Meta:   Meta{ID: "opencode_go", Label: "OpenCode Go（订阅额度）", AutoDetect: true, UsesProfileAPIKey: true},
+		Meta:   Meta{ID: "opencode_go", Label: "OpenCode Go(구독 할당량)", AutoDetect: true, UsesProfileAPIKey: true},
 		Detect: detectOpenCodeGo,
 		Query:  queryOpenCodeGo,
 	})
@@ -19,12 +19,12 @@ func init() {
 		Query:  queryKimi,
 	})
 	register(&Template{
-		Meta:   Meta{ID: "zhipu", Label: "智谱 GLM（套餐额度）", AutoDetect: true, UsesProfileAPIKey: true},
+		Meta:   Meta{ID: "zhipu", Label: "Zhipu GLM(요금제 할당량)", AutoDetect: true, UsesProfileAPIKey: true},
 		Detect: detectZhipu,
 		Query:  queryZhipu,
 	})
 	register(&Template{
-		Meta:   Meta{ID: "minimax", Label: "MiniMax 编程套餐", AutoDetect: true, UsesProfileAPIKey: true},
+		Meta:   Meta{ID: "minimax", Label: "MiniMax 코딩 요금제", AutoDetect: true, UsesProfileAPIKey: true},
 		Detect: detectMiniMax,
 		Query:  queryMiniMax,
 	})
@@ -50,7 +50,7 @@ func queryOpenCodeGo(ctx context.Context, p Profile, c Credentials) (Snapshot, e
 		return Snapshot{}, err
 	}
 	if status == http.StatusForbidden {
-		return Snapshot{}, errOf("no_plan", "API Key 有效，但没有 OpenCode Go 订阅")
+		return Snapshot{}, errOf("no_plan", "API Key는 유효하지만 OpenCode Go 구독이 없습니다")
 	}
 	if status != 0 {
 		return Snapshot{}, statusError(status)
@@ -58,9 +58,9 @@ func queryOpenCodeGo(ctx context.Context, p Profile, c Credentials) (Snapshot, e
 	usage := obj(body["usage"])
 	windows := []Window{}
 	for _, w := range []struct{ key, label string }{
-		{"rolling", "滚动 5 小时"},
-		{"weekly", "每周"},
-		{"monthly", "每月"},
+		{"rolling", "5시간 롤링"},
+		{"weekly", "매주"},
+		{"monthly", "매월"},
 	} {
 		item := obj(usage[w.key])
 		if item == nil {
@@ -78,7 +78,7 @@ func queryOpenCodeGo(ctx context.Context, p Profile, c Credentials) (Snapshot, e
 		windows = append(windows, win)
 	}
 	if len(windows) == 0 {
-		return Snapshot{}, errOf("shape", "OpenCode Go 额度响应形态无法识别")
+		return Snapshot{}, errOf("shape", "OpenCode Go 할당량 응답 형식을 인식할 수 없습니다")
 	}
 	return Snapshot{Windows: windows}, nil
 }
@@ -150,7 +150,7 @@ func queryKimi(ctx context.Context, p Profile, c Credentials) (Snapshot, error) 
 		windows = append(windows, *weekly)
 	}
 	if len(windows) == 0 {
-		return Snapshot{}, errOf("shape", "Kimi 额度响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Kimi 할당량 응답 형식 인식 불가")
 	}
 	return Snapshot{Windows: windows}, nil
 }
@@ -223,7 +223,7 @@ func queryZhipu(ctx context.Context, p Profile, c Credentials) (Snapshot, error)
 	}
 	if len(windows) == 0 {
 		// 按量付费账号没有 Coding Plan：同一 Key 还能查余额，交给余额模板。
-		return Snapshot{}, errOf("no_plan", "该智谱账号没有套餐额度（按量付费可改用余额模板）")
+		return Snapshot{}, errOf("no_plan", "이 Zhipu 계정에는 요금제 할당량이 없습니다(종량제 결제는 잔액 템플릿으로 변경 가능)")
 	}
 	return Snapshot{Windows: windows}, nil
 }
@@ -246,7 +246,7 @@ func queryMiniMax(ctx context.Context, p Profile, c Credentials) (Snapshot, erro
 	}
 	if br := obj(body["base_resp"]); br != nil {
 		if code, ok := numField(br, "status_code"); ok && code != 0 {
-			return Snapshot{}, errOf("http", fmt.Sprintf("MiniMax 返回业务错误（code %d）", int(code)))
+			return Snapshot{}, errOf("http", fmt.Sprintf("MiniMax가 비즈니스 오류를 반환했습니다(code %d)", int(code)))
 		}
 	}
 	var fiveHour, weekly *Window
@@ -277,7 +277,7 @@ func queryMiniMax(ctx context.Context, p Profile, c Credentials) (Snapshot, erro
 		windows = append(windows, *weekly)
 	}
 	if len(windows) == 0 {
-		return Snapshot{}, errOf("no_plan", "该 MiniMax 账号没有编程套餐额度")
+		return Snapshot{}, errOf("no_plan", "이 MiniMax 계정에는 코딩 플랜 할당량이 없습니다")
 	}
 	return Snapshot{Windows: windows}, nil
 }
@@ -289,14 +289,14 @@ func queryOllamaCloud(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 		return Snapshot{}, err
 	}
 	if status == http.StatusForbidden {
-		return Snapshot{}, errOf("auth", "Ollama Cloud 账号已被暂停")
+		return Snapshot{}, errOf("auth", "Ollama Cloud 계정이 정지되었습니다")
 	}
 	if status != 0 {
 		return Snapshot{}, statusError(status)
 	}
 	included := obj(body["included"])
 	if included == nil {
-		return Snapshot{}, errOf("shape", "Ollama Cloud 额度响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Ollama Cloud 할당량 응답 형태를 인식할 수 없음")
 	}
 	if balance, ok := numField(included, "balance_usd"); ok {
 		if allowance, ok := numField(included, "allowance_usd"); ok {
@@ -315,13 +315,13 @@ func queryOllamaCloud(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 				}
 				return Snapshot{Windows: []Window{w}}, nil
 			}
-			return Snapshot{}, errOf("no_plan", "Ollama Cloud 是按量付费账户，没有套餐额度")
+			return Snapshot{}, errOf("no_plan", "Ollama Cloud는 종량제 계정이며 요금제 할당량이 없습니다")
 		}
 	}
 	windows := []Window{}
 	for _, w := range []struct{ key, label string }{
-		{"session", "5 小时"},
-		{"weekly", "每周"},
+		{"session", "5시간"},
+		{"weekly", "매주"},
 	} {
 		item := obj(included[w.key])
 		if item == nil {
@@ -333,7 +333,7 @@ func queryOllamaCloud(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 		}
 	}
 	if len(windows) == 0 {
-		return Snapshot{}, errOf("shape", "Ollama Cloud 额度响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Ollama Cloud 할당량 응답 형태를 인식할 수 없음")
 	}
 	return Snapshot{Windows: windows}, nil
 }

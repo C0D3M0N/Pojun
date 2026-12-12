@@ -108,7 +108,7 @@ func (g *refusalGuard) Complete(ctx context.Context, req llm.CompletionRequest) 
 			return msg, text, usage, nil
 		}
 		refusalRetries.Add(1)
-		log.Printf("[llm] 检测到%s拒答，第 %d/%d 次按「授权+技术产出」表述重试", refusalKindLabel(kind), attempt, g.retries)
+		log.Printf("[llm] %s 거부 응답이 감지되어 %d/%d번째로 「권한 부여+기술 산출」 표현으로 재시도합니다", refusalKindLabel(kind), attempt, g.retries)
 		msg2, text2, usage2, err2 := g.inner.Complete(ctx, reframed(req, attempt))
 		if err2 != nil {
 			// 重试失败要透传 err2：返回旧的 err（必为 nil）会让引擎当成成功拿到拒答文本，
@@ -122,9 +122,9 @@ func (g *refusalGuard) Complete(ctx context.Context, req llm.CompletionRequest) 
 
 func refusalKindLabel(kind llmguard.RefusalKind) string {
 	if kind == llmguard.RefusalConditional {
-		return "条件式"
+		return "조건식"
 	}
-	return "明确"
+	return "명확"
 }
 
 // Stream 实现流式路径：缓冲开头一段文本再决定，是拒答就丢弃并重试，
@@ -145,7 +145,7 @@ func (g *refusalGuard) Stream(ctx context.Context, req llm.CompletionRequest) it
 				return
 			}
 			refusalRetries.Add(1)
-			log.Printf("[llm] 流式回复疑似误拒答，第 %d/%d 次按「授权+技术产出」表述重试", attempt+1, g.retries)
+			log.Printf("[llm] 스트리밍 응답이 잘못 거부된 것으로 의심되어 %d/%d번째 '권한+기술 산출물' 표현으로 재시도", attempt+1, g.retries)
 		}
 	}
 }

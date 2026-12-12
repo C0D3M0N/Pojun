@@ -22,7 +22,7 @@ import (
 
 // errInvalidPromptProfileID is returned for a malformed ?profile_id= value, so
 // the handler can answer 400 instead of a server error.
-var errInvalidPromptProfileID = errors.New("profile_id 格式错误")
+var errInvalidPromptProfileID = errors.New("profile_id 형식 오류")
 
 type promptChainSegment struct {
 	Key         string `json:"key"`
@@ -182,7 +182,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 	readPrompt := func(id int64) db.PromptInfo {
 		pi, err := pg.ProfilePrompt(id)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("读取 LLM 配置 #%d 的独立提示词失败，相关状态不可信", id))
+			warnings = append(warnings, fmt.Sprintf("LLM 설정 #%d의 독립 프롬프트를 읽지 못해 관련 상태를 신뢰할 수 없습니다", id))
 			return db.PromptInfo{}
 		}
 		return pi
@@ -201,7 +201,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 		p, err := pg.ProfileByID(*previewID)
 		if err != nil || p == nil {
 			source = "preview_override"
-			warnings = append(warnings, "预览指定的 LLM 配置不存在")
+			warnings = append(warnings, "미리보기에 지정한 LLM 구성이 존재하지 않습니다")
 			break
 		}
 		profile, source, profileID = p, "preview_override", previewID
@@ -209,7 +209,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 		p, err := pg.ProfileByID(*a.LLMProfileID)
 		if err != nil || p == nil {
 			source = "agent_binding"
-			warnings = append(warnings, "Agent 绑定的 LLM 配置不存在")
+			warnings = append(warnings, "Agent에 바인딩된 LLM 구성이 존재하지 않습니다")
 			break
 		}
 		profile, source, profileID = p, "agent_binding", a.LLMProfileID
@@ -231,7 +231,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 		defaultStored = readPrompt(*profileID)
 		ov, ok, err := pg.AgentProfilePrompt(a.Key, *profileID)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("读取 Agent × 配置 #%d 的提示词覆盖失败，相关状态不可信", *profileID))
+			warnings = append(warnings, fmt.Sprintf("Agent × 구성 #%d의 프롬프트 재정의 읽기 실패, 관련 상태를 신뢰할 수 없음", *profileID))
 		} else if ok {
 			override, overrideOK = ov, true
 		}
@@ -289,9 +289,9 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 	// not an (agent × profile) override or an explicit disable.
 	switch {
 	case source == "global_profile" && scope == "agent_override":
-		sourceLabel = "全局激活配置 · 本 Agent 覆盖"
+		sourceLabel = "전역 활성화 설정 · 이 Agent 재정의"
 	case source == "global_profile" && scope == "agent_disabled":
-		sourceLabel = "全局激活配置 · 本 Agent 关闭"
+		sourceLabel = "전역 활성화 구성 · 본 Agent 꺼짐"
 	}
 
 	llm := promptChainLLM{
@@ -319,7 +319,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 	}
 	if !pp.Active() {
 		synthetic := agent.PromptSegment{
-			Key: "profile_prompt", Title: "独立提示词（LLM 配置）", Source: "profile_prompt",
+			Key: "profile_prompt", Title: "독립 프롬프트(LLM 구성)", Source: "profile_prompt",
 			Available: true, Present: false, Reason: promptInactiveReason(profile, effective, defaultStored, source, scope, previewID),
 		}
 		// Keep the configured text in the read-only projection so the detail can
@@ -332,21 +332,21 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 
 	// Body source label (DB template version vs built-in fallback).
 	cur, _ := pg.CurrentPrompt(a.ID)
-	bodyLabel := "内置默认正文"
+	bodyLabel := "내장 기본 본문"
 	if cur != "" {
-		bodyLabel = "DB 模板正文"
+		bodyLabel = "DB 템플릿 본문"
 		if vers, err := pg.ListPromptVersions(a.ID); err == nil && len(vers) > 0 {
-			bodyLabel = fmt.Sprintf("DB 模板正文 v%d", vers[0].Version)
+			bodyLabel = fmt.Sprintf("DB 템플릿 본문 v%d", vers[0].Version)
 		}
 	}
 	if renderWarning != "" {
-		bodyLabel = "内置默认正文（渲染回退）"
+		bodyLabel = "내장 기본 본문(렌더링 폴백)"
 	}
 
-	workDir := "<任务工作目录>"
-	runDir := "<本次意图工作目录>"
+	workDir := "<태스크 작업 디렉터리>"
+	runDir := "<이번 의도 작업 디렉터리>"
 	if a.Role == "assistant" {
-		workDir, runDir = "<会话工作目录>", "<会话工作目录>"
+		workDir, runDir = "<세션 작업 디렉터리>", "<세션 작업 디렉터리>"
 	}
 	// The static view must not advance proxy-pool selection or echo credentials.
 	proxyAddr := ""
@@ -377,7 +377,7 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 	}
 	segments = append(segments, agent.StaticTailSegments(a.Key, tailOpts)...)
 	if proxyAddr != "" {
-		warnings = append(warnings, "静态视图中的出口代理地址可能已脱敏或为运行时占位；实际出口以运行为准")
+		warnings = append(warnings, "정적 뷰의 아웃바운드 프록시 주소는 마스킹되었거나 런타임 자리표시자일 수 있습니다. 실제 아웃바운드는 실행 시점을 기준으로 합니다.")
 	}
 	segments = append(segments, promptChainRuntimeSegments(a.Key)...)
 	if a.Key != "goals" {
@@ -416,22 +416,22 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 	skills := s.promptChainSkills(pg, a)
 
 	if a.LLMProfileID == nil {
-		warnings = append(warnings, "该 Agent 未绑定 LLM 配置：运行时按任务链/全局解析；配置默认提示词只有开启「继承时也生效」才注入，本 Agent 的覆盖不受该开关限制")
+		warnings = append(warnings, "이 Agent에는 LLM 구성이 바인딩되지 않았습니다: 런타임에는 작업 체인/전역으로 해석되며, 구성 기본 프롬프트는 '상속 시에도 적용'이 켜져 있을 때만 주입되고, 이 Agent의 재정의는 해당 스위치의 제한을 받지 않습니다.")
 	}
 	if profile != nil && profile.APIKey == "" {
-		warnings = append(warnings, "该 LLM 配置未设置 API Key，运行时可能回落到其他配置")
+		warnings = append(warnings, "이 LLM 구성에 API Key가 설정되지 않아 실행 시 다른 구성으로 폴백될 수 있습니다")
 	}
 	if a.LLMProfileID != nil && s.m.LLMPoolBindFallback() {
-		warnings = append(warnings, "故障转移兜底已开启：提示词跟随绑定配置，实际服务方可能切到其他配置（提示词不会跟着切换）")
+		warnings = append(warnings, "장애 조치 폴백 활성화됨: 프롬프트는 바인딩 설정을 따르고, 실제 서비스 제공자는 다른 설정으로 전환될 수 있음(프롬프트는 따라 전환되지 않음)")
 	}
 	if !s.m.TrafficEnabled() {
 		if len(tools.Traffic) > 0 {
-			warnings = append(warnings, "流量捕获未开启：traffic_* 工具不会出现在运行时")
+			warnings = append(warnings, "트래픽 캡처가 꺼져 있습니다: traffic_* 도구는 런타임에 나타나지 않습니다")
 		}
 	}
 	for _, m := range mcp {
 		if m.Health == "never_checked" && m.Mode != "excluded" {
-			warnings = append(warnings, fmt.Sprintf("MCP「%s」尚未检查：工具清单来自缓存，运行时可能为空", m.Name))
+			warnings = append(warnings, fmt.Sprintf("MCP「%s」는 아직 확인되지 않음: 도구 목록은 캐시에서 오며 런타임에는 비어 있을 수 있음", m.Name))
 		}
 	}
 
@@ -448,48 +448,48 @@ func (s *Server) buildAgentPromptChain(pg *db.DB, a *db.Agent, profileParam stri
 func promptChainSourceLabel(source string) string {
 	switch source {
 	case "agent_binding":
-		return "Agent 显式绑定"
+		return "Agent 명시적 바인딩"
 	case "global_profile":
-		return "全局激活配置 · 继承生效"
+		return "전역 활성화 구성 · 상속 적용"
 	case "global_profile_inactive":
-		return "全局激活配置 · 未生效"
+		return "전역 활성화 구성 · 적용되지 않음"
 	case "preview_override":
-		return "预览指定配置"
+		return "지정된 구성 미리보기"
 	default:
-		return "未绑定 · 运行时解析"
+		return "미바인딩 · 런타임 시 해석"
 	}
 }
 
 func promptInactiveReason(profile *db.LLMProfile, eff, def db.PromptInfo, source, scope string, previewID *int64) string {
 	switch {
 	case previewID != nil && profile == nil:
-		return "预览指定的 LLM 配置不存在"
+		return "미리보기에 지정한 LLM 구성이 존재하지 않습니다"
 	case source == "agent_binding" && profile == nil:
-		return "Agent 绑定的 LLM 配置不存在"
+		return "Agent에 바인딩된 LLM 구성이 존재하지 않습니다"
 	case profile == nil:
-		return "当前没有解析到 LLM 配置"
+		return "현재 LLM 구성이 파싱되지 않았습니다"
 	case scope == "agent_disabled":
-		return "本 Agent 已关闭该配置的独立提示词（不注入）；可在本页恢复"
+		return "이 Agent는 해당 구성의 독립 프롬프트를 껐습니다(주입하지 않음). 이 페이지에서 복원할 수 있습니다"
 	case scope == "agent_override":
-		return "本 Agent 的覆盖模式无效，未注入"
+		return "이 Agent의 오버라이드 모드가 유효하지 않아 주입되지 않았습니다"
 	case scope == "profile_default_inactive":
 		if source == "global_profile_inactive" && profile.APIKey == "" {
-			return "全局激活配置没有 API Key，运行时不会装载其独立提示词"
+			return "전역 활성화 구성에 API Key가 없으면 런타임에 해당 독립 프롬프트를 로드하지 않습니다"
 		}
 		if def.Text == "" {
-			return "该 LLM 配置未设置独立提示词"
+			return "이 LLM 설정에는 별도의 프롬프트가 설정되어 있지 않습니다"
 		}
 		if !def.ApplyInherited {
-			return "全局激活配置设置了独立提示词，但未开启「继承时也生效」"
+			return "전역 활성화 설정에 별도 프롬프트가 지정되었지만 '상속 시에도 적용'이 활성화되지 않았습니다"
 		}
 		if !validProfilePromptMode(def.Mode) {
-			return "独立提示词模式无效，未注入"
+			return "독립 프롬프트 모드가 유효하지 않아 주입되지 않았습니다."
 		}
-		return "独立提示词未生效"
+		return "독립 프롬프트가 적용되지 않았습니다"
 	case strings.TrimSpace(eff.Text) == "":
-		return "该 LLM 配置未设置独立提示词"
+		return "이 LLM 설정에는 별도의 프롬프트가 설정되어 있지 않습니다"
 	default:
-		return "该 Agent 当前没有生效的独立提示词"
+		return "해당 Agent에는 현재 적용 중인 독립 프롬프트가 없습니다"
 	}
 }
 
@@ -498,36 +498,36 @@ func promptChainSegmentLabel(seg agent.PromptSegment, pp agent.ProfilePrompt, sc
 	case "profile_prompt":
 		switch scope {
 		case "agent_override":
-			return "本 Agent 覆盖"
+			return "본 Agent 적용 범위"
 		case "agent_disabled":
-			return "本 Agent 已关闭"
+			return "이 Agent가 종료되었습니다"
 		}
 		switch pp.Source {
 		case "agent_binding":
-			return "LLM 配置 · 显式绑定"
+			return "LLM 구성 · 명시적 바인딩"
 		case "global_profile":
-			return "LLM 配置 · 继承生效"
+			return "LLM 설정 · 상속 적용됨"
 		case "preview_override":
-			return "LLM 配置 · 预览指定"
+			return "LLM 설정 · 지정 미리보기"
 		default:
-			return "LLM 配置 · 未生效"
+			return "LLM 설정 · 미적용"
 		}
 	case "body":
 		return bodyLabel
 	case "skill_index":
-		return "宿主注入 · Skill 绑定"
+		return "호스트 주입 · Skill 바인딩"
 	}
 	switch seg.Source {
 	case "code":
-		return "代码固定 · 只读"
+		return "코드 고정 · 읽기 전용"
 	case "host":
-		return "宿主注入"
+		return "호스트 주입"
 	case "runtime":
-		return "运行时注入"
+		return "런타임 주입"
 	case "finding_guidance":
-		return "按最终工具集派生"
+		return "최종 도구 세트에 따라 파생"
 	case "deferred":
-		return "条件注入 · 第二 system 段"
+		return "조건부 주입 · 두 번째 system 섹션"
 	default:
 		return seg.Source
 	}
@@ -553,33 +553,33 @@ func promptChainRuntimeSegments(agentKey string) []agent.PromptSegment {
 		return agent.PromptSegment{
 			Key: key, Title: title, Source: "runtime", Gate: gate,
 			Present: false, Available: false,
-			Reason: "在任务运行时按当时事实注入；静态视图只展示注入点，不展开正文",
+			Reason: "작업 실행 시 당시 사실에 따라 주입; 정적 보기에서는 주입 지점만 표시하고 본문은 표시하지 않음",
 		}
 	}
 	switch agentKey {
 	case "planner":
 		return []agent.PromptSegment{
-			mk("runtime_constraints", "任务操作约束", "任务配置了操作约束"),
-			mk("runtime_program_profile", "Program Profile", "任务配置了 SRC/众测 profile"),
-			mk("runtime_autopilot", "自主推进提示", "任务开启 autopilot"),
-			mk("runtime_pacing", "派发节流提示", "任务有意图队列上限"),
+			mk("runtime_constraints", "작업 운영 제약", "작업에 조작 제약이 설정되어 있습니다"),
+			mk("runtime_program_profile", "Program Profile", "작업에 SRC/크라우드테스트 프로필이 설정됨"),
+			mk("runtime_autopilot", "자율 진행 힌트", "작업 autopilot 활성화"),
+			mk("runtime_pacing", "디스패치 스로틀링 안내", "작업에 의도 큐 상한이 있음"),
 		}
 	case "worker":
 		return []agent.PromptSegment{
-			mk("runtime_constraints", "任务操作约束", "任务配置了操作约束"),
-			mk("runtime_program_profile", "Program Profile", "任务配置了 SRC/众测 profile"),
-			mk("runtime_task_auth", "任务登录凭据", "任务配置了登录凭据（正文永不在此展示）"),
-			mk("runtime_artifact_guidance", "产物附件纪律", "每次 worker run 注入"),
-			mk("runtime_sqlmap", "sqlmap 专项提示", "每次 worker run 注入"),
-			mk("runtime_intent", "意图与资产快照", "每次 worker run 按领取的意图注入"),
-			mk("runtime_facts", "既有事实", "图上已有相关 fact"),
-			mk("runtime_lessons", "终态经验", "匹配到同资产/同维度的终态经验"),
-			mk("runtime_autopilot", "自主推进提示", "任务开启 autopilot"),
-			mk("runtime_launch", "启动指令", "每次 worker run 末尾追加"),
+			mk("runtime_constraints", "작업 운영 제약", "작업에 조작 제약이 설정되어 있습니다"),
+			mk("runtime_program_profile", "Program Profile", "작업에 SRC/크라우드테스트 프로필이 설정됨"),
+			mk("runtime_task_auth", "작업 로그인 자격 증명", "태스크에 로그인 자격 증명이 설정됨(본문은 여기서 절대 표시되지 않음)"),
+			mk("runtime_artifact_guidance", "산출물 첨부 규칙", "매 worker run마다 주입"),
+			mk("runtime_sqlmap", "sqlmap 전용 힌트", "매 worker run마다 주입"),
+			mk("runtime_intent", "의도 및 자산 스냅샷", "worker run마다 수령한 의도에 따라 주입합니다"),
+			mk("runtime_facts", "기존 사실", "그래프에 이미 관련 fact가 있습니다"),
+			mk("runtime_lessons", "최종 상태 경험", "동일 자산/동일 차원의 종료 상태 경험과 일치했습니다"),
+			mk("runtime_autopilot", "자율 진행 힌트", "작업 autopilot 활성화"),
+			mk("runtime_launch", "시작 명령", "매 worker run 끝에 추가"),
 		}
 	case "mainagent":
 		return []agent.PromptSegment{
-			mk("runtime_program_profile", "Program Profile", "任务配置了 SRC/众测 profile"),
+			mk("runtime_program_profile", "Program Profile", "작업에 SRC/크라우드테스트 프로필이 설정됨"),
 		}
 	case "goals":
 		return nil
@@ -591,14 +591,14 @@ func promptChainRuntimeSegments(agentKey string) []agent.PromptSegment {
 func promptChainTailRuntimeSegments() []agent.PromptSegment {
 	return []agent.PromptSegment{
 		{
-			Key: "finding_guidance", Title: "证据纪律", Source: "finding_guidance",
-			Gate: "由最终工具集决定", Present: false, Available: false,
-			Reason: "有 report_finding 等工具时注入；属于运行时派生段",
+			Key: "finding_guidance", Title: "증거 규율", Source: "finding_guidance",
+			Gate: "최종 도구 세트에 따라 결정됨", Present: false, Available: false,
+			Reason: "report_finding 등의 도구가 있을 때 주입됩니다. 런타임 파생 세그먼트에 속합니다",
 		},
 		{
-			Key: "deferred_tools", Title: "延迟工具块", Source: "deferred",
-			Gate: "存在全局可见 MCP 工具或延迟自定义工具", Present: false, Available: false,
-			Reason: "有延迟工具时作为独立第二 system 段注入；静态视图不连接 MCP",
+			Key: "deferred_tools", Title: "지연 도구 블록", Source: "deferred",
+			Gate: "전역에서 표시되는 MCP 도구 또는 지연 사용자 정의 도구가 있습니다", Present: false, Available: false,
+			Reason: "지연 도구가 있을 때는 독립적인 두 번째 system 세그먼트로 주입됩니다; 정적 뷰는 MCP에 연결하지 않습니다.",
 		},
 	}
 }
@@ -619,22 +619,22 @@ func (s *Server) promptChainTools(pg *db.DB, a *db.Agent) (promptChainTools, err
 	capture := s.m.TrafficEnabled()
 	for _, row := range rows {
 		if !row.Enabled {
-			out.Excluded = append(out.Excluded, promptChainExcluded{Key: row.Key, Reason: "已停用"})
+			out.Excluded = append(out.Excluded, promptChainExcluded{Key: row.Key, Reason: "비활성화됨"})
 			continue
 		}
 		if !contains(row.Agents, a.Key) {
-			out.Excluded = append(out.Excluded, promptChainExcluded{Key: row.Key, Reason: "该 Agent 未绑定"})
+			out.Excluded = append(out.Excluded, promptChainExcluded{Key: row.Key, Reason: "해당 Agent가 바인딩되지 않았습니다"})
 			continue
 		}
 		item := promptChainTool{Key: row.Key, Description: row.Description, Deferred: row.Deferred}
 		switch {
 		case trafficKeys[row.Key]:
 			if !capture {
-				item.Gate = "流量捕获未开启"
+				item.Gate = "트래픽 캡처가 활성화되지 않았습니다"
 			}
 			out.Traffic = append(out.Traffic, item)
 		case row.Kind == "shell":
-			item.Gate = "仅拼进 Bash 描述，不可直接调用"
+			item.Gate = "Bash 설명에만 포함되며 직접 호출할 수 없음"
 			out.Shell = append(out.Shell, item)
 		case row.Kind == "builtin" || row.Kind == "":
 			out.Builtin = append(out.Builtin, item)

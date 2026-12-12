@@ -255,7 +255,7 @@ func (h *webuiHandler) serve404Doc(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		hdr.Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("页面不存在\n"))
+		_, _ = w.Write([]byte("페이지가 존재하지 않습니다\n"))
 		return
 	}
 	hdr.Set("Content-Type", "text/html; charset=utf-8")

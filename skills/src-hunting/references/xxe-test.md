@@ -534,7 +534,7 @@ If the target accepts XML input with a stylesheet reference (`<?xml-stylesheet?>
 ---
 
 
-## 附件：SCENARIOS
+## 첨부: SCENARIOS
 
 # XXE — Extended Scenarios & Real-World Cases
 

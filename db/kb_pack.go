@@ -55,34 +55,34 @@ type KBPack struct {
 func LoadKBPack(dir string) (*KBPack, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, kbPackManifestFile))
 	if err != nil {
-		return nil, fmt.Errorf("读取 manifest: %w", err)
+		return nil, fmt.Errorf("manifest 읽기: %w", err)
 	}
 	var m KBPackManifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("解析 manifest: %w", err)
+		return nil, fmt.Errorf("manifest 파싱: %w", err)
 	}
 	if m.Schema != 1 && m.Schema != 2 {
-		return nil, fmt.Errorf("不支持的包 schema=%d（只支持 1/2）", m.Schema)
+		return nil, fmt.Errorf("지원되지 않는 패키지 schema=%d(1/2만 지원)", m.Schema)
 	}
 	if strings.TrimSpace(m.ID) == "" || strings.TrimSpace(m.Version) == "" {
-		return nil, fmt.Errorf("manifest 缺少 id/version")
+		return nil, fmt.Errorf("manifest에 id/version 누락")
 	}
 	switch m.ReviewStatus {
 	case "", "draft", "approved":
 	default:
-		return nil, fmt.Errorf("review_status=%q 只能是 draft/approved", m.ReviewStatus)
+		return nil, fmt.Errorf("review_status=%q는 draft/approved만 가능합니다", m.ReviewStatus)
 	}
 
 	entriesPath := filepath.Join(dir, "entries.jsonl")
 	data, err := os.ReadFile(entriesPath)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			return nil, fmt.Errorf("读取 entries.jsonl: %w", err)
+			return nil, fmt.Errorf("entries.jsonl 읽기: %w", err)
 		}
 		entriesPath = filepath.Join(dir, "entries.json")
 		data, err = os.ReadFile(entriesPath)
 		if err != nil {
-			return nil, fmt.Errorf("读取 entries.jsonl/entries.json: %w", err)
+			return nil, fmt.Errorf("entries.jsonl/entries.json 읽기: %w", err)
 		}
 	}
 	if m.SHA256 != "" {
@@ -92,7 +92,7 @@ func LoadKBPack(dir string) (*KBPack, error) {
 		sum := sha256.Sum256(hashData)
 		got := hex.EncodeToString(sum[:])
 		if !strings.EqualFold(got, strings.TrimSpace(m.SHA256)) {
-			return nil, fmt.Errorf("entries 校验失败：manifest=%s 实际=%s", m.SHA256, got)
+			return nil, fmt.Errorf("entries 검증 실패: manifest=%s 실제=%s", m.SHA256, got)
 		}
 	}
 
@@ -111,7 +111,7 @@ func LoadKBPack(dir string) (*KBPack, error) {
 		}
 	}
 	if m.EntryCount > 0 && len(entries) != m.EntryCount {
-		return nil, fmt.Errorf("entry_count=%d，实际解析 %d 条", m.EntryCount, len(entries))
+		return nil, fmt.Errorf("entry_count=%d, 실제 파싱 %d건", m.EntryCount, len(entries))
 	}
 	return &KBPack{Dir: dir, Manifest: m, Entries: entries}, nil
 }
@@ -125,7 +125,7 @@ func decodeKBPackEntries(data []byte, jsonl bool) ([]KBEntryInput, error) {
 		}
 		var many []kbSeedEntry
 		if err := json.Unmarshal(data, &many); err != nil {
-			return nil, fmt.Errorf("解析 entries.json: %w", err)
+			return nil, fmt.Errorf("entries.json 파싱: %w", err)
 		}
 		out := make([]KBEntryInput, 0, len(many))
 		for _, e := range many {
@@ -149,15 +149,15 @@ func decodeKBPackEntries(data []byte, jsonl bool) ([]KBEntryInput, error) {
 		}
 		var e kbSeedEntry
 		if err := json.Unmarshal([]byte(text), &e); err != nil {
-			return nil, fmt.Errorf("entries.jsonl 第 %d 行: %w", line, err)
+			return nil, fmt.Errorf("entries.jsonl %d번째 줄: %w", line, err)
 		}
 		if strings.TrimSpace(e.Title) == "" {
-			return nil, fmt.Errorf("entries.jsonl 第 %d 行缺少 title", line)
+			return nil, fmt.Errorf("entries.jsonl %d번째 줄에 title 누락", line)
 		}
 		out = append(out, kbSeedEntryToInput(e))
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("读取 entries.jsonl: %w", err)
+		return nil, fmt.Errorf("entries.jsonl 읽기: %w", err)
 	}
 	return out, nil
 }
@@ -218,7 +218,7 @@ func (d *DB) SeedKBPacks(root string) (seeded, skipped int, errs []error) {
 // SeedKBPack 按 id+version 幂等播种一个内容包。
 func (d *DB) SeedKBPack(p *KBPack) error {
 	if p == nil {
-		return fmt.Errorf("空知识包")
+		return fmt.Errorf("빈 지식 팩")
 	}
 	return d.SeedKBEntriesBatch(kbPackFlag(p.Manifest.ID, p.Manifest.Version), p.Entries)
 }
@@ -262,52 +262,52 @@ func SetKBPackStatus(p *KBPack, status string) error {
 // 单条字段超限。破坏性命令/密钥/公网 IP 由 pojun-maint library lint 额外扫描。
 func ValidateKBPack(p *KBPack) []error {
 	if p == nil {
-		return []error{fmt.Errorf("空知识包")}
+		return []error{fmt.Errorf("빈 지식 팩")}
 	}
 	var errs []error
 	m := p.Manifest
 	if strings.TrimSpace(m.ID) == "" || strings.TrimSpace(m.Version) == "" {
-		errs = append(errs, fmt.Errorf("manifest 缺少 id/version"))
+		errs = append(errs, fmt.Errorf("manifest에 id/version 누락"))
 	}
 	if strings.TrimSpace(m.Name) == "" {
-		errs = append(errs, fmt.Errorf("manifest 缺少 name"))
+		errs = append(errs, fmt.Errorf("manifest에 name이 없습니다"))
 	}
 	if strings.TrimSpace(m.License) == "" {
-		errs = append(errs, fmt.Errorf("manifest 缺少 license（外部来源必须写许可证/使用方式）"))
+		errs = append(errs, fmt.Errorf("manifest에 license 누락(외부 출처는 라이선스/사용 방식을 반드시 명시)"))
 	}
 	if len(m.Sources) == 0 {
-		errs = append(errs, fmt.Errorf("manifest sources 为空（必须列出原始来源 URL/标准号）"))
+		errs = append(errs, fmt.Errorf("manifest sources가 비어 있음(원본 출처 URL/표준 번호를 반드시 나열해야 함)"))
 	}
 	if m.EntryCount > 0 && len(p.Entries) != m.EntryCount {
-		errs = append(errs, fmt.Errorf("entry_count=%d，实际 %d 条", m.EntryCount, len(p.Entries)))
+		errs = append(errs, fmt.Errorf("entry_count=%d, 실제 %d개", m.EntryCount, len(p.Entries)))
 	}
 	seen := map[string]string{}
 	for i, e := range p.Entries {
-		label := fmt.Sprintf("第 %d 条《%s》", i+1, e.Title)
+		label := fmt.Sprintf("%d번째 《%s》", i+1, e.Title)
 		key := kbNKey(e.Title)
 		if key == "" {
-			errs = append(errs, fmt.Errorf("%s 缺少 title", label))
+			errs = append(errs, fmt.Errorf("%s에 title이 누락됨", label))
 			continue
 		}
 		if prev, ok := seen[key]; ok {
-			errs = append(errs, fmt.Errorf("%s 与《%s》标题重复", label, prev))
+			errs = append(errs, fmt.Errorf("%s이(가) 《%s》 제목과 중복됩니다", label, prev))
 		} else {
 			seen[key] = e.Title
 		}
 		if strings.TrimSpace(e.Source) == "" {
-			errs = append(errs, fmt.Errorf("%s 缺少 source（必须能追溯）", label))
+			errs = append(errs, fmt.Errorf("%s에 source가 없습니다(반드시 추적 가능해야 함)", label))
 		}
 		if strings.TrimSpace(e.Description) == "" && strings.TrimSpace(e.Detail) == "" {
-			errs = append(errs, fmt.Errorf("%s description/detail 都为空", label))
+			errs = append(errs, fmt.Errorf("%s description/detail이 모두 비어 있음", label))
 		}
 		if len(e.Commands) == 0 {
-			errs = append(errs, fmt.Errorf("%s 缺少可复现命令", label))
+			errs = append(errs, fmt.Errorf("%s에 재현 가능한 명령이 없습니다", label))
 		}
 		if !kbHasVerification(e) {
-			errs = append(errs, fmt.Errorf("%s 缺少验证方法（detail 需含「验证」或 verification 字段）", label))
+			errs = append(errs, fmt.Errorf("%s에 검증 방법이 없습니다(detail에 '검증' 또는 verification 필드가 포함되어야 함)", label))
 		}
 		if !kbHasBoundary(e) {
-			errs = append(errs, fmt.Errorf("%s 缺少边界/误报说明（detail 需含「误报/边界/前置/适用/限制」）", label))
+			errs = append(errs, fmt.Errorf("%s에 경계/오탐 설명이 누락되었습니다(detail에 「오탐/경계/전제/적용/제한」 포함 필요)", label))
 		}
 		if err := ValidateKBEntryInput(e); err != nil {
 			errs = append(errs, fmt.Errorf("%s %v", label, err))
@@ -317,11 +317,11 @@ func ValidateKBPack(p *KBPack) []error {
 }
 
 func kbHasVerification(e KBEntryInput) bool {
-	return strings.Contains(e.Detail, "验证") || strings.Contains(e.Detail, "复现")
+	return strings.Contains(e.Detail, "검증") || strings.Contains(e.Detail, "재현")
 }
 
 func kbHasBoundary(e KBEntryInput) bool {
-	for _, k := range []string{"误报", "边界", "前置", "适用", "限制", "不适用"} {
+	for _, k := range []string{"오탐", "경계", "전치", "적용", "제한", "해당 없음"} {
 		if strings.Contains(e.Detail, k) {
 			return true
 		}

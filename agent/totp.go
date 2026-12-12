@@ -17,7 +17,7 @@ func totpCode(secret string, at time.Time) (string, error) {
 	normalized := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(secret), " ", ""))
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(normalized)
 	if err != nil {
-		return "", fmt.Errorf("TOTP 密钥不是合法的 Base32：%w", err)
+		return "", fmt.Errorf("TOTP 키가 유효한 Base32가 아닙니다: %w", err)
 	}
 	var buf [8]byte
 	binary.BigEndian.PutUint64(buf[:], uint64(at.Unix()/30))

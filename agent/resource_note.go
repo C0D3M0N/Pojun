@@ -24,26 +24,26 @@ func ResourceCapabilityNote() string {
 	var lines []string
 	if p.MaxJobs > 0 {
 		lines = append(lines, fmt.Sprintf(
-			"后台作业上限：全局 %d 个、单任务 %d 个；超过时 job_start 会排队，不要把长任务拆成一堆并行 job。",
+			"백그라운드 작업 한도: 전역 %d개, 작업당 %d개; 초과하면 job_start가 대기열에 들어가므로 긴 작업을 여러 병렬 job으로 나누지 마세요.",
 			p.MaxJobs, p.JobMaxPerTask))
 	}
 	if p.JobRuntimeS > 0 {
-		lines = append(lines, fmt.Sprintf("单个后台作业墙钟上限约 %d 分钟，超时会被终止并写回退出码。", p.JobRuntimeS/60))
+		lines = append(lines, fmt.Sprintf("단일 백그라운드 작업의 실제 경과 시간 상한은 약 %d분이며, 초과하면 종료되고 종료 코드가 기록됩니다.", p.JobRuntimeS/60))
 	}
 	if scale := resource.ScannerScaleNow(); scale < 0.999 {
 		if rl := resource.NucleiRateLimit(150); rl > 0 {
 			lines = append(lines, fmt.Sprintf(
-				"扫描限速：手工 nuclei 加 `-rate-limit %d`（scan_with_nuclei 会自动带），ffuf 用 `-rate %d -t 10`，不要开高并发。",
+				"스캔 속도 제한: 수동 nuclei는 `-rate-limit %d`를 추가하고(scan_with_nuclei는 자동 적용), ffuf는 `-rate %d -t 10`을 사용하며 높은 동시성을 켜지 마세요.",
 				rl, rl))
 		}
 	}
 	if p.CrackerWorkload > 0 && p.CrackerRuntimeS > 0 {
 		lines = append(lines, fmt.Sprintf(
-			"离线破解低负载参数：hashcat 用 `-w %d --runtime %d`，john 用 `--max-run-time=%d`；避免长时间占满 CPU/GPU。",
+			"오프라인 크래킹 저부하 파라미터: hashcat은 `-w %d --runtime %d`, john은 `--max-run-time=%d`를 사용하세요. 장시간 CPU/GPU를 점유하지 않도록 하세요.",
 			p.CrackerWorkload, p.CrackerRuntimeS, p.CrackerRuntimeS))
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	return "\n\n**资源自适应**（当前机器的容量计划，已生效）：\n- " + strings.Join(lines, "\n- ")
+	return "\n\n**리소스 자가 적응**(현재 머신의 용량 계획, 적용됨):\n- " + strings.Join(lines, "\n- ")
 }

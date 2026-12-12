@@ -1,44 +1,44 @@
 ---
 name: java-middleware-hunting
-description: Java 中间件/框架专项（Shiro/Fastjson/Log4j/Spring/Nacos/WebLogic/Jenkins/Confluence）。当指纹显示 Java 栈、要判断组件 CVE、找反序列化/Actuator 面或决定先打哪条链时调用。
+description: "Java 미들웨어/프레임워크 특화(Shiro/Fastjson/Log4j/Spring/Nacos/WebLogic/Jenkins/Confluence). 지문이 Java 스택을 보여주고, 컴포넌트 CVE를 판단해야 하며, 역직렬화/Actuator 표면을 찾거나 어떤 체인을 먼저 공격할지 결정할 때 호출합니다."
 tags:
   cwe: [CWE-502, CWE-94, CWE-306]
   attack: [T1190, T1059]
   class: [java, middleware, deserialization, cve]
 ---
 
-# Java 中间件专项
+# Java 미들웨어 집중 점검
 
-## 先指纹，再版本，再行为
+## 핑거프린트 먼저, 버전 다음, 동작 다음
 
-1. **指纹**：`Server`/`X-Powered-By`、错误页、Cookie（`rememberMe`）、静态资源版本、
-   favicon hash、Actuator/登录页版权。
-2. **组件与版本**：Shiro、Fastjson、Log4j2、Spring Boot、Tomcat、WebLogic、Nacos、
-   XXL-JOB、Jenkins、Confluence、GitLab。
-3. **CVE 流程**：`search_vulns` → `get_vuln` → `get_poc` → 行为验证；
-   版本区间、backport、KEV 的判定统一见 `component-vuln-intel`，本页不重复。
-4. **行为验证**：先 OOB（DNS/HTTP），再无害回显（echo 标记）；版本匹配不算漏洞。
+1. **핑거프린트**: `Server`/`X-Powered-By`, 오류 페이지, Cookie(`rememberMe`), 정적 리소스 버전,
+   favicon hash, Actuator/로그인 페이지 저작권.
+2. **컴포넌트와 버전**: Shiro, Fastjson, Log4j2, Spring Boot, Tomcat, WebLogic, Nacos,
+   XXL-JOB, Jenkins, Confluence, GitLab.
+3. **CVE 절차**: `search_vulns` → `get_vuln` → `get_poc` → 동작 검증;
+   버전 구간, backport, KEV 판정은 모두 `component-vuln-intel`을 참고하며, 이 페이지에서는 반복하지 않음.
+4. **동작 검증**: 먼저 OOB(DNS/HTTP), 그다음 무해한 에코(echo 표식); 버전 일치만으로는 취약점으로 보지 않음.
 
-## 高频面与验证顺序
+## 빈출 공격면과 검증 순서
 
-| 面 | 先做什么 | 通过标准 |
+| 공격면 | 먼저 할 일 | 통과 기준 |
 |---|---|---|
-| Shiro | `rememberMe=deleteMe` 看响应 | Cookie 被 Shiro 处理 + OOB/回显 |
-| Fastjson | `@type` 探测 + OOB | OOB 命中/版本可复现 |
-| Log4j2 | header/参数/UA 注入 JNDI | 自有 OOB 收到请求 |
-| Actuator | `/actuator/env`、`/actuator/heapdump` | 匿名可读真实配置 |
-| Nacos | `/nacos/v1/auth/users` 等 | 匿名返回用户/配置 |
-| WebLogic | 控制台 + T3 握手 | 版本 + 行为验证 |
-| Jenkins | 脚本控制台/CLI | 无害 `println` 回显 |
-| Confluence | `/rest/api/`、`/setup/` | 版本/插件行为验证 |
+| Shiro | `rememberMe=deleteMe` 응답 확인 | Cookie가 Shiro에서 처리됨 + OOB/에코 |
+| Fastjson | `@type` 탐지 + OOB | OOB 적중/버전 재현 가능 |
+| Log4j2 | header/파라미터/UA에 JNDI 주입 | 자체 OOB에서 요청 수신 |
+| Actuator | `/actuator/env`, `/actuator/heapdump` | 익명으로 실제 설정 읽기 가능 |
+| Nacos | `/nacos/v1/auth/users` 등 | 익명으로 사용자/설정 반환 |
+| WebLogic | 콘솔 + T3 핸드셰이크 | 버전 + 동작 검증 |
+| Jenkins | 스크립트 콘솔/CLI | 무해한 `println` 에코 |
+| Confluence | `/rest/api/`, `/setup/` | 버전/플러그인 동작 검증 |
 
-## 误报
+## 오탐
 
-- WAF 统一 403/200 登录页 → 先换路径/编码确认是不是真入口；
-- 版本号可见但厂商已 backport → 必须行为验证；
-- heapdump/env 里的凭据要记录来源与可用性（能否登录/调 API），只贴字符串不算影响。
+- WAF가 일괄 403/200 로그인 페이지를 반환 → 먼저 경로/인코딩을 바꿔 실제 진입점인지 확인;
+- 버전 번호가 보이지만 벤더가 이미 backport한 경우 → 반드시 동작 검증;
+- heapdump/env 안의 자격 증명은 출처와 사용 가능성(로그인/API 호출 가능 여부)을 기록해야 하며, 문자열만 붙여 넣는 것은 영향으로 치지 않음.
 
-## 报告口径
+## 보고 기준
 
-组件 + 版本 + CVE/配置 + 验证方式（OOB/回显/双流量）+ 影响 + 修复版本/配置。
-KEV 命中标注“在野利用”；只有版本匹配的写 medium + “行为未验证”。
+컴포넌트 + 버전 + CVE/설정 + 검증 방식(OOB/에코/양방향 트래픽) + 영향 + 수정 버전/설정.
+KEV 적중은 “실제 공격 중”으로 표시; 버전만 일치하는 경우 medium + “동작 미검증”으로 기재.

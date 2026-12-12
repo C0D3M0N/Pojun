@@ -130,7 +130,7 @@ func (t *Task) requestSettle(reason, detail string) {
 	t.settleMu.Unlock()
 	// 登记点必须留痕：「登记了」与「消费了」是收尾链上的两个独立事件，缺前者时
 	// 只能看到任务迟迟不结束而没有任何线索。
-	log.Printf("[settle] task %s 登记收尾判据 %s（%s）", t.ID, reason, detail)
+	log.Printf("[settle] task %s 종료 판정 기준 %s 등록(%s)", t.ID, reason, detail)
 }
 
 func (t *Task) peekSettle() (string, string) {
@@ -425,11 +425,11 @@ func chooseRecorderAddr(raw string) string {
 		}
 		_ = ln.Close()
 		if i > 0 {
-			log.Printf("[traffic] 录制端口 %s 被占用，改用 %s", raw, addr)
+			log.Printf("[traffic] 녹화 포트 %s이(가) 사용 중이라 %s로 변경합니다", raw, addr)
 		}
 		return addr
 	}
-	log.Printf("[traffic] 录制端口 %s 及后续 19 个端口均被占用，仍尝试原端口", raw)
+	log.Printf("[traffic] 녹화 포트 %s 및 이후 19개 포트가 모두 사용 중이지만 원래 포트를 계속 시도합니다", raw)
 	return raw
 }
 
@@ -467,7 +467,7 @@ func (m *Manager) startRecordingProxy(tr *traffic.Traffic) {
 			}
 			m.recorderDown.Store(true)
 			m.recorderErr.Store(err.Error())
-			log.Printf("[traffic] 录制代理异常停止: %v（工具出口已回退池/全局，%s 后重试）", err, delay)
+			log.Printf("[traffic] 녹화 프록시 비정상 중지: %v (도구 이그레스가 풀/전역으로 폴백됨, %s 후 재시도)", err, delay)
 			select {
 			case <-time.After(delay):
 			case <-m.lifeCtx.Done():
@@ -612,7 +612,7 @@ func (m *Manager) Workers() int {
 // SetWorkers persists the concurrent work-agent count. Values <=0 are rejected.
 func (m *Manager) SetWorkers(n int) error {
 	if n <= 0 {
-		return fmt.Errorf("workers 必须 >0")
+		return fmt.Errorf("workers는 반드시 >0이어야 함")
 	}
 	return m.pg.SetSetting(settingWorkers, strconv.Itoa(n))
 }
@@ -636,7 +636,7 @@ func (m *Manager) CompactionTokens() int {
 // SetCompactionTokens 持久化压缩的输出预算。n<=0 表示恢复默认(清空设置)。
 func (m *Manager) SetCompactionTokens(n int) error {
 	if m == nil || m.pg == nil {
-		return fmt.Errorf("数据库未就绪")
+		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
 	}
 	if n <= 0 {
 		return m.pg.SetSetting(settingCompactionTokens, "")
@@ -663,7 +663,7 @@ func (m *Manager) CompactionTimeout() int {
 // SetCompactionTimeout 持久化压缩的墙钟上限(秒)。n<=0 表示恢复默认(清空设置)。
 func (m *Manager) SetCompactionTimeout(secs int) error {
 	if m == nil || m.pg == nil {
-		return fmt.Errorf("数据库未就绪")
+		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
 	}
 	if secs <= 0 {
 		return m.pg.SetSetting(settingCompactionTimeout, "")
@@ -690,7 +690,7 @@ func (m *Manager) CompactionMaxMembers() int {
 // SetCompactionMaxMembers 持久化单次压缩请求的成员节点数上限。n<=0 = 恢复默认。
 func (m *Manager) SetCompactionMaxMembers(n int) error {
 	if m == nil || m.pg == nil {
-		return fmt.Errorf("数据库未就绪")
+		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
 	}
 	if n <= 0 {
 		return m.pg.SetSetting(settingCompactionMaxMembers, "")
@@ -719,7 +719,7 @@ func (m *Manager) CompactorProfileID() int64 {
 // 调用方负责由此触发的 agent 重建（putSettings 走 invalidateTaskAgents）。
 func (m *Manager) SetCompactorProfileID(id int64) error {
 	if m == nil || m.pg == nil {
-		return fmt.Errorf("数据库未就绪")
+		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
 	}
 	if id <= 0 {
 		return m.pg.SetSetting(settingCompactorProfileID, "")
@@ -749,7 +749,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("[pg] 数据库配置来源: %s", source)
+	log.Printf("[pg] 데이터베이스 설정 출처: %s", source)
 	pg, err := pgdb.Open(dsn)
 	if err != nil {
 		return nil, err
@@ -785,7 +785,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		} else {
 			err = tr.RecoverHostDeleteStages(func(_ int64, taskID int64) (bool, error) {
 				if taskID <= 0 {
-					return false, errors.New("归档流量暂存日志缺少任务 ID")
+					return false, errors.New("아카이브 트래픽 임시 보관 로그에 작업 ID 누락")
 				}
 				task, taskErr := pg.GetTask(taskID)
 				if taskErr != nil {
@@ -829,7 +829,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			// 但仅启动时解析一次；mihomo 未运行则保持 fail-closed）。
 			st := mihomoMgr.Status()
 			if !st.Running || st.Port <= 0 {
-				log.Printf("[egress] 透明代理 upstream=mihomo 但 mihomo 未运行：请先启动 Clash 内核或改用外部 socks5；透明代理 fail-closed（目标请求失败，不直连）")
+				log.Printf("[egress] 투명 프록시 upstream=mihomo이지만 mihomo가 실행 중이 아닙니다: 먼저 Clash 커널을 시작하거나 외부 socks5로 전환하세요; 투명 프록시는 fail-closed입니다(대상 요청 실패, 직접 연결하지 않음)")
 				ec.Upstream = ""
 			} else {
 				ec.Upstream = fmt.Sprintf("socks5://127.0.0.1:%d", st.Port)
@@ -837,7 +837,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		}
 		m.transparent = egress.NewTransparent(ec)
 		if err := m.transparent.Open(); err != nil {
-			log.Printf("[egress] 透明代理转发启动失败（fail-closed，绝不回退直连）: %v", err)
+			log.Printf("[egress] 투명 프록시 전달 시작 실패(fail-closed, 직접 연결로 절대 폴백하지 않음): %v", err)
 		}
 	}
 	// Asset auto-completion engine (§5): HTTP probes routed through the recording
@@ -894,7 +894,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	if m.traffic != nil {
 		if err := m.traffic.SetUpstreamProxy(m.globalProxy); err != nil {
-			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", m.globalProxy, err)
+			log.Printf("[proxy] 전역 프록시 %q이(가) 유효하지 않아 무시됨: %v", m.globalProxy, err)
 		}
 		// 严格出口（默认关；UI 开关）。池全熔断时 fail-closed，禁止真实 IP 直连。
 		strict := pg.GetBool(settingEgressStrict, false)
@@ -918,9 +918,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 				entries = nil // 总开关关闭：与「池为空」同义
 			}
 			if err := m.traffic.SetProxyPool(entries, pool.Strategy); err != nil {
-				log.Printf("[proxypool] 池恢复失败: %v", err)
+				log.Printf("[proxypool] 풀 복구 실패: %v", err)
 			} else if len(entries) > 0 {
-				log.Printf("[proxypool] 已恢复 %d 个上游代理(策略 %s,池优先于全局代理)", len(entries), pool.Strategy)
+				log.Printf("[proxypool] %d개의 업스트림 프록시 복구됨(정책 %s, 풀이 전역 프록시보다 우선)", len(entries), pool.Strategy)
 				m.restoreProxyBreaks() // 重启后保留「已知不通」，避免死代理复活
 			}
 		}
@@ -943,7 +943,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		// 近期高危快通道：独立 goroutine + 独立锁，不被主同步的 30 分钟一轮拖住。
 		go m.runVulnIntelFastLane()
 	} else {
-		log.Printf("[vulnintel] 同步已关闭（settings.%s=false），agent 工具将返回未启用", settingVulnIntelOn)
+		log.Printf("[vulnintel] 동기화가 꺼져 있습니다(settings.%s=false). agent 도구는 비활성으로 반환됩니다", settingVulnIntelOn)
 	}
 	// 代理池主动健康检查：定时探测已启用上游，不通的立刻熔断。
 	// 间隔为 0 时关闭（设置项 proxypool_health_minutes）。
@@ -963,15 +963,15 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			Zone:         strings.TrimSpace(cfg.Zone),
 		})
 		if err != nil {
-			log.Printf("[oast] 启动失败（agent 的 oast_token/oast_poll 将报未启用）: %v", err)
+			log.Printf("[oast] 시작 실패(agent의 oast_token/oast_poll이 미활성으로 보고됨): %v", err)
 		} else {
 			m.oast = o
 			o.SetCallbackHook(m.oastFindingDraft) // 回调命中 → 自动生成发现草稿
 			ext := o.ExternalBase()
 			if ext == "" {
-				ext = "未配置（仅 loopback 可达，同机验证）"
+				ext = "미설정(loopback만 접근 가능, 동일 머신에서 검증)"
 			}
-			log.Printf("[oast] 带外回调监听已就绪：%s（外部回连地址 %s）", o.Addr(), ext)
+			log.Printf("[oast] 대역 외 콜백 리스너 준비됨: %s (외부 콜백 주소 %s)", o.Addr(), ext)
 		}
 	}
 	return m, nil
@@ -1013,7 +1013,7 @@ func (m *Manager) SetTrafficMode(mode string) error {
 	switch mode {
 	case "off", "evidence", "full":
 	default:
-		return fmt.Errorf("traffic_mode 必须是 off/evidence/full")
+		return fmt.Errorf("traffic_mode는 off/evidence/full 중 하나여야 합니다")
 	}
 	if err := m.pg.SetSetting(settingTrafficMode, mode); err != nil {
 		return err
@@ -1070,7 +1070,7 @@ func (m *Manager) SetLLMRecordBodyMode(mode string) error {
 	switch mode {
 	case "off", "errors", "full":
 	default:
-		return fmt.Errorf("llm_record_body_mode 只能是 off / errors / full")
+		return fmt.Errorf("llm_record_body_mode는 off / errors / full 중 하나여야 합니다")
 	}
 	if err := m.pg.SetSetting(settingLLMRecordBodyMode, mode); err != nil {
 		return err
@@ -1258,7 +1258,7 @@ const browserMCPName = "browser"
 func (m *Manager) syncBrowserMCPProxy() {
 	servers, err := m.pg.ListMCP()
 	if err != nil {
-		log.Printf("[mcp] browser 代理同步: 读取 MCP 列表失败: %v", err)
+		log.Printf("[mcp] browser 프록시 동기화: MCP 목록 읽기 실패: %v", err)
 		return
 	}
 	var srv *pgdb.MCPServer
@@ -1287,13 +1287,13 @@ func (m *Manager) syncBrowserMCPProxy() {
 	srv.Args = encodeJSON(args)
 	srv.Env = encodeJSON(env)
 	if _, err := m.pg.SaveMCP(srv); err != nil {
-		log.Printf("[mcp] browser 代理同步失败: %v", err)
+		log.Printf("[mcp] browser 프록시 동기화 실패: %v", err)
 		return
 	}
 	if proxy != "" {
-		log.Printf("[mcp] browser MCP 已挂捕获代理 %s (CA %s)", proxy, cert)
+		log.Printf("[mcp] browser MCP에 캡처 프록시 %s 연결됨 (CA %s)", proxy, cert)
 	} else {
-		log.Printf("[mcp] browser MCP 已移除捕获代理配置")
+		log.Printf("[mcp] browser MCP 캡처 프록시 설정이 제거됨")
 	}
 }
 
@@ -1429,7 +1429,7 @@ func (m *Manager) ProxyDisplayAddr() string {
 		return proxyDisplayAddr(m.traffic.ProxyAddr())
 	}
 	if m.traffic != nil && m.traffic.ProxyPoolConfigured() {
-		return "<运行时按代理池选择>"
+		return "<런타임 시 프록시 풀에 따라 선택>"
 	}
 	m.mu.RLock()
 	g := m.globalProxy
@@ -1445,7 +1445,7 @@ func proxyDisplayAddr(raw string) string {
 		return ""
 	}
 	if _, err := traffic.ValidateProxyURL(raw); err != nil {
-		return "<出口代理已配置（地址不可展示）>"
+		return "<이그레스 프록시 구성됨(주소 표시 불가)>"
 	}
 	return maskProxyURL(raw)
 }
@@ -1476,7 +1476,7 @@ func (m *Manager) runVulnIntelSync() {
 	time.Sleep(90 * time.Second) // 避开启动风暴（LLM 链接、traffic proxy 起动期）
 	for {
 		if !m.pg.GetBool(settingVulnIntelOn, true) {
-			log.Printf("[vulnintel] 同步已关闭，进入待机（仍刷新 nuclei 模板树）")
+			log.Printf("[vulnintel] 동기화가 비활성화되어 대기 상태로 전환합니다 (nuclei 템플릿 트리는 계속 새로고침)")
 			// 模板树与情报同步解耦：scan_with_nuclei 是独立功能，开关关掉也不该让它烂在原地。
 			// 仍拿同一把锁，避免与页面「立即同步」并发跑 git。
 			if m.vulnSyncMu.TryLock() {
@@ -1487,7 +1487,7 @@ func (m *Manager) runVulnIntelSync() {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 			// TryLock 保证与页面「立即同步」不并发：同一时刻只允许一轮。
 			if err := m.runVulnIntelPass(ctx); err != nil {
-				log.Printf("[vulnintel] 本轮跳过: %v", err)
+				log.Printf("[vulnintel] 이번 회차 건너뜀: %v", err)
 			}
 			cancel()
 		}
@@ -1945,9 +1945,9 @@ func (m *Manager) SetTaskAutopilot(id string, on bool) (*Task, error) {
 	if t != nil {
 		t.autopilot.Store(on)
 	}
-	kind, detail := "disabled", "自主推进已关闭"
+	kind, detail := "disabled", "자율 진행이 꺼져 있습니다"
 	if on {
-		kind, detail = "enabled", "自主推进已开启"
+		kind, detail = "enabled", "자율 진행 켜짐"
 	}
 	_ = m.pg.InsertAutopilotEvent(id, kind, detail)
 	return t, nil
@@ -2343,7 +2343,7 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 	// 作业清理必须在 staging（rename 工作区）**之前**：目录被移走后
 	// KillJobsForTaskDir 读不到 shared/jobs，正在跑的扫描会成为无主进程。
 	if n := agent.KillJobsForTaskDir(filepath.Join(m.dir, "tasks", id)); n > 0 {
-		log.Printf("[delete] task %s 删除前清理后台作业 %d 个", id, n)
+		log.Printf("[delete] task %s 삭제 전 백그라운드 작업 %d개 정리", id, n)
 	}
 	var fileStage *taskFileDeleteStage
 	if opts.DeleteFiles {
@@ -2606,7 +2606,7 @@ func recoverTaskFileStaging(dataDir string, taskExists func(string) bool) (int, 
 		raw, readErr := os.ReadFile(journalPath)
 		if readErr != nil {
 			if !os.IsNotExist(readErr) {
-				errs = append(errs, fmt.Errorf("读取任务文件暂存日志 %s: %w", journalPath, readErr))
+				errs = append(errs, fmt.Errorf("작업 파일 임시 로그 읽기 %s: %w", journalPath, readErr))
 				continue
 			}
 			// Old staging directory without a journal: the task id is in the
@@ -2618,11 +2618,11 @@ func recoverTaskFileStaging(dataDir string, taskExists func(string) bool) (int, 
 			}
 			if taskID != "" && !taskExists(taskID) {
 				if rmErr := os.RemoveAll(filepath.Join(dataDir, "tasks", taskID)); rmErr != nil {
-					errs = append(errs, fmt.Errorf("清理旧任务目录 %s: %w", taskID, rmErr))
+					errs = append(errs, fmt.Errorf("이전 작업 디렉터리 %s 정리: %w", taskID, rmErr))
 					continue
 				}
 				if rmErr := os.RemoveAll(stageDir); rmErr != nil {
-					errs = append(errs, fmt.Errorf("清理旧任务文件暂存 %s: %w", stageDir, rmErr))
+					errs = append(errs, fmt.Errorf("이전 작업 파일 임시 저장 %s 정리: %w", stageDir, rmErr))
 					continue
 				}
 				recovered++
@@ -2631,11 +2631,11 @@ func recoverTaskFileStaging(dataDir string, taskExists func(string) bool) (int, 
 		}
 		var journal taskFileDeleteJournal
 		if err := json.Unmarshal(raw, &journal); err != nil {
-			errs = append(errs, fmt.Errorf("解析任务文件暂存日志 %s: %w", journalPath, err))
+			errs = append(errs, fmt.Errorf("작업 파일 임시 로그 파싱 %s: %w", journalPath, err))
 			continue
 		}
 		if !taskFileJournalSafe(dataDir, stageDir, journal) {
-			errs = append(errs, fmt.Errorf("拒绝越界的任务文件暂存日志 %s", journalPath))
+			errs = append(errs, fmt.Errorf("범위를 벗어난 작업 파일 임시 저장 로그 %s 거부", journalPath))
 			continue
 		}
 		if taskExists(journal.TaskID) {
@@ -2645,7 +2645,7 @@ func recoverTaskFileStaging(dataDir string, taskExists func(string) bool) (int, 
 			}
 		}
 		if err := removeAllRetry(stageDir, 4); err != nil {
-			errs = append(errs, fmt.Errorf("清理任务文件暂存 %s: %w", stageDir, err))
+			errs = append(errs, fmt.Errorf("작업 파일 스테이징 정리 %s: %w", stageDir, err))
 			continue
 		}
 		recovered++

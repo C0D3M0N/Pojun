@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS llm_records (
 );
 CREATE INDEX IF NOT EXISTS idx_llm_records_ts ON llm_records(ts);
 CREATE INDEX IF NOT EXISTS idx_llm_records_session ON llm_records(session_id);
--- 任务删除按 task_id 清理；缺这个索引会全表扫大表，把删除拖成分钟级。
+-- 작업 삭제 시 task_id 기준으로 정리함; 이 인덱스가 없으면 큰 테이블을 전체 스캔하여 삭제가 분 단위로 지연됨.
 CREATE INDEX IF NOT EXISTS idx_llm_records_task ON llm_records(task_id);
 `
 

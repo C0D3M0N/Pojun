@@ -170,14 +170,14 @@ func RedirectHandler(app http.Handler, httpsAddr string, allowedHosts ...string)
 		}
 		host := normalizeHost(r.Host)
 		if host == "" {
-			http.Error(w, "需要 HTTPS", http.StatusBadRequest)
+			http.Error(w, "HTTPS가 필요합니다", http.StatusBadRequest)
 			return
 		}
 		// 只跳转到本机/已配置的主机名：否则 Host: evil.example 会把 301
 		// 变成开放重定向（并可能被缓存）。白名单为空时同样只允许本机——
 		// “没配置”不等于“任何 Host 都可信”。
 		if !hostAllowed(host, allowed) && !isLocalRedirectHost(host) {
-			http.Error(w, "需要 HTTPS", http.StatusBadRequest)
+			http.Error(w, "HTTPS가 필요합니다", http.StatusBadRequest)
 			return
 		}
 		if strings.Contains(host, ":") { // IPv6 字面量必须加回方括号

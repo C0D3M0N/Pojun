@@ -1,42 +1,41 @@
-# 08 · 案例库（脱敏）
+# 08 · 사례 라이브러리(비식별화)
 
-| # | 案例 | 类型 | 关键手法 | 可复用点 |
+| # | 사례 | 유형 | 핵심 수법 | 재사용 포인트 |
 |---|---|---|---|---|
-| 1 | 某培训小程序 | 未授权 + 管理员密码泄露 | 反编译找 `user/getUserInfoByUsername`；构造 `username/school` 直接拿管理员 MD5 密码；再用 `loginByUsernameAndPassword` 登录 | 路由命名 `xxxByUsername/ByPhone/ById` 是未授权高发点 |
-| 2 | 同上 | 鉴权绕过 + 逻辑 | 删除 `token` 参数绕过；改响应 `code=0` 登录；Cookie `NetId` 遍历 | 删除鉴权参数、响应包篡改、Cookie 参数越权 |
-| 3 | 同上 | 任意密码重置 + AppSecret 泄露 | 改密码处验证码可绕过；`%%` 触发报错回显 appid/secret | 错误回显、验证码逻辑 |
-| 4 | 某公益 SRC 四小程序 | 信息泄露/前端绕过/越权 | `phone/mobilePhone` 置空返回全部订单；响应 `code=0`、`false→true` 进后台；`member_id` 遍历收货地址 | 空参数模糊查询、响应篡改、`member_id` IDOR |
-| 5 | 某小程序任意用户登录 | session_key 泄露 | 抓 `encryptedData/iv/sessionKey`；AES 解密改 `phoneNumber`；重加密重放；用接口查用户信息 | `sessionKey` 出现在请求即高危；AES-128-CBC/PKCS#7 |
-| 6 | 某 sign 加密小程序 | 签名逆向 + 账号接管 + IDOR | 减法确定 sign 参数；反编译找 HMAC-MD5；Python 复现；改 sessionKey 登录他人；`addressId` 遍历订单 | 签名算法逆向、参数排序、URL 解码 |
-| 7 | 某云开发小程序 | 云数据库越权 | 反编译见 `wx.cloud.database().collection("checkUser").where({userId})`；重打包改查询；`inotifywait` 替换缓存包 | 云 DB 前端直查、重打包/替换包 |
-| 8 | 某众测小程序 | 未授权迂回 | 响应头 `Access-Control-Allow-Origin` 发现另一个域名；405 页面客服 QQ；得知仅某省 IP；换 IP 进入 H5 测试页 | 响应头/客服/地域限制迂回 |
-| 9 | 某考研小程序 | 硬编码密钥 + IDOR + 付费绕过 | 云存储 SecretKey、短信 key；`GET /certifications/:uid` 读他人姓名/学校；`PUT /certifications/:id` 覆盖；本地缓存判 VIP | 云存储密钥、RESTful IDOR、客户端权益判断 |
-| 10 | 某高校签到小程序 | 客户端密钥伪造 token | 教师/学生共用接口基座；前端 SecretKey 可签任意学号 token；替签到/伪造请假 | 共用 API 基座、客户端签 token |
-| 11 | 某电商小程序 | 支付金额篡改 | 客户端传 `total_fee`；服务端未重算；0.01 元下单成功 | 服务端算价、订单金额一致性 |
-| 12 | 某内容小程序 | 订阅消息滥用 | `touser` 可为任意 openid；`page` 可控；给测试账号发钓鱼页 | `touser/page` 白名单、频控 |
+| 1 | 특정 교육용 미니프로그램 | 인가 없음 + 관리자 비밀번호 유출 | 디컴파일하여 `user/getUserInfoByUsername` 발견; `username/school` 구성으로 관리자 MD5 비밀번호를 바로 획득; 이어서 `loginByUsernameAndPassword`로 로그인 | 라우팅 명명 `xxxByUsername/ByPhone/ById`는 인가 누락 고빈도 지점 |
+| 2 | 동일 | 인증 우회 + 로직 | `token` 매개변수 삭제로 우회; 응답 `code=0`으로 로그인; Cookie `NetId` 순회 | 인증 매개변수 삭제, 응답 패킷 변조, Cookie 매개변수 권한 우회 |
+| 3 | 동일 | 임의 비밀번호 재설정 + AppSecret 유출 | 비밀번호 변경 시 검증 코드 우회 가능; `%%`로 오류를 유발해 appid/secret 반사 출력 | 오류 반사 출력, 검증 코드 로직 |
+| 4 | 특정 공익 SRC의 네 개 미니프로그램 | 정보 유출/프런트엔드 우회/권한 초과 | `phone/mobilePhone`을 비우면 전체 주문 반환; 응답 `code=0`, `false→true`로 백오피스 진입; `member_id` 순회로 배송지 조회 | 빈 매개변수 퍼지 조회, 응답 변조, `member_id` IDOR |
+| 5 | 특정 미니프로그램 임의 사용자 로그인 | session_key 유출 | `encryptedData/iv/sessionKey` 캡처; AES 복호화로 `phoneNumber` 수정; 재암호화 후 재전송; 인터페이스로 사용자 정보 조회 | `sessionKey`가 요청에 나타나면 고위험; AES-128-CBC/PKCS#7 |
+| 6 | 특정 sign 암호화 미니프로그램 | 서명 리버싱 + 계정 탈취 + IDOR | 뺄셈으로 sign 매개변수 확정; 디컴파일로 HMAC-MD5 발견; Python 재현; sessionKey 변경으로 타인 로그인; `addressId` 순회로 주문 조회 | 서명 알고리즘 리버싱, 매개변수 정렬, URL 디코딩 |
+| 7 | 특정 클라우드 개발 미니프로그램 | 클라우드 데이터베이스 권한 초과 | 디컴파일에서 `wx.cloud.database().collection("checkUser").where({userId})` 확인; 재패키징하여 쿼리 변경; `inotifywait`로 캐시 패키지 교체 | 클라우드 DB 프런트엔드 직접 조회, 재패키징/패키지 교체 |
+| 8 | 특정 크라우드테스트 미니프로그램 | 미인가 우회 접근 | 응답 헤더 `Access-Control-Allow-Origin`에서 다른 도메인 발견; 405 페이지 고객센터 QQ; 특정 성 IP만 가능함을 확인; IP 변경 후 H5 테스트 페이지 진입 | 응답 헤더/고객센터/지역 제한 우회 |
+| 9 | 특정 대학원 입시 미니프로그램 | 하드코딩 키 + IDOR + 유료 결제 우회 | 클라우드 스토리지 SecretKey, SMS key; `GET /certifications/:uid`로 타인 이름/학교 조회; `PUT /certifications/:id`로 덮어쓰기; 로컬 캐시로 VIP 판별 | 클라우드 스토리지 키, RESTful IDOR, 클라이언트 측 권한 판단 |
+| 10 | 특정 대학 출석 체크 미니프로그램 | 클라이언트 키로 token 위조 | 교사/학생 공용 API 기반; 프런트엔드 SecretKey로 임의 학번 token 서명 가능; 대리 출석/휴가 위조 | 공용 API 기반, 클라이언트 token 서명 || 11 | 특정 이커머스 미니프로그램 | 결제 금액 변조 | 클라이언트가 `total_fee` 전송; 서버가 재계산하지 않음; 0.01위안으로 주문 성공 | 서버 측 가격 계산, 주문 금액 일관성 |
+| 12 | 특정 콘텐츠 미니프로그램 | 구독 메시지 남용 | `touser`가 임의 openid 가능; `page` 제어 가능; 테스트 계정에 피싱 페이지 전송 | `touser/page` 허용 목록, 빈도 제어 |
 
-## 共性模式
+## 공통 패턴
 
-- 入口在“正常页面 + 正常请求”，漏洞在“参数”和“后端信任”。
-- 高发参数：`xxxByUserId/ByPhone/ByUsername`、`member_id`、`addressId`、`orderId`、`uid`、`openid`、`role`、`status`。
-- 高发根因：
-  - 前端隐藏按钮当鉴权
-  - 响应包当权限
-  - 客户端算价/判 VIP
-  - 云函数只校验登录
-  - DB 规则 `read:true`
-  - 密钥硬编码
-- 高发证据：A/B 双账号、响应差异、订单金额对比、session_key 解密、云函数返回他人数据。
+- 진입점은 "정상 페이지 + 정상 요청"에 있고, 취약점은 "파라미터"와 "백엔드 신뢰"에 있다.
+- 고빈도 파라미터: `xxxByUserId/ByPhone/ByUsername`, `member_id`, `addressId`, `orderId`, `uid`, `openid`, `role`, `status`.
+- 고빈도 근본 원인:
+  - 프런트엔드에서 숨긴 버튼을 인증으로 간주
+  - 응답 패킷을 권한으로 간주
+  - 클라이언트가 가격 계산/VIP 판별
+  - 클라우드 함수가 로그인만 검증
+  - DB 규칙 `read:true`
+  - 키 하드코딩
+- 고빈도 증거: A/B 두 계정, 응답 차이, 주문 금액 비교, session_key 복호화, 클라우드 함수가 타인 데이터 반환.
 
-## 快速突破口
+## 빠른 돌파 지점
 
-1. 搜 `ByUserId/ByPhone/ByUsername/ByOpenId` 路由。
-2. 搜 `role/isAdmin/vip/level/status` 客户端可控字段。
-3. 搜 `session_key/sessionKey/encryptedData/iv`。
-4. 搜 `appsecret/mch_key/aesKey/iv/privateKey`。
-5. 搜 `cloud.callFunction` 函数名，尤其是 `admin/delete/export/listAll`。
-6. 搜 `collection(` 集合名，配合 `read:true` 规则。
-7. 搜 `getPhoneNumber` 绑定逻辑。
-8. 搜 `sign/hmac/md5/sha` 签名函数。
-9. 搜 `web-view src` 与 `navigateToMiniProgram`。
-10. 搜 `check_path/env_version/trial/develop`。
+1. `ByUserId/ByPhone/ByUsername/ByOpenId` 라우트를 검색한다.
+2. 클라이언트가 제어 가능한 `role/isAdmin/vip/level/status` 필드를 검색한다.
+3. `session_key/sessionKey/encryptedData/iv`를 검색한다.
+4. `appsecret/mch_key/aesKey/iv/privateKey`를 검색한다.
+5. `cloud.callFunction` 함수명, 특히 `admin/delete/export/listAll`을 검색한다.
+6. `collection(` 컬렉션명을 `read:true` 규칙과 함께 검색한다.
+7. `getPhoneNumber` 바인딩 로직을 검색한다.
+8. `sign/hmac/md5/sha` 서명 함수를 검색한다.
+9. `web-view src`와 `navigateToMiniProgram`을 검색한다.
+10. `check_path/env_version/trial/develop`를 검색한다.

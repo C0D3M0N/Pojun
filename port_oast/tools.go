@@ -27,19 +27,19 @@ func (o *OAST) TokenTool(taskIDOf TaskIDResolver) actool.CoreTool {
 	}
 	return actool.Build(actool.Spec{
 		Name: "oast_token",
-		Description: "铸造一个【带外回调 token】并返回可注入的回调地址：把 callback_url（有 " +
-			"callback_host 时也可用主机名形态，适配只要 hostname 的 payload）塞进目标会发 " +
-			"HTTP 请求的参数/位置——盲 SSRF、XXE、无回显 SQLi/RCE 的 HTTP 外带等。目标或其 " +
-			"服务器组件回连监听器即证明请求成立（即使回显被 WAF 吞掉），让「看不见回显」的 " +
-			"无回显场景也能确定性命中。token 绑定当前任务、默认 60 分钟过期（最长 1440 分钟）；" +
-			"未知/过期/超速的回调不会被记录。铸造后用 oast_poll 轮询回调。",
+		Description: "【대역 외 콜백 token】을 생성하고 주입 가능한 콜백 주소를 반환합니다: callback_url(있는" +
+			"callback_host일 때 호스트 이름 형식도 사용할 수 있으며, hostname만 필요한 payload)를 대상에 넣으면 전송됩니다" +
+			"HTTP 요청의 파라미터/위치 — 블라인드 SSRF, XXE, 무반향 SQLi/RCE의 HTTP 아웃오브밴드 등. 대상 또는 그 " +
+			"서버 구성 요소가 리스너로 역연결되는 것만으로 요청이 성립함이 증명됩니다(에코가 WAF에 삼켜져도). '에코가 보이지 않는' " +
+			"응답이 없는 시나리오에서도 확정적으로 적중합니다. token은 현재 작업에 바인딩되며 기본 60분 후 만료됩니다(최대 1440분);" +
+			"알 수 없거나 만료되었거나 속도가 너무 빠른 콜백은 기록되지 않습니다. 생성 후 oast_poll로 콜백을 폴링하세요.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"label": map[string]any{"type": "string", "description": "可选备注：token 注入的位置/用途，便于回看"},
+				"label": map[string]any{"type": "string", "description": "선택 메모: token 주입 위치/용도, 추후 확인용"},
 				"ttl_minutes": map[string]any{
 					"type":        "integer",
-					"description": "token 有效期（分钟），默认 60，最大 1440",
+					"description": "token 유효 기간(분), 기본값 60, 최대 1440",
 				},
 			},
 		},
@@ -48,7 +48,7 @@ func (o *OAST) TokenTool(taskIDOf TaskIDResolver) actool.CoreTool {
 		Permissions: allow,
 		Run: func(ctx context.Context, in json.RawMessage, _ *actool.ToolContext) (actool.Result, error) {
 			if o == nil || o.store == nil {
-				return actool.Errorf("带外回调检测未启用（服务端未初始化 oast 监听器）；请先在 config.json 的 oast 段开启并重启"), nil
+				return actool.Errorf("대역 외 콜백 검사가 활성화되지 않았습니다(서버가 oast 리스너를 초기화하지 않음). 먼저 config.json의 oast 섹션에서 활성화하고 재시작하세요"), nil
 			}
 			var a struct {
 				Label      string `json:"label"`
@@ -81,16 +81,16 @@ func (o *OAST) PollTool(taskIDOf TaskIDResolver) actool.CoreTool {
 	}
 	return actool.Build(actool.Spec{
 		Name: "oast_poll",
-		Description: "列出某个 token 已收到的【带外回调】（只读、可安全重复调用：after_id 传上次 " +
-			"返回的 next_after_id 只取新增）。收到回调 = 目标确实发起了带 token 的请求，是盲打 " +
-			"场景（无回显注入/SSRF/XXE）的关键证据——先与注入点关联、评估影响，再 record_fact " +
-			"或 report_finding。回调正文是预览（上限 8KiB）。",
+		Description: "특정 token이 받은 【아웃오브밴드 콜백】을 나열합니다(읽기 전용, 안전하게 반복 호출 가능: after_id에 이전 " +
+			"반환된 next_after_id는 신규 항목만 선택). 콜백 수신 = 대상이 실제로 token을 포함한 요청을 보냈음, 블라인드 공격임 " +
+			"시나리오(블라인드 인젝션/SSRF/XXE)의 핵심 증거 — 먼저 인젝션 지점과 연관 짓고 영향을 평가한 후 record_fact" +
+			"또는 report_finding. 콜백 본문은 미리보기(최대 8KiB)입니다.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"token":    map[string]any{"type": "string", "description": "oast_token 返回的 token"},
-				"after_id": map[string]any{"type": "integer", "description": "只返回 id 大于此值的回调；传上次返回的 next_after_id"},
-				"limit":    map[string]any{"type": "integer", "description": "最多返回条数，默认 20，最大 100"},
+				"token":    map[string]any{"type": "string", "description": "oast_token이 반환한 토큰"},
+				"after_id": map[string]any{"type": "integer", "description": "id가 이 값보다 큰 콜백만 반환합니다. 이전에 반환된 next_after_id를 전달하세요."},
+				"limit":    map[string]any{"type": "integer", "description": "최대 반환 개수, 기본값 20, 최대 100"},
 			},
 			"required": []any{"token"},
 		},
@@ -99,7 +99,7 @@ func (o *OAST) PollTool(taskIDOf TaskIDResolver) actool.CoreTool {
 		Permissions: allow,
 		Run: func(ctx context.Context, in json.RawMessage, _ *actool.ToolContext) (actool.Result, error) {
 			if o == nil || o.store == nil {
-				return actool.Errorf("带外回调检测未启用（服务端未初始化 oast 监听器）"), nil
+				return actool.Errorf("대역 외 콜백 검사가 활성화되지 않았습니다(서버에서 oast 리스너가 초기화되지 않음)"), nil
 			}
 			var a struct {
 				Token   string `json:"token"`

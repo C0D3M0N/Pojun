@@ -254,24 +254,24 @@ func GhsaVersionAffected(pkg GhsaPackage, targetVersion string) GhsaAffected {
 	target := parseSemver(targetVersion)
 	if strings.TrimSpace(pkg.Range) == "" {
 		res.Affected = true
-		res.Reason = fmt.Sprintf("GHSA 未给出受影响版本区间（包 %s）——按可能受影响处理", pkg.Name)
+		res.Reason = fmt.Sprintf("GHSA에 영향받는 버전 범위가 없음(패키지 %s) — 영향을 받을 수 있는 것으로 처리", pkg.Name)
 		return res
 	}
 	conds, unknown := ParseGhsaRange(pkg.Range)
 	if len(conds) == 0 {
 		res.Affected = true
-		res.Reason = fmt.Sprintf("GHSA 版本区间 %q 无法解析（%s）——按可能受影响处理", pkg.Range, strings.Join(unknown, "; "))
+		res.Reason = fmt.Sprintf("GHSA 버전 범위 %q을(를) 해석할 수 없음(%s) — 영향을 받을 수 있는 것으로 처리", pkg.Range, strings.Join(unknown, "; "))
 		return res
 	}
 	if !target.Valid {
 		res.Affected = true
-		res.Reason = fmt.Sprintf("目标版本 %q 无法解析，GHSA 区间为 %q——按可能受影响处理（请手工核对）", targetVersion, pkg.Range)
+		res.Reason = fmt.Sprintf("대상 버전 %q을(를) 파싱할 수 없습니다. GHSA 범위는 %q입니다——영향을 받을 수 있는 것으로 처리합니다(수동으로 확인하세요)", targetVersion, pkg.Range)
 		return res
 	}
 	if !target.Comparable {
 		res.Affected = true
-		res.Reason = fmt.Sprintf("目标版本 %q 是开发/预发布构建（版本号不稳定，与稳定版区间不可直接比大小），"+
-			"GHSA 区间为 %q——按可能受影响处理（请手工核对）", targetVersion, pkg.Range)
+		res.Reason = fmt.Sprintf("대상 버전 %q은(는) 개발/프리릴리스 빌드입니다(버전 번호가 불안정하여 안정 버전 범위와 직접 크기를 비교할 수 없음),"+
+			"GHSA 범위가 %q입니다——영향을 받을 수 있는 것으로 처리합니다(수동 확인 필요)", targetVersion, pkg.Range)
 		return res
 	}
 	// 区间内所有条件都要满足（AND）。
@@ -292,14 +292,14 @@ func GhsaVersionAffected(pkg GhsaPackage, targetVersion string) GhsaAffected {
 		}
 		if !ok {
 			res.Affected = false
-			res.Reason = fmt.Sprintf("版本 %s 不满足 %s（GHSA 区间 %q）", targetVersion, c.Raw, pkg.Range)
+			res.Reason = fmt.Sprintf("버전 %s이(가) %s을(를) 충족하지 않음(GHSA 범위 %q)", targetVersion, c.Raw, pkg.Range)
 			return res
 		}
 	}
 	res.Affected = true
-	res.Reason = fmt.Sprintf("版本 %s 落在 GHSA 受影响区间 %q 内", targetVersion, pkg.Range)
+	res.Reason = fmt.Sprintf("버전 %s이(가) GHSA 영향 범위 %q 내에 있습니다", targetVersion, pkg.Range)
 	if len(unknown) > 0 {
-		res.Reason += fmt.Sprintf("（区间里 %s 未识别，已按满足处理）", strings.Join(unknown, "; "))
+		res.Reason += fmt.Sprintf("(구간에서 %s을(를) 인식하지 못하여 충족으로 처리됨)", strings.Join(unknown, "; "))
 	}
 	return res
 }

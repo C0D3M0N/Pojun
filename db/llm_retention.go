@@ -30,7 +30,7 @@ DELETE FROM llm_records WHERE id IN (
   SELECT id FROM llm_records WHERE ts < $1 ORDER BY id LIMIT $2
 )`, cutoff, batch)
 	if err != nil {
-		return 0, fmt.Errorf("删除过期 LLM 审计: %w", err)
+		return 0, fmt.Errorf("만료된 LLM 감사 삭제: %w", err)
 	}
 	return res.RowsAffected()
 }
@@ -65,7 +65,7 @@ DELETE FROM llm_records WHERE id IN (
   SELECT id FROM llm_records ORDER BY id LIMIT $1
 )`, batch)
 		if err != nil {
-			return total, fmt.Errorf("按行数上限删除 LLM 审计: %w", err)
+			return total, fmt.Errorf("행 수 상한 기준 LLM 감사 삭제: %w", err)
 		}
 		removed, _ := res.RowsAffected()
 		total += removed
@@ -91,7 +91,7 @@ DELETE FROM llm_records WHERE id IN (
     AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id::text = r.task_id)
   LIMIT $1)`, batch)
 		if err != nil {
-			return total, fmt.Errorf("清理孤儿 LLM 审计: %w", err)
+			return total, fmt.Errorf("고아 LLM 감사 정리: %w", err)
 		}
 		n, _ := res.RowsAffected()
 		total += n

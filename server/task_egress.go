@@ -259,11 +259,11 @@ func egressCaptureNote(in taskEgressInput) string {
 	case !in.CaptureEnabled:
 		return ""
 	case in.CaptureInjected && !in.CaptureEffective:
-		return "记录代理地址已注入 Agent，但监听未就绪（端口占用或启动失败），目标流量实际不会被录制。"
+		return "레코딩 프록시 주소가 Agent에 주입되었지만 리스닝이 준비되지 않았습니다(포트 점유 또는 시작 실패). 대상 트래픽은 실제로 기록되지 않습니다."
 	case in.CaptureEffective:
-		return "记录代理监听正常。MITM 拦截失败的 host 会透明隧道（fail-open）放行且不产生录制，因此不代表全部目标流量被录制。"
+		return "레코드 프록시 리스닝 정상. MITM 차단에 실패한 host는 투명 터널(fail-open)로 통과되며 녹화가 생성되지 않으므로 전체 대상 트래픽이 녹화되었다는 의미가 아닙니다."
 	default:
-		return "设置已开启，但记录代理不可用，实际未录制。"
+		return "설정은 켜져 있지만 기록 프록시를 사용할 수 없어 실제로는 녹화되지 않았습니다."
 	}
 }
 
@@ -278,21 +278,21 @@ func buildTaskEgressUpstream(in taskEgressInput) *TaskEgressUpstream {
 	switch {
 	case in.PoolConfigured && in.PoolAvailable > 0:
 		up.Kind = egressKindProxyPool
-		up.Note = "记录代理的上游：代理池（按目标 host 逐请求选择；构建期不可知实际出口 IP）"
+		up.Note = "프록시 업스트림 기록: 프록시 풀(대상 host별 요청마다 선택; 빌드 시점에는 실제 출구 IP를 알 수 없음)"
 	case in.StrictEgress && in.PoolConfigured:
 		if in.DirectRecordFallback {
 			up.Kind = egressKindDirect
-			up.Note = "记录代理的上游：严格出口兜底直连（运维显式开启；是否录制仍取决于 MITM 是否成功拦截该 host）"
+			up.Note = "프록시 업스트림 기록: 엄격한 이그레스 폴백 직접 연결(운영자가 명시적으로 활성화; 기록 여부는 MITM이 해당 host를 성공적으로 가로채는지에 따라 결정됨)"
 		} else {
 			up.Kind = egressKindStrictBlock
-			up.Note = "记录代理的上游：代理池全部熔断且严格出口开启，目标请求会快速失败（不回退直连）"
+			up.Note = "프록시 업스트림 기록: 프록시 풀이 모두 서킷 브레이커 상태이고 strict egress가 켜져 있으면 대상 요청은 빠르게 실패합니다(직접 연결로 폴백하지 않음)"
 		}
 	case strings.TrimSpace(in.MITMUpstream) != "":
 		up.Kind = egressKindGlobalProxy
 		up.TaskEgressEndpoint = redactEgressProxy(in.MITMUpstream)
-		up.Note = "记录代理的上游：全局出口代理"
+		up.Note = "프록시 업스트림 기록: 전역 이그레스 프록시"
 	default:
-		up.Note = "记录代理的上游：直连（平台真实 IP；MITM 拦截失败的 host 透明隧道放行，不录制）"
+		up.Note = "프록시 업스트림 기록: 직접 연결(플랫폼 실제 IP; MITM 차단 실패한 host는 투명 터널로 통과, 기록 안 함)"
 	}
 	return up
 }
@@ -335,16 +335,16 @@ func redactEgressProxy(raw string) TaskEgressEndpoint {
 // roles 不能代表它们；这里如实声明「实时取值」，不给出构建期快照值。
 func taskEgressPlatform() TaskEgressPlatform {
 	return TaskEgressPlatform{
-		Note: "以下执行面不在 Agent bundle 内，出口在每次调用时实时解析 Manager.ProxyAddr()（同一判定树），因此可能与本回执记录的构建期值不同；同样可能被单次工具参数覆盖。",
+		Note: "다음 실행 표면은 Agent bundle 내에 없으며, 출구는 매 호출 시 Manager.ProxyAddr()를 실시간으로 해석합니다(동일 판정 트리). 따라서 이 영수증에 기록된 빌드 시점 값과 다를 수 있고, 단일 도구 매개변수로 덮어써질 수도 있습니다.",
 		Surfaces: []TaskEgressPlatformSurface{
 			{ID: "custom_http_tool", Scope: "platform", Egress: "live_proxy_addr", Override: []string{"proxy", "use_recording_proxy"},
-				Note: "自定义 HTTP 工具：默认走平台出口（实时 ProxyAddr），可用 proxy 指定上游或 use_recording_proxy 强制记录代理"},
+				Note: "사용자 지정 HTTP 도구: 기본적으로 플랫폼 이그레스(실시간 ProxyAddr)를 사용하며, proxy로 업스트림을 지정하거나 use_recording_proxy로 기록 프록시를 강제할 수 있습니다"},
 			{ID: "auth_check", Scope: "platform", Egress: "live_proxy_addr",
-				Note: "任务登录自检：每次调用实时取 ProxyAddr + CA"},
+				Note: "작업 로그인 자체 점검: 호출할 때마다 ProxyAddr + CA 실시간 조회"},
 			{ID: "enrich", Scope: "platform", Egress: "live_proxy_addr",
-				Note: "资产自动补全：客户端按 proxy() 回调逐请求实时取值"},
+				Note: "자산 자동 완성: 클라이언트가 proxy() 콜백을 통해 요청마다 실시간으로 값을 조회"},
 			{ID: "chat_agent", Scope: "external", Egress: "live_proxy_addr",
-				Note: "对话 Agent：构建时取一次 ProxyAddr，配置变更后重建"},
+				Note: "대화 Agent: 빌드 시 ProxyAddr를 한 번 가져오고, 구성 변경 후 다시 빌드"},
 		},
 	}
 }
@@ -356,22 +356,22 @@ func taskEgressUA() TaskEgressUA {
 	return TaskEgressUA{
 		TaskLevelOverride: "none",
 		Observation:       "declaration_only",
-		Note:              "仅声明平台默认值与覆盖入口；单次工具调用可覆盖，目标侧实际收到的 User-Agent 以流量记录为准。任务级与全局均无目标 UA 配置项。",
+		Note:              "플랫폼 기본값과 재정의 진입점만 선언합니다. 단일 도구 호출에서 재정의할 수 있으며, 대상 측에서 실제로 수신한 User-Agent는 트래픽 기록을 기준으로 합니다. 작업 수준과 전역 모두 대상 UA 구성 항목이 없습니다.",
 		Surfaces: []TaskEgressUASurface{
 			{ID: "http_request", Scope: "native", Class: "platform_fixed", Value: chrome, Override: []string{"user_agent", "headers"}},
 			{ID: "session_login", Scope: "native", Class: "platform_fixed", Value: chrome, Override: []string{"header"}},
 			{ID: "js_audit", Scope: "native", Class: "platform_fixed", Value: chrome, Override: []string{"user_agent"}},
-			{ID: "poc_scaffold", Scope: "native", Class: "platform_fixed", Value: chrome, Note: "脚本内固定，无覆盖入口"},
-			{ID: "http_probe", Scope: "native", Class: "runtime_default", Note: "curl/<运行镜像版本>", Override: []string{"user_agent"}},
-			{ID: "api_contract", Scope: "native", Class: "runtime_default", Note: "curl/<运行镜像版本>", Override: []string{"user_agent"}},
-			{ID: "diff_responses", Scope: "native", Class: "runtime_default", Note: "curl/<运行镜像版本>", Override: []string{"user_agent", "header_a", "header_b"}},
-			{ID: "scan_with_nuclei", Scope: "native", Class: "tool_own", Note: "nuclei 自带默认 UA，平台不覆盖"},
-			{ID: "web_fetch", Scope: "native", Class: "tool_own", Value: "norma/0.4", Note: "SDK 固定值，平台不可配"},
-			{ID: "bash_curl", Scope: "shell", Class: "runtime_default", Note: "curl/<运行镜像版本>"},
-			{ID: "custom_http_tool", Scope: "platform", Class: "runtime_default", Note: "Go-http-client/1.1（HTTP/2 时 2.0）", Override: []string{"headers"}},
+			{ID: "poc_scaffold", Scope: "native", Class: "platform_fixed", Value: chrome, Note: "스크립트 내 고정, 재정의 진입점 없음"},
+			{ID: "http_probe", Scope: "native", Class: "runtime_default", Note: "curl/<실행 이미지 버전>", Override: []string{"user_agent"}},
+			{ID: "api_contract", Scope: "native", Class: "runtime_default", Note: "curl/<실행 이미지 버전>", Override: []string{"user_agent"}},
+			{ID: "diff_responses", Scope: "native", Class: "runtime_default", Note: "curl/<실행 이미지 버전>", Override: []string{"user_agent", "header_a", "header_b"}},
+			{ID: "scan_with_nuclei", Scope: "native", Class: "tool_own", Note: "nuclei는 기본 UA를 내장하며 플랫폼은 덮어쓰지 않습니다"},
+			{ID: "web_fetch", Scope: "native", Class: "tool_own", Value: "norma/0.4", Note: "SDK 고정값, 플랫폼에서 설정 불가"},
+			{ID: "bash_curl", Scope: "shell", Class: "runtime_default", Note: "curl/<실행 이미지 버전>"},
+			{ID: "custom_http_tool", Scope: "platform", Class: "runtime_default", Note: "Go-http-client/1.1 (HTTP/2일 때 2.0)", Override: []string{"headers"}},
 			{ID: "auth_check", Scope: "platform", Class: "runtime_default", Note: "Go-http-client/1.1", Override: []string{"headers"}},
-			{ID: "enrich", Scope: "platform", Class: "platform_fixed", Value: chrome, Note: "资产自动补全（后台）"},
-			{ID: "browser_mcp", Scope: "external", Class: "tool_own", Note: "Playwright 决定；默认未启用"},
+			{ID: "enrich", Scope: "platform", Class: "platform_fixed", Value: chrome, Note: "자산 자동 완성(백그라운드)"},
+			{ID: "browser_mcp", Scope: "external", Class: "tool_own", Note: "Playwright가 결정하며 기본적으로 비활성화됩니다"},
 		},
 	}
 }
@@ -428,11 +428,11 @@ func (s *Server) persistTaskEgress(t *Task, snap *TaskEgressSnapshot) {
 	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
-		log.Printf("[egress] task %s 快照序列化失败: %v", t.ID, err)
+		log.Printf("[egress] task %s 스냅샷 직렬화 실패: %v", t.ID, err)
 		return
 	}
 	if err := s.m.pg.SetTaskEgressSnapshot(id, raw); err != nil {
-		log.Printf("[egress] task %s 快照落库失败: %v", t.ID, err)
+		log.Printf("[egress] task %s 스냅샷 저장 실패: %v", t.ID, err)
 	}
 }
 
@@ -458,8 +458,8 @@ func (s *Server) taskEgress(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, found, err := pg.GetTaskEgressSnapshot(id)
 	if err != nil {
-		log.Printf("[egress] task %s 读取快照失败: %v", t.ID, err)
-		writeErr(w, http.StatusInternalServerError, "读取出口回执失败")
+		log.Printf("[egress] task %s 스냅샷 읽기 실패: %v", t.ID, err)
+		writeErr(w, http.StatusInternalServerError, "이그레스 영수증 읽기 실패")
 		return
 	}
 	if !found {
@@ -475,8 +475,8 @@ func (s *Server) taskEgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !json.Valid(raw) {
-		log.Printf("[egress] task %s 快照 JSON 非法", t.ID)
-		writeErr(w, http.StatusInternalServerError, "出口回执数据损坏")
+		log.Printf("[egress] task %s 스냅샷 JSON이 잘못되었습니다", t.ID)
+		writeErr(w, http.StatusInternalServerError, "이그레스 영수증 데이터가 손상되었습니다")
 		return
 	}
 	// 宽读：只按 schema_version 判定能否理解。结构字段是「只增不改」，但若未来
@@ -489,7 +489,7 @@ func (s *Server) taskEgress(w http.ResponseWriter, r *http.Request) {
 		} `json:"egress"`
 	}
 	if err := json.Unmarshal(raw, &head); err != nil || head.Egress == nil || head.Egress.Kind == "" {
-		log.Printf("[egress] task %s 快照缺少必需字段: %v", t.ID, err)
+		log.Printf("[egress] task %s 스냅샷에 필수 필드가 누락되었습니다: %v", t.ID, err)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"task_id":    t.ID,
 			"built":      true,
@@ -499,7 +499,7 @@ func (s *Server) taskEgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if head.SchemaVersion != taskEgressSchemaVersion {
-		log.Printf("[egress] task %s 快照 schema v%d，本端支持 v%d", t.ID, head.SchemaVersion, taskEgressSchemaVersion)
+		log.Printf("[egress] task %s 스냅샷 schema v%d, 이 엔드포인트는 v%d 지원", t.ID, head.SchemaVersion, taskEgressSchemaVersion)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"task_id":        t.ID,
 			"built":          true,

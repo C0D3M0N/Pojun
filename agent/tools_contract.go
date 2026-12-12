@@ -49,19 +49,19 @@ import (
 func (t *ToolSet) apiContractTool() actool.CoreTool {
 	return readTool(
 		"api_contract",
-		"从目标暴露的【API 契约文件】里读出接口清单（路径、方法、参数、是否需鉴权）。\n"+
-			"用法：给 base_url（目标站点根，如 https://t.example.com），工具会探测常见契约路径"+
-			"（/openapi.json、/swagger.json、/v3/api-docs、/api-docs 等）并解析出接口清单。\n"+
-			"**为什么值得做**：爬虫靠猜路径会漏接口，前端 JS 分析只能看到「前端调了哪些」；"+
-			"契约文件直接给出「后端支持哪些」——是更准的接口清单来源。\n"+
-			"输出：每个接口的 path / method / 参数（含必填标记）/ 是否需鉴权（security 字段），"+
-			"以及「带鉴权标记的接口」单独列出——那是越权挖掘最该看的那批。\n"+
-			"拿到清单后，把它交给 vuln-hunting 的方法论做越权/可枚举/状态机判断。\n"+
-			"**本工具只组命令不执行**（下载请求走记录代理与审批管控）。",
+		"대상이 노출한 【API 계약 파일】에서 인터페이스 목록(경로, 메서드, 파라미터, 인증 필요 여부)을 읽어낸다.\n"+
+			"사용법: base_url(대상 사이트 루트, 예: https://t.example.com)을 주면 도구가 일반적인 계약 경로를 탐지합니다"+
+			"(/openapi.json, /swagger.json, /v3/api-docs, /api-docs 등)을 파싱하여 인터페이스 목록을 추출합니다.\n"+
+			"**왜 할 가치가 있는가**: 크롤러가 경로를 추측하면 인터페이스를 놓치고, 프런트엔드 JS 분석은 '프런트엔드가 무엇을 호출했는지'만 볼 수 있습니다;"+
+			"계약 파일은 「백엔드가 무엇을 지원하는지」를 직접 제시하므로 더 정확한 인터페이스 목록의 출처입니다.\n"+
+			"출력: 각 엔드포인트의 path / method / 매개변수(필수 표시 포함) / 인증 필요 여부(security 필드),"+
+			"그리고 「인증 표시가 있는 인터페이스」를 별도로 나열합니다——그것이 권한 초과 취약점 탐색에서 가장 먼저 봐야 할 부류입니다.\n"+
+			"목록을 확보한 뒤, 이를 vuln-hunting의 방법론에 넘겨 권한 우회/열거 가능성/상태 머신 판단을 수행합니다.\n"+
+			"**이 도구는 명령을 조합만 하고 실행하지 않습니다** (다운로드 요청은 기록 프록시와 승인 관리를 거칩니다).",
 		obj(map[string]any{
-			"base_url":   str("目标站点根地址，如 https://t.example.com（不带路径）"),
-			"paths":      str("自定义契约路径(可选)，逗号分隔；不给则探测常见路径"),
-			"user_agent": str("自定义 User-Agent（可选；省略则沿用 curl 默认 UA，行为不变。只覆盖 User-Agent 头，不改 Accept/Accept-Language/Accept-Encoding 等其它头；一次注入对整个重定向链生效；仅可打印 ASCII，≤1024 字节）"),
+			"base_url":   str("대상 사이트 루트 주소, 예: https://t.example.com(경로 없음)"),
+			"paths":      str("사용자 지정 컨트랙트 경로(선택 사항), 쉼표로 구분; 지정하지 않으면 일반 경로를 탐색합니다"),
+			"user_agent": str("사용자 정의 User-Agent(선택 사항; 생략하면 curl 기본 UA를 그대로 사용하며 동작은 변경되지 않음. User-Agent 헤더만 덮어쓰고 Accept/Accept-Language/Accept-Encoding 등 다른 헤더는 변경하지 않음; 한 번 주입하면 전체 리디렉션 체인에 적용됨; 인쇄 가능한 ASCII만 가능, ≤1024 바이트)"),
 		}, "base_url"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -70,7 +70,7 @@ func (t *ToolSet) apiContractTool() actool.CoreTool {
 				UserAgent string `json:"user_agent"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			ua, uaErr := normalizeToolUserAgent(a.UserAgent)
 			if uaErr != nil {
@@ -78,25 +78,25 @@ func (t *ToolSet) apiContractTool() actool.CoreTool {
 			}
 			base := strings.TrimSpace(a.BaseURL)
 			if base == "" {
-				return actool.Errorf("base_url 不能为空"), nil
+				return actool.Errorf("base_url은 비워 둘 수 없습니다"), nil
 			}
 			if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
-				return actool.Errorf("base_url 必须是绝对地址（http:// 或 https:// 开头）"), nil
+				return actool.Errorf("base_url은 절대 주소여야 합니다(http:// 또는 https://로 시작)"), nil
 			}
 			base = strings.TrimRight(base, "/")
 
 			// 解析脚本要落在本次 run 的工作目录（平台规约：中间产物不落 /tmp）。
 			workDir := intercept.ReviewWorkingDirectory(ctx)
 			if workDir == "" {
-				return actool.Errorf("本次 run 没有绑定工作目录，无法写出契约解析脚本——" +
-					"请用 katana 爬路径或 api-recon skill 代替"), nil
+				return actool.Errorf("이번 run에 작업 디렉터리가 바인딩되지 않아 계약 파싱 스크립트를 작성할 수 없습니다—" +
+					"대신 katana로 경로를 크롤링하거나 api-recon skill을 사용하세요"), nil
 			}
 			if err := os.MkdirAll(workDir, 0o755); err != nil {
-				return actool.Errorf("创建工作目录失败: " + err.Error()), nil
+				return actool.Errorf("작업 디렉터리 생성 실패: " + err.Error()), nil
 			}
 			scriptPath, err := WriteContractScript(workDir)
 			if err != nil {
-				return actool.Errorf("写出契约解析脚本失败: " + err.Error()), nil
+				return actool.Errorf("계약 파싱 스크립트 작성 실패: " + err.Error()), nil
 			}
 			paths := resolveContractPaths(a.Paths)
 			cmd := buildContractCmd(base, paths, scriptPath, workDir, ua)
@@ -104,10 +104,10 @@ func (t *ToolSet) apiContractTool() actool.CoreTool {
 				"run_with_bash": cmd,
 				"script_path":   scriptPath,
 				"probing":       paths,
-				"note": "用 Bash 工具执行上面这条命令（会探测契约路径、下载并解析）。输出是 JSON：" +
-					"找到的契约文件路径 + 接口清单（path/method/参数/是否需鉴权）。" +
-					"没找到契约文件很常见（很多站点不暴露）——那就退回 katana 爬路径或 api-recon skill。" +
-					"**清单本身不是漏洞**，但它是越权/可枚举判断的对象清单。",
+				"note": "Bash 도구로 위 명령을 실행하세요(컨트랙트 경로를 탐지하고 다운로드 및 파싱합니다). 출력은 JSON입니다:" +
+					"찾은 계약 파일 경로 + 인터페이스 목록(path/method/파라미터/인증 필요 여부)." +
+					"계약 파일을 찾지 못하는 것은 흔합니다(많은 사이트가 노출하지 않음) — 그러면 katana 크롤링 경로 또는 api-recon skill로 돌아가세요." +
+					"**목록 자체는 취약점이 아니지만**, 권한 초과/열거 가능성 판단의 대상 목록입니다.",
 			})
 		},
 	)
@@ -208,12 +208,12 @@ func WriteContractScript(dir string) (string, error) {
 // 为什么把「需要鉴权的接口」单列：越权/未授权挖掘的入口就是这批接口。
 // 混在几百个接口里，模型大概率只看前几个。
 const contractScriptSource = `#!/usr/bin/env python3
-"""API 契约解析（api_contract 工具的执行端）。
+"""API 계약 파싱 (api_contract 도구의 실행 측).
 
-用法: api_contract.py <契约文件>
-支持 OpenAPI 3 / Swagger 2.0（JSON）；YAML 不解析（需要额外依赖），
-Postman collection 做尽力解析。
-输出 JSON: 命中的契约、接口清单、需鉴权的接口。
+사용법: api_contract.py <계약 파일>
+OpenAPI 3 / Swagger 2.0(JSON) 지원; YAML은 파싱하지 않음(추가 의존성 필요),
+Postman collection은 최대한 파싱.
+JSON 출력: 매칭된 계약, 인터페이스 목록, 인증이 필요한 인터페이스.
 """
 import json, sys
 
@@ -227,7 +227,7 @@ def load(path):
 
 
 def params_of(op):
-    """取一个操作的参数列表（OpenAPI3: parameters + requestBody；Swagger2: parameters）。"""
+    """한 작업의 파라미터 목록을 가져온다 (OpenAPI3: parameters + requestBody; Swagger2: parameters)."""
     out = []
     for p in (op.get("parameters") or []):
         name = p.get("name")
@@ -254,10 +254,10 @@ def params_of(op):
 
 
 def auth_required(op, spec):
-    """该操作是否需要鉴权。
+    """해당 작업에 인증이 필요한지 여부.
 
-    判据：操作自己的 security 优先；没有则用全局 security。
-    空的 security 数组 [] 表示【显式声明为公开】——那就不算需要鉴权。
+    판단 기준: 작업 자체의 security가 우선; 없으면 전역 security 사용.
+    빈 security 배열 []은 【명시적으로 공개 선언】을 의미 — 그러면 인증 필요로 보지 않음.
     """
     sec = op.get("security", spec.get("security"))
     if sec is None:
@@ -320,7 +320,7 @@ def parse_postman(spec):
                 else:
                     raw = url or ""
                 path = raw.split("?")[0]
-                # 绝对 URL 也要剥掉 origin——清单里要的是 path，不是整条 URL。
+                # 절대 URL도 origin을 제거해야 함 — 목록에 필요한 것은 path이며 전체 URL이 아님.
                 if path.startswith("http://") or path.startswith("https://"):
                     rest = path.split("://", 1)[1]
                     slash = rest.find("/")
@@ -341,7 +341,7 @@ def parse_postman(spec):
 
 def main():
     if len(sys.argv) < 2:
-        print(json.dumps({"error": "用法: api_contract.py <契约文件>"}))
+        print(json.dumps({"error": "사용법: api_contract.py <계약 파일>"}))
         return 1
     raw = load(sys.argv[1])
     out = {
@@ -353,13 +353,13 @@ def main():
         "auth_schemes": [],
     }
     if not raw.strip():
-        out["error"] = "契约文件为空或读不到"
+        out["error"] = "계약 파일이 비었거나 읽을 수 없음"
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
     try:
         spec = json.loads(raw)
     except ValueError as e:
-        out["error"] = "不是 JSON 格式（若是 YAML 契约，需人工读取）: %s" % e
+        out["error"] = "JSON 형식이 아님(YAML 계약이면 수동으로 읽어야 함): %s" % e
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
     if "paths" in spec:
@@ -369,7 +369,7 @@ def main():
         eps = parse_postman(spec)
     else:
         eps = []
-        out["error"] = "未识别的契约格式（既没有 paths 也没有 item）"
+        out["error"] = "인식되지 않은 계약 형식(paths도 item도 없음)"
     out["found"] = bool(eps)
     out["api_count"] = len(eps)
     out["endpoints"] = eps

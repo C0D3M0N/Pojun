@@ -53,26 +53,26 @@ type authEntry struct {
 func (t *ToolSet) authRequest() actool.CoreTool {
 	return readTool(
 		"auth_request",
-		"用【资产上已登记的凭据】组装一条带认证的 HTTP 请求命令，交给 Bash 执行"+
-			"（本工具只组命令不执行）。\n"+
-			"场景：横向测试与越权验证——手上有一个身份，要用**另一个**身份（资产上登记过的）"+
-			"去访问同一资源做对照；或者要复用一个已发现的 token 验证会话是否还有效。\n"+
-			"输入 asset_id（凭据登记在哪个资产上）+ url（要访问的地址）+ 可选 method/"+
-			"body/header/auth_index（用哪一条凭据）。\n"+
-			"返回的是可直接粘进 Bash 执行的 curl 命令。**命令里含明文凭据**——执行后请勿把"+
-			"命令原文写进 fact 或报告（把凭据用「资产#123 的 token」指代即可）。\n"+
-			"没有凭据的资产会明确报「未登记凭据」，不会替你猜。",
+		"【자산에 등록된 자격 증명】으로 인증된 HTTP 요청 명령을 만들어 Bash로 실행"+
+			"（이 도구는 명령만 구성하고 실행하지 않습니다）。\n"+
+			"시나리오: 측면 테스트와 권한 초과 검증 — 하나의 신원을 가진 상태에서 **다른** 신원(자산에 등록된)을 사용해야 함"+
+			"동일한 리소스에 접근하여 대조하거나, 이미 발견한 token을 재사용해 세션이 아직 유효한지 검증합니다.\n"+
+			"asset_id(자격 증명이 등록된 자산) + url(접근할 주소) + 선택적 method/를 입력하세요"+
+			"body/header/auth_index(어떤 자격 증명을 사용하는지).\n"+
+			"반환되는 것은 Bash에 바로 붙여 실행할 수 있는 curl 명령입니다. **명령에는 평문 자격 증명이 포함되어 있습니다**—실행 후에는 ...하지 마십시오"+
+			"명령 원문을 fact 또는 보고서에 기록하세요（자격 증명은 「자산#123의 token」으로 지칭하면 됩니다）。\n"+
+			"자격 증명이 없는 자산은 '미등록 자격 증명'으로 명확히 보고하며, 임의로 추측하지 않습니다.",
 		obj(map[string]any{
-			"asset_id":   intp("凭据登记在哪个资产上（list_assets 返回的 service 类资产 id）"),
-			"url":        str("要访问的 URL（绝对地址）"),
-			"method":     str("HTTP 方法，默认 GET"),
-			"body":       str("请求体（可选，POST/PUT 等）"),
-			"header":     str("附加请求头（可选，格式 'Key: Value'，多行用 \\n 分隔）"),
-			"auth_index": intp("用该资产上的第几条凭据（从 0 开始；不传则用第一条可用凭据）"),
+			"asset_id":   intp("자격 증명이 등록된 자산(list_assets에서 반환된 service 유형 자산 id)"),
+			"url":        str("접근할 URL(절대 주소)"),
+			"method":     str("HTTP 메서드, 기본값 GET"),
+			"body":       str("요청 본문(선택, POST/PUT 등)"),
+			"header":     str("추가 요청 헤더(선택, 형식 'Key: Value', 여러 줄은 \\n으로 구분)"),
+			"auth_index": intp("해당 자산에서 사용할 자격 증명 순번(0부터 시작, 전달하지 않으면 첫 번째 사용 가능한 자격 증명 사용)"),
 		}, "asset_id", "url"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("auth_request 未启用: AssetStore 未初始化"), nil
+				return actool.Errorf("auth_request가 활성화되지 않음: AssetStore가 초기화되지 않았습니다"), nil
 			}
 			var a struct {
 				AssetID   int64  `json:"asset_id"`
@@ -84,29 +84,29 @@ func (t *ToolSet) authRequest() actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if a.AssetID <= 0 {
-				return actool.Errorf("asset_id 必须为正整数"), nil
+				return actool.Errorf("asset_id는 양의 정수여야 합니다"), nil
 			}
 			if strings.TrimSpace(a.URL) == "" {
-				return actool.Errorf("url 不能为空"), nil
+				return actool.Errorf("url은 비워 둘 수 없음"), nil
 			}
 			if !strings.HasPrefix(a.URL, "http://") && !strings.HasPrefix(a.URL, "https://") {
-				return actool.Errorf("url 必须是绝对地址（http:// 或 https:// 开头）"), nil
+				return actool.Errorf("url은 절대 주소여야 합니다 (http:// 또는 https://로 시작)"), nil
 			}
 
 			// 取资产（限定在本任务范围内——不能拿别的任务的凭据）。
 			assets, err := t.as.GetByIDsInScope(t.taskID, []int64{a.AssetID})
 			if err != nil {
-				return actool.Errorf("读取资产失败: " + err.Error()), nil
+				return actool.Errorf("자산 읽기 실패: " + err.Error()), nil
 			}
 			if len(assets) == 0 {
-				return actool.Errorf(fmt.Sprintf("资产 %d 不在本任务范围内（或不存在）", a.AssetID)), nil
+				return actool.Errorf(fmt.Sprintf("자산 %d은(는) 이 작업 범위에 없거나 존재하지 않습니다", a.AssetID)), nil
 			}
 			asset := assets[0]
 
 			entries := parseAuthEntries(asset.Auth)
 			if len(entries) == 0 {
 				return actool.Errorf(fmt.Sprintf(
-					"资产 %d 上没有登记凭据——先确认是否已采集到认证信息；本工具不猜、不生成凭据",
+					"자산 %d에 등록된 자격 증명이 없습니다—먼저 인증 정보가 수집되었는지 확인하세요. 이 도구는 추측하거나 자격 증명을 생성하지 않습니다",
 					a.AssetID)), nil
 			}
 			idx := a.AuthIndex
@@ -121,18 +121,18 @@ func (t *ToolSet) authRequest() actool.CoreTool {
 				}
 				if first < 0 {
 					return actool.Errorf(fmt.Sprintf(
-						"资产 %d 上没有有效凭据条目（共 %d 条占位）", a.AssetID, len(entries))), nil
+						"자산 %d에 유효한 자격 증명 항목이 없습니다(총 %d개 자리 표시자)", a.AssetID, len(entries))), nil
 				}
 				idx = first
 			}
 			if idx >= len(entries) {
 				return actool.Errorf(fmt.Sprintf(
-					"资产 %d 上只有 %d 条凭据，auth_index=%d 越界", a.AssetID, len(entries), idx)), nil
+					"자산 %d에는 자격 증명이 %d개만 있어 auth_index=%d가 범위를 벗어났습니다", a.AssetID, len(entries), idx)), nil
 			}
 			entry := entries[idx]
 			if !entry.valid() {
 				return actool.Errorf(fmt.Sprintf(
-					"资产 %d 的 auth_index=%d 不是有效凭据条目；有效索引：%s", a.AssetID, idx, validAuthIndices(entries))), nil
+					"자산 %d의 auth_index=%d는 유효한 자격 증명 항목이 아닙니다; 유효 인덱스: %s", a.AssetID, idx, validAuthIndices(entries))), nil
 			}
 
 			method := strings.ToUpper(strings.TrimSpace(a.Method))
@@ -141,15 +141,15 @@ func (t *ToolSet) authRequest() actool.CoreTool {
 			}
 			cmd, err := buildAuthCurl(a.URL, method, a.Body, a.Header, entry)
 			if err != nil {
-				return actool.Errorf("组装命令失败: " + err.Error()), nil
+				return actool.Errorf("명령 조립 실패: " + err.Error()), nil
 			}
 			return jsonResult(map[string]any{
 				"run_with_bash": cmd,
 				"auth_kind":     authKind(entry),
-				"auth_source":   fmt.Sprintf("资产#%d 的第 %d 条凭据", a.AssetID, idx),
-				"note": "用 Bash 工具执行上面这条命令。**命令含明文凭据**——不要把命令原文" +
-					"写进 fact/报告，用「资产#<id> 的 <类型> 凭据」指代。响应 401/403 说明" +
-					"凭据或认证方式不对，换资产上的另一条凭据试（auth_index）。",
+				"auth_source":   fmt.Sprintf("자산 #%d의 %d번째 자격 증명", a.AssetID, idx),
+				"note": "Bash 도구로 위 명령을 실행하세요. **명령에 평문 자격 증명이 포함되어 있습니다** — 명령 원문을 그대로 쓰지 마세요" +
+					"fact/보고서에 기록하고, 「자산#<id>의 <유형> 자격 증명」으로 지칭한다. 401/403 응답은 설명한다" +
+					"자격 증명 또는 인증 방식이 올바르지 않습니다. 자산의 다른 자격 증명으로 시도하세요(auth_index).",
 			})
 		},
 	)
@@ -222,13 +222,13 @@ func authKind(e authEntry) string {
 		return "token"
 	case e.Username != "" && e.Password != "":
 		if e.Type != "" {
-			return e.Type + "(账号密码)"
+			return e.Type + "(계정 비밀번호)"
 		}
-		return "账号密码"
+		return "계정 비밀번호"
 	case e.Username != "":
-		return "仅用户名"
+		return "사용자 이름만"
 	default:
-		return "未知形态"
+		return "알 수 없는 형태"
 	}
 }
 
@@ -278,7 +278,7 @@ func buildAuthCurl(rawURL, method, body, extraHeader string, e authEntry) (strin
 				continue
 			}
 			if _, err := normalizeHeaderValue(line); err != nil {
-				return "", fmt.Errorf("header 校验失败: %v", err)
+				return "", fmt.Errorf("header 검증 실패: %v", err)
 			}
 			parts = append(parts, "-H", q(line))
 		}

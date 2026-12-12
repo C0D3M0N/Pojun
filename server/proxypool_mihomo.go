@@ -26,7 +26,7 @@ const settingMihomoMirrors = "proxypool_mihomo_mirrors"
 
 func (s *Server) proxyPoolMihomoStatus(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
-		writeErr(w, 503, "mihomo 管理器未初始化")
+		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
 		return
 	}
 	st := s.m.mihomo.Status()
@@ -49,31 +49,31 @@ func (s *Server) proxyPoolMihomoStatus(w http.ResponseWriter, r *http.Request) {
 // 响应只走已鉴权路由，与 subscription/fetch 的 clash_yaml 同级。
 func (s *Server) proxyPoolMihomoConfig(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
-		writeErr(w, 503, "mihomo 管理器未初始化")
+		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
 		return
 	}
 	st := s.m.mihomo.Status()
 	if strings.TrimSpace(st.ConfigPath) == "" {
-		writeErr(w, 404, "还没有可用的 mihomo 配置")
+		writeErr(w, 404, "사용 가능한 mihomo 구성이 없습니다")
 		return
 	}
 	raw, err := os.ReadFile(st.ConfigPath)
 	if err != nil {
-		writeErr(w, 404, "读取当前 mihomo 配置失败: "+err.Error())
+		writeErr(w, 404, "현재 mihomo 구성 읽기 실패: "+err.Error())
 		return
 	}
 	res := parseSubscriptionText(string(raw))
 	if res.Format != "clash" {
-		writeErr(w, 409, "当前 mihomo 配置不是 Clash 格式")
+		writeErr(w, 409, "현재 mihomo 설정이 Clash 형식이 아닙니다")
 		return
 	}
-	res.Note = "来自上次成功启动的 mihomo 配置（订阅源不可用时的回退）；重启时规则仍会收敛为 MATCH"
+	res.Note = "마지막으로 성공적으로 시작된 mihomo 구성에서 가져옴(구독 소스를 사용할 수 없을 때의 폴백); 재시작 시 규칙은 여전히 MATCH로 수렴됩니다"
 	writeJSON(w, 200, res)
 }
 
 func (s *Server) proxyPoolMihomoInstall(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
-		writeErr(w, 503, "mihomo 管理器未初始化")
+		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
 		return
 	}
 	var req struct {
@@ -107,7 +107,7 @@ func (s *Server) proxyPoolMihomoInstall(w http.ResponseWriter, r *http.Request) 
 		res, err = s.m.mihomo.Install(installCtx, proxy, mirrors)
 	}
 	if err != nil {
-		writeErr(w, 502, "安装 mihomo 失败: "+err.Error())
+		writeErr(w, 502, "mihomo 설치 실패: "+err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "install": res})
@@ -115,7 +115,7 @@ func (s *Server) proxyPoolMihomoInstall(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
-		writeErr(w, 503, "mihomo 管理器未初始化")
+		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
 		return
 	}
 	var req struct {
@@ -129,7 +129,7 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 		Use      *bool    `json:"use"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	yamlText := strings.TrimSpace(req.YAML)
@@ -142,7 +142,7 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 		yamlText = string(body)
 	}
 	if yamlText == "" {
-		writeErr(w, 400, "yaml 或 url 至少提供一个")
+		writeErr(w, 400, "yaml 또는 url을 하나 이상 제공해야 합니다")
 		return
 	}
 	binary := strings.TrimSpace(req.Binary)
@@ -165,7 +165,7 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 	}
 	proxyURL := fmt.Sprintf("http://127.0.0.1:%d", st.Port)
 	if s.proxyLoopsToRecorder(proxyURL) {
-		writeErr(w, http.StatusConflict, "mihomo 端口与录制代理相同，拒绝接入（会形成回环）；请换一个 mixed-port 后重试")
+		writeErr(w, http.StatusConflict, "mihomo 포트가 레코딩 프록시와 같아 연결을 거부합니다(루프 발생). mixed-port를 다른 값으로 변경한 뒤 다시 시도하세요")
 		return
 	}
 	added := false
@@ -194,11 +194,11 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 		// 失败而不是漏真实 IP，符合「配置了代理就不回退直连」的约定。
 		ps.Enabled = true
 		if err := s.applyProxyPool(*ps); err != nil {
-			writeErr(w, 500, "mihomo 已启动但写入代理池失败: "+err.Error())
+			writeErr(w, 500, "mihomo가 시작되었으나 프록시 풀에 쓰지 못했습니다: "+err.Error())
 			return
 		}
 		if err := s.saveProxyPool(*ps); err != nil {
-			writeErr(w, 500, "mihomo 已启动但保存代理池失败: "+err.Error())
+			writeErr(w, 500, "mihomo가 시작되었지만 프록시 풀 저장에 실패했습니다: "+err.Error())
 			return
 		}
 		if s.m.traffic != nil {
@@ -211,7 +211,7 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 		"status": st,
 		"proxy":  proxyURL,
 		"added":  added,
-		"note":   "mihomo 已启动；如出口探测失败，请检查订阅节点/规则是否可用",
+		"note":   "mihomo가 시작되었습니다. 출구 탐지가 실패하면 구독 노드/규칙이 사용 가능한지 확인하세요",
 	})
 }
 
@@ -219,7 +219,7 @@ func (s *Server) proxyPoolMihomoStart(w http.ResponseWriter, r *http.Request) {
 // 的 /proxies/{name}/delay）。需要内核已启动；names 为空时测全部真实节点。
 func (s *Server) proxyPoolMihomoDelays(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
-		writeErr(w, 503, "mihomo 管理器未初始化")
+		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
 		return
 	}
 	var req struct {
@@ -228,11 +228,11 @@ func (s *Server) proxyPoolMihomoDelays(w http.ResponseWriter, r *http.Request) {
 		TimeoutSec int      `json:"timeout_seconds"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if len(req.Names) > mihomo.MaxDelayNodes {
-		writeErr(w, 400, fmt.Sprintf("一次最多测速 %d 个节点（当前 %d），请缩小范围", mihomo.MaxDelayNodes, len(req.Names)))
+		writeErr(w, 400, fmt.Sprintf("한 번에 최대 %d개 노드 속도 측정(현재 %d), 범위를 좁혀 주세요", mihomo.MaxDelayNodes, len(req.Names)))
 		return
 	}
 	timeout := mihomo.NormalizeDelayTimeout(time.Duration(req.TimeoutSec) * time.Second)
@@ -263,12 +263,12 @@ func (s *Server) proxyPoolMihomoDelays(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) proxyPoolMihomoStop(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.mihomo == nil {
-		writeErr(w, 503, "mihomo 管理器未初始化")
+		writeErr(w, 503, "mihomo 관리자가 초기화되지 않았습니다")
 		return
 	}
 	st := s.m.mihomo.Status()
 	if err := s.m.mihomo.Stop(); err != nil {
-		writeErr(w, 500, "停止 mihomo 失败: "+err.Error())
+		writeErr(w, 500, "mihomo 중지 실패: "+err.Error())
 		return
 	}
 	removed := 0
@@ -290,11 +290,11 @@ func (s *Server) proxyPoolMihomoStop(w http.ResponseWriter, r *http.Request) {
 	if removed > 0 {
 		ps.Entries = kept
 		if err := s.applyProxyPool(*ps); err != nil {
-			writeErr(w, 500, "mihomo 已停止但热更新代理池失败: "+err.Error())
+			writeErr(w, 500, "mihomo가 중지되었지만 프록시 풀 핫 업데이트 실패: "+err.Error())
 			return
 		}
 		if err := s.saveProxyPool(*ps); err != nil {
-			writeErr(w, 500, "mihomo 已停止但保存代理池失败: "+err.Error())
+			writeErr(w, 500, "mihomo가 중지되었지만 프록시 풀 저장 실패: "+err.Error())
 			return
 		}
 	}

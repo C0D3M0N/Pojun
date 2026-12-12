@@ -1,3 +1,3 @@
-# csp-bypass-test（几乎不交）
+# csp-bypass-test(거의 제출하지 않음)
 
-> 单独绕 CSP 不交。XSS 打穿走 `xss-test.md`（含 JSONP/CDN/base-uri 开场）。
+> CSP 우회만 단독으로 제출하지 않음. XSS 관통은 `xss-test.md`로 진행(JSONP/CDN/base-uri 도입 포함).

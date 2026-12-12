@@ -72,8 +72,8 @@ func (s *Store) UpsertCVE(ctx context.Context, c CVE) error {
 		  cvss_vector=EXCLUDED.cvss_vector, published_at=EXCLUDED.published_at,
 		  modified_at=EXCLUDED.modified_at, cpe_criteria=EXCLUDED.cpe_criteria,
 		  refs=EXCLUDED.refs,
-		  -- cwes 两源都有：合并去重（NVD weaknesses 与 GHSA cwes 对同一 CVE
-		  -- 的分类可能互补，谁后写都不该抹掉先写的）。
+		  -- cwes 두 소스 모두 존재: 병합 후 중복 제거(NVD weaknesses와 GHSA cwes가 동일 CVE에 대한
+		  -- 분류가 상호 보완적일 수 있으며, 어느 쪽이 나중에 쓰더라도 먼저 쓴 것을 지우면 안 됨).
 		  cwes=(SELECT ARRAY(SELECT DISTINCT unnest(vuln_cves.cwes || EXCLUDED.cwes))),
 		  synced_at=now()`,
 		c.ID, c.Title, c.Description, c.Severity, c.Score, c.Vector,
@@ -161,10 +161,10 @@ type VulnHit struct {
 	EPSS           *float64 `json:"epss,omitempty"`
 	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
 	// EPSSDate 是该评分对应的打分日（YYYY-MM-DD）；空=无评分。
-	EPSSDate string `json:"epss_date,omitempty"`
-	KEV      bool   `json:"kev"`
-	Published string   `json:"published,omitempty"`
-	Title     string   `json:"title"`
+	EPSSDate  string `json:"epss_date,omitempty"`
+	KEV       bool   `json:"kev"`
+	Published string `json:"published,omitempty"`
+	Title     string `json:"title"`
 	// 命中的 (vendor, product) 对，LLM 用它确认检索词与目标组件对得上。
 	Matched []string `json:"matched,omitempty"`
 	// version 非空且出现在某条 criteria 的版本字段里时置位——粗筛信号，
@@ -279,10 +279,10 @@ func (s *Store) criteriaContains(ctx context.Context, cveID, version string) boo
 
 // VulnDetail 是 get_vuln 的返回：完整描述、评分与原始 criteria/refs。
 type VulnDetail struct {
-	CVEID       string   `json:"cve_id"`
-	Severity    string   `json:"severity"`
-	Score       *float64 `json:"cvss_score,omitempty"`
-	Vector      string   `json:"cvss_vector,omitempty"`
+	CVEID    string   `json:"cve_id"`
+	Severity string   `json:"severity"`
+	Score    *float64 `json:"cvss_score,omitempty"`
+	Vector   string   `json:"cvss_vector,omitempty"`
 	// EPSS / EPSSPercentile / EPSSDate 是 FIRST 每日利用概率评分（0–1）、百分位
 	// 与打分日；nil/空 = 尚未被 EPSS 覆盖（与「评分 0」不同）。
 	EPSS           *float64 `json:"epss,omitempty"`

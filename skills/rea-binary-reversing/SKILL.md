@@ -1,120 +1,120 @@
 ---
 name: rea-binary-reversing
-description: 目标涉及原生二进制、固件或打包产物的二进制逆向时使用——ELF/PE/Mach-O/.so/.dylib、UEFI 固件与 ESP 镜像、Go/Rust/.NET NativeAOT 二进制、PyInstaller/Bun/Deno 打包可执行、内核模块、崩溃转储、PE 证书/导入表/覆盖层等格式感知解析。覆盖「先按格式路由、再静态拆解」的完整链路：样本固定、格式识别、加固检查、符号/字符串/元数据恢复、反汇编与伪代码还原，以及「静态结论 ≠ 运行事实」的证据纪律。移动端 APK/IPA 的 Java/资源层拆解走 binary-mobile-reversing 或 apk-reverse，本技能负责其中的原生（.so/Mach-O）部分与桌面/服务端二进制。
+description: "대상이 네이티브 바이너리, 펌웨어 또는 패키징 산출물의 바이너리 리버싱을 포함할 때 사용합니다—ELF/PE/Mach-O/.so/.dylib, UEFI 펌웨어와 ESP 이미지, Go/Rust/.NET NativeAOT 바이너리, PyInstaller/Bun/Deno 패키징 실행 파일, 커널 모듈, 크래시 덤프, PE 인증서/가져오기 테이블/오버레이 등 형식 인식 파싱을 다룹니다. 「먼저 형식별 라우팅, 그다음 정적 분해」의 전체 체인을 포괄합니다: 샘플 고정, 형식 식별, 보호/강화 검사, 심볼/문자열/메타데이터 복구, 디스어셈블리와 의사코드 복원, 그리고 「정적 결론 ≠ 실행 사실」의 증거 규율. 모바일 APK/IPA의 Java/리소스 계층 분해는 binary-mobile-reversing 또는 apk-reverse로 가며, 이 스킬은 그중 네이티브(.so/Mach-O) 부분과 데스크톱/서버 바이너리를 담당합니다."
 tags:
   cwe: [CWE-798, CWE-312, CWE-200, CWE-489, CWE-295]
   attack: [T1027, T1105, T1409, T1587.001]
   class: [reverse, binary, native, forensics]
 ---
 
-# 二进制逆向 · rea 方法论翻译
+# 바이너리 리버싱 · rea 방법론 번역
 
-> **出处**：本技能的方法论翻译并适配自 [morluto/rea](https://github.com/morluto/rea)
-> （MIT License）的 `reverse-engineer-anything` 技能及其 `references/native-and-artifacts.md`
-> （上游提交 eac728f39d5daa45654ba29363b13fe45a383973）。只做方法论与工具链映射，
-> 不搬运 rea 代码。上游原文镜像在 `references/upstream/`，由 `scripts/sync-rea-skills.sh`
-> 按 pin 版本维护。
 
-## 触发条件
+> **출처**: 이 스킬의 방법론은 [morluto/rea](https://github.com/morluto/rea)
+> (MIT License)의 `reverse-engineer-anything` 스킬 및 `references/native-and-artifacts.md`를
+> 번역·적응한 것입니다(업스트림 커밋 eac728f39d5daa45654ba29363b13fe45a383973). 방법론과 툴체인 매핑만 수행하며,
+> rea 코드를 이식하지 않습니다. 업스트림 원문 미러는 `references/upstream/`에 있으며, `scripts/sync-rea-skills.sh`가
+> pin 버전에 따라 유지 관리합니다.
 
-**用本技能**：任务给了或发现了 `.so/.dylib/.exe/.elf/Mach-O 可执行`、固件镜像、内核模块、
-core/crash 转储、PyInstaller/Bun/Deno 单文件、PE 资源/证书/覆盖层、Go/Rust 元数据恢复、
-从 APK/IPA 里分流出来的 `.so` 深挖、Unity IL2CPP `global-metadata.dat` 等。
+## 트리거 조건
 
-**不用本技能**：
-- 纯源码仓库分析 → `source-code-hunting`（code_audit/code_trace 工具链）；
-- APK/IPA 的 Java/Smali/资源层 → `binary-mobile-reversing`（入口）与 `apk-reverse`（深度）；
-- 小程序包 → `mini-program`；JS/Electron 的 JS 层 → js_audit + `rea-app-behavior-analysis`。
+**이 스킬을 사용하는 경우**: 작업에서 `.so/.dylib/.exe/.elf/Mach-O 실행 파일`, 펌웨어 이미지, 커널 모듈,
+core/crash 덤프, PyInstaller/Bun/Deno 단일 파일, PE 리소스/인증서/오버레이, Go/Rust 메타데이터 복구,
+APK/IPA에서 분리해 낸 `.so` 심층 분석, Unity IL2CPP `global-metadata.dat` 등이 주어지거나 발견된 경우.
 
-## 与平台的衔接（先读这段）
+**이 스킬을 사용하지 않는 경우**:
+- 순수 소스 코드 저장소 분석 → `source-code-hunting`(code_audit/code_trace 툴체인);
+- APK/IPA의 Java/Smali/리소스 계층 → `binary-mobile-reversing`(입구) 및 `apk-reverse`(심층);
+- 미니 프로그램 패키지 → `mini-program`; JS/Electron의 JS 계층 → js_audit + `rea-app-behavior-analysis`.
 
-| 场景 | 平台能力 |
+## 플랫폼과의 연결(먼저 읽기)
+
+| 시나리오 | 플랫폼 기능 |
 |---|---|
-| 样本固定 | 收到二进制先 `sha256sum` → `save_evidence` 存档登记哈希（先哈希再动手） |
-| 拆解结论 | 函数/字符串/密钥/元数据 → `record_fact` 落库（地址、来源文件、置信度） |
-| 密钥/接口/签名 | 逆向拿到后转验证：`rea-vuln-verification`；接口进 `insert_assets` |
-| 已知组件 CVE | 版本/依赖恢复后 → `search_vulns` / `scan_with_nuclei` |
-| 长分析任务 | 大固件批量提取 → `job_start` 后台作业，别占单意图墙钟 |
+| 샘플 고정 | 바이너리를 받으면 먼저 `sha256sum` → `save_evidence`로 보관 등록 해시 (해시 먼저, 그다음 작업) |
+| 분해 결론 | 함수/문자열/키/메타데이터 → `record_fact`에 저장(주소, 출처 파일, 신뢰도) |
+| 키/인터페이스/서명 | 리버싱으로 확보한 뒤 검증으로 전환: `rea-vuln-verification`; 인터페이스는 `insert_assets`에 입력 |
+| 알려진 컴포넌트 CVE | 버전/의존성 복원 후 → `search_vulns` / `scan_with_nuclei` |
+| 장시간 분석 작업 | 대형 펌웨어 일괄 추출 → `job_start` 백그라운드 작업, 단일 의도의 wall-clock 시간을 점유하지 않도록 |
 
-## 核心纪律（rea 三铁律，翻译）
+## 핵심 규율 (rea 3대 철칙, 번역)
 
-1. **先路由再动手**：任何二进制先用 `file` + magic 字节定格式，再选工具链。
-   格式错了后面全是噪声——不要凭文件名/后缀猜格式。
-2. **观察 / 推断 / 未知三分**：每条结论标注属于哪类。静态分析看到的是**事实候选**，
-   不是运行事实；「静态差异」不得写成「行为差异」，运行时确认走 `rea-app-behavior-analysis`。
-3. **摘要优先、分页取细节**：大二进制先拿文件头/段表/导入导出摘要，
-   再按需聚焦到函数/字符串/字节区间；不把整个反汇编一次性摊开。
+1. **먼저 라우팅 후 작업**: 모든 바이너리는 먼저 `file` + magic 바이트로 형식을 정한 뒤 툴체인을 선택한다.
+   형식이 틀리면 이후는 전부 노이즈—파일명/확장자로 형식을 추측하지 말 것.
+2. **관찰 / 추론 / 미지 세 가지 구분**: 각 결론이 어느 범주인지 표시한다. 정적 분석에서 보이는 것은 **사실 후보**이지 실행 사실이 아니다; 「정적 차이」를 「동작 차이」로 쓰면 안 되며, 런타임 확인은 `rea-app-behavior-analysis`로 간다.
+3. **요약 우선, 세부는 페이지 단위로**: 대형 바이너리는 먼저 파일 헤더/섹션 테이블/임포트·익스포트 요약을 얻고,
+   필요에 따라 함수/문자열/바이트 범위에 집중한다; 전체 디스어셈블리를 한 번에 펼치지 않는다.
 
-## 工作流
+## 워크플로
 
-### 1. 样本固定与格式路由（Triage）
+### 1. 샘플 고정 및 형식 라우팅 (Triage)
 
 ```bash
-sha256sum target.bin          # 先哈希 → save_evidence
-file target.bin               # magic 识别，不要只看后缀
-xxd target.bin | head -4      # 手看 magic：\x7fELF / MZ / CF FA ED FE(Mach-O) / 0xE9(ESP)
+sha256sum target.bin          # 먼저 해시 → save_evidence
+file target.bin               # magic 식별, 확장자만 보지 말 것
+xxd target.bin | head -4      # magic 직접 확인: \x7fELF / MZ / CF FA ED FE(Mach-O) / 0xE9(ESP)
 ```
 
-| 格式 | 路由 |
+| 형식 | 라우팅 |
 |---|---|
-| ELF | readelf/objdump；`.so` 重点：导出表、PLT/GOT、init_array |
-| PE | pefile 脚本或 `objdump -x`；重点：导入表、TLS 回调、覆盖层、Authenticode |
-| Mach-O / 通用二进制 | `lipo -thin` 后 `otool -l`；重点：`__text`/`__objc`、LC_* |
-| 固件/ESP | binwalk/uextract 分层解包；ESP 看 `0xE9` 头；解出再逐层递归 |
-| Go 二进制 | `go version -m target.bin` 或 readelf 找 `go.buildinfo`；符号表还原函数名 |
-| Rust | cargo-auditable 段（`readelf -S` 找 `.dep-v0`） |
-| .NET NativeAOT | 按原生 PE/ELF 走；元数据恢复见 `references/native-and-artifacts.zh.md` |
-| PyInstaller/Bun/Deno 单文件 | 先按容器拆（pyinstxtractor / bun 模块图 / deno vfs），再分析内层 |
-| IL2CPP | `global-metadata.dat` 配对二进制，恢复类/方法名（il2cppdumper 思路） |
-| 崩溃转储/core | gdb 载入回放栈；Apple `.ips` 用符号化工具 |
+| ELF | readelf/objdump; `.so` 중점: 익스포트 테이블, PLT/GOT, init_array |
+| PE | pefile 스크립트 또는 `objdump -x`; 중점: 임포트 테이블, TLS 콜백, 오버레이, Authenticode |
+| Mach-O / 유니버설 바이너리 | `lipo -thin` 후 `otool -l`; 중점: `__text`/`__objc`, LC_* |
+| 펌웨어/ESP | binwalk/uextract 계층적 언패킹; ESP는 `0xE9` 헤더 확인; 풀어낸 뒤 계층별 재귀 |
+| Go 바이너리 | `go version -m target.bin` 또는 readelf로 `go.buildinfo` 찾기; 심볼 테이블로 함수명 복원 |
+| Rust | cargo-auditable 섹션 (`readelf -S`로 `.dep-v0` 찾기) |
+| .NET NativeAOT | 네이티브 PE/ELF로 진행; 메타데이터 복원은 `references/native-and-artifacts.zh.md` 참고 |
+| PyInstaller/Bun/Deno 단일 파일 | 먼저 컨테이너로 분해(pyinstxtractor / bun 모듈 그래프 / deno vfs) 후 내부 계층 분석 |
+| IL2CPP | `global-metadata.dat`와 바이너리 매칭, 클래스/메서드명 복원(il2cppdumper 방식) |
+| 크래시 덤프/core | gdb로 로드해 스택 재생; Apple `.ips`는 심볼화 도구 사용 |
 
-### 2. 加固与元数据检查（先扫面）
+### 2. 하드닝 및 메타데이터 검사 (표면 스캔 먼저)
 
 ```bash
-checksec --file=target.bin            # PIE/NX/RELRO/canary 摘要
-readelf -hW target.bin                # 头与类型
-readelf -SW target.bin | grep -E '\.(text|rodata|data|bss|init_array)'   # 段布局
-objdump -T target.bin | grep -iE 'exec|system|socket|crypt|mmap'          # 危险导入
-readelf -Ws target.bin | grep -iE 'key|secret|pass|token|sign|verify|decrypt'  # 敏感符号
+checksec --file=target.bin            # PIE/NX/RELRO/canary 요약
+readelf -hW target.bin                # 헤더와 타입
+readelf -SW target.bin | grep -E '\.(text|rodata|data|bss|init_array)'   # 섹션 레이아웃
+objdump -T target.bin | grep -iE 'exec|system|socket|crypt|mmap'          # 위험 임포트
+readelf -Ws target.bin | grep -iE 'key|secret|pass|token|sign|verify|decrypt'  # 민감 심볼
 strings -n8 target.bin | grep -iE 'https?://|api[_-]?key|secret|BEGIN |password' 
 ```
 
-产出：**加固面清单**（哪些缓解开着/关着）、**危险导入表**、**敏感符号与字符串集**。
-全部落 fact，URL/密钥全文保留（报告里掩码）。
+산출물: **하드닝 표면 목록**(어떤 완화 기법이 켜져/꺼져 있는지), **위험한 가져오기(import) 테이블**, **민감 심볼 및 문자열 집합**.
+모두 fact로 기록하고, URL/키는 전문을 유지한다(보고서에서는 마스킹).
 
-### 3. 反汇编 / 反编译（按问题聚焦，不整包摊开）
+### 3. 디스어셈블리 / 디컴파일(문제에 집중하고, 전체 패키지를 펼치지 않음)
 
-- **只回答当前问题**：拿函数列表 → 定位入口/回调 → xrefs → 伪代码，逐层聚焦；
-  不为了「全面」而反编译每个函数。
-- 宿主工具链（按需装）：`radare2`（`r2 -A target.bin` → `afl`/`axt`/`pdf @ main`）、
-  `ghidra`（headless：`analyzeHeadless <proj> <name> -import target.bin -postScript ...`）、
-  `objdump -d -M intel`（无工具时的兜底）。
-- 目标函数类型速查：密码学函数（AES 展开轮常量）、签名/校验分支（`verify` 前紧邻
-  `strcmp`/`memcmp`）、协议封包（`send`/`recv` 前的长度字段）、反调试（`ptrace`/`IsDebuggerPresent`）。
+- **현재 질문에만 답한다**: 함수 목록을 얻음 → 진입점/콜백 위치 파악 → xrefs → 의사 코드 순으로 계층별로 집중한다;
+  「전면적」을 위해 모든 함수를 디컴파일하지는 않는다.
+- 호스트 도구 체인(필요 시 설치): `radare2`(`r2 -A target.bin` → `afl`/`axt`/`pdf @ main`),
+  `ghidra`(headless: `analyzeHeadless <proj> <name> -import target.bin -postScript ...`),
+  `objdump -d -M intel`(도구가 없을 때의 폴백).
+- 대상 함수 유형 빠른 참조: 암호학 함수(AES 확장 라운드 상수), 서명/검증 분기(`verify` 바로 앞에 붙는
+  `strcmp`/`memcmp`), 프로토콜 패킷화(`send`/`recv` 앞의 길이 필드), 안티 디버깅(`ptrace`/`IsDebuggerPresent`).
 
-### 4. 结论与证据
+### 4. 결론과 증거
 
-- 每条结论写清：**观察（字节/汇编事实）→ 推断（语义）→ 未知（还差什么）**；
-- 密钥/算法/可疑路径 → `record_fact` + 落进 `rea-vuln-verification` 的验证队列；
-- 加固缺陷（如 NX 关闭、无签名校验）→ `report_finding`（带 checksec/readelf 原始输出证据）；
-- 静态结论里发现「需要运行时确认」的 → 派/转 `rea-app-behavior-analysis`，不要猜。
+- 각 결론에는 **관찰(바이트/어셈블리 사실) → 추론(의미) → 미지(무엇이 더 필요한지)**를 명확히 쓴다;
+- 키/알고리즘/의심 경로 → `record_fact` + `rea-vuln-verification`의 검증 큐에 넣는다;
+- 하드닝 결함(예: NX 꺼짐, 서명 검증 없음) → `report_finding`(checksec/readelf 원시 출력 증거 포함);
+- 정적 결론에서 「런타임 확인 필요」를 발견하면 → `rea-app-behavior-analysis`로 파견/전환하고, 추측하지 않는다.
 
-## 工具链映射（rea bridge → 平台现有能力）
+## 도구 체인 매핑(rea bridge → 플랫폼 기존 역량)
 
-| rea 能力（bridge/MCP 工具） | 平台落地方式 | 决策 |
+| rea 기능(bridge/MCP 도구) | 플랫폼 구현 방식 | 결정 |
 |---|---|---|
-| `inspect_binary_hardening` | Bash `checksec` / `readelf -lW` | 直接映射，不封装 |
-| `inspect_pe_imports/certificates/load_config` | `objdump -x` / pefile Python 一行脚本 | 直接映射 |
-| `inspect_native_exports` / `inspect_elf_*` | `readelf` / `objdump -T` | 直接映射 |
-| `inspect_go_binary` / `inspect_rust_binary` | `go version -m` / readelf 段解析 | 直接映射 |
-| `open_binary` + Ghidra/IDA/Cutter provider | 宿主工具（r2/ghidra headless/objdump），`hosttools` 按需装 | 复用宿主，不做 Go 封装（理由见 docs/rea技能集成.md） |
-| `inspect_il2cpp_metadata` / `inspect_python_pyc` / 各打包格式 | Bash + 现成开源小工具（il2cppdumper/pycdc 等，宿主按需装） | 复用宿主 |
-| `extract_firmware`（binwalk/unblob） | Bash `binwalk -e` / `unblob` | 直接映射 |
-| `inspect_yara_matches` | Bash `yara`（宿主） | 直接映射 |
+| `inspect_binary_hardening` | Bash `checksec` / `readelf -lW` | 직접 매핑, 래핑 없음 |
+| `inspect_pe_imports/certificates/load_config` | `objdump -x` / pefile Python 한 줄 스크립트 | 직접 매핑 |
+| `inspect_native_exports` / `inspect_elf_*` | `readelf` / `objdump -T` | 직접 매핑 |
+| `inspect_go_binary` / `inspect_rust_binary` | `go version -m` / readelf 섹션 파싱 | 직접 매핑 |
+| `open_binary` + Ghidra/IDA/Cutter provider | 호스트 도구(r2/ghidra headless/objdump), `hosttools` 필요 시 설치 | 호스트를 재사용하고 Go 래핑은 하지 않음(이유는 docs/rea-skill-integration.md 참고) |
+| `inspect_il2cpp_metadata` / `inspect_python_pyc` / 각 패키징 형식 | Bash + 기존 오픈소스 소도구(il2cppdumper/pycdc 등, 호스트에 필요 시 설치) | 호스트 재사용 |
+| `extract_firmware`（binwalk/unblob） | Bash `binwalk -e` / `unblob` | 직접 매핑 |
+| `inspect_yara_matches` | Bash `yara`(호스트) | 직접 매핑 |
 
-## 输出规范
+## 출력 규격
 
-- fact 必带：样本 sha256、来源文件、字节/符号证据原文、置信度（观察/推断/未知）；
-- finding 必带：checksec/readelf/objdump 原始输出（存 evidence）、影响面（对谁可利用）；
-- 不宣称静态分析看到了运行行为；不确定就写「未运行时确认，需动态观察」；
-- 收尾：`references/native-and-artifacts.zh.md` 有各格式的深挖速查，按需展开。
+- fact 필수 포함: 샘플 sha256, 출처 파일, 바이트/심볼 증거 원문, 신뢰도(관찰/추론/미상);
+- finding 필수 포함: checksec/readelf/objdump 원시 출력(evidence에 저장), 영향 범위(누구에게 악용 가능한지);
+- 정적 분석이 런타임 동작을 보았다고 주장하지 않는다; 불확실하면 「런타임 미확인, 동적 관찰 필요」라고 쓴다;
+- 마무리: `references/native-and-artifacts.zh.md`에 각 형식별 심층 분석 빠른 참조가 있으니 필요에 따라 펼쳐 본다.

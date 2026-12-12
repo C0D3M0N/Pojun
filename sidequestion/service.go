@@ -46,7 +46,7 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 			}
 		}
 		if err == nil && !complete {
-			err = errors.New("模型响应中断，请重新提问")
+			err = errors.New("모델 응답이 중단되었습니다. 다시 질문하세요")
 		}
 	} else {
 		var msg llm.Message
@@ -58,9 +58,9 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 	}
 	if err == nil && strings.TrimSpace(out.Text) == "" {
 		if out.ToolUse {
-			out.Text = "当前旁路提问不能执行工具操作，请在主会话中发出操作请求。"
+			out.Text = "현재 사이드 질문에서는 도구 작업을 실행할 수 없습니다. 메인 세션에서 작업 요청을 보내세요."
 		} else {
-			err = errors.New("模型没有返回回答")
+			err = errors.New("모델이 응답을 반환하지 않았습니다")
 		}
 	}
 	return out, err

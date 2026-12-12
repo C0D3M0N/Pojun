@@ -98,10 +98,10 @@ func kbSeedEntryToInput(e kbSeedEntry) KBEntryInput {
 	}
 	detail := strings.TrimSpace(e.Detail)
 	if v := strings.TrimSpace(e.Verification); v != "" && !strings.Contains(detail, v) {
-		detail += "\n\n验证：" + v
+		detail += "\n\n검증:" + v
 	}
 	if b := strings.TrimSpace(e.Boundary); b != "" && !strings.Contains(detail, b) {
-		detail += "\n\n边界/误报：" + b
+		detail += "\n\n경계/오탐:" + b
 	}
 	return KBEntryInput{
 		Title:       e.Title,

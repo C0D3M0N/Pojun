@@ -23,18 +23,18 @@ func applyRedirectRules(rules []IPTablesRule, netns string) error {
 	_ = run("-t", "nat", "-F", "POJUN_TPROXY")
 	_ = run("-t", "nat", "-X", "POJUN_TPROXY")
 	if err := run("-t", "nat", "-N", "POJUN_TPROXY"); err != nil {
-		return fmt.Errorf("创建 nat 链 POJUN_TPROXY 失败: %w", err)
+		return fmt.Errorf("nat 체인 POJUN_TPROXY 생성 실패: %w", err)
 	}
 	for _, r := range rules {
 		args := append([]string{"-t", r.Table, "-A", r.Chain}, r.Args...)
 		if err := run(args...); err != nil {
 			removeRedirectRules(rules, netns)
-			return fmt.Errorf("追加规则 %v 失败: %w", r.Args, err)
+			return fmt.Errorf("규칙 %v 추가 실패: %w", r.Args, err)
 		}
 	}
 	if err := run("-t", "nat", "-I", "OUTPUT", "1", "-j", "POJUN_TPROXY"); err != nil {
 		removeRedirectRules(rules, netns)
-		return fmt.Errorf("挂载 OUTPUT 链失败: %w", err)
+		return fmt.Errorf("OUTPUT 체인 마운트 실패: %w", err)
 	}
 	return nil
 }
@@ -52,7 +52,7 @@ func removeRedirectRules(rules []IPTablesRule, netns string) {
 // checkIPTables 确认 iptables 可用且当前权限足够（需要 root/CAP_NET_ADMIN）。
 func checkIPTables(netns string) error {
 	if err := runIPTables(netns, "-t", "nat", "-L", "OUTPUT", "-n"); err != nil {
-		return fmt.Errorf("iptables 不可用（透明 REDIRECT 需要 root/CAP_NET_ADMIN 且安装 iptables）: %w", err)
+		return fmt.Errorf("iptables 사용 불가(투명 REDIRECT에는 root/CAP_NET_ADMIN 및 iptables 설치 필요): %w", err)
 	}
 	return nil
 }
@@ -80,7 +80,7 @@ func runIPTables(netns string, args ...string) error {
 // 使用前提：透明代理三个监听器须绑定 veth 对端 IP（如 ListenSocks5/
 // ListenTCP/ListenDNS 都改成 10.99.0.1:port），netns 内进程才能连上它们。
 func netnsSetupScript(ns, vethHostIP, vethAgentIP string) string {
-	return `# 可选加固：把 agent 进程锁进"只能走代理"的 netns（Linux，root）
+	return `# 선택적 강화: agent 프로세스를 "프록시만 사용" netns에 가두기(Linux, root)
 set -e
 NS=` + shellQuote(ns) + `
 HOST_IP=` + shellQuote(vethHostIP) + `
@@ -95,7 +95,7 @@ ip netns exec "$NS" ip link set veth-po1 up
 ip netns exec "$NS" ip link set lo up
 ip netns exec "$NS" ip route add default via "$HOST_IP" 2>/dev/null || true
 sysctl -w net.ipv4.ip_forward=1
-# agent 进程启动方式：
+# agent 프로세스 시작 방식:
 #   ip netns exec "$NS" <cmd>...
 `
 }

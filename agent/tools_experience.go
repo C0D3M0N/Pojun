@@ -17,18 +17,18 @@ import (
 func (t *ToolSet) searchExperience() actool.CoreTool {
 	return readTool(
 		"search_experience",
-		"检索经验（只读）：按关键词/维度查本任务的终态经验（成功、零产出、阻塞原因）与本任务成功 playbook。"+
-			"在重复同一方向、换打法、或判断某条路是否已经试过之前调用；返回 lesson/playbook 摘要与来源。",
+		"경험 검색(읽기 전용): 키워드/차원별로 이 작업의 최종 상태 경험(성공, 무산출, 차단 원인)과 이 작업의 성공 playbook을 조회합니다."+
+			"동일 방향 반복, 전술 변경, 또는 특정 경로의 시도 여부를 판단하기 전에 호출하세요; lesson/playbook 요약과 출처를 반환합니다.",
 		obj(map[string]any{
-			"query":     str("关键词（可选）：匹配摘要/lesson/假设/验收标准"),
-			"dimension": str("维度过滤（可选）：recon/authz/injection/upload/ssrf/rce/cred-reuse/data-export/payment/privesc/lateral"),
-			"vulnclass": str("漏洞类别（可选，用于匹配跨任务 playbook）"),
-			"techs":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "技术栈关键词（可选，用于匹配 playbook）"},
-			"limit":     intp("返回条数上限（默认 10，最大 30）"),
+			"query":     str("키워드(선택): 요약/lesson/가정/인수 기준 매칭"),
+			"dimension": str("차원 필터(선택): recon/authz/injection/upload/ssrf/rce/cred-reuse/data-export/payment/privesc/lateral"),
+			"vulnclass": str("취약점 분류(선택, 작업 간 playbook 매칭용)"),
+			"techs":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "기술 스택 키워드(선택, playbook 매칭용)"},
+			"limit":     intp("반환 개수 상한(기본 10, 최대 30)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.ts == nil {
-				return actool.Errorf("search_experience 需要任务上下文"), nil
+				return actool.Errorf("search_experience에는 작업 컨텍스트가 필요합니다"), nil
 			}
 			var a struct {
 				Query     string   `json:"query"`
@@ -77,7 +77,7 @@ func (t *ToolSet) searchExperience() actool.CoreTool {
 			}
 			out := map[string]any{"lessons": lessons, "playbooks": playbooks}
 			if len(lessons) == 0 && len(playbooks) == 0 {
-				out["note"] = "没有匹配经验；这可能是新方向，按当前证据继续，并在终态把 lesson 写回（引擎自动）。"
+				out["note"] = "일치하는 경험이 없습니다. 새로운 방향일 수 있으니 현재 증거에 따라 계속하고, 최종 상태에서 lesson을 다시 기록하세요(엔진 자동)."
 			}
 			return jsonResult(out)
 		})

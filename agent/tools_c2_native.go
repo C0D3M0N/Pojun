@@ -40,22 +40,22 @@ func SetNativeC2Store(s NativeC2Store) { nativeC2 = s }
 
 func (t *ToolSet) c2nUnavailable() (actool.Result, bool) {
 	if nativeC2 == nil {
-		return actool.Errorf("原生 C2 未启用（服务端未初始化）"), true
+		return actool.Errorf("네이티브 C2가 비활성화됨(서버 미초기화)"), true
 	}
 	if t.taskID <= 0 {
-		return actool.Errorf("该工具需要任务上下文"), true
+		return actool.Errorf("이 도구에는 작업 컨텍스트가 필요합니다"), true
 	}
 	return actool.Result{}, false
 }
 
 func (t *ToolSet) c2ListenerCreate() actool.CoreTool {
 	return writeTool("c2_listener_create",
-		"创建一个原生 C2 HTTP 监听器（脚本植入体回连用）并立即启动。需要提供植入体可达的 base_url（反代/TLS 终止由你负责）与 1024-65535 的端口。监听器绑定本机端口属于能力边界变更；创建后生成载荷用 c2_payload。植入体上线后需人工审批（c2_session_approve）。",
+		"네이티브 C2 HTTP 리스너(스크립트 임플란트 콜백용)를 생성하고 즉시 시작합니다. 임플란트가 도달 가능한 base_url(리버스 프록시/TLS 종료는 직접 담당)와 1024-65535 포트를 제공해야 합니다. 리스너가 로컬 포트에 바인딩하는 것은 기능 경계 변경에 해당합니다; 생성 후 페이로드 생성에는 c2_payload를 사용합니다. 임플란트가 온라인 상태가 되면 수동 승인이 필요합니다(c2_session_approve).",
 		obj(map[string]any{
-			"name":      str("监听器名称（可空）"),
-			"bind_host": str("绑定地址，默认 127.0.0.1；需要目标直连时填 0.0.0.0"),
-			"port":      intp("监听端口 1024-65535"),
-			"base_url":  str("植入体回连的基地址，如 https://c2.example.com:8443（必填）"),
+			"name":      str("리스너 이름 (비워 둘 수 있음)"),
+			"bind_host": str("바인딩 주소, 기본값 127.0.0.1; 대상에 직접 연결해야 할 때는 0.0.0.0을 입력하세요"),
+			"port":      intp("수신 포트 1024-65535"),
+			"base_url":  str("임플란트가 콜백하는 기본 주소(예: https://c2.example.com:8443) (필수)"),
 		}, "port", "base_url"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
@@ -78,49 +78,49 @@ func (t *ToolSet) c2ListenerCreate() actool.CoreTool {
 }
 
 func (t *ToolSet) c2ListenerStart() actool.CoreTool {
-	return writeTool("c2_listener_start", "启动一个已存在但未运行的原生 C2 监听器。",
-		obj(map[string]any{"listener_id": idp("监听器 id")}, "listener_id"),
+	return writeTool("c2_listener_start", "이미 존재하지만 실행 중이 아닌 네이티브 C2 리스너를 시작합니다.",
+		obj(map[string]any{"listener_id": idp("리스너 ID")}, "listener_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
 				return r, nil
 			}
 			id := c2Pid(in, "listener_id")
 			if id <= 0 {
-				return actool.Errorf("listener_id 必填"), nil
+				return actool.Errorf("listener_id는 필수입니다"), nil
 			}
 			if err := nativeC2.C2StartListener(ctx, t.taskID, id); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("监听器 %d 已启动", id)), nil
+			return actool.Text(fmt.Sprintf("리스너 %d이 시작되었습니다", id)), nil
 		})
 }
 
 func (t *ToolSet) c2ListenerStop() actool.CoreTool {
-	return writeTool("c2_listener_stop", "停止一个原生 C2 监听器；已上线会话标记 offline，历史保留。",
-		obj(map[string]any{"listener_id": idp("监听器 id")}, "listener_id"),
+	return writeTool("c2_listener_stop", "네이티브 C2 리스너 하나를 중지합니다. 온라인된 세션은 offline로 표시하고 이력은 유지합니다.",
+		obj(map[string]any{"listener_id": idp("리스너 ID")}, "listener_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
 				return r, nil
 			}
 			id := c2Pid(in, "listener_id")
 			if id <= 0 {
-				return actool.Errorf("listener_id 必填"), nil
+				return actool.Errorf("listener_id는 필수입니다"), nil
 			}
 			if err := nativeC2.C2StopListener(ctx, t.taskID, id); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("监听器 %d 已停止", id)), nil
+			return actool.Text(fmt.Sprintf("리스너 %d가 중지되었습니다", id)), nil
 		})
 }
 
 func (t *ToolSet) c2Payload() actool.CoreTool {
 	return writeTool("c2_payload",
-		"为一个原生 C2 HTTP 监听器生成脚本植入体（Windows 用 PowerShell 7；Linux 用 Python，需 cryptography）。返回脚本正文与过期时间；脚本含 bootstrap secret，只返回一次，也不要把脚本内容写进日志或审计。生成后由你用 Bash/文件投递到目标并启动。",
+		"네이티브 C2 HTTP 리스너를 위한 스크립트 임플란트를 생성합니다(Windows는 PowerShell 7 사용, Linux는 Python 사용, cryptography 필요). 스크립트 본문과 만료 시간을 반환합니다. 스크립트에는 bootstrap secret이 포함되어 있으며 한 번만 반환되고, 스크립트 내용을 로그나 감사에 기록하지 마십시오. 생성 후에는 당신이 Bash/파일로 대상에 전달하고 시작합니다.",
 		obj(map[string]any{
-			"listener_id": idp("监听器 id"),
-			"os":          str("目标系统：windows / linux（决定脚本类型）"),
-			"format":      str("可选 format：python（默认，跨平台）或 powershell（Windows 优先）"),
-			"ttl_minutes": intp("载荷有效期（分钟），默认 1440，最大 43200"),
+			"listener_id": idp("리스너 ID"),
+			"os":          str("대상 시스템: windows / linux (스크립트 유형 결정)"),
+			"format":      str("선택 가능한 format: python(기본, 크로스 플랫폼) 또는 powershell(Windows 우선)"),
+			"ttl_minutes": intp("페이로드 유효 기간(분), 기본값 1440, 최대 43200"),
 		}, "listener_id", "os"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
@@ -135,7 +135,7 @@ func (t *ToolSet) c2Payload() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.ListenerID)
 			if id <= 0 {
-				return actool.Errorf("listener_id 必填"), nil
+				return actool.Errorf("listener_id는 필수입니다"), nil
 			}
 			out, err := nativeC2.C2GeneratePayload(ctx, t.taskID, id, a.OS, a.Format, a.TTLMinutes)
 			if err != nil {
@@ -146,8 +146,8 @@ func (t *ToolSet) c2Payload() actool.CoreTool {
 }
 
 func (t *ToolSet) c2Sessions() actool.CoreTool {
-	return readTool("c2_sessions", "列出一个监听器（或本任务全部）的原生 C2 会话：主机/用户/OS/最后心跳/状态（pending=待审批）。",
-		obj(map[string]any{"listener_id": idp("可选：只看某个监听器的会话")}),
+	return readTool("c2_sessions", "하나의 리스너(또는 이 작업의 전체)에 대한 네이티브 C2 세션을 나열합니다: 호스트/사용자/OS/마지막 하트비트/상태(pending=승인 대기).",
+		obj(map[string]any{"listener_id": idp("선택 사항: 특정 리스너의 세션만 보기")}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
 				return r, nil
@@ -163,10 +163,10 @@ func (t *ToolSet) c2Sessions() actool.CoreTool {
 // c2SessionApprove 批准/拒绝一条待审批植入体会话（公开版审批边界）。
 func (t *ToolSet) c2SessionApprove() actool.CoreTool {
 	return writeTool("c2_session_approve",
-		"批准或拒绝一条待审批（pending）的原生 C2 植入体会话。批准后才能对它下发任务；拒绝是终态（会话密钥被丢弃，植入体重新注册会再生成一条新的待审批记录）。只对确认在授权范围内的主机批准。",
+		"대기(pending) 중인 네이티브 C2 임플란트 세션 하나를 승인하거나 거부합니다. 승인 후에만 해당 세션에 작업을 내려보낼 수 있습니다. 거부는 종료 상태입니다(세션 키가 폐기되며, 임플란트가 다시 등록하면 새 대기 기록이 또 생성됩니다). 승인은 권한 범위 내에 있음이 확인된 호스트에만 하십시오.",
 		obj(map[string]any{
-			"session_id": idp("C2 会话 id（c2_sessions 返回的 id）"),
-			"approve":    map[string]any{"type": "boolean", "description": "true=批准上线，false=拒绝（终态）"},
+			"session_id": idp("C2 세션 id(c2_sessions가 반환하는 id)"),
+			"approve":    map[string]any{"type": "boolean", "description": "true=배포 승인, false=거부(최종 상태)"},
 		}, "session_id", "approve"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
@@ -179,28 +179,28 @@ func (t *ToolSet) c2SessionApprove() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.SessionID)
 			if id <= 0 {
-				return actool.Errorf("session_id 必填"), nil
+				return actool.Errorf("session_id 필수"), nil
 			}
 			if a.Approve {
 				if err := nativeC2.C2ApproveSession(ctx, t.taskID, id); err != nil {
 					return actool.Errorf(err.Error()), nil
 				}
-				return actool.Text(fmt.Sprintf("会话 %d 已批准上线", id)), nil
+				return actool.Text(fmt.Sprintf("세션 %d이(가) 온라인 승인되었습니다", id)), nil
 			}
 			if err := nativeC2.C2RejectSession(ctx, t.taskID, id); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("会话 %d 已拒绝（终态）", id)), nil
+			return actool.Text(fmt.Sprintf("세션 %d이(가) 거부되었습니다(최종 상태)", id)), nil
 		})
 }
 
 func (t *ToolSet) c2Task() actool.CoreTool {
 	return writeTool("c2_task",
-		"向一条【已批准在线】的原生 C2 会话下发命令。默认立即下发；require_approval=true 时任务进入待审批，必须由人或 c2_task_approve 放行。pending（未审批）会话不能下发。命令与输出写审计。",
+		"【승인됨 온라인】 네이티브 C2 세션에 명령을 전송합니다. 기본은 즉시 전송이며, require_approval=true이면 작업이 승인 대기로 전환되어 사람 또는 c2_task_approve가 승인해야 합니다. pending(미승인) 세션에는 전송할 수 없습니다. 명령과 출력은 감사에 기록됩니다.",
 		obj(map[string]any{
-			"session_id":       idp("C2 会话 id（c2_sessions 返回的 id，不是 session_id 字符串）"),
-			"command":          str("要执行的命令"),
-			"require_approval": map[string]any{"type": "boolean", "description": "true=等待审批后再下发"},
+			"session_id":       idp("C2 세션 id(c2_sessions에서 반환된 id이며, session_id 문자열이 아님)"),
+			"command":          str("실행할 명령"),
+			"require_approval": map[string]any{"type": "boolean", "description": "true=승인 후 배포"},
 		}, "session_id", "command"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
@@ -214,7 +214,7 @@ func (t *ToolSet) c2Task() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			sid := pid(a.SessionID)
 			if sid <= 0 || strings.TrimSpace(a.Command) == "" {
-				return actool.Errorf("session_id 与 command 必填"), nil
+				return actool.Errorf("session_id와 command는 필수입니다"), nil
 			}
 			task, err := nativeC2.C2EnqueueTask(ctx, t.taskID, sid, a.Command, a.RequireApproval)
 			if err != nil {
@@ -225,8 +225,8 @@ func (t *ToolSet) c2Task() actool.CoreTool {
 }
 
 func (t *ToolSet) c2Tasks() actool.CoreTool {
-	return readTool("c2_tasks", "查看一条原生 C2 会话的任务历史（状态/审批/输出）。",
-		obj(map[string]any{"session_id": idp("C2 会话 id")}, "session_id"),
+	return readTool("c2_tasks", "네이티브 C2 세션 하나의 작업 이력(상태/승인/출력) 보기.",
+		obj(map[string]any{"session_id": idp("C2 세션 id")}, "session_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
 				return r, nil
@@ -240,10 +240,10 @@ func (t *ToolSet) c2Tasks() actool.CoreTool {
 }
 
 func (t *ToolSet) c2TaskApprove() actool.CoreTool {
-	return writeTool("c2_task_approve", "批准或拒绝一条待审批的原生 C2 任务。",
+	return writeTool("c2_task_approve", "승인 대기 중인 네이티브 C2 작업 하나를 승인하거나 거부합니다.",
 		obj(map[string]any{
-			"task_id": idp("任务行 id"),
-			"approve": map[string]any{"type": "boolean", "description": "true=批准，false=拒绝"},
+			"task_id": idp("작업 행 id"),
+			"approve": map[string]any{"type": "boolean", "description": "true=승인, false=거부"},
 		}, "task_id", "approve"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
@@ -256,36 +256,36 @@ func (t *ToolSet) c2TaskApprove() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.TaskID)
 			if id <= 0 {
-				return actool.Errorf("task_id 必填"), nil
+				return actool.Errorf("task_id는 필수입니다"), nil
 			}
 			if err := nativeC2.C2ApproveTask(ctx, t.taskID, id, a.Approve); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("任务 %d 审批状态已更新", id)), nil
+			return actool.Text(fmt.Sprintf("작업 %d 승인 상태가 업데이트되었습니다", id)), nil
 		})
 }
 
 func (t *ToolSet) c2TaskCancel() actool.CoreTool {
-	return writeTool("c2_task_cancel", "取消一条尚未完成的原生 C2 任务。",
-		obj(map[string]any{"task_id": idp("任务行 id")}, "task_id"),
+	return writeTool("c2_task_cancel", "아직 완료되지 않은 네이티브 C2 작업 하나를 취소합니다.",
+		obj(map[string]any{"task_id": idp("작업 행 id")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
 				return r, nil
 			}
 			id := c2Pid(in, "task_id")
 			if id <= 0 {
-				return actool.Errorf("task_id 必填"), nil
+				return actool.Errorf("task_id는 필수입니다"), nil
 			}
 			if err := nativeC2.C2CancelTask(ctx, t.taskID, id); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("任务 %d 已取消", id)), nil
+			return actool.Text(fmt.Sprintf("작업 %d 취소됨", id)), nil
 		})
 }
 
 func (t *ToolSet) c2Events() actool.CoreTool {
-	return readTool("c2_events", "查看原生 C2 事件（启动/停止/上线/任务/审批/错误）。",
-		obj(map[string]any{"listener_id": idp("可选：只看某个监听器")}),
+	return readTool("c2_events", "네이티브 C2 이벤트(시작/중지/접속/작업/승인/오류)를 확인합니다.",
+		obj(map[string]any{"listener_id": idp("선택 사항: 특정 리스너만 보기")}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, bad := t.c2nUnavailable(); bad {
 				return r, nil

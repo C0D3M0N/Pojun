@@ -80,25 +80,25 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 
 	rawReq := evRawRequestRE.MatchString(text) || strings.Contains(lower, "curl ")
 	resp := evResponseRE.MatchString(text)
-	identity := hasAny(lower, "cookie:", "authorization:", "token", "session", "账号", "用户名", "uid=", "role", "身份", "登录态")
-	repro := hasAny(lower, "curl ", "sqlmap", "nuclei", "python ", "python3 ", "复现步骤", "复现命令")
+	identity := hasAny(lower, "cookie:", "authorization:", "token", "session", "계정", "사용자 이름", "uid=", "role", "신원", "로그인 상태")
+	repro := hasAny(lower, "curl ", "sqlmap", "nuclei", "python ", "python3 ", "재현 단계", "재현 명령")
 	if !repro {
 		repro = regexp.MustCompile(`(?m)^\s*\d+[.)、]\s*`).MatchString(text)
 	}
-	target := evURLRE.MatchString(text) || evIPRE.MatchString(text) || hasAny(lower, "目标", "host", "域名")
+	target := evURLRE.MatchString(text) || evIPRE.MatchString(text) || hasAny(lower, "대상", "host", "도메인")
 	stamp := evTimeRE.MatchString(text)
 	noMask := !evMaskRE.MatchString(text)
 	artifact := regexp.MustCompile(`artifact:\d+|save_evidence|sha256`).MatchString(lower)
-	traffic := hasAny(lower, "traffic_refs", "traffic_id", "baseline", "proof", "流量 #", "流量#")
+	traffic := hasAny(lower, "traffic_refs", "traffic_id", "baseline", "proof", "트래픽 #", "트래픽#")
 
 	num, hasCount := countSignal(lower)
-	fullExport := hasAny(lower, "全量", "完整导出", "分页取全", "所有记录", "总数", "total", "导出接口")
+	fullExport := hasAny(lower, "전체", "전체 내보내기", "페이지네이션으로 전체 조회", "모든 레코드", "총 개수", "total", "인터페이스 내보내기")
 	dataVolume := (hasCount && num >= 10) || fullExport
-	sensitive := hasAny(lower, "身份证", "手机号", "手机", "邮箱", "地址", "订单", "余额", "密码", "token", "密钥", "银行卡", "email", "phone", "id_card", "password", "secret", "user_id", "用户数据")
+	sensitive := hasAny(lower, "신분증", "휴대폰 번호", "휴대폰", "이메일", "주소", "주문", "잔액", "비밀번호", "token", "키", "은행 카드", "email", "phone", "id_card", "password", "secret", "user_id", "사용자 데이터")
 	impactRead := dataVolume && sensitive
-	writeTest := hasAny(lower, "写测试", "写入", "新增", "创建", "修改", "更新", "删除", "回读", "before", "after", "测试对象", "测试订单", "create", "update", "delete", "insert")
-	writeReadback := hasAny(lower, "回读", "再次查询", "readback", "read back", "对比一致", "一致", "before", "after")
-	permission := hasAny(lower, "越权", "水平", "垂直", "未授权", "匿名", "普通用户", "低权", "管理员", "admin", "idor", "权限矩阵", "身份矩阵", "两个账号", "两个身份", "不同用户")
+	writeTest := hasAny(lower, "테스트 작성", "쓰기", "추가", "생성", "수정", "업데이트", "삭제", "다시 읽기", "before", "after", "테스트 대상", "테스트 주문", "create", "update", "delete", "insert")
+	writeReadback := hasAny(lower, "다시 읽기", "다시 조회", "readback", "read back", "비교 결과 일치", "일치", "before", "after")
+	permission := hasAny(lower, "권한 초과", "수평", "수직", "권한 없음", "익명", "일반 사용자", "낮은 권한", "관리자", "admin", "idor", "권한 매트릭스", "ID 매트릭스", "두 계정", "두 가지 신원", "다른 사용자")
 	cmdExec := evCmdExecRE.MatchString(lower)
 	impact := impactRead || (writeTest && writeReadback) || permission || cmdExec
 
@@ -109,22 +109,22 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 		return EvidenceCheck{ID: id, Label: label, OK: ok, Required: required, Detail: detail}
 	}
 	checks := []EvidenceCheck{
-		mk("raw_request", "原始请求/命令（方法/路径/头或实际命令）", rawReq || cmdExec, true, "贴出实际请求行与关键请求头，或实际执行的命令；没有原文无法复核"),
-		mk("response", "原始响应/命令输出", resp || cmdExec, true, "贴出实际响应状态码与关键正文，或命令回显；不能只写“返回成功”"),
-		mk("identity", "身份与权限上下文", identity, sev == "critical" || sev == "high", "写明使用哪个账号/角色/Cookie/token，越权类必须有两个身份"),
-		mk("reproduction", "可复现命令或分步步骤", repro, true, "给出 curl/sqlmap/nuclei 命令或编号步骤，别人能照着复现"),
-		mk("target", "目标地址/主机", target, true, "写明完整 URL、Host 或 IP"),
-		mk("timestamp", "验证时间", stamp, false, "记录验证时间，便于复测与证据时效判断"),
-		mk("no_mask", "数据未脱敏（保留原值）", noMask, true, "证据中不得出现 ***、[redacted]、已脱敏、打码；第一方 SRC 递交需原值"),
-		mk("impact", "实际危害证明（读/写/权限/命令）", impact, sev == "critical" || sev == "high", "至少证明一种真实影响：读到数据、写测试回读、权限差异或命令回显"),
-		mk("data_volume", "数据量与敏感字段", impactRead, strings.Contains(vc, "泄露") || strings.Contains(vc, "越权") || strings.Contains(vc, "注入") || strings.Contains(vc, "数据") || strings.Contains(vc, "idor"), "至少 10 条去重记录或全量/总数，并列出敏感字段；只取 1 条不算证明"),
-		mk("write_test", "写操作测试（自建对象+回读+清理）", writeTest && writeReadback, strings.Contains(vc, "上传") || strings.Contains(vc, "写入") || strings.Contains(vc, "逻辑") || strings.Contains(vc, "支付") || strings.Contains(vc, "篡改"), "写测试只能改自建测试对象，记录修改前后值并回读；不得改生产业务数据"),
-		mk("permission", "权限矩阵/越权对照", permission, strings.Contains(vc, "越权") || strings.Contains(vc, "未授权") || strings.Contains(vc, "权限") || strings.Contains(vc, "idor"), "列出匿名/普通用户/管理员等身份对同一接口的响应差异"),
-		mk("artifact", "证据附件/哈希", artifact, false, "大数据集/截图用 save_evidence 登记，记录 sha256 与 artifact id"),
-		mk("traffic", "流量证据绑定（baseline/proof）", traffic, false, "HTTP 漏洞建议绑定 baseline 与 proof 两条真实流量"),
+		mk("raw_request", "원본 요청/명령(메서드/경로/헤더 또는 실제 명령)", rawReq || cmdExec, true, "실제 요청 라인과 핵심 요청 헤더, 또는 실제 실행한 명령을 첨부하세요. 원문이 없으면 확인할 수 없습니다"),
+		mk("response", "원본 응답/명령 출력", resp || cmdExec, true, "실제 응답 상태 코드와 핵심 본문 또는 명령 출력을 붙여넣으세요. “반환 성공”만 쓰면 안 됩니다."),
+		mk("identity", "신원 및 권한 컨텍스트", identity, sev == "critical" || sev == "high", "사용할 계정/역할/Cookie/token을 명시하세요. 권한 초과 유형은 반드시 두 개의 신원이 필요합니다"),
+		mk("reproduction", "재현 가능한 명령 또는 단계별 절차", repro, true, "curl/sqlmap/nuclei 명령 또는 번호가 매겨진 단계를 제시하여 다른 사람이 그대로 재현할 수 있게 하세요"),
+		mk("target", "대상 주소/호스트", target, true, "전체 URL, Host 또는 IP를 명시"),
+		mk("timestamp", "검증 시간", stamp, false, "검증 시간을 기록해 재검증 및 증거 유효성 판단에 활용"),
+		mk("no_mask", "데이터 마스킹 안 됨(원본 값 유지)", noMask, true, "증거에는 ***, [redacted], 비식별화, 마스킹된 값이 없어야 합니다. 퍼스트파티 SRC 제출에는 원본 값이 필요합니다."),
+		mk("impact", "실제 피해 증명(읽기/쓰기/권한/명령)", impact, sev == "critical" || sev == "high", "최소한 한 가지 실제 영향을 증명하세요: 데이터 읽기, 쓰기 테스트 후 재읽기, 권한 차이 또는 명령 에코"),
+		mk("data_volume", "데이터 양과 민감 필드", impactRead, strings.Contains(vc, "유출") || strings.Contains(vc, "권한 초과") || strings.Contains(vc, "주입") || strings.Contains(vc, "데이터") || strings.Contains(vc, "idor"), "중복 제거 레코드가 최소 10건이거나 전체/총계여야 하며, 민감 필드를 나열하세요. 1건만 가져오는 것은 증명이 아닙니다"),
+		mk("write_test", "쓰기 작업 테스트(자체 생성 객체+재읽기+정리)", writeTest && writeReadback, strings.Contains(vc, "업로드") || strings.Contains(vc, "쓰기") || strings.Contains(vc, "로직") || strings.Contains(vc, "결제") || strings.Contains(vc, "변조"), "쓰기 테스트는 자체 생성한 테스트 객체만 변경할 수 있으며, 변경 전후 값을 기록하고 다시 읽어야 합니다. 운영 비즈니스 데이터는 변경할 수 없습니다"),
+		mk("permission", "권한 매트릭스/월권 대조", permission, strings.Contains(vc, "권한 초과") || strings.Contains(vc, "권한 없음") || strings.Contains(vc, "권한") || strings.Contains(vc, "idor"), "익명/일반 사용자/관리자 등 역할별로 동일 인터페이스의 응답 차이를 나열"),
+		mk("artifact", "증거 첨부 파일/해시", artifact, false, "대용량 데이터 세트/스크린샷은 save_evidence로 등록하고 sha256과 artifact id를 기록합니다"),
+		mk("traffic", "트래픽 증거 바인딩(baseline/proof)", traffic, false, "HTTP 취약점은 실제 트래픽인 baseline과 proof 두 개를 바인딩하도록 권장합니다"),
 		// 机验项（v0.4.92）：evidence 含 validate_finding 的 PASS 标记（validate:<token>:pass）。
 		// 非必过、只加分——validator 覆盖面有限（v1 仅 RCE/XSS/SSRF），不能当门槛。
-		mk("machine_verify", "程序化验证标记（validate_finding PASS）", machineVerify, false, "用 validate_finding 工具跑程序化验证，把输出的 validate:<token>:pass 标记引用进 evidence"),
+		mk("machine_verify", "프로그래밍 방식 검증 표시(validate_finding PASS)", machineVerify, false, "validate_finding 도구로 프로그래밍 방식 검증을 실행하고, 출력된 validate:<token>:pass 마커를 evidence에 인용하세요"),
 	}
 
 	requiredCount, passedRequired := 0, 0
@@ -154,16 +154,16 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 	// 复现步骤与目标地址；high/critical 另有身份、影响证明等必过项。
 	srcReady := requiredCount > 0 && passedRequired == requiredCount && score >= 55
 	if !noMask {
-		suggestions = append(suggestions, "把打码/脱敏字段恢复为原值；第一方 SRC 递交需要完整证据，脱敏会被判定为证据不足。")
+		suggestions = append(suggestions, "마스킹/비식별화된 필드를 원래 값으로 복원; 자사 SRC 제출에는 완전한 증거가 필요하며, 비식별화는 증거 불충분으로 판정됩니다.")
 	}
 	if !impactRead && !cmdExec && !permission && !(writeTest && writeReadback) {
-		suggestions = append(suggestions, "补一次真实影响验证：读取 ≥10 条或全量数据、写测试回读、两个身份权限对照，或命令执行回显。")
+		suggestions = append(suggestions, "실제 영향 검증을 한 번 보완하세요: ≥10건 또는 전체 데이터 읽기, 쓰기 테스트 후 재조회, 두 신원의 권한 대조, 또는 명령 실행 출력 확인.")
 	}
 	if !artifact && (impactRead || writeTest) {
-		suggestions = append(suggestions, "把完整数据集/样本落盘并 save_evidence 登记（kind=data，note 写记录数与字段），报告中引用 artifact id。")
+		suggestions = append(suggestions, "전체 데이터셋/샘플을 디스크에 기록하고 save_evidence로 등록하세요(kind=data, note에는 레코드 수와 필드 기재). 보고서에는 artifact id를 인용하세요.")
 	}
 	if !traffic && (rawReq || resp) {
-		suggestions = append(suggestions, "用 traffic_refs 绑定 baseline（正常请求）与 proof（利用请求），便于复核。")
+		suggestions = append(suggestions, "traffic_refs로 baseline(정상 요청)과 proof(익스플로잇 요청)를 바인딩해 검토를 용이하게 하세요.")
 	}
 	return EvidenceReview{Score: score, SRCReady: srcReady, Checks: checks, Missing: missing, Suggestions: suggestions}
 }
@@ -172,12 +172,12 @@ func ReviewEvidence(severity, vulnclass, evidence string) EvidenceReview {
 // 也可传 finding_node_id 读取已登记漏洞节点的 payload（summary/evidence.poc）。
 func (t *ToolSet) evidenceCheck() actool.CoreTool {
 	return readTool("evidence_check",
-		"审查漏洞证据是否能支撑危害结论并通过 SRC 验收（原始请求/响应、复现命令、身份、数据量/敏感字段、权限或写测试、是否脱敏、附件/流量绑定）。上报前先跑一次，按 missing 补齐；high/critical 不建议在缺核心项时结束。",
+		"취약점 증거가 피해 결론을 뒷받침하고 SRC 검수를 통과할 수 있는지 검토합니다(원본 요청/응답, 재현 명령, 신원, 데이터 양/민감 필드, 권한 또는 쓰기 테스트, 마스킹 여부, 첨부/트래픽 바인딩). 보고 전에 한 번 실행하고 missing에 따라 보완하세요. high/critical은 핵심 항목 누락 시 종료하지 않는 것이 좋습니다.",
 		obj(map[string]any{
-			"evidence":        str("待审查的证据文本（可选；与 finding_node_id 二选一或同时给，同时给时以 evidence 为准）"),
-			"finding_node_id": idp("可选：已登记漏洞的探索节点 ID；读取其 payload 里的 summary/evidence.poc/vulnclass/severity"),
-			"severity":        str("critical|high|medium|low（可选，默认从节点读取或 medium）"),
-			"vulnclass":       str("漏洞类别（可选，用于判断该类必须补哪几项）"),
+			"evidence":        str("검토할 증거 텍스트(선택 사항; finding_node_id와 택일하거나 함께 제공, 함께 제공 시 evidence 기준)"),
+			"finding_node_id": idp("선택 사항: 등록된 취약점의 탐색 노드 ID; 해당 payload의 summary/evidence.poc/vulnclass/severity 읽기"),
+			"severity":        str("critical|high|medium|low(선택 사항, 기본값은 노드에서 읽거나 medium)"),
+			"vulnclass":       str("취약점 분류(선택 사항, 해당 분류에서 반드시 보완해야 할 항목 판단에 사용)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -192,11 +192,11 @@ func (t *ToolSet) evidenceCheck() actool.CoreTool {
 			source := "input"
 			if strings.TrimSpace(a.Evidence) == "" && a.FindingNodeID > 0 {
 				if t.ts == nil {
-					return actool.Errorf("当前 agent 没有任务探索图上下文；请直接把证据文本传给 evidence 参数"), nil
+					return actool.Errorf("현재 agent에는 작업 탐색 그래프 컨텍스트가 없습니다. 증거 텍스트를 evidence 매개변수에 직접 전달하세요"), nil
 				}
 				n, err := t.ts.GetNode(a.FindingNodeID)
 				if err != nil || n == nil {
-					return actool.Errorf("finding_node_id 不存在或不可读"), nil
+					return actool.Errorf("finding_node_id가 존재하지 않거나 읽을 수 없습니다"), nil
 				}
 				var p struct {
 					VulnClass string `json:"vulnclass"`
@@ -220,7 +220,7 @@ func (t *ToolSet) evidenceCheck() actool.CoreTool {
 				source = fmt.Sprintf("finding_node:%d", a.FindingNodeID)
 			}
 			if strings.TrimSpace(a.Evidence) == "" {
-				return actool.Errorf("需要 evidence 文本或 finding_node_id"), nil
+				return actool.Errorf("evidence 텍스트 또는 finding_node_id가 필요합니다"), nil
 			}
 			if a.Severity == "" {
 				a.Severity = "medium"

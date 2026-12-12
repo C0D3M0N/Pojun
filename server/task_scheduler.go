@@ -167,11 +167,11 @@ func (s *Server) applyPeakHold() {
 			continue
 		}
 		if err := s.m.SetTaskPeakHold(t.ID, true); err != nil {
-			log.Printf("[peak-valley] task %s peak_hold 写入失败: %v", t.ID, err)
+			log.Printf("[peak-valley] task %s peak_hold 쓰기 실패: %v", t.ID, err)
 			continue
 		}
-		s.engine.Pause(t.ID, fmt.Errorf("LLM 高峰价时段暂停（峰谷调度）"))
-		log.Printf("[peak-valley] task %s 已因高峰价暂停", t.ID)
+		s.engine.Pause(t.ID, fmt.Errorf("LLM 피크 가격 시간대 일시 중지(피크·오프피크 스케줄링)"))
+		log.Printf("[peak-valley] task %s이(가) 피크 가격으로 인해 일시 중지되었습니다", t.ID)
 	}
 }
 
@@ -185,12 +185,12 @@ func (s *Server) releasePeakHold() {
 			continue
 		}
 		if err := s.m.SetTaskPeakHold(t.ID, false); err != nil {
-			log.Printf("[peak-valley] task %s peak_hold 释放失败: %v", t.ID, err)
+			log.Printf("[peak-valley] task %s peak_hold 해제 실패: %v", t.ID, err)
 			continue
 		}
 		if !lc.Paused && lc.Status == "running" {
 			s.engine.Resume(t)
-			log.Printf("[peak-valley] task %s 已因高峰价结束恢复", t.ID)
+			log.Printf("[peak-valley] task %s이(가) 피크 가격 종료로 복구되었습니다", t.ID)
 		}
 	}
 }
@@ -209,7 +209,7 @@ func (s *Server) releaseAllPeakHolds() {
 		}
 		if !lc.Paused && lc.Status == "running" {
 			s.engine.Resume(t)
-			log.Printf("[peak-valley] 功能已关闭，task %s 释放 peak_hold 并恢复", t.ID)
+			log.Printf("[peak-valley] 기능이 비활성화되어 task %s가 peak_hold를 해제하고 복구합니다", t.ID)
 		}
 	}
 }
@@ -222,17 +222,17 @@ func (s *Server) applyPeakHoldToNewTask(taskID string) {
 		return
 	}
 	if err := s.m.SetTaskPeakHold(taskID, true); err != nil {
-		log.Printf("[peak-valley] 新任务 %s peak_hold 写入失败: %v", taskID, err)
+		log.Printf("[peak-valley] 새 작업 %s peak_hold 쓰기 실패: %v", taskID, err)
 		return
 	}
-	log.Printf("[peak-valley] 新任务 %s 在高峰期创建，已标记 peak_hold", taskID)
+	log.Printf("[peak-valley] 새 작업 %s이(가) 피크 시간대에 생성되어 peak_hold로 표시되었습니다", taskID)
 }
 
 // autoResumeRunningTasks resumes tasks that were running before the server
 // went down. Called from restoreTaskRuntimes after stale intents are reset.
 func (s *Server) autoResumeRunningTasks() {
 	if !s.autoResumeRestart() {
-		log.Printf("[engine] auto_resume_on_restart=false，跳过运行中任务自动恢复")
+		log.Printf("[engine] auto_resume_on_restart=false, 실행 중 작업 자동 복구 건너뜀")
 		return
 	}
 	resumed := 0
@@ -246,10 +246,10 @@ func (s *Server) autoResumeRunningTasks() {
 		}
 		s.engine.Resume(t)
 		resumed++
-		log.Printf("[engine] task %s 重启后自动恢复", t.ID)
+		log.Printf("[engine] task %s는 재시작 후 자동 복구됩니다", t.ID)
 	}
 	if resumed > 0 {
-		log.Printf("[engine] 共恢复 %d 个运行中任务", resumed)
+		log.Printf("[engine] 실행 중인 작업 %d개를 복구했습니다", resumed)
 	}
 }
 

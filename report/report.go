@@ -72,14 +72,14 @@ var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, ""
 // Markdown renders the report.
 func Markdown(in Input) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# 渗透测试报告 — %s\n\n", nz(in.Title, "未命名任务"))
-	fmt.Fprintf(&b, "- **任务目标**：%s\n", nz(in.Goal, "（未指定）"))
-	fmt.Fprintf(&b, "- **生成时间**：%s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(&b, "# 침투 테스트 보고서 — %s\n\n", nz(in.Title, "이름 없는 작업"))
+	fmt.Fprintf(&b, "- **작업 목표**：%s\n", nz(in.Goal, "(미지정)"))
+	fmt.Fprintf(&b, "- **생성 시간**: %s\n\n", in.GeneratedAt.Format("2006-01-02 15:04:05"))
 
 	// summary
-	fmt.Fprintf(&b, "## 摘要\n\n")
-	fmt.Fprintf(&b, "- 确认发现：**%d** 个\n", len(in.Findings))
-	fmt.Fprintf(&b, "- 资产：")
+	fmt.Fprintf(&b, "## 요약\n\n")
+	fmt.Fprintf(&b, "- 확인된 발견: **%d**개\n", len(in.Findings))
+	fmt.Fprintf(&b, "- 자산:")
 	var types []string
 	for t := range in.AssetCounts {
 		types = append(types, t)
@@ -97,20 +97,20 @@ func Markdown(in Input) string {
 	// 部分目标却像全部完成。
 	if len(in.Goals) > 0 {
 		met, total := GoalTally(in.Goals)
-		fmt.Fprintf(&b, "## 目标达成情况\n\n")
-		fmt.Fprintf(&b, "- 目标总数：**%d**；已证明达成：**%d**", total, met)
+		fmt.Fprintf(&b, "## 목표 달성 상황\n\n")
+		fmt.Fprintf(&b, "- 목표 총수: **%d**; 달성 증명됨: **%d**", total, met)
 		if met < total {
-			b.WriteString("（**未全部达成**，任务按「未完成」记录）")
+			b.WriteString("(**전부 달성하지 못함**, 작업은 「미완료」로 기록)")
 		}
 		b.WriteString("\n\n")
 		for i, g := range in.Goals {
-			mark := "未达成"
+			mark := "미달성"
 			if g.Met() {
-				mark = "已达成"
+				mark = "달성됨"
 			}
 			fmt.Fprintf(&b, "%d. [%s] %s", i+1, mark, g.Text)
 			if g.Criteria != "" {
-				fmt.Fprintf(&b, "（验收标准：%s）", g.Criteria)
+				fmt.Fprintf(&b, "（검수 기준: %s）", g.Criteria)
 			}
 			b.WriteString("\n")
 		}
@@ -120,10 +120,10 @@ func Markdown(in Input) string {
 	// coverage / exclusion（v0.4.100）：报告不只讲发现了什么，也讲没测什么、
 	// 哪些方向试过但零产出。数据来自覆盖矩阵，与 planner 态势/引擎提醒同源。
 	if c := in.Coverage; c != nil {
-		fmt.Fprintf(&b, "## 覆盖与排除\n\n")
-		fmt.Fprintf(&b, "- 范围内资产：**%d** 个；已触达：**%d** 个；进行中：**%d** 个；确认漏洞：**%d** 个。\n\n", c.Assets, c.Tested, c.InProgress, c.Findings)
+		fmt.Fprintf(&b, "## 포함 범위 및 제외\n\n")
+		fmt.Fprintf(&b, "- 범위 내 자산: **%d**개; 도달함: **%d**개; 진행 중: **%d**개; 확인된 취약점: **%d**개.\n\n", c.Assets, c.Tested, c.InProgress, c.Findings)
 		if len(c.Rows) > 0 {
-			b.WriteString("| 未测维度 | 资产类型 | 未测数量 | 样本 |\n|---|---|---:|---|\n")
+			b.WriteString("| 미검사 차원 | 자산 유형 | 미검사 수량 | 샘플 |\n|---|---|---:|---|\n")
 			for _, r := range c.Rows {
 				fmt.Fprintf(&b, "| %s | %s | %d | %s |\n", r.Dimension, r.AssetType, r.Untested, r.Samples)
 			}
@@ -135,9 +135,9 @@ func Markdown(in Input) string {
 	}
 
 	// findings
-	fmt.Fprintf(&b, "## 发现\n\n")
+	fmt.Fprintf(&b, "## 발견\n\n")
 	if len(in.Findings) == 0 {
-		b.WriteString("_本次未确认漏洞。_\n\n")
+		b.WriteString("_이번에는 확인된 취약점이 없습니다._\n\n")
 	} else {
 		fs := make([]findingView, 0, len(in.Findings))
 		for _, n := range in.Findings {
@@ -145,10 +145,10 @@ func Markdown(in Input) string {
 		}
 		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
 		for i, f := range fs {
-			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "未分类")))
+			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "미분류")))
 			fmt.Fprintf(&b, "%s\n\n", nz(f.Summary, ""))
 			if f.PoC != "" {
-				fmt.Fprintf(&b, "**PoC / 证据：**\n\n```\n%s\n```\n\n", f.PoC)
+				fmt.Fprintf(&b, "**PoC / 증거:**\n\n```\n%s\n```\n\n", f.PoC)
 			}
 		}
 	}

@@ -20,7 +20,7 @@ func Detect(dataDir string) Capacity {
 			c.DiskTotal = st.Total
 			c.DiskFree = st.Free
 		} else {
-			c.Warnings = append(c.Warnings, "磁盘容量未探测：数据目录不可访问（"+dataDir+"），不影响启动，仅计划里缺少磁盘依据")
+			c.Warnings = append(c.Warnings, "디스크 용량 미탐지: 데이터 디렉터리에 접근할 수 없음 ("+dataDir+", 시작에는 영향을 주지 않으며 계획에 디스크 근거만 없음")
 		}
 	}
 	if c.DetectedAt.IsZero() {

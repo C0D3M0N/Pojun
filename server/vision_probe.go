@@ -87,16 +87,16 @@ func (s *Server) llmVisionProbe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.ProfileID <= 0 {
-		writeErr(w, 400, "profile_id 必填")
+		writeErr(w, 400, "profile_id 필수")
 		return
 	}
 	if s.m == nil || s.m.pg == nil {
-		writeErr(w, 503, "数据库不可用")
+		writeErr(w, 503, "데이터베이스를 사용할 수 없음")
 		return
 	}
 	cfg, ok := s.loadProfileConfig(body.ProfileID)
 	if !ok {
-		writeErr(w, 404, "LLM 配置不存在或缺少 API Key")
+		writeErr(w, 404, "LLM 구성이 없거나 API Key가 누락되었습니다")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), visionProbeTimeout)
@@ -105,8 +105,8 @@ func (s *Server) llmVisionProbe(w http.ResponseWriter, r *http.Request) {
 	if out.ErrMsg != "" {
 		writeJSON(w, 200, map[string]any{
 			"ok": false, "latency_ms": out.LatencyMS,
-			"error": "模型未能处理图片请求：" + out.ErrMsg,
-			"hint":  "如果错误提到 image/vision/multimodal，说明该模型或网关不支持图片输入；把视觉设为「不支持」或换模型。",
+			"error": "모델이 이미지 요청을 처리하지 못했습니다:" + out.ErrMsg,
+			"hint":  "오류에 image/vision/multimodal이 언급되면 해당 모델 또는 게이트웨이가 이미지 입력을 지원하지 않는다는 뜻입니다. 비전을 '지원 안 함'으로 설정하거나 모델을 변경하세요.",
 		})
 		return
 	}
@@ -115,7 +115,7 @@ func (s *Server) llmVisionProbe(w http.ResponseWriter, r *http.Request) {
 	s.recordVisionProbe(body.ProfileID, out.OK)
 	resp := map[string]any{"ok": out.OK, "reply": clipProbeText(out.Reply, 200), "latency_ms": out.LatencyMS}
 	if !out.OK {
-		resp["error"] = "模型返回了内容，但没有识别出红色——可能不支持图片，或把图片当成了空内容。"
+		resp["error"] = "모델이 내용을 반환했지만 빨간색을 식별하지 못했습니다—이미지를 지원하지 않거나 이미지를 빈 콘텐츠로 간주했을 수 있습니다."
 	}
 	writeJSON(w, 200, resp)
 }
@@ -142,7 +142,7 @@ func (s *Server) applyVisionProbeResult(id int64, probe, sig string) {
 		return
 	}
 	if err := s.m.pg.SetVisionProbe(id, probe, sig); err != nil {
-		log.Printf("[llm] 视觉探测结果落库失败 profile=%d: %v", id, err)
+		log.Printf("[llm] 비전 탐지 결과 저장 실패 profile=%d: %v", id, err)
 		return
 	}
 	s.invalidateProfileAgents()
@@ -240,7 +240,7 @@ func (s *Server) startVisionProbeBackfill() {
 		}
 		profs, err := s.m.pg.ListProfiles()
 		if err != nil {
-			log.Printf("[llm] 视觉补测读取配置失败: %v", err)
+			log.Printf("[llm] 비전 보조 테스트 설정 읽기 실패: %v", err)
 			return
 		}
 		for _, p := range profs {
@@ -289,17 +289,17 @@ func probeVisionConfig(ctx context.Context, cfg agent.Config) visionProbeOutcome
 	start := time.Now()
 	prov, err := cfg.NewProvider()
 	if err != nil {
-		return visionProbeOutcome{ErrMsg: "构建 provider 失败：" + err.Error()}
+		return visionProbeOutcome{ErrMsg: "provider 빌드 실패:" + err.Error()}
 	}
 	pngBytes, err := solidPNG(64, 64, color.RGBA{R: 220, G: 30, B: 30, A: 255})
 	if err != nil {
-		return visionProbeOutcome{ErrMsg: "生成测试图片失败：" + err.Error()}
+		return visionProbeOutcome{ErrMsg: "테스트 이미지 생성 실패:" + err.Error()}
 	}
 	ctx = transcript.WithSessionID(ctx, "visionprobe-"+transcript.NewSessionID())
 	req := llm.CompletionRequest{
-		System: []string{"你是一个严格的图像识别测试器，只按用户要求回答。"},
+		System: []string{"당신은 엄격한 이미지 인식 테스터로, 사용자 요구에만 답합니다."},
 		Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.ContentBlock{
-			llm.TextBlock("这张图片是什么颜色？只回答颜色名称，不要解释。"),
+			llm.TextBlock("이 이미지는 무슨 색입니까? 색 이름만 답하고 설명하지 마세요."),
 			llm.ImageBlock("image/png", pngBytes),
 		}}},
 		MaxTokens: 64,
@@ -314,7 +314,7 @@ func probeVisionConfig(ctx context.Context, cfg agent.Config) visionProbeOutcome
 	reply := strings.TrimSpace(msg.Text())
 	out.Reply = reply
 	low := strings.ToLower(reply)
-	out.OK = strings.Contains(reply, "红") || strings.Contains(low, "red") || strings.Contains(low, "crimson")
+	out.OK = strings.Contains(reply, "빨강") || strings.Contains(low, "red") || strings.Contains(low, "crimson")
 	return out
 }
 

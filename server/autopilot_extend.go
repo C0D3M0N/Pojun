@@ -92,11 +92,11 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 
 	// 续杯阶梯：每次续杯推进一层，避免反复加同一条「高危利用链」目标后又被判完成。
 	ladder := []string{
-		"对已登记的高危/严重漏洞完成利用链与影响面证明：不破坏业务的前提下做取数/权限提升/横向可达性验证，每条补一份影响证明（请求-响应或命令输出 + 影响描述）",
-		"把已撕开的数据面打到最大：对已证明可达的接口做分页/时间窗/导出全量取证（只读、限速、逐批落盘并登记哈希）",
-		"同族扩散：把已验证的机理应用到同集群/同框架/同批次的其他资产（同 C 段、同分发域、同后台模板），逐条验证并出报告",
-		"未覆盖面清零：对范围内仍未测试的资产按漏洞矩阵逐类补测（未授权/越权/SQLi/XSS/SSRF/上传/命令执行/弱口令/CVE/逻辑）",
-		"深挖已确认入口的下一层：从当前权限/凭据出发尝试横向、持久化可达性与更高价值数据（授权边界内，只读优先）",
+		"등록된 고위험/심각 취약점에 대해 익스플로잇 체인과 영향 범위 증명을 완료합니다: 비즈니스를 손상시키지 않는 전제에서 데이터 조회/권한 상승/횡적 도달성 검증을 수행하고, 각 항목마다 영향 증명(요청-응답 또는 명령 출력 + 영향 설명)을 보강합니다.",
+		"이미 열린 데이터 플레인을 최대로 활용: 접근 가능함이 입증된 인터페이스에 대해 페이지네이션/시간 창/내보내기 전체 증거 수집(읽기 전용, 속도 제한, 배치별 디스크 저장 및 해시 등록)",
+		"동종 확산: 검증된 메커니즘을 같은 클러스터/같은 프레임워크/같은 배치의 다른 자산(같은 C 대역, 같은 배포 도메인, 같은 백오피스 템플릿)에 적용하고, 하나씩 검증해 보고서를 작성하세요",
+		"미커버 범위 제로화: 범위 내 아직 테스트하지 않은 자산에 대해 취약점 매트릭스에 따라 범주별 보충 테스트(미인증/권한 우회/SQLi/XSS/SSRF/업로드/명령 실행/취약한 비밀번호/CVE/로직)",
+		"확인된 진입점의 한 층 더 깊게 분석: 현재 권한/자격 증명에서 횡적 이동, 지속성 도달 가능성 및 더 높은 가치의 데이터를 시도(권한 범위 내, 읽기 전용 우선)",
 	}
 	stage := ladder[len(ladder)-1]
 	if used < len(ladder) {
@@ -108,12 +108,12 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 		g := matrix.TopGaps[0]
 		samples := strings.Join(g.Samples, "、")
 		if samples == "" {
-			samples = "见 list_untested_assets"
+			samples = "list_untested_assets 참조"
 		}
-		stage = fmt.Sprintf("未覆盖面清零：优先补 %s 类资产的【%s】（%d 个未测，样本：%s）；用对应打法逐资产验证，不适用的用 fact 说明。",
+		stage = fmt.Sprintf("미커버 범위 제로화: %s 계열 자산의 [%s]를 우선 보완하세요(%d개 미검증, 샘플: %s); 해당 플레이북으로 자산별 검증하고, 해당 없으면 fact로 설명하세요.",
 			g.AssetType, agent.DimensionLabel(g.Dimension), g.Untested, samples)
 	}
-	txt := fmt.Sprintf("%s（续杯第 %d 波：已登记高危 %d 条、未测资产 %d 个）", stage, used+1, highFindings, untested)
+	txt := fmt.Sprintf("%s(리필 %d번째 웨이브: 등록된 고위험 %d건, 미테스트 자산 %d개)", stage, used+1, highFindings, untested)
 	texts := []string{txt}
 
 	of, _ := t.Store.OriginFactID()
@@ -121,7 +121,7 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 	for _, txt := range texts {
 		id, err := t.Store.AddGoal(map[string]any{"text": txt}, "autopilot")
 		if err != nil {
-			log.Printf("[autopilot] task %d 续杯目标写入失败: %v", taskID, err)
+			log.Printf("[autopilot] task %d 리필 대상 쓰기 실패: %v", taskID, err)
 			continue
 		}
 		if of > 0 && id > 0 {
@@ -134,10 +134,10 @@ func (e *Engine) maybeExtendAutopilot(t *Task) bool {
 	}
 	_ = pg.SetSetting(waveKey, fmt.Sprintf("%d", used+1))
 	_ = pg.InsertAutopilotEvent(t.ID, "extend_goals",
-		fmt.Sprintf("目标达成后续杯第 %d/%d 波：未测资产 %d，高危漏洞 %d，追加 %d 条下一层目标",
+		fmt.Sprintf("목표 달성 후 이어서 %d/%d 웨이브: 미측정 자산 %d, 고위험 취약점 %d, 다음 계층 목표 %d개 추가",
 			used+1, waves, untested, highFindings, added))
 	t.NotifyGoal(texts)
-	log.Printf("[autopilot] task %d 目标达成 → 续杯第 %d/%d 波（未测资产 %d，高危 %d，新增目标 %d 条）",
+	log.Printf("[autopilot] task %d 목표 달성 → %d/%d번째 웨이브 계속(미테스트 자산 %d, 고위험 %d, 신규 목표 %d건)",
 		taskID, used+1, waves, untested, highFindings, added)
 	return true
 }

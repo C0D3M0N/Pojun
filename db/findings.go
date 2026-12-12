@@ -685,7 +685,7 @@ func (d *DB) FindingsMissingReport(taskID string, limit int) ([]string, error) {
 		limit = 5
 	}
 	rows, err := d.Query(`SELECT id,
-		COALESCE(NULLIF(btrim(name), ''), NULLIF(btrim(vulnclass), ''), '未分类')
+		COALESCE(NULLIF(btrim(name), ''), NULLIF(btrim(vulnclass), ''), '미분류')
 	FROM findings
 	WHERE task_id = $1
 	  AND COALESCE(status, 'pending') <> 'duplicate'

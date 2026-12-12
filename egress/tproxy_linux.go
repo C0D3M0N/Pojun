@@ -23,11 +23,11 @@ func originalDstIPv4(conn net.Conn) (net.IP, int, error) {
 	}
 	sc, ok := conn.(syscall.Conn)
 	if !ok {
-		return nil, 0, fmt.Errorf("连接类型 %T 不暴露 syscall.Conn", conn)
+		return nil, 0, fmt.Errorf("연결 유형 %T은(는) syscall.Conn을 노출하지 않습니다", conn)
 	}
 	rc, err := sc.SyscallConn()
 	if err != nil {
-		return nil, 0, fmt.Errorf("获取 syscall 连接失败: %w", err)
+		return nil, 0, fmt.Errorf("syscall 연결 획득 실패: %w", err)
 	}
 	var raw [sockaddrInSize]byte
 	optlen := uint32(len(raw))
@@ -46,10 +46,10 @@ func originalDstIPv4(conn net.Conn) (net.IP, int, error) {
 			sockErr = errno
 		}
 	}); err != nil {
-		return nil, 0, fmt.Errorf("控制 fd 失败: %w", err)
+		return nil, 0, fmt.Errorf("fd 제어 실패: %w", err)
 	}
 	if sockErr != nil {
-		return nil, 0, fmt.Errorf("getsockopt(SO_ORIGINAL_DST) 失败: %w", sockErr)
+		return nil, 0, fmt.Errorf("getsockopt(SO_ORIGINAL_DST) 실패: %w", sockErr)
 	}
 	if int(optlen) > len(raw) {
 		optlen = uint32(len(raw))

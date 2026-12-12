@@ -49,12 +49,12 @@ func RunSSRF(ctx context.Context, client *http.Client, targetURL, param, token s
 		probes = append(probes, ProbeResult{
 			Name: "oob_callback", Injected: oobURL, Hit: hit,
 			Detail: verdictText(hit,
-				"目标侧发起了对回连地址的请求（OOB 会话捕获到探针 token）——SSRF 执行级证据",
-				fmt.Sprintf("等待 %s 内未见回连", wait.Truncate(time.Millisecond)),
+				"대상 측이 콜백 주소로 요청을 시작함(OOB 세션이 프로브 token을 캡처함) — SSRF 실행 수준 증거",
+				fmt.Sprintf("%s 내에 콜백 연결이 감지되지 않음", wait.Truncate(time.Millisecond)),
 			),
 		})
 		if hit {
-			return joinProbes("ssrf", token, probes, "OOB 命中：带外执行级证据。")
+			return joinProbes("ssrf", token, probes, "OOB 적중: 대역 외 실행급 증거.")
 		}
 	}
 
@@ -75,12 +75,12 @@ func RunSSRF(ctx context.Context, client *http.Client, targetURL, param, token s
 			probes = append(probes, ProbeResult{
 				Name: fp.name, Injected: fp.value, Hit: hit,
 				Detail: verdictText(hit,
-					"响应含读取内容强特征（"+firstHit(body, fp.signals)+"）——SSRF 读文件确认",
-					"响应无文件内容特征",
+					"응답에 읽기 내용 강한 특징 포함("+firstHit(body, fp.signals)+"）—SSRF 파일 읽기 확인",
+					"응답에 파일 내용 특징이 없음",
 				),
 			})
 			if hit {
-				return joinProbes("ssrf", token, probes, "响应回读型命中：目标把内网/本地资源内容带回了响应。")
+				return joinProbes("ssrf", token, probes, "응답 회수형 적중: 대상이 내부/로컬 리소스 내용을 응답에 담아 반환했습니다.")
 			}
 		}
 	}
@@ -98,19 +98,19 @@ func RunSSRF(ctx context.Context, client *http.Client, targetURL, param, token s
 			probes = append(probes, ProbeResult{
 				Name: mp.name, Injected: mp.value, Hit: hit,
 				Detail: verdictText(hit,
-					"响应含云元数据特征——SSRF 打到云元数据服务",
-					"响应无元数据特征",
+					"응답에 클라우드 메타데이터 특성 포함 — SSRF가 클라우드 메타데이터 서비스에 도달",
+					"응답 메타데이터 특징 없음",
 				),
 			})
 			if hit {
 				// 云元数据凭据深取（v0.4.93 能力域 #11）：提取临时凭据作为强证据。
 				creds = ProbeCloudMeta(ctx, client, mp.value, mapName(mp.name))
 				if len(creds) > 0 {
-					r := joinProbes("ssrf", token, probes, "云元数据命中且提取到凭据（见 credentials 字段）。")
+					r := joinProbes("ssrf", token, probes, "클라우드 메타데이터가 적중되었고 자격 증명이 추출되었습니다(credentials 필드 참조).")
 					r.Credentials = creds
 					return r
 				}
-				return joinProbes("ssrf", token, probes, "云元数据命中：按云凭据泄露路径评估影响（凭据深取未成功，可手动跑完整 SSRF 载荷）。")
+				return joinProbes("ssrf", token, probes, "클라우드 메타데이터 적중: 클라우드 자격 증명 유출 경로로 영향 평가(자격 증명 심층 획득 실패, 전체 SSRF 페이로드 수동 실행 가능).")
 			}
 		}
 	}

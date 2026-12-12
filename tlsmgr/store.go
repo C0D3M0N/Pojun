@@ -72,7 +72,7 @@ func (m *Manager) installPair(certPEM, keyPEM []byte, source string) (CertInfo, 
 	m.installMu.Lock()
 	defer m.installMu.Unlock()
 	if len(certPEM) == 0 || len(keyPEM) == 0 {
-		return CertInfo{}, fmt.Errorf("证书或私钥为空")
+		return CertInfo{}, fmt.Errorf("인증서 또는 개인 키가 비어 있습니다")
 	}
 	// 记录安装前的来源：新证书加载失败要回滚，meta 也必须一起回滚（见 rollbackPair）。
 	prevSource := ""
@@ -84,10 +84,10 @@ func (m *Manager) installPair(certPEM, keyPEM []byte, source string) (CertInfo, 
 	// Write the key first: a crash between the two leaves the old cert with the
 	// new key, which Load rejects, rather than a new cert with a missing key.
 	if err := atomicWrite(m.path("key.pem"), keyPEM, 0o600); err != nil {
-		return CertInfo{}, fmt.Errorf("写入私钥: %w", err)
+		return CertInfo{}, fmt.Errorf("개인 키 쓰기: %w", err)
 	}
 	if err := atomicWrite(m.path("cert.pem"), certPEM, 0o644); err != nil {
-		return CertInfo{}, fmt.Errorf("写入证书: %w", err)
+		return CertInfo{}, fmt.Errorf("인증서 쓰기: %w", err)
 	}
 	// 先写 meta 再 Load：Load 会按 meta 还原来源（selfsigned/import/acme）。
 	m.writeMeta(source, "")
@@ -98,7 +98,7 @@ func (m *Manager) installPair(certPEM, keyPEM []byte, source string) (CertInfo, 
 	m.setLastErr("")
 	info := m.CertInfo()
 	if info == nil {
-		return CertInfo{}, fmt.Errorf("证书加载后不可用")
+		return CertInfo{}, fmt.Errorf("인증서를 로드한 후 사용할 수 없습니다")
 	}
 	return *info, nil
 }
@@ -115,7 +115,7 @@ func (m *Manager) rollbackPair(prevSource string, cause error) error {
 	if rerr := m.Load(); rerr != nil {
 		return cause
 	}
-	return fmt.Errorf("%w（已回滚到上一份证书）", cause)
+	return fmt.Errorf("%w(이전 인증서로 롤백됨)", cause)
 }
 
 func (m *Manager) saveCA(certPEM, keyPEM []byte) error {

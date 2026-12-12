@@ -144,14 +144,14 @@ ORDER BY id LIMIT 1`, a.TaskID, a.SHA256, a.SizeBytes).
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM task_artifacts WHERE task_id=$1`, a.TaskID).
 		Scan(&count, &bytes); err != nil {
 		// Fail-closed：配额检查读不到数据时不能当作“未超限”继续写入。
-		return nil, false, fmt.Errorf("读取附件配额失败：%w", err)
+		return nil, false, fmt.Errorf("첨부 파일 할당량 읽기 실패: %w", err)
 	}
 	if maxCount > 0 && count >= maxCount {
-		return nil, false, fmt.Errorf("%w：本任务附件已达上限（%d/%d 个）。请操作员删除不再需要的附件，或在系统设置调高 artifact_max_count；list_artifacts 可查看当前配额",
+		return nil, false, fmt.Errorf("%w: 이 작업의 첨부 파일이 최대치(%d/%d개)에 도달했습니다. 운영자는 불필요한 첨부 파일을 삭제하거나 시스템 설정에서 artifact_max_count를 높이십시오. list_artifacts에서 현재 할당량을 확인할 수 있습니다.",
 			ErrArtifactQuotaExceeded, count, maxCount)
 	}
 	if maxBytes > 0 && bytes+a.SizeBytes > maxBytes {
-		return nil, false, fmt.Errorf("%w：本任务附件总量将超过上限（%d/%d MB）。请操作员删除旧附件或在系统设置调高 artifact_max_bytes",
+		return nil, false, fmt.Errorf("%w: 이 작업의 첨부 파일 총량이 상한(%d/%d MB)을 초과합니다. 운영자는 오래된 첨부 파일을 삭제하거나 시스템 설정에서 artifact_max_bytes를 높이세요.",
 			ErrArtifactQuotaExceeded, (bytes+a.SizeBytes)/(1<<20), maxBytes/(1<<20))
 	}
 

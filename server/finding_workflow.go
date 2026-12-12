@@ -20,7 +20,7 @@ func (s *Server) seedFindingWorkflowTools() {
 	if value, _, _ := s.m.pg.GetSetting(hostSearchDescriptionFlag); value != "true" {
 		// Only replace the original built-in text. A user-edited description is
 		// authoritative and must survive upgrades.
-		legacy := "查询记录代理已抓取的目标流量（必须指定 host，可再按 URL 子串或正文关键词过滤）。body_contains 会在已抓取的请求/响应头与正文中做全文搜索，支持任意子串和中文（至少 3 个字符），可用来找响应里的密码、密钥、报错、内网地址等。仅返回极轻量索引(id/method/url/status/resp_len)，不含任何响应内容。默认只返回 3 条、每页最多 10 条；结果多时用 page 翻页（page=0 起）；要看某条的请求/响应原文用 traffic_get(id)。回看已访问资源、找端点先用它，避免重复 curl 同一 URL。"
+		legacy := "기록 조회 프록시가 이미 캡처한 대상 트래픽을 조회합니다(host를 반드시 지정해야 하며, 추가로 URL 부분 문자열 또는 본문 키워드로 필터링할 수 있습니다). body_contains는 이미 캡처된 요청/응답 헤더와 본문에서 전체 텍스트 검색을 수행하며, 임의의 부분 문자열과 중국어(최소 3자)를 지원하고, 응답 내 비밀번호, 키, 오류, 내부 네트워크 주소 등을 찾는 데 사용할 수 있습니다. 매우 가벼운 인덱스(id/method/url/status/resp_len)만 반환하며 응답 내용은 포함하지 않습니다. 기본적으로 3개만 반환하고 페이지당 최대 10개입니다; 결과가 많으면 page로 페이지를 넘기세요(page=0부터); 특정 항목의 요청/응답 원문을 보려면 traffic_get(id)를 사용하세요. 이미 방문한 리소스를 다시 보거나 엔드포인트를 찾을 때 먼저 이것을 사용하여 동일한 URL에 대해 curl을 반복하지 마세요."
 		if _, err := s.m.pg.Exec(`UPDATE tools SET description=$1,updated_at=now() WHERE key='traffic_search' AND system AND description=$2`, traffic.TrafficSearchDescription, legacy); err != nil {
 			// Log and leave the flag unset so the next startup retries; do not
 			// return, or a transient error here would also skip the reporter
@@ -55,7 +55,7 @@ func (s *Server) seedFindingWorkflowTools() {
 		props := objectProperty(schema, "properties")
 		if key == "report_finding" {
 			if _, exists := props["evidence_hint_id"]; !exists {
-				props["evidence_hint_id"] = map[string]any{"type": "integer", "description": "可选：本任务中对应此漏洞的 hint ID；读取该提示保存的 traffic_refs 一并绑定，无提示时省略"}
+				props["evidence_hint_id"] = map[string]any{"type": "integer", "description": "선택 사항: 이 작업에서 이 취약점에 해당하는 hint ID입니다. 해당 hint에 저장된 traffic_refs를 읽어 함께 바인딩하며, hint가 없으면 생략합니다"}
 			}
 		} else {
 			if _, exists := props["traffic_refs"]; !exists {
@@ -70,7 +70,7 @@ func (s *Server) seedFindingWorkflowTools() {
 				items["type"] = "object"
 			}
 			itemProps := objectProperty(items, "properties")
-			for name, value := range map[string]any{"text": strParam("提示内容"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()} {
+			for name, value := range map[string]any{"text": strParam("프롬프트 내용"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()} {
 				if _, exists := itemProps[name]; !exists {
 					itemProps[name] = value
 				}
@@ -118,37 +118,37 @@ func objectProperty(parent map[string]any, key string) map[string]any {
 
 func (s *Server) agentFindingTrafficAccess(ctx context.Context, id int64, write bool) error {
 	if id <= 0 {
-		return errors.New("finding_id 必须为独立漏洞记录 ID；不是探索节点 ID")
+		return errors.New("finding_id는 독립 취약점 레코드 ID여야 하며, 탐색 노드 ID가 아닙니다.")
 	}
 	f, err := s.m.pg.GetFinding(id)
 	if err != nil {
 		return err
 	}
 	if f == nil {
-		return fmt.Errorf("%w：finding_id=%d。证据工具使用独立漏洞记录 ID，请从 list_task_findings / get_task_node_detail 的 finding_id 字段读取；不要传 id / finding_node_id", db.ErrFindingNotFound, id)
+		return fmt.Errorf("%w: finding_id=%d. 증거 도구는 별도의 취약점 레코드 ID를 사용합니다. list_task_findings / get_task_node_detail의 finding_id 필드에서 읽으세요. id / finding_node_id를 전달하지 마세요", db.ErrFindingNotFound, id)
 	}
 	if ri := agent.RunInfoFrom(ctx); ri.TaskID > 0 {
 		task := s.m.ResolveTask(strconv.FormatInt(ri.TaskID, 10))
 		if task == nil {
-			return errors.New("任务不存在")
+			return errors.New("작업이 존재하지 않습니다")
 		}
 		_, inherited, allowed := findingProvenanceInTask(task, f.TaskID)
 		if !allowed {
-			return errors.New("当前任务不可读取该漏洞")
+			return errors.New("현재 작업은 이 취약점을 읽을 수 없습니다")
 		}
 		if write && inherited {
-			return errors.New("继承漏洞的流量证据只读，请到来源任务修改")
+			return errors.New("상속된 취약점의 트래픽 증거는 읽기 전용이므로 원본 작업에서 수정하세요")
 		}
 	}
 	return nil
 }
 
 func (s *Server) toolBindFindingTraffic() actool.CoreTool {
-	return wrTool("bind_finding_traffic", "为已登记漏洞补绑经核实的真实 HTTP 流量。finding_id 使用独立漏洞记录 ID；不要传探索节点 ID。绑定是尽力而为：有效的引用正常挂上，ID 不存在或正文不可读的引用会在返回的 skipped_traffic_refs 里列出，不影响其余绑定、也不影响已有绑定；重复引用不覆盖已有说明。补绑会使已有报告标记待更新；不要为补包重新探测或重复创建漏洞。",
-		objSchema(map[string]any{"finding_id": strParam("独立漏洞记录 ID，从 list_task_findings / get_task_node_detail 的 finding_id 字段读取"), "traffic_refs": agent.HintTrafficSchema()}, "finding_id", "traffic_refs"),
+	return wrTool("bind_finding_traffic", "등록된 취약점에 검증된 실제 HTTP 트래픽을 추가로 바인딩합니다. finding_id는 독립 취약점 레코드 ID를 사용하며, 탐색 노드 ID를 전달하지 마세요. 바인딩은 최선 노력 방식: 유효한 참조는 정상적으로 연결되고, ID가 없거나 본문을 읽을 수 없는 참조는 반환되는 skipped_traffic_refs에 나열되며 나머지 바인딩에 영향을 주지 않고 기존 바인딩에도 영향을 주지 않습니다; 중복 참조는 기존 설명을 덮어쓰지 않습니다. 추가 바인딩은 기존 보고서를 업데이트 대기로 표시합니다; 패킷 보충을 위해 다시 탐지하거나 취약점을 중복 생성하지 마세요.",
+		objSchema(map[string]any{"finding_id": strParam("독립 취약점 레코드 ID, list_task_findings / get_task_node_detail의 finding_id 필드에서 읽음"), "traffic_refs": agent.HintTrafficSchema()}, "finding_id", "traffic_refs"),
 		func(ctx context.Context, raw json.RawMessage) (actool.Result, error) {
 			if !s.m.pg.GetBool(settingAgentTrafficBinding, false) {
-				return actool.Errorf("Agent 自动绑定流量已关闭；请在系统设置开启，或使用页面人工绑定。"), nil
+				return actool.Errorf("Agent 자동 바인딩 트래픽이 비활성화되었습니다. 시스템 설정에서 활성화하거나 페이지에서 수동으로 바인딩하세요."), nil
 			}
 			var args struct {
 				FindingID json.RawMessage `json:"finding_id"`
@@ -162,7 +162,7 @@ func (s *Server) toolBindFindingTraffic() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			if len(args.Refs) == 0 {
-				return actool.Errorf("补绑需要至少一条已核实的 traffic_refs；无流量无需调用此工具"), nil
+				return actool.Errorf("추가 바인딩에는 확인된 traffic_refs가 하나 이상 필요합니다. 트래픽이 없으면 이 도구를 호출할 필요가 없습니다."), nil
 			}
 			list, err := s.evidenceStore().Bind(ctx, id, args.Refs)
 			if err != nil {
@@ -177,7 +177,7 @@ func (s *Server) toolBindFindingTraffic() actool.CoreTool {
 				return jsonResult(map[string]any{
 					"finding_id": out.FindingID, "version": out.Version, "report_version": out.ReportVersion,
 					"bindings": out.Bindings, "skipped_traffic_refs": out.SkippedRefs,
-					"note": "以下引用未生效（ID 不存在或正文不可读）：" + strings.Join(ids, ", ") + "。其余引用已绑定；请用 traffic_get 核实真实 ID 后重试。",
+					"note": "다음 참조가 적용되지 않음(ID가 없거나 본문을 읽을 수 없음):" + strings.Join(ids, ", ") + "나머지 참조는 바인딩되었습니다. traffic_get으로 실제 ID를 확인한 후 다시 시도하세요.",
 				})
 			}
 			return jsonResult(out)

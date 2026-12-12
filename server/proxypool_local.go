@@ -113,7 +113,7 @@ func detectLocalProxyCandidates(ctx context.Context, pg interface {
 			// 先做 TCP 预检，避免对关闭端口跑完整 HTTP 超时。
 			conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 500*time.Millisecond)
 			if err != nil {
-				c.Error = "端口未监听: " + err.Error()
+				c.Error = "포트가 수신 대기 중이 아님: " + err.Error()
 				cands[idx] = c
 				return
 			}
@@ -267,7 +267,7 @@ func autoDetectLocalProxyForManager(ctx context.Context, m *Manager) {
 		}
 	}
 	if len(ports) > 0 {
-		log.Printf("[proxypool] 本机 Clash 自动接管：可用端口 %s，池加入 %d 条", strings.Join(ports, ","), added)
+		log.Printf("[proxypool] 로컬 Clash 자동 인수: 사용 가능 포트 %s, 풀에 %d개 추가", strings.Join(ports, ","), added)
 	}
 }
 
@@ -328,7 +328,7 @@ func (s *Server) proxyPoolDetectLocal(w http.ResponseWriter, r *http.Request) {
 		var err error
 		added, err = s.applyDetectedLocalProxies(r.Context(), cands)
 		if err != nil {
-			writeErr(w, 500, "已检测但写入代理池失败: "+err.Error())
+			writeErr(w, 500, "감지되었지만 프록시 풀에 쓰기 실패: "+err.Error())
 			return
 		}
 	}

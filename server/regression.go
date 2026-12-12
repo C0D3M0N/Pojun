@@ -30,7 +30,7 @@ const regressionMaxBody = 2 << 20
 func (s *Server) findingRegression(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "finding id 无效")
+		writeErr(w, http.StatusBadRequest, "finding id가 유효하지 않습니다")
 		return
 	}
 	pg := s.pg(w)
@@ -57,7 +57,7 @@ func (s *Server) findingRegression(w http.ResponseWriter, r *http.Request) {
 func (s *Server) checkFindingRegression(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "finding id 无效")
+		writeErr(w, 400, "finding id가 유효하지 않습니다")
 		return
 	}
 	var body struct {
@@ -79,15 +79,15 @@ func (s *Server) checkFindingRegression(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if reg == nil {
-		writeErr(w, 404, "该 finding 没有可重放的回归 spec")
+		writeErr(w, 404, "이 finding에는 재생 가능한 회귀 spec이 없습니다")
 		return
 	}
 	if !safeReplayMethod(reg.Method) && !body.AllowWrite {
-		writeErr(w, 400, "该 spec 是状态变更请求（"+reg.Method+"）；确认目标可重放后传 allow_write=true")
+		writeErr(w, 400, "이 spec은 상태 변경 요청입니다 ("+reg.Method+"）；대상이 리플레이 가능함을 확인한 후 allow_write=true를 전달하세요")
 		return
 	}
 	if s.m.traffic == nil {
-		writeErr(w, 503, "流量库未启用，无法回放")
+		writeErr(w, 503, "트래픽 라이브러리가 활성화되지 않아 재생할 수 없습니다")
 		return
 	}
 	// 任务级 Program Profile 的 allow/deny/时间窗同样约束人工回放。
@@ -130,42 +130,42 @@ func safeReplayMethod(m string) bool {
 func (s *Server) replayRegression(ctx context.Context, reg *db.FindingRegression) regressionResult {
 	reqText, _, err := s.m.traffic.Get(reg.ProofTrafficID)
 	if err != nil || strings.TrimSpace(reqText) == "" {
-		return regressionResult{Verdict: "not_replayable", Note: "proof 流量已被清理或不可读；不臆造结论"}
+		return regressionResult{Verdict: "not_replayable", Note: "proof 트래픽이 삭제되었거나 읽을 수 없음; 결론을 지어내지 마십시오"}
 	}
 	status, body, err := s.replayRawRequest(ctx, reg.URL, reqText)
 	if err != nil {
-		return regressionResult{Verdict: "inconclusive", Note: "回放失败: " + err.Error()}
+		return regressionResult{Verdict: "inconclusive", Note: "리플레이 실패: " + err.Error()}
 	}
 	switch reg.Assertion {
 	case "token":
 		if reg.Token == "" {
-			return regressionResult{Verdict: "inconclusive", Status: status, Note: "spec 缺 token"}
+			return regressionResult{Verdict: "inconclusive", Status: status, Note: "spec에 token 누락"}
 		}
 		if strings.Contains(body, reg.Token) {
-			return regressionResult{Verdict: "pass", Status: status, Matched: true, Note: "响应仍包含 validator token"}
+			return regressionResult{Verdict: "pass", Status: status, Matched: true, Note: "응답에 여전히 validator token이 포함되어 있습니다"}
 		}
-		return regressionResult{Verdict: "fail", Status: status, Note: "响应不再包含 validator token"}
+		return regressionResult{Verdict: "fail", Status: status, Note: "응답에 더 이상 validator token이 포함되지 않습니다"}
 	case "diff":
 		if strings.TrimSpace(reg.BaselineTrafficID) == "" {
-			return regressionResult{Verdict: "inconclusive", Status: status, Note: "diff spec 缺 baseline 流量"}
+			return regressionResult{Verdict: "inconclusive", Status: status, Note: "diff spec에 baseline 트래픽이 없음"}
 		}
 		baseReq, _, err := s.m.traffic.Get(reg.BaselineTrafficID)
 		if err != nil || strings.TrimSpace(baseReq) == "" {
-			return regressionResult{Verdict: "not_replayable", Status: status, Note: "baseline 流量已被清理"}
+			return regressionResult{Verdict: "not_replayable", Status: status, Note: "baseline 트래픽이 정리되었습니다"}
 		}
 		baseStatus, baseBody, err := s.replayRawRequest(ctx, reg.URL, baseReq)
 		if err != nil {
-			return regressionResult{Verdict: "inconclusive", Status: status, Note: "baseline 回放失败: " + err.Error()}
+			return regressionResult{Verdict: "inconclusive", Status: status, Note: "baseline 재생 실패: " + err.Error()}
 		}
 		if status != baseStatus || body != baseBody {
-			return regressionResult{Verdict: "pass", Status: status, Matched: true, Note: "proof 与 baseline 仍存在差异"}
+			return regressionResult{Verdict: "pass", Status: status, Matched: true, Note: "proof와 baseline 간에 여전히 차이가 있습니다"}
 		}
-		return regressionResult{Verdict: "fail", Status: status, Note: "proof 与 baseline 响应一致，差异未复现"}
+		return regressionResult{Verdict: "fail", Status: status, Note: "proof와 baseline 응답이 일치하여 차이가 재현되지 않았습니다"}
 	default: // status
 		if status == reg.ExpectedStatus {
-			return regressionResult{Verdict: "pass", Status: status, Matched: true, Note: "状态码与记录一致（弱断言；建议补 validator/token）"}
+			return regressionResult{Verdict: "pass", Status: status, Matched: true, Note: "상태 코드가 레코드와 일치(약한 검증; validator/token 보완 권장)"}
 		}
-		return regressionResult{Verdict: "fail", Status: status, Note: fmt.Sprintf("状态码 %d != 记录 %d", status, reg.ExpectedStatus)}
+		return regressionResult{Verdict: "fail", Status: status, Note: fmt.Sprintf("상태 코드 %d != 기록 %d", status, reg.ExpectedStatus)}
 	}
 }
 
@@ -174,7 +174,7 @@ func (s *Server) replayRegression(ctx context.Context, reg *db.FindingRegression
 func (s *Server) replayRawRequest(ctx context.Context, fallbackURL, raw string) (int, string, error) {
 	method, target, headers, body := parseRawHTTPRequest(raw)
 	if method == "" {
-		return 0, "", fmt.Errorf("无法解析请求行")
+		return 0, "", fmt.Errorf("요청 라인을 파싱할 수 없습니다")
 	}
 	targetURL := strings.TrimSpace(target)
 	if strings.HasPrefix(targetURL, "/") {
@@ -193,7 +193,7 @@ func (s *Server) replayRawRequest(ctx context.Context, fallbackURL, raw string) 
 	}
 	u, err := url.Parse(targetURL)
 	if err != nil || u.Host == "" {
-		return 0, "", fmt.Errorf("URL 无效")
+		return 0, "", fmt.Errorf("URL이 유효하지 않습니다")
 	}
 	client, err := s.regressionHTTPClient()
 	if err != nil {
@@ -263,7 +263,7 @@ func (s *Server) regressionHTTPClient() (*http.Client, error) {
 		}
 		u, err := url.Parse(pu)
 		if err != nil {
-			return nil, fmt.Errorf("出口代理解析失败: %w", err)
+			return nil, fmt.Errorf("출구 프록시 구문 분석 실패: %w", err)
 		}
 		tr.Proxy = http.ProxyURL(u)
 	}

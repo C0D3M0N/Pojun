@@ -142,7 +142,7 @@ func (s *Server) trafficRetentionStatusLocked() (trafficRetentionStatus, error) 
 	st.Cutoff = cutoff.Unix()
 	protected, err := s.m.pg.ProtectedTrafficIDs(context.Background())
 	if err != nil {
-		return st, fmt.Errorf("读取流量保护集失败: %w", err)
+		return st, fmt.Errorf("트래픽 보호 세트 읽기 실패: %w", err)
 	}
 	preview, err := tr.RetentionPreview(cutoff, protected)
 	if err != nil {
@@ -154,7 +154,7 @@ func (s *Server) trafficRetentionStatusLocked() (trafficRetentionStatus, error) 
 
 func (s *Server) getTrafficRetention(w http.ResponseWriter, r *http.Request) {
 	if s.m.Traffic() == nil {
-		writeErr(w, 404, "流量存储未初始化")
+		writeErr(w, 404, "트래픽 저장소가 초기화되지 않았습니다")
 		return
 	}
 	s.trafficRetentionMu.Lock()
@@ -173,7 +173,7 @@ func (s *Server) runTrafficRetentionHandler(w http.ResponseWriter, r *http.Reque
 	}
 	if r.Body != nil && r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, 400, "请求格式错误")
+			writeErr(w, 400, "요청 형식 오류")
 			return
 		}
 	}
@@ -212,25 +212,25 @@ func (s *Server) runTrafficRetentionLocked(ctx context.Context, dryRun bool) (tr
 	out.DryRun = dryRun
 	out.Mode = s.m.TrafficMode()
 	if out.Mode == "off" {
-		return out, fmt.Errorf("流量捕获已关闭（traffic_mode=off），没有可作为保留策略的对象")
+		return out, fmt.Errorf("트래픽 캡처가 비활성화되어 있으며(traffic_mode=off), 보존 정책 대상으로 사용할 객체가 없습니다")
 	}
 	tr := s.m.Traffic()
 	if tr == nil {
-		return out, fmt.Errorf("流量存储未初始化")
+		return out, fmt.Errorf("트래픽 저장소가 초기화되지 않았습니다")
 	}
 	if out.Mode == "evidence" {
 		return s.runEvidenceRetentionLocked(ctx, tr, dryRun)
 	}
 	out.Days = s.trafficRetentionDays()
 	if out.Days <= 0 {
-		return out, fmt.Errorf("流量保留策略未开启（traffic_retention_days=0）")
+		return out, fmt.Errorf("트래픽 보존 정책이 활성화되지 않음(traffic_retention_days=0)")
 	}
 	cutoff := trafficRetentionCutoff(out.Days, time.Now())
 	out.Cutoff = cutoff.Unix()
 	protected, err := s.m.pg.ProtectedTrafficIDs(ctx)
 	if err != nil {
 		// Fail closed: a failed protection query must never become "empty set".
-		return out, fmt.Errorf("读取流量保护集失败，已中止清理: %w", err)
+		return out, fmt.Errorf("트래픽 보호 세트 읽기 실패, 정리 중단됨: %w", err)
 	}
 	if dryRun {
 		st, err := tr.RetentionPreview(cutoff, protected)
@@ -261,18 +261,18 @@ func (s *Server) runEvidenceRetentionLocked(ctx context.Context, tr *traffic.Tra
 	hours := s.trafficEvidenceHours()
 	maxGB := s.trafficEvidenceMaxGB()
 	if hours <= 0 && maxGB <= 0 {
-		return out, fmt.Errorf("证据模式留存未配置（traffic_evidence_window_hours / traffic_evidence_max_gb 都为 0）")
+		return out, fmt.Errorf("증거 모드 보존이 설정되지 않음(traffic_evidence_window_hours / traffic_evidence_max_gb 모두 0)")
 	}
 	protected, err := s.m.pg.ProtectedTrafficIDs(ctx)
 	if err != nil {
-		return out, fmt.Errorf("读取流量保护集失败，已中止清理: %w", err)
+		return out, fmt.Errorf("트래픽 보호 세트 읽기 실패, 정리 중단됨: %w", err)
 	}
 	ids := make([]string, 0, len(protected))
 	for id := range protected {
 		ids = append(ids, id)
 	}
 	if err := tr.PinEvidence(ids); err != nil {
-		return out, fmt.Errorf("写入证据流量标记失败，已中止清理: %w", err)
+		return out, fmt.Errorf("증거 트래픽 표시 기록에 실패하여 정리를 중단했습니다: %w", err)
 	}
 	if hours > 0 {
 		cutoff := time.Now().Add(-time.Duration(hours) * time.Hour).Unix()
@@ -332,7 +332,7 @@ type llmRetentionRunResult struct {
 func (s *Server) runLLMRetentionLocked(ctx context.Context, dryRun bool) (llmRetentionRunResult, error) {
 	out := llmRetentionRunResult{DryRun: dryRun, KeepDays: s.llmKeepDays(), MaxRows: s.llmMaxRows()}
 	if s.m == nil || s.m.pg == nil {
-		return out, fmt.Errorf("数据库未就绪")
+		return out, fmt.Errorf("데이터베이스가 준비되지 않았습니다")
 	}
 	if !dryRun && out.KeepDays <= 0 && out.MaxRows <= 0 {
 		return out, nil
@@ -422,16 +422,16 @@ func (s *Server) runScheduledRetention(ctx context.Context) {
 	if s.m.traffic != nil && configured {
 		s.trafficRetentionMu.Lock()
 		if _, err := s.runTrafficRetentionLocked(ctx, false); err != nil {
-			log.Printf("[traffic-retention] 自动清理失败: %v", err)
+			log.Printf("[traffic-retention] 자동 정리 실패: %v", err)
 		}
 		s.trafficRetentionMu.Unlock()
 	}
 	if res, err := s.runLLMRetentionLocked(ctx, false); err != nil {
-		log.Printf("[llm-retention] 自动清理失败: %v", err)
+		log.Printf("[llm-retention] 자동 정리 실패: %v", err)
 	} else if res.Deleted > 0 {
-		log.Printf("[llm-retention] 已清理 %d 条 LLM 审计（保留 %d 天 / %d 行）", res.Deleted, res.KeepDays, res.MaxRows)
+		log.Printf("[llm-retention] LLM 감사 %d건을 정리했습니다(보존 %d일 / %d행)", res.Deleted, res.KeepDays, res.MaxRows)
 	}
 	if _, err := s.pruneOrphanStorage(ctx, false); err != nil {
-		log.Printf("[storage-patrol] 孤儿清理失败: %v", err)
+		log.Printf("[storage-patrol] 고아 정리 실패: %v", err)
 	}
 }

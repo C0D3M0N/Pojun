@@ -63,9 +63,9 @@ func (s *Server) startCleanupWorker(ctx context.Context) {
 	// Recover before the HTTP listener starts serving: a concurrent user delete
 	// could otherwise create a fresh stage directory and this scan would race it.
 	if n, err := s.m.pg.RequeueStaleCleanupJobs(ctx); err != nil {
-		log.Printf("[cleanup] 回收超时作业失败：%v", err)
+		log.Printf("[cleanup] 시간 초과 작업 회수 실패: %v", err)
 	} else if n > 0 {
-		log.Printf("[cleanup] 回收 %d 个超时作业", n)
+		log.Printf("[cleanup] 타임아웃 작업 %d개 회수", n)
 	}
 	s.recoverTaskFileStaging()
 	s.pinEvidenceTraffic(ctx)
@@ -97,7 +97,7 @@ func (s *Server) pinEvidenceTraffic(ctx context.Context) {
 	}
 	protected, err := s.m.pg.ProtectedTrafficIDs(ctx)
 	if err != nil {
-		log.Printf("[cleanup] 读取证据流量保护集失败：%v", err)
+		log.Printf("[cleanup] 증거 트래픽 보호 세트 읽기 실패: %v", err)
 		return
 	}
 	if len(protected) == 0 {
@@ -108,10 +108,10 @@ func (s *Server) pinEvidenceTraffic(ctx context.Context) {
 		ids = append(ids, id)
 	}
 	if err := s.m.traffic.PinEvidence(ids); err != nil {
-		log.Printf("[cleanup] 回填证据流量 pin 失败：%v", err)
+		log.Printf("[cleanup] 증거 트래픽 pin 백필 실패: %v", err)
 		return
 	}
-	log.Printf("[cleanup] 已标记 %d 条受保护流量，证据模式清理不会删除", len(ids))
+	log.Printf("[cleanup] 보호된 트래픽 %d건을 표시했습니다. 증거 모드 정리에서는 삭제하지 않습니다", len(ids))
 }
 
 func (s *Server) recoverTaskFileStaging() {
@@ -128,16 +128,16 @@ func (s *Server) recoverTaskFileStaging() {
 	}
 	n, err := recoverTaskFileStaging(s.m.dir, taskExists)
 	if err != nil {
-		log.Printf("[cleanup] 恢复任务文件暂存完成 %d 个，错误：%v", n, err)
+		log.Printf("[cleanup] 작업 파일 복구 스테이징 완료 %d개, 오류: %v", n, err)
 	} else if n > 0 {
-		log.Printf("[cleanup] 恢复任务文件暂存 %d 个", n)
+		log.Printf("[cleanup] 복구 작업 파일 스테이징 %d개", n)
 	}
 }
 
 func (s *Server) runOneCleanupJob(parent context.Context) bool {
 	job, err := s.m.pg.ClaimCleanupJob(parent, cleanupJobGrace)
 	if err != nil {
-		log.Printf("[cleanup] 领取作业失败：%v", err)
+		log.Printf("[cleanup] 작업 가져오기 실패: %v", err)
 		return false
 	}
 	if job == nil {
@@ -163,17 +163,17 @@ func (s *Server) executeCleanupJob(parent context.Context, job *pgdb.CleanupJob)
 	case "files":
 		runErr = s.runCleanupFiles(ctx, job)
 	default:
-		runErr = fmt.Errorf("未知清理类型 %q", job.Kind)
+		runErr = fmt.Errorf("알 수 없는 정리 유형 %q", job.Kind)
 	}
 	if runErr != nil {
 		log.Printf("[cleanup] failed job=%d kind=%s in %s: %v", job.ID, job.Kind, time.Since(start).Round(time.Millisecond), runErr)
 		if err := s.m.pg.FinishCleanupJob(context.Background(), job.ID, runErr.Error()); err != nil {
-			log.Printf("[cleanup] 记录失败结果 job=%d: %v", job.ID, err)
+			log.Printf("[cleanup] 실패 결과 기록 job=%d: %v", job.ID, err)
 		}
 		return
 	}
 	if err := s.m.pg.FinishCleanupJob(context.Background(), job.ID, ""); err != nil {
-		log.Printf("[cleanup] 记录完成结果 job=%d: %v", job.ID, err)
+		log.Printf("[cleanup] 완료 결과 기록 job=%d: %v", job.ID, err)
 	}
 	log.Printf("[cleanup] done job=%d kind=%s in %s", job.ID, job.Kind, time.Since(start).Round(time.Millisecond))
 }
@@ -181,7 +181,7 @@ func (s *Server) executeCleanupJob(parent context.Context, job *pgdb.CleanupJob)
 func (s *Server) runCleanupTraffic(ctx context.Context, job *pgdb.CleanupJob) error {
 	var payload cleanupTrafficPayload
 	if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil {
-		return fmt.Errorf("解析流量清理参数: %w", err)
+		return fmt.Errorf("트래픽 정리 매개변수 파싱: %w", err)
 	}
 	if s.m.traffic == nil {
 		return nil // 没开录制代理，本来就没有流量要清
@@ -207,11 +207,11 @@ func (s *Server) runCleanupTraffic(ctx context.Context, job *pgdb.CleanupJob) er
 		_ = s.m.pg.UpdateCleanupJobProgress(ctx, job.ID, done, total)
 		if done-lastLog >= 20000 {
 			lastLog = done
-			log.Printf("[cleanup] job=%d 流量 %d/%d", job.ID, done, total)
+			log.Printf("[cleanup] job=%d 트래픽 %d/%d", job.ID, done, total)
 		}
 	})
 	if err != nil {
-		return fmt.Errorf("删除流量（已删 %d 条）: %w", deleted, err)
+		return fmt.Errorf("트래픽 삭제(%d개 삭제됨): %w", deleted, err)
 	}
 	return nil
 }
@@ -219,14 +219,14 @@ func (s *Server) runCleanupTraffic(ctx context.Context, job *pgdb.CleanupJob) er
 func (s *Server) runCleanupLLM(ctx context.Context, job *pgdb.CleanupJob) error {
 	var payload cleanupLLMPayload
 	if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil {
-		return fmt.Errorf("解析 LLM 清理参数: %w", err)
+		return fmt.Errorf("LLM 정리 매개변수 파싱: %w", err)
 	}
 	if payload.TaskID <= 0 {
 		return nil
 	}
 	total, err := s.m.pg.CountLLMRecordsForTask(ctx, payload.TaskID)
 	if err != nil {
-		return fmt.Errorf("统计 LLM 记录: %w", err)
+		return fmt.Errorf("LLM 레코드 집계: %w", err)
 	}
 	_ = s.m.pg.UpdateCleanupJobProgress(ctx, job.ID, 0, total)
 	var done int64
@@ -236,7 +236,7 @@ func (s *Server) runCleanupLLM(ctx context.Context, job *pgdb.CleanupJob) error 
 		}
 		n, err := s.m.pg.DeleteLLMRecordsBatch(ctx, payload.TaskID, cleanupLLMBatch)
 		if err != nil {
-			return fmt.Errorf("删除 LLM 记录（已删 %d 条）: %w", done, err)
+			return fmt.Errorf("LLM 기록 삭제(%d개 삭제됨): %w", done, err)
 		}
 		done += n
 		_ = s.m.pg.UpdateCleanupJobProgress(ctx, job.ID, done, total)
@@ -249,17 +249,17 @@ func (s *Server) runCleanupLLM(ctx context.Context, job *pgdb.CleanupJob) error 
 func (s *Server) runCleanupFiles(ctx context.Context, job *pgdb.CleanupJob) error {
 	var payload cleanupFilesPayload
 	if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil {
-		return fmt.Errorf("解析文件清理参数: %w", err)
+		return fmt.Errorf("파일 정리 인자 파싱: %w", err)
 	}
 	if payload.StageDir == "" {
 		return nil
 	}
 	if !validTaskStagingDir(s.m.dir, payload.StageDir) {
-		return fmt.Errorf("拒绝清理暂存目录之外的路径 %q", payload.StageDir)
+		return fmt.Errorf("스테이징 디렉터리 외부의 경로 %q 정리를 거부", payload.StageDir)
 	}
 	_ = s.m.pg.UpdateCleanupJobProgress(ctx, job.ID, 0, 1)
 	if err := os.RemoveAll(payload.StageDir); err != nil {
-		return fmt.Errorf("删除任务文件暂存 %s: %w", payload.StageDir, err)
+		return fmt.Errorf("작업 파일 스테이징 삭제 %s: %w", payload.StageDir, err)
 	}
 	_ = s.m.pg.UpdateCleanupJobProgress(ctx, job.ID, 1, 1)
 	return nil

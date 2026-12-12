@@ -142,7 +142,7 @@ func (s *Server) listWebshells(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createWebshell(w http.ResponseWriter, r *http.Request) {
 	if s.vault == nil {
-		writeErr(w, 503, "凭据保险库未初始化")
+		writeErr(w, 503, "자격 증명 보관소가 초기화되지 않았습니다")
 		return
 	}
 	var req struct {
@@ -163,28 +163,28 @@ func (s *Server) createWebshell(w http.ResponseWriter, r *http.Request) {
 		Authorized   bool   `json:"authorized"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if !req.Authorized {
-		writeErr(w, 400, "必须确认该主机在书面授权范围内（勾选“已授权”）")
+		writeErr(w, 400, "해당 호스트가 서면 승인 범위 내에 있음을 확인해야 합니다(\"승인됨\" 체크)")
 		return
 	}
 	if req.TaskID <= 0 {
-		writeErr(w, 400, "必须绑定任务 id（用于审计与范围核对）")
+		writeErr(w, 400, "작업 id에 반드시 바인딩해야 함(감사 및 범위 확인용)")
 		return
 	}
 	var taskExists bool
 	if err := s.m.pg.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, req.TaskID).Scan(&taskExists); err != nil {
-		writeErr(w, 500, "校验任务失败: "+err.Error())
+		writeErr(w, 500, "검증 작업 실패: "+err.Error())
 		return
 	}
 	if !taskExists {
-		writeErr(w, 400, "绑定的任务不存在或已删除")
+		writeErr(w, 400, "바인딩된 작업이 존재하지 않거나 삭제되었습니다")
 		return
 	}
 	if !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
-		writeErr(w, 400, "url 必须是 http(s) 绝对地址")
+		writeErr(w, 400, "url은 http(s) 절대 주소여야 합니다")
 		return
 	}
 	tpl := strings.TrimSpace(req.BodyTemplate)
@@ -193,7 +193,7 @@ func (s *Server) createWebshell(w http.ResponseWriter, r *http.Request) {
 		method = "POST"
 	}
 	if method != "POST" && method != "GET" {
-		writeErr(w, 400, "method 只支持 POST/GET")
+		writeErr(w, 400, "method는 POST/GET만 지원합니다")
 		return
 	}
 	enc := strings.ToLower(strings.TrimSpace(req.Encoding))
@@ -214,7 +214,7 @@ func (s *Server) createWebshell(w http.ResponseWriter, r *http.Request) {
 			Secret: tpl, Meta: meta,
 		}, "admin")
 		if err != nil {
-			writeErr(w, 500, "保存请求模板失败: "+err.Error())
+			writeErr(w, 500, "요청 템플릿 저장 실패: "+err.Error())
 			return
 		}
 		credID = cid
@@ -249,13 +249,13 @@ func validateWebshellTemplate(rawURL, tpl, enc string) error {
 	hasCmd := strings.Contains(rawURL, "{cmd}") || strings.Contains(tpl, "{cmd}")
 	hasB64 := strings.Contains(rawURL, "{b64}") || strings.Contains(tpl, "{b64}")
 	if !hasCmd && !hasB64 {
-		return errors.New("url 或 body_template 必须包含 {cmd} 或 {b64} 占位符")
+		return errors.New("url 또는 body_template에는 {cmd} 또는 {b64} 자리표시자가 포함되어야 합니다")
 	}
 	if enc == "base64" && !hasB64 {
-		return errors.New("base64 编码的模板必须包含 {b64} 占位符")
+		return errors.New("base64 인코딩된 템플릿에는 {b64} 자리 표시자가 포함되어야 합니다")
 	}
 	if enc == "raw" && !hasCmd {
-		return errors.New("raw 编码的模板必须包含 {cmd} 占位符")
+		return errors.New("raw 인코딩된 템플릿에는 {cmd} 플레이스홀더가 있어야 합니다")
 	}
 	return nil
 }
@@ -270,7 +270,7 @@ func (s *Server) deleteWebshell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		writeErr(w, 404, "记录不存在")
+		writeErr(w, 404, "레코드가 존재하지 않음")
 		return
 	}
 	if credID > 0 && s.vault != nil {
@@ -293,16 +293,16 @@ func (s *Server) execWebshell(w http.ResponseWriter, r *http.Request) {
 		Command string `json:"command"`
 	}
 	if err := decode(r, &req); err != nil || strings.TrimSpace(req.Command) == "" {
-		writeErr(w, 400, "command 必填")
+		writeErr(w, 400, "command는 필수입니다")
 		return
 	}
 	x, credID, err := s.webshellByID(id)
 	if err != nil {
-		writeErr(w, 404, "记录不存在")
+		writeErr(w, 404, "레코드가 존재하지 않음")
 		return
 	}
 	if !x.Authorized {
-		writeErr(w, 403, "该记录未标记为已授权")
+		writeErr(w, 403, "해당 레코드는 승인됨으로 표시되지 않음")
 		return
 	}
 	status, body, err := s.execWebshellCommand(r.Context(), x, credID, req.Command, "admin")
@@ -313,7 +313,7 @@ func (s *Server) execWebshell(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"status": status,
 		"body":   body,
-		"note":   "已执行并写审计；命令与输出不要贴进报告，报告里用「WebShell#id」指代。",
+		"note":   "실행 및 감사 기록이 완료되었습니다. 명령과 출력은 보고서에 붙여넣지 말고, 보고서에서는 「WebShell#id」로 지칭하십시오.",
 	})
 }
 
@@ -336,13 +336,13 @@ func (s *Server) webshellHTTPClient(timeout time.Duration) *http.Client {
 // execWebshellCommand 是页面手工执行与探活共用的发送/审计链路。
 func (s *Server) execWebshellCommand(ctx context.Context, x *webshellRow, credID int64, command, actor string) (int, string, error) {
 	if s.vault == nil {
-		return 0, "", errors.New("凭据保险库未初始化")
+		return 0, "", errors.New("자격 증명 보관소가 초기화되지 않았습니다")
 	}
 	tpl := ""
 	if credID > 0 {
 		it, err := s.vault.Get(ctx, credID, -1)
 		if err != nil || it == nil {
-			return 0, "", errors.New("读取请求模板失败")
+			return 0, "", errors.New("요청 템플릿을 읽지 못했습니다")
 		}
 		tpl = it.Secret
 	}
@@ -371,18 +371,18 @@ func (s *Server) execWebshellCommand(ctx context.Context, x *webshellRow, credID
 	client := s.webshellHTTPClient(30 * time.Second)
 	resp, err := client.Do(hr)
 	if err != nil {
-		return 0, "", fmt.Errorf("请求失败: %w", err)
+		return 0, "", fmt.Errorf("요청 실패: %w", err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if _, err := s.m.pg.Exec(`UPDATE webshells SET last_used_at=now(), last_status=$1 WHERE id=$2`, resp.StatusCode, x.ID); err != nil {
-		log.Printf("[webshell] #%d 更新最近状态失败: %v", x.ID, err)
+		log.Printf("[webshell] #%d 최근 상태 업데이트 실패: %v", x.ID, err)
 	}
 	if _, err := s.m.pg.Exec(`INSERT INTO webshell_audit(webshell_id,task_id,actor,command,status) VALUES($1,$2,$3,$4,$5)`,
 		x.ID, x.TaskID, actor, command, resp.StatusCode); err != nil {
 		// 命令已经发出，不能回滚；但审计是这条链路的硬要求，必须让操作者知道。
-		log.Printf("[webshell] #%d 审计写入失败: %v", x.ID, err)
-		return 0, "", errors.New("命令已执行，但审计写入失败；请立即检查数据库并手工补录")
+		log.Printf("[webshell] #%d 감사 쓰기 실패: %v", x.ID, err)
+		return 0, "", errors.New("명령은 실행되었지만 감사 기록 쓰기에 실패했습니다. 즉시 데이터베이스를 확인하고 수동으로 보완 기록하세요")
 	}
 	return resp.StatusCode, string(data), nil
 }

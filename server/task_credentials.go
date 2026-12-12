@@ -87,7 +87,7 @@ func (s *Server) taskIDFromPath(w http.ResponseWriter, r *http.Request) (int64, 
 		return 0, false
 	}
 	if s.m.PG() == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return 0, false
 	}
 	t, err := s.m.PG().GetTask(id)
@@ -126,11 +126,11 @@ func decodeTaskCredential(w http.ResponseWriter, r *http.Request) (string, *db.T
 	}
 	role := strings.TrimSpace(req.Role)
 	if !taskCredentialRoleRE.MatchString(role) {
-		writeErr(w, 400, "role 需以字母开头，仅含字母/数字/_/-，最多 32 字符")
+		writeErr(w, 400, "role은 영문자로 시작해야 하며 영문자/숫자/_/-만 포함할 수 있고 최대 32자입니다")
 		return "", nil, false
 	}
 	if req.Config == nil {
-		writeErr(w, 400, "config 必填")
+		writeErr(w, 400, "config 필수")
 		return "", nil, false
 	}
 	return role, req.Config, true
@@ -152,7 +152,7 @@ func (s *Server) pgCreateTaskCredential(w http.ResponseWriter, r *http.Request) 
 	cred, err := s.m.PG().CreateTaskCredential(r.Context(), taskID, role, cfg)
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCredentialRoleExists) {
-			writeErr(w, 409, "该 role 已存在")
+			writeErr(w, 409, "해당 role이 이미 존재합니다")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -195,11 +195,11 @@ func (s *Server) pgUpdateTaskCredential(w http.ResponseWriter, r *http.Request) 
 	cred, err := s.m.PG().UpdateTaskCredential(r.Context(), taskID, id, role, cfg)
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCredentialNotFound) {
-			writeErr(w, 404, "凭据不存在或不属于该任务")
+			writeErr(w, 404, "자격 증명이 존재하지 않거나 해당 작업에 속하지 않습니다")
 			return
 		}
 		if errors.Is(err, db.ErrTaskCredentialRoleExists) {
-			writeErr(w, 409, "该 role 已存在")
+			writeErr(w, 409, "해당 role이 이미 존재합니다")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -221,7 +221,7 @@ func (s *Server) pgDeleteTaskCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := s.m.PG().DeleteTaskCredential(r.Context(), taskID, id); err != nil {
 		if errors.Is(err, db.ErrTaskCredentialNotFound) {
-			writeErr(w, 404, "凭据不存在或不属于该任务")
+			writeErr(w, 404, "자격 증명이 존재하지 않거나 해당 작업에 속하지 않습니다")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -243,7 +243,7 @@ func (s *Server) pgCheckTaskCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	cred, err := s.m.PG().GetTaskCredential(r.Context(), taskID, id)
 	if err != nil || cred == nil || cred.Config == nil || !cred.Config.Enabled {
-		writeErr(w, 400, "该凭据未启用或不存在")
+		writeErr(w, 400, "해당 자격 증명이 활성화되지 않았거나 존재하지 않습니다")
 		return
 	}
 	res := runAuthCheck(cred.Config, s.m.ProxyAddr(), s.m.ProxyCACert())
@@ -252,7 +252,7 @@ func (s *Server) pgCheckTaskCredential(w http.ResponseWriter, r *http.Request) {
 		(cred.Config.SuccessStatus > 0 && res.StatusCode != cred.Config.SuccessStatus))
 	note, uerr := s.applyTaskCredentialOutcome(r.Context(), cred, res.OK, fail, res.Detail)
 	if uerr != nil {
-		res.Detail += "；状态回写失败：" + uerr.Error()
+		res.Detail += "; 상태 쓰기 실패:" + uerr.Error()
 	} else if note != "" {
 		res.Detail += "；" + note
 	}
@@ -275,7 +275,7 @@ func (s *Server) applyTaskCredentialOutcome(ctx context.Context, c *db.TaskCrede
 	if ok {
 		status, failures, note = "ok", 0, ""
 		if c.FailureCount > 0 {
-			note = "凭据已恢复，失败计数清零"
+			note = "자격 증명이 복구되어 실패 횟수가 초기화되었습니다"
 		}
 	} else if failure {
 		if c.SecretHash != "" && c.SecretHash != hash {
@@ -286,10 +286,10 @@ func (s *Server) applyTaskCredentialOutcome(ctx context.Context, c *db.TaskCrede
 			until := time.Now().Add(30 * time.Minute)
 			lockedUntil = &until
 			status = "locked"
-			note = fmt.Sprintf("连续 2 次鉴权失败，已熔断至 %s；后续 session_login 本地直接拒绝", until.Format(time.RFC3339))
+			note = fmt.Sprintf("연속 2회 인증 실패로 %s까지 회로가 차단되었습니다; 이후 session_login은 로컬에서 직접 거부됩니다", until.Format(time.RFC3339))
 		} else {
 			status = "failed"
-			note = "鉴权失败计数 1/2"
+			note = "인증 실패 횟수 1/2"
 		}
 	}
 	if detail == "" {
@@ -340,8 +340,8 @@ func taskCredentialsPromptBlock(list []*db.TaskCredential) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n━━ 任务级多角色凭据（只可引用，不能读取明文）━━\n")
-	b.WriteString("这些凭据由平台保存，调用 session_login(credential_id=N, session=角色名) 使用；不要尝试读取/猜测密码、token 或 TOTP。\n")
+	b.WriteString("\n\n━━ 작업 수준 다중 역할 자격 증명（참조만 가능, 평문은 읽을 수 없음）━━\n")
+	b.WriteString("이 자격 증명은 플랫폼에서 저장하며, session_login(credential_id=N, session=역할 이름)을 호출하여 사용합니다. 비밀번호, token 또는 TOTP를 읽거나 추측하려 하지 마십시오.\n")
 	for _, c := range active {
 		status := c.Status
 		if c.LockedUntil != nil && c.LockedUntil.After(time.Now()) {
@@ -352,13 +352,13 @@ func taskCredentialsPromptBlock(list []*db.TaskCredential) string {
 		}
 		line := fmt.Sprintf("- credential_id=%d role=%s status=%s login=%s", c.ID, c.Role, status, c.Config.LoginURL)
 		if c.LockedUntil != nil && c.LockedUntil.After(time.Now()) {
-			line += "（已熔断到 " + c.LockedUntil.Format(time.RFC3339) + "）"
+			line += "(서킷 브레이커 작동됨: " + c.LockedUntil.Format(time.RFC3339) + "）"
 		}
 		if c.LastError != "" && status != "ok" {
 			line += " last_error=" + c.LastError
 		}
 		b.WriteString(line + "\n")
 	}
-	b.WriteString("越权对照时用不同 credential_id 建立不同 session；不要在报告里写出任何秘密。\n")
+	b.WriteString("권한 초과 대조 시 서로 다른 credential_id로 서로 다른 session을 생성하세요; 보고서에는 어떤 비밀도 기재하지 마세요.\n")
 	return b.String()
 }

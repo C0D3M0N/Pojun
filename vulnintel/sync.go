@@ -12,16 +12,16 @@ import (
 
 // Config controls one sync run.
 type Config struct {
-	NvdAPIKey    string // optional; lifts the 5 req/30s anonymous cap
-	ProxyURL     string // global egress proxy for outbound fetches (empty = direct)
-	GitHubToken  string // optional; lifts GitHub search limits for PoC aggregation
-	PocEnabled   bool   // aggregate GitHub PoC repos for recently synced CVEs
+	NvdAPIKey   string // optional; lifts the 5 req/30s anonymous cap
+	ProxyURL    string // global egress proxy for outbound fetches (empty = direct)
+	GitHubToken string // optional; lifts GitHub search limits for PoC aggregation
+	PocEnabled  bool   // aggregate GitHub PoC repos for recently synced CVEs
 	// EPSSEnabled 同步 FIRST EPSS 每日利用概率评分（只更新库内已有 CVE）。
 	// 默认由 server 侧 setting 决定（公开版默认关闭，见 settingVulnIntelEPSSEnabled）。
 	EPSSEnabled bool
 	// EPSSURL 覆盖官方每日 CSV 地址；仅测试/镜像使用，空=官方地址。
 	EPSSURL      string
-	BackfillDays int    // first-run lookback; 0 (default) = full catalog (~409k records,
+	BackfillDays int // first-run lookback; 0 (default) = full catalog (~409k records,
 	// ≈205 pages: ~22 min anonymous / ~3 min with a key, split across runs)
 	PageDelay  time.Duration // inter-request delay; 0 = derived from the key
 	MaxRuntime time.Duration // per-run ceiling (default 30m) — the rest waits for the next tick
@@ -82,7 +82,7 @@ func Run(ctx context.Context, st *Store, cfg Config) error {
 		if ctx.Err() != nil && parent.Err() == nil {
 			runCtx, cancel = context.WithTimeout(parent, 5*time.Minute)
 			defer cancel()
-			log.Printf("[vulnintel] %s 使用独立预算（NVD 已用完本轮主预算）", name)
+			log.Printf("[vulnintel] %s은(는) 별도 예산을 사용합니다(NVD가 이번 라운드의 주 예산을 모두 사용했습니다)", name)
 		}
 		return fn(runCtx)
 	}
@@ -267,7 +267,7 @@ func syncNVD(ctx context.Context, st *Store, cfg Config) error {
 		startIndex := 0
 		if ws, idx, ok := parsePageCursor(state.PageCursor); ok && ws.Equal(winStart) {
 			startIndex = idx
-			log.Printf("[vulnintel] nvd 续跑窗口 %s，startIndex=%d", winStart.Format("2006-01-02"), idx)
+			log.Printf("[vulnintel] nvd 재개 창 %s, startIndex=%d", winStart.Format("2006-01-02"), idx)
 		}
 		n, err := syncNVDWindow(ctx, client, st, winStart, winEnd, cfg.PageDelay, startIndex, &state)
 		total += n

@@ -116,7 +116,7 @@ func (t *Traffic) pruneUnpinned(cutoffUnix, maxBytes int64) (int64, error) {
 	if total > 0 {
 		t.wmu.Lock()
 		if err := t.gcBlobs(); err != nil {
-			log.Printf("[traffic] 证据模式回收 blob 失败: %v", err)
+			log.Printf("[traffic] 증거 모드에서 blob 회수 실패: %v", err)
 		}
 		t.wmu.Unlock()
 		t.reclaim()
@@ -170,20 +170,20 @@ func (t *Traffic) deleteIDsLocked(ids []string) error {
 	defer tx.Rollback()
 	if t.fts {
 		if _, err := tx.Exec(`DELETE FROM ex_fts WHERE rowid IN (SELECT rowid FROM exchanges WHERE id IN (`+in+`))`, args...); err != nil {
-			return fmt.Errorf("证据模式删除全文索引: %w", err)
+			return fmt.Errorf("증거 모드에서 전체 텍스트 인덱스 삭제: %w", err)
 		}
 	}
 	if _, err := tx.Exec(`DELETE FROM exchange_bodies WHERE id IN (`+in+`)`, args...); err != nil {
-		return fmt.Errorf("证据模式删除正文: %w", err)
+		return fmt.Errorf("증거 모드 본문 삭제: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM blob_refs WHERE exchange_id IN (`+in+`)`, args...); err != nil {
-		return fmt.Errorf("证据模式删除 blob 引用: %w", err)
+		return fmt.Errorf("증거 모드에서 blob 참조 삭제: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM evidence_pins WHERE exchange_id IN (`+in+`)`, args...); err != nil {
-		return fmt.Errorf("证据模式删除标记: %w", err)
+		return fmt.Errorf("증거 모드 삭제 표시: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM exchanges WHERE id IN (`+in+`)`, args...); err != nil {
-		return fmt.Errorf("证据模式删除索引行: %w", err)
+		return fmt.Errorf("증거 모드 인덱스 행 삭제: %w", err)
 	}
 	return tx.Commit()
 }

@@ -41,7 +41,7 @@ func resolveConnectBack(port int) ConnectBack {
 		return connectBackFn(port)
 	}
 	return ConnectBack{Mode: "direct", LHOST: "127.0.0.1", LPORT: port,
-		Via: "未配置 C2 出口，回退 127.0.0.1（同机测试才可达）"}
+		Via: "C2 이그레스가 구성되지 않아 127.0.0.1로 폴백합니다(동일 머신 테스트에서만 접근 가능)"}
 }
 
 // SetListenerManager wires the process-wide callback-listener manager.
@@ -49,7 +49,7 @@ func SetListenerManager(m *listener.Manager) { listenerMgr = m }
 
 func listenerUnavailable() (actool.Result, bool) {
 	if listenerMgr == nil {
-		return actool.Errorf("回连接收器未启用（服务端未初始化）"), true
+		return actool.Errorf("콜백 연결 수신기 비활성화(서버 미초기화)"), true
 	}
 	return actool.Result{}, false
 }
@@ -58,10 +58,10 @@ func listenerUnavailable() (actool.Result, bool) {
 func (t *ToolSet) listenerStart() actool.CoreTool {
 	return writeTool(
 		"listener_start",
-		"启动一个【TCP 回连接收器】：在本机开放端口接住反弹 shell / OOB 回连，记录每个会话的来源、时间与捕获内容（前 64KB）。适合：拿到 RCE 后先起监听再触发回连、OOB 盲注验证、多会话归集。端口限 1024-65535。交互式 shell 请配合 Bash 里的 nc/socat 使用（本工具只负责接住与留证）。",
+		"【TCP 역연결 수신기】를 시작합니다: 로컬에서 포트를 열어 리버스 셸 / OOB 콜백을 받아내고, 각 세션의 출처, 시간, 캡처 내용(앞 64KB)을 기록합니다. 적합한 경우: RCE 획득 후 먼저 리스닝을 시작한 뒤 콜백 트리거, OOB 블라인드 인젝션 검증, 다중 세션 집계. 포트는 1024-65535로 제한됩니다. 대화형 셸은 Bash의 nc/socat과 함께 사용하세요(이 도구는 받아내기와 증거 보존만 담당합니다).",
 		obj(map[string]any{
-			"name": str("监听器名称（字母数字-_.，全局唯一），如 task1-shell"),
-			"port": intp("监听端口（1024-65535），如 4444"),
+			"name": str("리스너 이름(영숫자, -, _, ., 전역 고유), 예: task1-shell"),
+			"port": intp("수신 대기 포트(1024-65535), 예: 4444"),
 		}, "name", "port"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, un := listenerUnavailable(); un {
@@ -74,7 +74,7 @@ func (t *ToolSet) listenerStart() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			l, err := listenerMgr.Start(strings.TrimSpace(a.Name), a.Port)
 			if err != nil {
-				return actool.Errorf("启动失败: " + err.Error()), nil
+				return actool.Errorf("시작 실패: " + err.Error()), nil
 			}
 			cb := resolveConnectBack(l.Port)
 			return jsonResult(map[string]any{
@@ -82,9 +82,9 @@ func (t *ToolSet) listenerStart() actool.CoreTool {
 				"port":         l.Port,
 				"started_at":   l.StartedAt,
 				"connect_back": cb,
-				"note": "监听已启动。触发目标回连时 LHOST=" + cb.LHOST +
+				"note": "리스너가 시작되었습니다. 대상이 콜백할 때 LHOST=" + cb.LHOST +
 					"、LPORT=" + fmt.Sprint(cb.LPORT) +
-					"（以此为准，勿用本机地址）；回连后用 listener_sessions 查看会话；交互式操作用 Bash 的 nc/socat 连本机端口。",
+					"(이를 기준으로 하고, 로컬 주소는 사용하지 마세요); 역연결 후 listener_sessions로 세션을 확인하세요; 대화형 작업은 Bash의 nc/socat로 로컬 포트에 연결하세요.",
 			})
 		},
 	)
@@ -94,9 +94,9 @@ func (t *ToolSet) listenerStart() actool.CoreTool {
 func (t *ToolSet) listenerStop() actool.CoreTool {
 	return writeTool(
 		"listener_stop",
-		"停止一个回连接收器，返回其全部会话记录（来源/时间/捕获内容）——收尾归档或换端口时用。",
+		"리버스 연결 수신기 하나를 중지하고 전체 세션 기록(출처/시간/캡처 내용)을 반환 — 마무리 아카이빙이나 포트 변경 시 사용.",
 		obj(map[string]any{
-			"name": str("要停止的监听器名称"),
+			"name": str("중지할 리스너 이름"),
 		}, "name"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, un := listenerUnavailable(); un {
@@ -122,9 +122,9 @@ func (t *ToolSet) listenerStop() actool.CoreTool {
 func (t *ToolSet) listenerSessions() actool.CoreTool {
 	return readTool(
 		"listener_sessions",
-		"查看回连接收器捕获的会话列表：每个回连的来源 IP:端口、连接时间、字节量与捕获内容预览。拿到会话后可继续用 Bash 深入（如 socat/nc 接管），并把关键内容作为证据上报。",
+		"리버스 연결 수신기가 캡처한 세션 목록 보기: 각 리버스 연결의 출발지 IP:포트, 연결 시간, 바이트 수 및 캡처 내용 미리보기. 세션을 확보한 후 Bash로 계속 심층 분석(예: socat/nc로 세션 인수)하고 핵심 내용을 증거로 보고할 수 있습니다.",
 		obj(map[string]any{
-			"name": str("监听器名称"),
+			"name": str("리스너 이름"),
 		}, "name"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if r, un := listenerUnavailable(); un {
@@ -136,12 +136,12 @@ func (t *ToolSet) listenerSessions() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			sessions, ok := listenerMgr.Get(strings.TrimSpace(a.Name))
 			if !ok {
-				return actool.Errorf(fmt.Sprintf("监听器 %q 不存在（用 listener_start 先启动）", a.Name)), nil
+				return actool.Errorf(fmt.Sprintf("리스너 %q가 존재하지 않습니다(listener_start로 먼저 시작하세요)", a.Name)), nil
 			}
 			return jsonResult(map[string]any{
 				"name":     a.Name,
 				"sessions": sessions,
-				"note":     "preview 是每个会话捕获的前 64KB；交互式接管用 Bash nc/socat 连本机端口",
+				"note":     "preview는 각 세션에서 캡처한 처음 64KB입니다. 대화형 인계에는 Bash nc/socat로 로컬 포트에 연결합니다",
 			})
 		},
 	)

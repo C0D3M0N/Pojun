@@ -95,8 +95,8 @@ func renderToolRoutingStats(dim string, best, risky []db.ToolOutcomeStat) string
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【本维度工具表现（历史，仅参考；不是限制）】")
-	b.WriteString("\n维度：" + DimensionLabel(dim) + "。")
+	b.WriteString("\n\n【본 차원의 도구 성능(과거 이력, 참고용; 제한 아님)】")
+	b.WriteString("\n차원:" + DimensionLabel(dim) + "。")
 	writeStats := func(items []db.ToolOutcomeStat) {
 		for _, st := range items {
 			rate := 0.0
@@ -106,17 +106,17 @@ func renderToolRoutingStats(dim string, best, risky []db.ToolOutcomeStat) string
 					rate = 100 // 一个 use 可能对应多条 error result；展示封顶
 				}
 			}
-			b.WriteString(fmt.Sprintf("\n- %s：%d 次 / 错误 %d（%.0f%%）", st.Tool, st.Uses, st.Errors, rate))
+			b.WriteString(fmt.Sprintf("\n- %s：%d회 / 오류 %d（%.0f%%）", st.Tool, st.Uses, st.Errors, rate))
 		}
 	}
 	if len(best) > 0 {
-		b.WriteString("\n按历史错误率从低到高：")
+		b.WriteString("\n과거 오류율이 낮은 순서에서 높은 순서로:")
 		writeStats(best)
 	}
 	if len(risky) > 0 {
-		b.WriteString("\n【本维度历史高错误率（优先换参数/换入口/换工具）】")
+		b.WriteString("\n【본 차원의 과거 높은 오류율(매개변수/진입점/도구 우선 변경)】")
 		writeStats(risky)
 	}
-	b.WriteString("\n高错误率的工具先换参数/换入口/换工具；不要把同一失败打法重复 3 次以上。未列出的工具不代表不能用。")
+	b.WriteString("오류율이 높은 도구는 먼저 파라미터를 바꾸거나 진입점을 바꾸거나 도구를 교체한다; 동일한 실패 방식을 3회 이상 반복하지 말 것. 나열되지 않은 도구가 사용할 수 없다는 것을 의미하지는 않는다.")
 	return b.String()
 }

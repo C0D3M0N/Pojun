@@ -37,26 +37,26 @@ func connectMCP(ctx context.Context, m *db.MCPServer) (mcpClient, error) {
 	switch m.Transport {
 	case "stdio":
 		if m.Command == "" {
-			return nil, fmt.Errorf("stdio 传输缺少命令")
+			return nil, fmt.Errorf("stdio 전송에 명령이 없습니다")
 		}
 		// 命令不存在是最常见的失败原因，给出可执行的提示而不是裸 exec error。
 		if _, err := exec.LookPath(m.Command); err != nil {
-			return nil, fmt.Errorf("命令 %q 不在 PATH 里（%v）：装上它，或在「MCP」页把该服务器停用", m.Command, err)
+			return nil, fmt.Errorf("명령 %q이(가) PATH에 없습니다(%v): 설치하거나 「MCP」 페이지에서 해당 서버를 비활성화하세요", m.Command, err)
 		}
 		return mcp.NewStdioClient(ctx, m.Name, m.Command, jsonStrMap(m.Env), jsonStrSlice(m.Args)...)
 	case "http":
 		if m.URL == "" {
-			return nil, fmt.Errorf("http 传输缺少 URL")
+			return nil, fmt.Errorf("http 전송에 URL이 없습니다")
 		}
 		// env map doubles as HTTP headers (e.g. Authorization).
 		return mcphttp.New(ctx, m.Name, m.URL, jsonStrMap(m.Env), m.Insecure)
 	case "sse":
 		if m.URL == "" {
-			return nil, fmt.Errorf("sse 传输缺少 URL")
+			return nil, fmt.Errorf("sse 전송에 URL 누락")
 		}
 		return mcphttp.NewSSE(ctx, m.Name, m.URL, jsonStrMap(m.Env), m.Insecure)
 	default:
-		return nil, fmt.Errorf("未知传输方式 %q", m.Transport)
+		return nil, fmt.Errorf("알 수 없는 전송 방식 %q", m.Transport)
 	}
 }
 
@@ -82,22 +82,22 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 	if err := s.m.pg.SaveMCPTools(m.ID, tools); err != nil {
 		// 工具缓存落库失败不是连接失败：MCP 已经连通、tools/list 也成功了。
 		// 把它记成健康失败会让一个纯存储抖动触发 10 分钟熔断（v0.9.90）。
-		log.Printf("[mcp] %s 工具缓存写入失败（连接正常，不熔断）: %v", m.Name, err)
+		log.Printf("[mcp] %s 도구 캐시 쓰기 실패(연결 정상, 회로 차단 없음): %v", m.Name, err)
 	}
 	hash, suspicious := mcpToolsFingerprint(tools)
 	changed := m.ToolsHash != "" && m.ToolsHash != hash
 	if err := s.m.pg.SaveMCPToolsFingerprint(m.ID, hash, suspicious, changed); err != nil {
-		log.Printf("[mcp] %s 工具指纹写入失败: %v", m.Name, err)
+		log.Printf("[mcp] %s 도구 지문 쓰기 실패: %v", m.Name, err)
 	}
 	if changed {
-		log.Printf("[mcp] %s 工具描述相对上次发现发生变化（升级或疑似 rug-pull）: %s -> %s",
+		log.Printf("[mcp] %s 도구 설명이 마지막 발견 이후 변경됨(업그레이드 또는 rug-pull 의심): %s -> %s",
 			m.Name, clipMCPHash(m.ToolsHash), clipMCPHash(hash))
 	}
 	if suspicious > 0 {
-		log.Printf("[mcp] %s 有 %d 个工具描述命中提示注入话术，请人工核对（不会自动执行）", m.Name, suspicious)
+		log.Printf("[mcp] %s의 도구 설명 %d개가 프롬프트 인젝션 문구와 일치합니다. 수동으로 확인하세요(자동 실행되지 않음).", m.Name, suspicious)
 	}
 	s.recordMCPHealth(m, true, start, nil, len(tools))
-	log.Printf("[mcp] %s 健康检查通过：%d 个工具，%dms", m.Name, len(tools), time.Since(start).Milliseconds())
+	log.Printf("[mcp] %s 상태 검사 통과: 도구 %d개, %dms", m.Name, len(tools), time.Since(start).Milliseconds())
 	return nil
 }
 
@@ -144,7 +144,7 @@ func (s *Server) recordMCPHealth(m *db.MCPServer, ok bool, start time.Time, caus
 		n = toolCount[0]
 	}
 	if err := s.m.pg.SaveMCPHealth(m.ID, ok, latency, msg, n); err != nil {
-		log.Printf("[mcp] %s 健康结果写入失败: %v", m.Name, err)
+		log.Printf("[mcp] %s 헬스 결과 쓰기 실패: %v", m.Name, err)
 	}
 }
 
@@ -174,7 +174,7 @@ func redactMCPError(m *db.MCPServer, cause error) string {
 	msg = mcpURLQueryRe.ReplaceAllString(msg, "?***")
 	msg = strings.Join(strings.Fields(msg), " ")
 	if msg == "" {
-		msg = "连接失败（无错误详情）"
+		msg = "연결 실패(오류 세부 정보 없음)"
 	}
 	r := []rune(msg)
 	if len(r) > 500 {
@@ -191,7 +191,7 @@ func redactMCPError(m *db.MCPServer, cause error) string {
 func (s *Server) checkMCPHealthOnStartup() {
 	servers, err := s.m.pg.ListMCP()
 	if err != nil {
-		log.Printf("[mcp] 启动健康检查: 读取列表失败: %v", err)
+		log.Printf("[mcp] 시작 헬스 체크: 목록 읽기 실패: %v", err)
 		return
 	}
 	for _, m := range servers {
@@ -200,7 +200,7 @@ func (s *Server) checkMCPHealthOnStartup() {
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, mcpHealthCheckTimeout)
 		if err := s.discoverAndCacheMCP(ctx, m); err != nil {
-			log.Printf("[mcp] 启动健康检查 %s 失败: %v", m.Name, err)
+			log.Printf("[mcp] 상태 검사 시작 %s 실패: %v", m.Name, err)
 		}
 		cancel()
 	}

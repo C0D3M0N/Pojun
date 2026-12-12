@@ -24,7 +24,7 @@ func totpCode(secret string, at time.Time) (string, error) {
 	normalized := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(secret), " ", ""))
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(normalized)
 	if err != nil {
-		return "", fmt.Errorf("TOTP 密钥不是合法的 Base32：%w", err)
+		return "", fmt.Errorf("TOTP 키가 유효한 Base32가 아닙니다: %w", err)
 	}
 	counter := uint64(at.Unix() / 30)
 	var buf [8]byte
@@ -57,7 +57,7 @@ func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckRes
 	res := authCheckResult{CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	start := time.Now()
 	if cfg == nil || !cfg.Enabled {
-		res.Detail = "未配置登录凭据"
+		res.Detail = "로그인 자격 증명 미설정"
 		return res
 	}
 	mode := strings.ToLower(strings.TrimSpace(cfg.AuthMode))
@@ -146,7 +146,7 @@ func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckRes
 		}
 	}
 	if err != nil {
-		res.Detail = "构造登录请求失败：" + err.Error()
+		res.Detail = "로그인 요청 생성 실패:" + err.Error()
 		return res
 	}
 	for k, v := range cfg.Headers {
@@ -159,7 +159,7 @@ func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckRes
 	resp, err := client.Do(req)
 	res.ElapsedMS = time.Since(start).Milliseconds()
 	if err != nil {
-		res.Detail = "登录请求失败：" + err.Error()
+		res.Detail = "로그인 요청 실패:" + err.Error()
 		return res
 	}
 	defer resp.Body.Close()
@@ -175,20 +175,20 @@ func runAuthCheck(cfg *db.TaskAuthConfig, proxyAddr, caCert string) authCheckRes
 	res.OK = res.Matched
 	switch {
 	case res.OK && cfg.SuccessStatus > 0:
-		res.Detail = fmt.Sprintf("登录成功（HTTP %d，命中成功状态码）", resp.StatusCode)
+		res.Detail = fmt.Sprintf("로그인 성공(HTTP %d, 성공 상태 코드 일치)", resp.StatusCode)
 	case res.OK && cfg.SuccessContains != "":
-		res.Detail = fmt.Sprintf("登录成功（HTTP %d，响应包含判定串）", resp.StatusCode)
+		res.Detail = fmt.Sprintf("로그인 성공(HTTP %d, 응답에 판정 문자열 포함)", resp.StatusCode)
 	case res.OK:
-		res.Detail = fmt.Sprintf("登录成功（HTTP %d）", resp.StatusCode)
+		res.Detail = fmt.Sprintf("로그인 성공(HTTP %d)", resp.StatusCode)
 	default:
 		parts := []string{fmt.Sprintf("HTTP %d", resp.StatusCode)}
 		if cfg.SuccessStatus > 0 && resp.StatusCode != cfg.SuccessStatus {
-			parts = append(parts, fmt.Sprintf("与期望状态码 %d 不符", cfg.SuccessStatus))
+			parts = append(parts, fmt.Sprintf("기대 상태 코드 %d와 불일치", cfg.SuccessStatus))
 		}
 		if cfg.SuccessContains != "" && !containsOK {
-			parts = append(parts, "响应未包含判定串 "+strconv.Quote(cfg.SuccessContains))
+			parts = append(parts, "응답에 판정 문자열이 포함되지 않음"+strconv.Quote(cfg.SuccessContains))
 		}
-		res.Detail = "登录未通过：" + strings.Join(parts, "，")
+		res.Detail = "로그인 실패:" + strings.Join(parts, "，")
 	}
 	return res
 }
@@ -207,7 +207,7 @@ func (s *Server) taskAuthCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.AuthConfig == nil || !t.AuthConfig.Enabled {
-		writeErr(w, 400, "该任务未配置登录凭据")
+		writeErr(w, 400, "이 작업에는 로그인 자격 증명이 구성되지 않았습니다")
 		return
 	}
 	writeJSON(w, 200, runAuthCheck(t.AuthConfig, s.m.ProxyAddr(), s.m.ProxyCACert()))

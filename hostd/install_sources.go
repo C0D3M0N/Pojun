@@ -18,10 +18,10 @@ type InstallSources struct {
 
 func (s InstallSources) Validate() error {
 	if !validSource(s.APT) {
-		return fmt.Errorf("未知 APT 镜像")
+		return fmt.Errorf("알 수 없는 APT 미러")
 	}
 	if !validSource(s.PyPI) {
-		return fmt.Errorf("未知 PyPI 镜像")
+		return fmt.Errorf("알 수 없는 PyPI 미러")
 	}
 	return nil
 }
@@ -95,7 +95,7 @@ func aptSourceArgs(aptDir, preset string) (args []string, cleanup func(), err er
 		}
 	}
 	if !changed {
-		return nil, cleanup, fmt.Errorf("未找到可替换的 Debian、Ubuntu 或 Kali 官方 APT 源，请选择系统默认源")
+		return nil, cleanup, fmt.Errorf("교체 가능한 Debian, Ubuntu 또는 Kali 공식 APT 소스를 찾을 수 없습니다. 시스템 기본 소스를 선택하세요")
 	}
 	return []string{
 		"-o", "Dir::Etc::sourcelist=" + filepath.Join(dir, "sources.list"),

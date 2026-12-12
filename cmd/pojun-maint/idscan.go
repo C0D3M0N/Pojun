@@ -20,21 +20,21 @@ import (
 // exit 2 before any work began.
 func runIDScan(args []string) {
 	fs := flag.NewFlagSet("idscan", flag.ExitOnError)
-	cfgPath := fs.String("config", "/opt/pojun/config.json", "config.json 路径（仅用于推导默认 data 目录）")
-	dataDir := fs.String("data", "", "数据目录（默认取 config 目录下的 data）")
-	dbPath := fs.String("db", "", "直接指定 index.sqlite（优先于 --data）")
-	wordlist := fs.String("wordlist", "", "词表 JSON（默认内置；同 id 覆盖，新 id 追加）")
-	allowlist := fs.String("allowlist", "", "白名单 JSON（term_id/host + reason）")
-	taskMapPath := fs.String("task-map", "", "host→task 映射 JSON（可选，用于每任务汇总）")
-	tiers := fs.String("tiers", "A,B", "启用词表：A,B 或 A,B,C")
-	hosts := fs.String("host", "", "只扫描这些 host（逗号分隔）")
-	since := fs.Int64("since", 0, "只扫描 ts >= 该 Unix 秒")
-	until := fs.Int64("until", 0, "只扫描 ts < 该 Unix 秒")
-	limit := fs.Int("limit", 0, "最多扫描多少条 exchange（0=不限）")
-	batch := fs.Int("batch", 200, "每批行数（上限 1000）")
-	maxBody := fs.Int64("max-body-bytes", traffic.IdentityDefaultMaxBodyBytes, "单条正文最多读取字节（默认 5 MiB，覆盖录制阈值内的全部正文）")
-	outPath := fs.String("out", "", "把完整报告写成 JSON（0600）")
-	failOnFindings := fs.Bool("fail-on-findings", false, "存在 finding 时退出码 3（可用于回归门禁）")
+	cfgPath := fs.String("config", "/opt/pojun/config.json", "config.json 경로(기본 data 디렉터리 추론에만 사용)")
+	dataDir := fs.String("data", "", "데이터 디렉터리(config 디렉터리 아래의 data가 기본)")
+	dbPath := fs.String("db", "", "index.sqlite 직접 지정(--data보다 우선)")
+	wordlist := fs.String("wordlist", "", "단어 목록 JSON(기본 내장; 같은 id는 덮어쓰고 새 id는 추가)")
+	allowlist := fs.String("allowlist", "", "허용 목록 JSON(term_id/host + reason)")
+	taskMapPath := fs.String("task-map", "", "host→task 매핑 JSON(선택 사항, 작업별 요약용)")
+	tiers := fs.String("tiers", "A,B", "활성화 목록: A,B 또는 A,B,C")
+	hosts := fs.String("host", "", "이 host만 스캔(쉼표로 구분)")
+	since := fs.Int64("since", 0, "ts >= 해당 Unix 초만 스캔")
+	until := fs.Int64("until", 0, "ts < 해당 Unix 초만 스캔")
+	limit := fs.Int("limit", 0, "최대 스캔할 exchange 수(0=무제한)")
+	batch := fs.Int("batch", 200, "배치당 행 수(최대 1000)")
+	maxBody := fs.Int64("max-body-bytes", traffic.IdentityDefaultMaxBodyBytes, "단일 본문 최대 읽기 바이트(기본 5 MiB, 녹화 임계값 내 전체 본문 포함)")
+	outPath := fs.String("out", "", "전체 보고서를 JSON(0600)으로 작성")
+	failOnFindings := fs.Bool("fail-on-findings", false, "finding이 있으면 종료 코드 3 (회귀 게이트로 사용 가능)")
 	_ = fs.Parse(args)
 
 	if *dataDir == "" && *dbPath == "" {
@@ -91,7 +91,7 @@ func runIDScan(args []string) {
 		// WriteFile only applies the mode when creating; chmod so an existing
 		// file cannot keep a wider mode.
 		_ = os.Chmod(*outPath, 0o600)
-		fmt.Printf("\n完整报告已写入 %s（0600）\n", *outPath)
+		fmt.Printf("\n전체 보고서가 %s에 기록되었습니다(0600)\n", *outPath)
 	}
 	if *failOnFindings && rep.FindingsTotal > 0 {
 		os.Exit(3)
@@ -115,38 +115,38 @@ type idscanTaskMapFile struct {
 func loadIDScanTaskMap(path string) (map[string][]int64, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("读取任务映射失败：%w", err)
+		return nil, fmt.Errorf("작업 매핑 읽기 실패: %w", err)
 	}
 	var f idscanTaskMapFile
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return nil, fmt.Errorf("解析任务映射失败：%w", err)
+		return nil, fmt.Errorf("작업 매핑 파싱 실패: %w", err)
 	}
 	if len(f.Hosts) == 0 {
-		return nil, fmt.Errorf("任务映射文件没有 hosts")
+		return nil, fmt.Errorf("작업 매핑 파일에 hosts가 없습니다")
 	}
 	return f.Hosts, nil
 }
 
 func printIDScanSummary(rep *traffic.IdentityReport) {
-	fmt.Println("离线身份扫描（只读）")
-	fmt.Printf("  库: %s（mode=%s）\n", rep.DB.Path, rep.DB.Mode)
-	fmt.Printf("  词表: %s（%s）  A=%d B=%d C=%d\n", rep.Lexicon.Version, rep.Lexicon.Source,
+	fmt.Println("오프라인 ID 스캔(읽기 전용)")
+	fmt.Printf("  라이브러리: %s(mode=%s)\n", rep.DB.Path, rep.DB.Mode)
+	fmt.Printf("  단어 목록: %s(%s)  A=%d B=%d C=%d\n", rep.Lexicon.Version, rep.Lexicon.Source,
 		rep.Lexicon.Counts["A"], rep.Lexicon.Counts["B"], rep.Lexicon.Counts["C"])
-	fmt.Printf("  扫描: %d 行 / %d 批 / 截断=%s / 用时 %dms\n", rep.Scan.Scanned, rep.Scan.Batches,
+	fmt.Printf("  스캔: %d 행 / %d 배치 / 잘림=%s / 소요 시간 %dms\n", rep.Scan.Scanned, rep.Scan.Batches,
 		boolText(rep.Scan.Truncated), rep.Scan.DurationMillis)
 	cov := rep.Coverage
-	fmt.Printf("  覆盖率: 有正文 %d/%d（%.1f%%）  请求 %d  响应 %d\n", cov.WithBody, cov.Eligible,
+	fmt.Printf("  커버리지: 본문 있음 %d/%d(%.1f%%)  요청 %d  응답 %d\n", cov.WithBody, cov.Eligible,
 		cov.CaptureCoverage*100, cov.RequestCapture, cov.ResponseCapture)
-	fmt.Printf("  扫描覆盖: %.1f%%  正文读取 %d 字节  截断 %d  二进制跳过 %d  blob 缺失 %d\n",
+	fmt.Printf("  스캔 커버리지: %.1f%%  본문 읽기 %d 바이트  잘림 %d  바이너리 건너뜀 %d  blob 누락 %d\n",
 		cov.ScanCoverage*100, cov.BodyBytesRead, cov.BodyTruncated, rep.Scan.BinarySkipped, rep.Scan.BlobMissing)
-	fmt.Printf("  排除: HEAD=%d 1xx=%d 204/205=%d 304=%d status0=%d legacy=%d\n",
+	fmt.Printf("  제외: HEAD=%d 1xx=%d 204/205=%d 304=%d status0=%d legacy=%d\n",
 		cov.Excluded.HEAD, cov.Excluded.Informational1xx, cov.Excluded.NoContent,
 		cov.Excluded.NotModified304, cov.Excluded.FailedStatus0, cov.LegacyRows)
-	fmt.Printf("  A: %d 命中 / %d exchange   B: %d / %d   C: %d / %d\n",
+	fmt.Printf("  A: %d 적중 / %d exchange   B: %d / %d   C: %d / %d\n",
 		rep.Lists["A"].Hits, rep.Lists["A"].Exchanges,
 		rep.Lists["B"].Hits, rep.Lists["B"].Exchanges,
 		rep.Lists["C"].Hits, rep.Lists["C"].Exchanges)
-	fmt.Printf("  findings: %d（报告内列出 %d 条）  白名单抑制 %d\n",
+	fmt.Printf("  findings: %d (보고서 내 %d건 나열)  화이트리스트 억제 %d\n",
 		rep.FindingsTotal, len(rep.Findings), rep.Suppressed.ByAllowlist)
 
 	hosts := append([]traffic.IdentityHostStat(nil), rep.Hosts...)
@@ -160,7 +160,7 @@ func printIDScanSummary(rep *traffic.IdentityReport) {
 		return hi.Host < hj.Host
 	})
 	if len(hosts) > 0 {
-		fmt.Println("\nTop hosts（按命中总数）:")
+		fmt.Println("\nTop hosts（적중 총수 기준）:")
 		fmt.Printf("  %-42s %8s %8s %8s %6s %6s %6s %8s\n", "host", "exch", "eligible", "withBody", "A", "B", "C", "findings")
 		for i, h := range hosts {
 			if i >= 50 {
@@ -171,7 +171,7 @@ func printIDScanSummary(rep *traffic.IdentityReport) {
 		}
 	}
 	if len(rep.Samples) > 0 {
-		fmt.Println("\n样例（脱敏，最多 10 条）:")
+		fmt.Println("\n샘플(익명 처리, 최대 10개):")
 		for i, s := range rep.Samples {
 			if i >= 10 {
 				break
@@ -180,7 +180,7 @@ func printIDScanSummary(rep *traffic.IdentityReport) {
 		}
 	}
 	if len(rep.Warnings) > 0 {
-		fmt.Println("\n警告:")
+		fmt.Println("\n경고:")
 		for _, w := range rep.Warnings {
 			fmt.Printf("  - %s\n", w)
 		}
@@ -189,7 +189,7 @@ func printIDScanSummary(rep *traffic.IdentityReport) {
 
 func boolText(b bool) string {
 	if b {
-		return "是"
+		return "예"
 	}
-	return "否"
+	return "아니요"
 }

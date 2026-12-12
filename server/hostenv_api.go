@@ -57,11 +57,11 @@ func (s *Server) hostdProbe(ctx context.Context) (bool, string) {
 	}
 	resp, err := hostdClient().Do(req)
 	if err != nil {
-		return false, "宿主助手未运行（未安装 pojun-hostd，或当前是 Docker 部署）"
+		return false, "호스트 도우미가 실행 중이 아닙니다(pojun-hostd 미설치 또는 현재 Docker 배포)."
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false, "宿主助手响应异常: HTTP " + resp.Status
+		return false, "호스트 도우미 응답 이상: HTTP " + resp.Status
 	}
 	return true, ""
 }
@@ -161,7 +161,7 @@ func (s *Server) hostInstallSources() (hostd.InstallSources, error) {
 func (s *Server) hostenvSaveSources(w http.ResponseWriter, r *http.Request) {
 	var sources hostd.InstallSources
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&sources); err != nil {
-		writeErr(w, http.StatusBadRequest, "安装源设置格式错误")
+		writeErr(w, http.StatusBadRequest, "설치 소스 설정 형식 오류")
 		return
 	}
 	if err := sources.Validate(); err != nil {
@@ -169,12 +169,12 @@ func (s *Server) hostenvSaveSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.m == nil || s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "设置存储不可用")
+		writeErr(w, http.StatusServiceUnavailable, "설정 저장소 사용 불가")
 		return
 	}
 	raw, _ := json.Marshal(sources)
 	if err := s.m.pg.SetSetting(settingHostInstallSources, string(raw)); err != nil {
-		writeErr(w, http.StatusInternalServerError, "保存安装源设置失败")
+		writeErr(w, http.StatusInternalServerError, "설치 소스 설정 저장 실패")
 		return
 	}
 	writeJSON(w, http.StatusOK, sources)
@@ -184,14 +184,14 @@ func (s *Server) hostenvSaveSources(w http.ResponseWriter, r *http.Request) {
 func (s *Server) hostenvStatus(w http.ResponseWriter, r *http.Request) {
 	sources, err := s.hostInstallSources()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取安装源设置失败")
+		writeErr(w, http.StatusInternalServerError, "설치 소스 설정 읽기 실패")
 		return
 	}
 	info, present := s.hostdInfo(r.Context())
 	ver := info.Version
 	reason := ""
 	if !present {
-		reason = "宿主助手未运行（未安装 pojun-hostd，或当前是 Docker 部署）"
+		reason = "호스트 도우미가 실행 중이 아닙니다(pojun-hostd 미설치 또는 현재 Docker 배포)."
 	}
 	writeJSON(w, 200, map[string]any{
 		"tools":       hosttools.Inventory(),
@@ -221,18 +221,18 @@ func (s *Server) hostenvInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.ID) == "" {
-		writeErr(w, 400, "缺少工具 id")
+		writeErr(w, 400, "도구 id 누락")
 		return
 	}
 	// 白名单在主服务侧先挡一道(助手侧还会再挡),避免无谓的跨进程调用。
 	tool, ok := hosttools.Lookup(req.ID)
 	if !ok {
-		writeErr(w, 400, "未知工具: "+req.ID)
+		writeErr(w, 400, "알 수 없는 도구: "+req.ID)
 		return
 	}
 	sources, err := s.hostInstallSources()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取安装源设置失败")
+		writeErr(w, http.StatusInternalServerError, "설치 소스 설정 읽기 실패")
 		return
 	}
 	body, code, err := s.forwardHostInstall(r.Context(), tool, s.installProxy(), sources)
@@ -257,7 +257,7 @@ func (s *Server) forwardHostInstall(ctx context.Context, tool hosttools.Tool, pr
 	})
 	body, code, err := s.hostdCall(ctx, http.MethodPost, path, payload)
 	if err == nil && code == http.StatusNotFound && path == "/jobs/with-sources" {
-		return []byte(`{"error":"宿主助手版本不支持安装源选项，请升级助手或恢复系统默认源"}`), http.StatusConflict, nil
+		return []byte(`{"error":"호스트 도우미 버전이 설치 소스 옵션을 지원하지 않습니다. 도우미를 업그레이드하거나 시스템 기본 소스를 복원하세요"}`), http.StatusConflict, nil
 	}
 	return body, code, err
 }
@@ -277,17 +277,17 @@ func (s *Server) hostenvInstallBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.IDs) == 0 {
-		writeErr(w, 400, "缺少工具 id 列表")
+		writeErr(w, 400, "도구 id 목록이 누락되었습니다")
 		return
 	}
 	if len(req.IDs) > 100 {
-		writeErr(w, 400, "一次最多 100 个工具")
+		writeErr(w, 400, "한 번에 최대 100개 도구")
 		return
 	}
 	proxy := s.installProxy()
 	sources, err := s.hostInstallSources()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "读取安装源设置失败")
+		writeErr(w, http.StatusInternalServerError, "설치 소스 설정 읽기 실패")
 		return
 	}
 	type jobOK struct {
@@ -309,7 +309,7 @@ func (s *Server) hostenvInstallBatch(w http.ResponseWriter, r *http.Request) {
 		seen[id] = true
 		tool, ok := hosttools.Lookup(id)
 		if !ok {
-			skipped = append(skipped, skip{ToolID: id, Reason: "未知工具"})
+			skipped = append(skipped, skip{ToolID: id, Reason: "알 수 없는 도구"})
 			continue
 		}
 		body, code, err := s.forwardHostInstall(r.Context(), tool, proxy, sources)
@@ -327,7 +327,7 @@ func (s *Server) hostenvInstallBatch(w http.ResponseWriter, r *http.Request) {
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(body, &j) != nil || j.ID == "" {
-			skipped = append(skipped, skip{ToolID: id, Reason: "助手响应缺少任务 id"})
+			skipped = append(skipped, skip{ToolID: id, Reason: "어시스턴트 응답에 작업 id가 없음"})
 			continue
 		}
 		started = append(started, jobOK{JobID: j.ID, ToolID: id})
@@ -376,7 +376,7 @@ func (s *Server) hostenvProxyCheck(w http.ResponseWriter, r *http.Request) {
 			"ok":    false,
 			"proxy": raw,
 			"error": err.Error(),
-			"hint":  "格式应为 http://host:port、https://host:port、socks5://host:port 或 socks5h://host:port（可带 user:pass@）",
+			"hint":  "형식은 http://host:port, https://host:port, socks5://host:port 또는 socks5h://host:port여야 합니다(user:pass@ 포함 가능)",
 		})
 		return
 	}
@@ -442,7 +442,7 @@ type hostdUnavailable struct{ msg string }
 func (e hostdUnavailable) Error() string { return e.msg }
 
 func errConnectHostd(err error) error {
-	return hostdUnavailable{"宿主助手不可用（未安装 pojun-hostd，或当前是 Docker 部署）: " + err.Error()}
+	return hostdUnavailable{"호스트 도우미를 사용할 수 없습니다(pojun-hostd가 설치되지 않았거나 현재 Docker 배포 환경입니다): " + err.Error()}
 }
 
 // hostdVersion 查询助手版本。
@@ -501,7 +501,7 @@ func (s *Server) StartHostdReconcile() {
 			case <-time.After(30 * time.Second):
 			}
 		}
-		log.Printf("[hostd] 版本对齐放弃重试（助手始终不可达）")
+		log.Printf("[hostd] 버전 정렬 재시도 중단(도우미 항상 접근 불가)")
 	})
 }
 
@@ -526,16 +526,16 @@ func (s *Server) reconcileHostdOnce() bool {
 		// 老助手既不上报版本，也没有 /self-upgrade —— 它自己换不了装。
 		// 这是一次性的引导窗口：重跑一次 install.sh 换上带自换装能力的新助手后，
 		// 之后每次发版就都能自动跟随了。
-		log.Printf("[hostd] 助手版本过旧（不支持版本上报与自换装），需重跑一次 install.sh 完成引导")
+		log.Printf("[hostd] 도우미 버전이 너무 오래되었습니다(버전 보고 및 자체 교체 미지원). install.sh를 한 번 다시 실행하여 부팅을 완료해야 합니다")
 		return true
 	}
 	// 审计 B9：助手版本高于主程序时不做自动降级——主程序被手动回滚时，
 	// 对齐循环会把助手也拽回旧版，静默撤销已知修复。hostd 侧同样拒绝降级请求。
 	if cmp, comparable := selfupdate.CompareVersions(got, want); comparable && cmp > 0 {
-		log.Printf("[hostd] 助手版本 %s 高于主程序 %s，跳过自动降级（如需对齐请重跑 install.sh）", got, want)
+		log.Printf("[hostd] 어시스턴트 버전 %s이(가) 주 프로그램 %s보다 높으므로 자동 다운그레이드를 건너뜁니다(정렬하려면 install.sh를 다시 실행하세요)", got, want)
 		return true
 	}
-	log.Printf("[hostd] 版本不一致（助手 %s / 主程序 %s），请求助手自我换装", got, want)
+	log.Printf("[hostd] 버전 불일치(어시스턴트 %s / 메인 프로그램 %s), 어시스턴트에 자체 재설치 요청", got, want)
 
 	payload, _ := json.Marshal(map[string]any{
 		"tag": want,
@@ -548,13 +548,13 @@ func (s *Server) reconcileHostdOnce() bool {
 	})
 	body, code, err := s.hostdCall(ctx, http.MethodPost, "/self-upgrade", payload)
 	if err != nil {
-		log.Printf("[hostd] 请求自我换装失败：%v", err)
+		log.Printf("[hostd] 요청 자체 교체 실패: %v", err)
 		return false
 	}
 	if code/100 != 2 {
-		log.Printf("[hostd] 请求自我换装被拒（HTTP %d）：%s", code, strings.TrimSpace(string(body)))
+		log.Printf("[hostd] 자기 교체 요청이 거부됨(HTTP %d): %s", code, strings.TrimSpace(string(body)))
 		return true // 被拒（版本号非法 / 已在升级中）重试无益
 	}
-	log.Printf("[hostd] 已请求换装到 %s，助手会自行重启", want)
+	log.Printf("[hostd] %s로 전환 요청됨, 어시스턴트가 자동으로 재시작됩니다", want)
 	return true
 }

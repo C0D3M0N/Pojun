@@ -51,11 +51,11 @@ SELECT f.id, f.node_id, f.severity, left(f.name, 80), f.task_id
 FROM findings f JOIN tasks t ON t.id = f.task_id
 WHERE length(f.report) = 0 AND t.deleted_at IS NULL
   AND f.created_at > now() - interval '7 days'
-  -- 只补「确实断掉」的：20 分钟内的新漏洞，触发式 reporter 可能正在写，别重复唤起
+  -- 실제로 끊긴 것만 보충: 20분 이내의 신규 취약점은 트리거 방식 reporter가 작성 중일 수 있으므로 중복 호출하지 말 것
   AND f.created_at < now() - interval '20 minutes'
 ORDER BY f.created_at DESC LIMIT 20`)
 	if err != nil {
-		log.Printf("[reporter] 补写空报告：查询失败: %v", err)
+		log.Printf("[reporter] 빈 보고서 보완 작성: 조회 실패: %v", err)
 		return
 	}
 	type item struct {
@@ -71,7 +71,7 @@ ORDER BY f.created_at DESC LIMIT 20`)
 	for rows.Next() {
 		var it item
 		if err := rows.Scan(&it.findingID, &it.nodeID, &it.severity, &it.name, &it.taskID); err != nil {
-			log.Printf("[reporter] 补写空报告：扫描行失败: %v", err)
+			log.Printf("[reporter] 빈 보고서 보충 작성: 스캔 줄 실패: %v", err)
 			continue
 		}
 		items = append(items, it)
@@ -91,7 +91,7 @@ ORDER BY f.created_at DESC LIMIT 20`)
 		// 6 次上限 + 1/2/4/8h 退避；超限后停止自动补写并告警一次，交人工。
 		if tries >= reportRecoverMaxTries {
 			if tries == reportRecoverMaxTries {
-				log.Printf("[reporter] finding #%d 自动补写已达 %d 次上限，停止自动重试（报告仍为空，请人工检查模型配置或手动补写）", it.findingID, tries)
+				log.Printf("[reporter] finding #%d 자동 보완 작성이 %d회 상한에 도달하여 자동 재시도를 중지합니다(보고서가 여전히 비어 있으니 모델 구성을 수동으로 확인하거나 직접 보완 작성하세요)", it.findingID, tries)
 				_ = s.m.pg.SetSetting(triesKey, strconv.Itoa(tries+1)) // 只告警一次
 			}
 			continue
@@ -106,19 +106,19 @@ ORDER BY f.created_at DESC LIMIT 20`)
 		_ = s.m.pg.SetSetting(triesKey, strconv.Itoa(tries+1))
 		where := fmt.Sprintf("finding #%d", it.findingID)
 		if nodeID > 0 {
-			where = fmt.Sprintf("finding #%d，探索节点 %d", it.findingID, nodeID)
+			where = fmt.Sprintf("finding #%d, 탐색 노드 %d", it.findingID, nodeID)
 		}
-		msg := fmt.Sprintf("【报告补写】漏洞 %s（%s）的报告仍为空——上次撰写被中断（后端重启/会话崩溃）。"+
-			"请核对已有证据/流量，调用 update_finding_report(finding_id=%d, report=<完整 Markdown>) 写完；"+
-			"证据不足也要写完并在「未验证范围」如实标注。",
+		msg := fmt.Sprintf("【보고서 보완 작성】취약점 %s(%s)의 보고서가 아직 비어 있습니다—지난 작성이 중단되었습니다(백엔드 재시작/세션 충돌)."+
+			"기존 증거/트래픽을 확인하고 update_finding_report(finding_id=%d, report=<전체 Markdown>)를 호출해 작성을 완료하세요;"+
+			"증거가 부족해도 끝까지 작성하고 「미검증 범위」에 사실대로 표시해야 합니다.",
 			it.severity, where, it.findingID)
 		triggered++
-		log.Printf("[reporter] 补写空报告：finding #%d（node %d）", it.findingID, nodeID)
+		log.Printf("[reporter] 빈 보고서 보충 작성: finding #%d(node %d)", it.findingID, nodeID)
 		// 公开版 StartTriggeredRun 无 findingNodeID 参数：finding 锚定已写在 message 里
 		// （update_finding_report 只认 finding_id），触发式 reporter 按 finding_id 撰写即可。
-		s.StartTriggeredRun("reporter", fmt.Sprintf("报告补写 · finding#%d", it.findingID), msg, it.taskID, false, "", "")
+		s.StartTriggeredRun("reporter", fmt.Sprintf("보고서 보완 작성 · finding#%d", it.findingID), msg, it.taskID, false, "", "")
 	}
 	if len(items) > 0 {
-		log.Printf("[reporter] 空报告巡检：候选 %d 条，本次唤起 %d 条", len(items), triggered)
+		log.Printf("[reporter] 빈 보고서 점검: 후보 %d건, 이번 호출 %d건", len(items), triggered)
 	}
 }

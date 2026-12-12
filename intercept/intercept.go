@@ -421,7 +421,7 @@ const (
 	// 长命令——几百到上千字符的 shell 脚本——明显更久），而且正文为空时会
 	// 升预算重试（32768 → 65536），重试要挤在同一个超时窗口内。时间给短了
 	// 就会把「模型其实能裁决」误判成超时失败。
-	defaultJudgeTimeoutSecs = 180
+	defaultJudgeTimeoutSecs      = 180
 	defaultJudgeFailAction       = "ask"
 	defaultJudgeAskTimeoutSecs   = 180
 	defaultJudgeAskTimeoutAction = "allow"
@@ -625,7 +625,7 @@ func (i *Interceptor) judge(ctx context.Context, tool string, arguments json.Raw
 	if rv == nil {
 		// 规则显式要求研判，但 server 没接上 reviewer（例如测试环境/初始化早期）：
 		// 按配置的失败策略处理，而不是让规则变成无动作。
-		return Decision{Action: cfg.FailAction, ModelFallback: true, Message: "[模型] 裁决未接线,按失败策略处理"}, true
+		return Decision{Action: cfg.FailAction, ModelFallback: true, Message: "[모델] 판정 미연결, 실패 정책으로 처리"}, true
 	}
 
 	cctx := ctx
@@ -643,19 +643,19 @@ func (i *Interceptor) judge(ctx context.Context, tool string, arguments json.Raw
 	if contextErr != nil {
 		// Invalid current arguments cannot be reviewed faithfully, regardless of
 		// the configured model-failure strategy. A human must resolve the input.
-		out = Decision{Action: "ask", ModelFallback: true, Message: "审查上下文不完整，需要人工确认：" + contextErr.Error()}
+		out = Decision{Action: "ask", ModelFallback: true, Message: "검토 컨텍스트가 불완전하여 수동 확인이 필요합니다:" + contextErr.Error()}
 	} else {
 		modelInput, _ = json.Marshal(input)
 		out, err = rv(cctx, cfg.ProfileID, cfg.Prompt, input)
 	}
 	if err != nil {
-		out = Decision{ProfileID: out.ProfileID, ModelFallback: true, Action: cfg.FailAction, Message: "模型审批失败,按失败策略处理: " + err.Error()}
+		out = Decision{ProfileID: out.ProfileID, ModelFallback: true, Action: cfg.FailAction, Message: "모델 승인 실패, 실패 정책에 따라 처리: " + err.Error()}
 	}
 	switch out.Action {
 	case "allow", "ask", "deny":
 		// valid verdict
 	default:
-		out = Decision{ProfileID: out.ProfileID, ModelFallback: true, Action: cfg.FailAction, Message: "模型输出无法解析,按失败策略处理"}
+		out = Decision{ProfileID: out.ProfileID, ModelFallback: true, Action: cfg.FailAction, Message: "모델 출력을 파싱할 수 없음, 실패 정책에 따라 처리"}
 	}
 	// A model verdict never carries a rule; keep RuleID 0 (→ NULL) for history.
 	out.RuleID = 0
@@ -670,9 +670,9 @@ func (i *Interceptor) judge(ctx context.Context, tool string, arguments json.Raw
 	configJSON, _ := json.Marshal(cfg)
 	out.ConfigDigest = digestInput(configJSON)
 	if out.Message == "" {
-		out.Message = "[模型] " + judgeActionLabel(out.Action)
-	} else if !strings.HasPrefix(out.Message, "[模型]") {
-		out.Message = "[模型] " + out.Message
+		out.Message = "[모델] " + judgeActionLabel(out.Action)
+	} else if !strings.HasPrefix(out.Message, "[모델]") {
+		out.Message = "[모델] " + out.Message
 	}
 	if out.Action == "ask" {
 		out.TimeoutEnabled = true
@@ -685,11 +685,11 @@ func (i *Interceptor) judge(ctx context.Context, tool string, arguments json.Raw
 func judgeActionLabel(action string) string {
 	switch action {
 	case "allow":
-		return "放行"
+		return "허용"
 	case "deny":
-		return "拦截"
+		return "차단"
 	case "ask":
-		return "转人工审批"
+		return "수동 승인으로 전환"
 	default:
 		return action
 	}
@@ -763,9 +763,9 @@ func ruleMatches(r compiledRule, toolName string, input []byte) bool {
 func defaultMessage(action, name string) string {
 	switch action {
 	case "deny":
-		return "拦截规则 [" + name + "] 禁止执行此工具"
+		return "차단 규칙 [" + name + "] 이 도구 실행 금지"
 	case "ask":
-		return "拦截规则 [" + name + "] 要求用户审批，请等待"
+		return "차단 규칙 [" + name + "] 사용자 승인 필요, 대기하세요"
 	default:
 		return ""
 	}
@@ -832,7 +832,7 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	})
 	activity := db.Activity{
 		Kind:    "intercept_request",
-		Summary: fmt.Sprintf("工具 %s 请求审批 (#%d)", toolName, pendingID),
+		Summary: fmt.Sprintf("도구 %s이(가) 승인을 요청합니다 (#%d)", toolName, pendingID),
 		Detail:  string(detail),
 	}
 
@@ -861,10 +861,10 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		case allowed := <-ch:
 			return allowed
 		case <-timer.C:
-			log.Printf("[intercept] ask 审批 #%d 超过全局兜底上限(%ds)无人处理，按 deny 收口", pendingID, ceiling)
+			log.Printf("[intercept] ask 승인 #%d이(가) 전역 폴백 상한(%ds)을 초과했지만 처리하는 사람이 없어 deny로 마무리합니다", pendingID, ceiling)
 			allowed := false
 			action := "deny"
-			resolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, "审批超过兜底上限无人处理，按拒绝处理")
+			resolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, "승인이 폴백 상한을 초과했는데 처리하는 사람이 없으면 거부로 처리")
 			if err != nil {
 				return false
 			}
@@ -874,8 +874,8 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 			}
 			return allowed
 		case <-ctx.Done():
-			_, _ = i.db.ResolveIntercept(pendingID, "denied", "deny", "工作已取消")
-			_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "执行前工作已取消", false)
+			_, _ = i.db.ResolveIntercept(pendingID, "denied", "deny", "작업이 취소되었습니다")
+			_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "실행 전 작업이 취소되었습니다", false)
 			return false
 		}
 	}
@@ -895,7 +895,7 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		if allowed {
 			action = "allow"
 		}
-		resolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, "审批超时，按超时策略处理")
+		resolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, "승인 시간 초과, 시간 초과 정책에 따라 처리하세요.")
 		if err != nil {
 			return false
 		}
@@ -905,13 +905,13 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		}
 		return allowed
 	case <-ctx.Done():
-		_, _ = i.db.ResolveIntercept(pendingID, "denied", "deny", "工作已取消")
-		_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "执行前工作已取消", false)
+		_, _ = i.db.ResolveIntercept(pendingID, "denied", "deny", "작업이 취소되었습니다")
+		_ = i.db.CompleteIntercept(pendingID, audit.RunID, audit.ToolUseID, "not_executed", "실행 전 작업이 취소되었습니다", false)
 		return false
 	}
 }
 
-var ErrAlreadyDecided = errors.New("审批已处理或不存在，请刷新记录")
+var ErrAlreadyDecided = errors.New("승인이 이미 처리되었거나 존재하지 않습니다. 기록을 새로고침하세요.")
 
 // Decide resolves a pending request. Called by the HTTP decide endpoint.
 func (i *Interceptor) Decide(pendingID int64, allowed bool) error {
@@ -919,9 +919,9 @@ func (i *Interceptor) Decide(pendingID int64, allowed bool) error {
 	if allowed {
 		status = "allowed"
 	}
-	action, reason := "deny", "人工拒绝执行"
+	action, reason := "deny", "수동으로 실행 거부됨"
 	if allowed {
-		action, reason = "allow", "人工允许执行"
+		action, reason = "allow", "수동 실행 허용"
 	}
 	resolved, err := i.db.ResolveIntercept(pendingID, status, action, reason)
 	if err != nil {

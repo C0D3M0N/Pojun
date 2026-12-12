@@ -99,7 +99,7 @@ func ReviewWorkingDirectory(ctx context.Context) string {
 
 func BuildReviewInput(ctx context.Context, tool string, arguments json.RawMessage) (ReviewInput, error) {
 	if !json.Valid(arguments) {
-		return ReviewInput{}, fmt.Errorf("工具参数不是有效 JSON")
+		return ReviewInput{}, fmt.Errorf("도구 매개변수가 유효한 JSON이 아닙니다")
 	}
 	in := ReviewInput{Version: 5, Tool: tool, Arguments: append(json.RawMessage(nil), arguments...)}
 	if env, ok := ctx.Value(reviewContextKey{}).(reviewEnvironment); ok {
@@ -150,7 +150,7 @@ func (in *ReviewInput) attachScripts() {
 			}
 			sz := st.Size()
 			if sz > reviewScriptMaxPerFile || total+int(sz) > reviewScriptMaxTotal {
-				in.UnresolvedScripts = append(in.UnresolvedScripts, p+"（超出快照限额）")
+				in.UnresolvedScripts = append(in.UnresolvedScripts, p+"（스냅샷 한도 초과）")
 				continue
 			}
 			body, err := os.ReadFile(path)

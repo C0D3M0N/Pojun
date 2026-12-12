@@ -53,11 +53,11 @@ func installClient(proxyURL string) (*http.Client, error) {
 // ensureWritable 在下载前先验证目录可写，把「装到一半才报权限」变成快速失败。
 func (m *Manager) ensureWritable() error {
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
-		return fmt.Errorf("创建 mihomo 目录失败（检查 %s 的属主/权限）: %w", m.dir, err)
+		return fmt.Errorf("mihomo 디렉터리 생성 실패(%s의 소유자/권한 확인): %w", m.dir, err)
 	}
 	probe, err := os.CreateTemp(m.dir, ".install-probe-*")
 	if err != nil {
-		return fmt.Errorf("mihomo 目录不可写（%s）：请确认服务用户对 data 目录有写权限: %w", m.dir, err)
+		return fmt.Errorf("mihomo 디렉터리에 쓸 수 없음(%s): 서비스 사용자에게 data 디렉터리에 대한 쓰기 권한이 있는지 확인하세요: %w", m.dir, err)
 	}
 	name := probe.Name()
 	_ = probe.Close()
@@ -89,13 +89,13 @@ func urlBaseName(raw string) string {
 // saveInstalledBinary 原子落盘并更新管理器状态。
 func (m *Manager) saveInstalledBinary(payload []byte, version, source string, wantSHA string, checksumVerified bool) (InstallResult, error) {
 	if len(payload) == 0 {
-		return InstallResult{}, errors.New("安装包解压后为空")
+		return InstallResult{}, errors.New("설치 패키지 압축 해제 결과가 비어 있습니다")
 	}
 	// 先校验再落盘：校验失败不能覆盖掉上一个可用的二进制。
 	sum := sha256.Sum256(payload)
 	sha := hex.EncodeToString(sum[:])
 	if wantSHA != "" && !strings.EqualFold(wantSHA, sha) {
-		return InstallResult{}, fmt.Errorf("校验失败：期望 %s，实际 %s", strings.ToLower(wantSHA), sha)
+		return InstallResult{}, fmt.Errorf("검증 실패: 기대값 %s, 실제값 %s", strings.ToLower(wantSHA), sha)
 	}
 	bin := filepath.Join(m.dir, "mihomo")
 	if runtime.GOOS == "windows" {
@@ -104,11 +104,11 @@ func (m *Manager) saveInstalledBinary(payload []byte, version, source string, wa
 	// 先写临时文件再 rename：安装失败不会留下半截可执行文件占用端口/被误启动。
 	tmp := bin + ".new"
 	if err := os.WriteFile(tmp, payload, 0o755); err != nil {
-		return InstallResult{}, fmt.Errorf("写入 mihomo 失败: %w", err)
+		return InstallResult{}, fmt.Errorf("mihomo 쓰기 실패: %w", err)
 	}
 	if err := os.Rename(tmp, bin); err != nil {
 		_ = os.Remove(tmp)
-		return InstallResult{}, fmt.Errorf("替换 mihomo 失败: %w", err)
+		return InstallResult{}, fmt.Errorf("mihomo 교체 실패: %w", err)
 	}
 	_ = os.Chmod(bin, 0o755)
 
@@ -128,24 +128,24 @@ func (m *Manager) saveInstalledBinary(payload []byte, version, source string, wa
 func (m *Manager) InstallFromFile(src string) (InstallResult, error) {
 	src = strings.TrimSpace(src)
 	if src == "" {
-		return InstallResult{}, errors.New("本地文件路径为空")
+		return InstallResult{}, errors.New("로컬 파일 경로가 비어 있습니다")
 	}
 	st, err := os.Stat(src)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("读取本地安装包失败: %w", err)
+		return InstallResult{}, fmt.Errorf("로컬 설치 패키지 읽기 실패: %w", err)
 	}
 	if !st.Mode().IsRegular() {
-		return InstallResult{}, fmt.Errorf("不是普通文件: %s", src)
+		return InstallResult{}, fmt.Errorf("일반 파일이 아님: %s", src)
 	}
 	if st.Size() > downloadLimit {
-		return InstallResult{}, fmt.Errorf("安装包超过 %dMB 限制", downloadLimit>>20)
+		return InstallResult{}, fmt.Errorf("설치 패키지가 %dMB 제한을 초과함", downloadLimit>>20)
 	}
 	if err := m.ensureWritable(); err != nil {
 		return InstallResult{}, err
 	}
 	data, err := os.ReadFile(src)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("读取本地安装包失败: %w", err)
+		return InstallResult{}, fmt.Errorf("로컬 설치 패키지 읽기 실패: %w", err)
 	}
 	payload, err := payloadFromArchive(src, data)
 	if err != nil {
@@ -163,14 +163,14 @@ func (m *Manager) InstallFromFile(src string) (InstallResult, error) {
 func (m *Manager) InstallFromURL(ctx context.Context, rawURL, wantSHA, proxyURL string) (InstallResult, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
-		return InstallResult{}, errors.New("安装包 URL 为空")
+		return InstallResult{}, errors.New("설치 패키지 URL이 비어 있습니다")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return InstallResult{}, fmt.Errorf("只支持 http/https 安装包地址: %s", rawURL)
+		return InstallResult{}, fmt.Errorf("http/https 설치 패키지 주소만 지원: %s", rawURL)
 	}
 	if strings.TrimSpace(wantSHA) == "" {
-		return InstallResult{}, errors.New("远程 URL 安装必须提供 sha256（64 位十六进制）：先在可信环境取到安装包哈希再安装；离线场景请改用「从服务器文件安装」")
+		return InstallResult{}, errors.New("원격 URL 설치에는 sha256(64자리 16진수) 제공 필수: 먼저 신뢰할 수 있는 환경에서 설치 패키지 해시를 구한 후 설치하세요. 오프라인 환경에서는 「서버 파일에서 설치」를 사용하세요")
 	}
 	if err := m.ensureWritable(); err != nil {
 		return InstallResult{}, err
@@ -233,7 +233,7 @@ func downloadResumable(ctx context.Context, client *http.Client, rawURL, dst str
 		if err != nil {
 			idle.Stop()
 			cancel()
-			lastErr = fmt.Errorf("连接安装包地址失败（第 %d/%d 次，已下载 %d 字节）: %w", attempt, installMaxAttempts, off, err)
+			lastErr = fmt.Errorf("설치 패키지 주소 연결 실패(%d/%d번째, %d바이트 다운로드됨): %w", attempt, installMaxAttempts, off, err)
 			if off == 0 {
 				zeroStreak++
 			} else {
@@ -255,7 +255,7 @@ func downloadResumable(ctx context.Context, client *http.Client, rawURL, dst str
 					return data, nil
 				}
 			}
-			return nil, fmt.Errorf("下载安装包返回 %d", status)
+			return nil, fmt.Errorf("설치 패키지 다운로드 반환 %d", status)
 		}
 		flags := os.O_CREATE | os.O_WRONLY
 		if status == http.StatusPartialContent && off > 0 {
@@ -270,7 +270,7 @@ func downloadResumable(ctx context.Context, client *http.Client, rawURL, dst str
 			_ = resp.Body.Close()
 			idle.Stop()
 			cancel()
-			return nil, fmt.Errorf("打开下载文件失败: %w", err)
+			return nil, fmt.Errorf("다운로드 파일 열기 실패: %w", err)
 		}
 		// 每读到一段数据就重置「无进展」计时器。
 		body := &progressReader{r: resp.Body, touch: func() { idle.Reset(installIdleTimeout) }}
@@ -283,10 +283,10 @@ func downloadResumable(ctx context.Context, client *http.Client, rawURL, dst str
 		total := off + n
 		if total > downloadLimit {
 			_ = os.Remove(dst)
-			return nil, fmt.Errorf("安装包超过 %dMB 限制", downloadLimit>>20)
+			return nil, fmt.Errorf("설치 패키지가 %dMB 제한을 초과함", downloadLimit>>20)
 		}
 		if copyErr != nil {
-			lastErr = fmt.Errorf("下载中断（第 %d/%d 次，已保存 %d 字节，可续传）: %w", attempt, installMaxAttempts, total, copyErr)
+			lastErr = fmt.Errorf("다운로드 중단(%d/%d번째 시도, %d바이트 저장됨, 이어받기 가능): %w", attempt, installMaxAttempts, total, copyErr)
 			if n == 0 && off == 0 {
 				zeroStreak++
 			} else {
@@ -299,20 +299,20 @@ func downloadResumable(ctx context.Context, client *http.Client, rawURL, dst str
 			continue
 		}
 		if total == 0 {
-			lastErr = fmt.Errorf("下载安装包为空（第 %d/%d 次）", attempt, installMaxAttempts)
+			lastErr = fmt.Errorf("다운로드한 설치 패키지가 비어 있습니다(%d/%d번째 시도).", attempt, installMaxAttempts)
 			time.Sleep(installRetryBackoff)
 			continue
 		}
 		data, err := os.ReadFile(dst)
 		if err != nil {
-			return nil, fmt.Errorf("读取下载文件失败: %w", err)
+			return nil, fmt.Errorf("다운로드한 파일 읽기 실패: %w", err)
 		}
 		return data, nil
 	}
 	if lastErr == nil {
-		lastErr = errors.New("下载失败")
+		lastErr = errors.New("다운로드 실패")
 	}
-	return nil, fmt.Errorf("%w；如本机无法访问该地址，请改用内网镜像 URL 或「从服务器文件安装」", lastErr)
+	return nil, fmt.Errorf("%w; 이 머신에서 해당 주소에 접근할 수 없으면 내부 미러 URL을 사용하거나 '서버 파일에서 설치'를 선택하세요", lastErr)
 }
 
 // progressReader 每次读到数据就回调一次（用于重置空闲超时计时器）。

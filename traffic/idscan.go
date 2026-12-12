@@ -248,10 +248,10 @@ func OpenIndexReadOnly(path string) (*sql.DB, error) {
 	}
 	st, err := os.Stat(abs)
 	if err != nil {
-		return nil, fmt.Errorf("流量索引不存在或不可读：%w", err)
+		return nil, fmt.Errorf("트래픽 인덱스가 존재하지 않거나 읽을 수 없습니다: %w", err)
 	}
 	if st.IsDir() {
-		return nil, fmt.Errorf("流量索引路径是目录：%s", abs)
+		return nil, fmt.Errorf("트래픽 인덱스 경로가 디렉터리입니다: %s", abs)
 	}
 	// Build a file: URI rather than a bare path: modernc.org/sqlite opens bare
 	// paths with READWRITE|CREATE, which would create an empty database when the
@@ -276,21 +276,21 @@ func OpenIndexReadOnly(path string) (*sql.DB, error) {
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("只读打开流量索引失败（WAL 库需要 -wal/-shm 可读或目录可写；可把 index.sqlite、-wal、-shm 一并复制到可写临时目录后用 --db 指向）：%w", err)
+		return nil, fmt.Errorf("읽기 전용으로 트래픽 인덱스 열기 실패(WAL DB는 -wal/-shm 읽기 가능 또는 디렉터리 쓰기 가능해야 함; index.sqlite, -wal, -shm을 쓰기 가능한 임시 디렉터리에 함께 복사한 뒤 --db로 지정할 수 있음): %w", err)
 	}
 	var queryOnly int
 	if err := db.QueryRowContext(ctx, `PRAGMA query_only`).Scan(&queryOnly); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("检查只读模式失败：%w", err)
+		return nil, fmt.Errorf("읽기 전용 모드 확인 실패: %w", err)
 	}
 	if queryOnly != 1 {
 		db.Close()
-		return nil, errors.New("流量索引未以 query_only=1 打开，拒绝继续")
+		return nil, errors.New("트래픽 인덱스가 query_only=1로 열리지 않아 계속을 거부합니다")
 	}
 	rows, err := db.QueryContext(ctx, `PRAGMA database_list`)
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("检查数据库列表失败：%w", err)
+		return nil, fmt.Errorf("데이터베이스 목록 확인 실패: %w", err)
 	}
 	var names []string
 	for rows.Next() {
@@ -310,7 +310,7 @@ func OpenIndexReadOnly(path string) (*sql.DB, error) {
 	}
 	if len(names) != 1 || names[0] != "main" {
 		db.Close()
-		return nil, fmt.Errorf("流量索引附加了非 main 数据库：%v", names)
+		return nil, fmt.Errorf("트래픽 인덱스에 main이 아닌 데이터베이스가 연결되었습니다: %v", names)
 	}
 	if err := identityValidateSchema(ctx, db); err != nil {
 		db.Close()
@@ -330,7 +330,7 @@ func identityValidateSchema(ctx context.Context, db *sql.DB) error {
 	for _, want := range required {
 		rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+want.table+`)`)
 		if err != nil {
-			return fmt.Errorf("读取表结构 %s 失败：%w", want.table, err)
+			return fmt.Errorf("테이블 구조 %s 읽기 실패: %w", want.table, err)
 		}
 		have := map[string]bool{}
 		for rows.Next() {
@@ -348,11 +348,11 @@ func identityValidateSchema(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 		if len(have) == 0 {
-			return fmt.Errorf("流量索引缺少表 %s", want.table)
+			return fmt.Errorf("트래픽 인덱스에 테이블 %s가 없습니다", want.table)
 		}
 		for _, col := range want.cols {
 			if !have[col] {
-				return fmt.Errorf("流量索引表 %s 缺少列 %s", want.table, col)
+				return fmt.Errorf("트래픽 인덱스 테이블 %s에 컬럼 %s이(가) 없습니다", want.table, col)
 			}
 		}
 	}
@@ -398,7 +398,7 @@ func ScanIdentity(ctx context.Context, opt IdentityScanOptions) (*IdentityReport
 		}
 	}
 	if len(terms) == 0 {
-		return nil, errors.New("当前 tiers 没有任何可用词条")
+		return nil, errors.New("현재 tiers에 사용 가능한 항목이 없습니다")
 	}
 	dbPath, trafficDir, err := identityResolvePaths(opt)
 	if err != nil {
@@ -597,7 +597,7 @@ func identityResolvePaths(opt IdentityScanOptions) (dbPath, trafficDir string, e
 	case strings.TrimSpace(opt.DataDir) != "":
 		dbPath = filepath.Join(strings.TrimSpace(opt.DataDir), "traffic", "_index", "index.sqlite")
 	default:
-		return "", "", errors.New("必须指定 --db 或 --data（或可推导的 --config）")
+		return "", "", errors.New("반드시 --db 또는 --data(또는 추론 가능한 --config)를 지정해야 합니다")
 	}
 	dbPath, err = filepath.Abs(dbPath)
 	if err != nil {
@@ -632,12 +632,12 @@ func identityTierSet(in []string) (map[string]bool, error) {
 			case "A", "B", "C":
 				out[p] = true
 			default:
-				return nil, fmt.Errorf("未知的 tiers 项 %q（只支持 A/B/C）", p)
+				return nil, fmt.Errorf("알 수 없는 tiers 항목 %q(A/B/C만 지원)", p)
 			}
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("tiers 为空")
+		return nil, errors.New("tiers가 비어 있음")
 	}
 	return out, nil
 }
@@ -664,7 +664,7 @@ func identityQueryBatch(ctx context.Context, db *sql.DB, cursor, since, until in
 	args = append(args, batch)
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("读取流量索引失败：%w", err)
+		return nil, fmt.Errorf("트래픽 인덱스 읽기 실패: %w", err)
 	}
 	defer rows.Close()
 	var out []identityRow
@@ -693,7 +693,7 @@ func identityReadBodies(ctx context.Context, db *sql.DB, ids []string) (map[stri
 	}
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, fmt.Errorf("读取流量正文失败：%w", err)
+		return nil, fmt.Errorf("트래픽 본문 읽기 실패: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -838,41 +838,41 @@ func identityLexiconCounts(terms []IdentityTerm) map[string]int {
 
 func identityWarnings(stats IdentityScanStats, cov IdentityCoverage) []string {
 	w := []string{
-		"分母是已录制的 exchange，不是目标侧真实请求；受录制链路限制（如超大响应不入库），覆盖率为下界。",
-		"不做百分号解码与 NFKC，编码变体与全角变体不会命中。",
-		"legacy 行（path 非空）未纳入覆盖率分子分母，仅计数。",
+		"분모는 기록된 exchange이며 대상 측 실제 요청이 아닙니다. 기록 경로 제한(예: 대용량 응답 미저장)으로 인해 적용 범위는 하한값입니다.",
+		"퍼센트 디코딩과 NFKC를 수행하지 않으며, 인코딩 변형과 전각 변형은 매칭되지 않습니다.",
+		"legacy 행(path가 비어 있지 않음)은 커버리지 분자/분모에서 제외되고 개수만 집계됩니다.",
 	}
 	if stats.Truncated {
-		w = append(w, "扫描达到 --limit：覆盖率仅针对已扫描行，结果不是全库。")
+		w = append(w, "스캔이 --limit에 도달: 커버리지는 스캔된 행에만 적용되며 결과는 전체 데이터베이스가 아닙니다.")
 	}
 	if cov.BodyTruncated > 0 {
-		w = append(w, "存在被 --max-body-bytes 截断的正文，深处命中可能漏报。")
+		w = append(w, "--max-body-bytes로 잘린 본문이 있어 깊은 곳의 적중이 누락될 수 있습니다.")
 	}
 	if stats.BlobMissing > 0 {
-		w = append(w, "存在 blob 文件缺失：索引引用了正文但 _blobs 下找不到对应文件。")
+		w = append(w, "blob 파일 누락: 인덱스가 본문을 참조하지만 _blobs 아래에서 해당 파일을 찾을 수 없습니다.")
 	}
 	if stats.BodyMissing > 0 {
-		w = append(w, "存在索引声明有正文、但 inline 与 blob 均读不到的行（body_missing），scan_coverage 已扣减。")
+		w = append(w, "인덱스에 본문이 선언되어 있으나 inline 과 blob 모두에서 읽을 수 없는 행이 있습니다(body_missing). scan_coverage 가 차감되었습니다.")
 	}
 	if stats.BinarySkipped > 0 {
-		w = append(w, "二进制正文按设计跳过匹配，不计入 scan_coverage。")
+		w = append(w, "바이너리 본문은 설계상 매칭을 건너뛰며 scan_coverage에 포함되지 않습니다.")
 	}
 	if cov.Total != cov.Eligible+cov.LegacyRows+cov.Excluded.HEAD+cov.Excluded.Informational1xx+cov.Excluded.NoContent+cov.Excluded.NotModified304+cov.Excluded.FailedStatus0 {
-		w = append(w, "内部计数未闭合：这是扫描器 bug，请保留本次报告。")
+		w = append(w, "내부 카운트가 닫히지 않았습니다: 스캐너 버그이므로 이번 보고서를 보존하세요.")
 	}
 	return w
 }
 
 func identityNotes(opt IdentityScanOptions, tiers map[string]bool) []string {
 	n := []string{
-		"traffic 索引没有 task_id，每任务统计来自外部 --task-map（host → task_id），不是录制时的归属。",
-		"A 命中直接成为 finding；同一 exchange 内出现 ≥2 个不同 B 词条才升级为 finding；C 只统计不告警。",
+		"traffic 인덱스에는 task_id가 없으며, 작업별 통계는 외부 --task-map(host → task_id)에서 오는 것이지 녹화 시점의 귀속이 아닙니다.",
+		"A 적중은 바로 finding이 됩니다. 동일 exchange 내 서로 다른 B 항목이 ≥2개 나타나야 finding으로 승격됩니다. C는 집계만 하고 경고하지 않습니다.",
 	}
 	if len(opt.TaskMap) == 0 {
-		n = append(n, "未提供 --task-map：仅输出 per-host 统计。")
+		n = append(n, "--task-map이 제공되지 않음: per-host 통계만 출력합니다.")
 	}
 	if tiers["C"] {
-		n = append(n, "已显式启用 C 表：通用框架/工具默认值会产生大量预期噪声，且不单独告警。")
+		n = append(n, "C 테이블이 명시적으로 활성화되었습니다: 범용 프레임워크/도구 기본값은 많은 예상 노이즈를 생성하며 별도로 경고하지 않습니다.")
 	}
 	return n
 }

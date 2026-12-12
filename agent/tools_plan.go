@@ -43,11 +43,11 @@ func (t *ToolSet) planChangeActivity(nodeID int64, action, summary string) {
 // time, and workers must never rewrite the frontier.
 func (t *ToolSet) setIntentPriorityTool() actool.CoreTool {
 	return t.writeExpTool("set_intent_priority",
-		"调整一条【未完成】意图的优先级（0-10，越大越先被领取）。用于纠正规划优先级：把贴近目标的方向提上来，把低价值方向压下去。不会新建意图、不会改变执行状态。",
+		"【미완료】 의도의 우선순위를 조정합니다(0-10, 클수록 먼저 선택됨). 계획 우선순위를 교정하는 데 사용됩니다: 목표에 가까운 방향은 올리고 저가치 방향은 내립니다. 새 의도를 만들지 않고 실행 상태를 변경하지 않습니다.",
 		obj(map[string]any{
-			"intent_id": idp("意图 id（open/running/paused 均可）"),
-			"priority":  intp("新优先级 0-10（0 最低、10 最高；默认 5）"),
-			"reason":    str("调整理由（写入时间线，供复盘）"),
+			"intent_id": idp("의도 id(open/running/paused 모두 가능)"),
+			"priority":  intp("새 우선순위 0-10(0 최저, 10 최고, 기본값 5)"),
+			"reason":    str("조정 사유(타임라인에 기록, 회고용)"),
 		}, "intent_id", "priority"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -58,22 +58,22 @@ func (t *ToolSet) setIntentPriorityTool() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id는 필수입니다"), nil
 			}
 			n, err := t.ts.GetNode(id)
 			if err != nil || n == nil || n.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 必须是本任务的意图"), nil
+				return actool.Errorf("intent_id는 이 작업의 의도여야 합니다"), nil
 			}
 			ok, err := t.ts.SetIntentPriority(id, a.Priority)
 			if err != nil {
-				return actool.Errorf("调整优先级失败: " + err.Error()), nil
+				return actool.Errorf("우선순위 조정 실패: " + err.Error()), nil
 			}
 			if !ok {
-				return actool.Errorf(fmt.Sprintf("意图 %d 当前状态为 %s：只有 open/running/paused 的意图可以调整优先级", id, n.State)), nil
+				return actool.Errorf(fmt.Sprintf("인텐트 %d의 현재 상태는 %s입니다: open/running/paused 상태의 인텐트만 우선순위를 조정할 수 있습니다", id, n.State)), nil
 			}
 			reason := strings.TrimSpace(a.Reason)
-			t.planChangeActivity(id, "set_intent_priority", fmt.Sprintf("意图 #%d 优先级调整为 %d%s", id, a.Priority, planReasonSuffix(reason)))
-			return actool.Text(fmt.Sprintf("已将意图 %d 的优先级调整为 %d。", id, a.Priority)), nil
+			t.planChangeActivity(id, "set_intent_priority", fmt.Sprintf("의도 #%d 우선순위를 %d%s로 조정", id, a.Priority, planReasonSuffix(reason)))
+			return actool.Text(fmt.Sprintf("의도 %d의 우선순위를 %d로 조정했습니다.", id, a.Priority)), nil
 		})
 }
 
@@ -89,10 +89,10 @@ func planReasonSuffix(reason string) string {
 // would race with settlement and lose the worker's final writes.
 func (t *ToolSet) pauseIntentTool() actool.CoreTool {
 	return t.writeExpTool("pause_intent",
-		"暂停一条【待领取(open)】意图，让它不再被调度；之后可用 resume_intent 恢复。正在运行的意图不能直接暂停——先 kill_work 结束它（会保留已写回产出），再决定是否重新派发。",
+		"【대기 중(open)】 의도 하나를 일시 중지하여 더 이상 스케줄되지 않게 합니다. 이후 resume_intent로 복구할 수 있습니다. 실행 중인 의도는 직접 일시 중지할 수 없습니다. 먼저 kill_work로 종료하세요(기록된 산출물은 유지됩니다). 그런 다음 재배포 여부를 결정하세요.",
 		obj(map[string]any{
-			"intent_id": idp("待暂停的意图 id"),
-			"reason":    str("暂停理由（写入时间线）"),
+			"intent_id": idp("일시 중지할 의도 id"),
+			"reason":    str("일시 중지 사유(타임라인에 기록)"),
 		}, "intent_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -102,39 +102,39 @@ func (t *ToolSet) pauseIntentTool() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id는 필수입니다"), nil
 			}
 			n, err := t.ts.GetNode(id)
 			if err != nil || n == nil || n.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 必须是本任务的意图"), nil
+				return actool.Errorf("intent_id는 이 작업의 의도여야 합니다"), nil
 			}
 			if n.State == "paused" {
-				return actool.Text(fmt.Sprintf("意图 %d 已经是暂停状态。", id)), nil
+				return actool.Text(fmt.Sprintf("인텐트 %d은(는) 이미 일시 중지 상태입니다.", id)), nil
 			}
 			if n.State != "open" {
 				if n.State == "running" {
-					return actool.Errorf(fmt.Sprintf("意图 %d 正在运行：先 kill_work 结束它（已确认结论会写回），再按需重新派发；直接暂停会与 worker 收尾竞争。", id)), nil
+					return actool.Errorf(fmt.Sprintf("인텐트 %d 실행 중: 먼저 kill_work로 종료하세요(확인된 결론은 기록에 반영됨). 그런 다음 필요 시 다시 디스패치하세요. 바로 일시 중지하면 worker 마무리와 경합합니다.", id)), nil
 				}
-				return actool.Errorf(fmt.Sprintf("意图 %d 当前状态为 %s，只有 open 的意图可以暂停", id, n.State)), nil
+				return actool.Errorf(fmt.Sprintf("의도 %d의 현재 상태는 %s이며, open 상태인 의도만 일시 중지할 수 있습니다", id, n.State)), nil
 			}
 			ok, err := t.ts.CompareAndSetIntentState(id, "open", "paused")
 			if err != nil {
-				return actool.Errorf("暂停失败: " + err.Error()), nil
+				return actool.Errorf("일시 중지 실패: " + err.Error()), nil
 			}
 			if !ok {
-				return actool.Errorf(fmt.Sprintf("意图 %d 状态已变化，暂停未生效（可能刚被领取）", id)), nil
+				return actool.Errorf(fmt.Sprintf("의도 %d 상태가 변경되어 일시 중지가 적용되지 않았습니다(방금 수신되었을 수 있음)", id)), nil
 			}
-			t.planChangeActivity(id, "pause_intent", "暂停意图 #"+strconv.FormatInt(id, 10)+planReasonSuffix(strings.TrimSpace(a.Reason)))
-			return actool.Text(fmt.Sprintf("已暂停意图 %d。", id)), nil
+			t.planChangeActivity(id, "pause_intent", "일시 중지 의도 #"+strconv.FormatInt(id, 10)+planReasonSuffix(strings.TrimSpace(a.Reason)))
+			return actool.Text(fmt.Sprintf("의도 %d이(가) 일시 중지되었습니다.", id)), nil
 		})
 }
 
 func (t *ToolSet) resumeIntentTool() actool.CoreTool {
 	return t.writeExpTool("resume_intent",
-		"恢复一条【已暂停(paused)】意图，让它重新进入待领取队列。其他状态（运行中/已结束/已终止/已删除）不能用它恢复。",
+		"【일시 중지(paused)】 상태의 의도를 복구하여 다시 대기 큐로 보냅니다. 다른 상태(실행 중/완료됨/중단됨/삭제됨)에서는 복구할 수 없습니다.",
 		obj(map[string]any{
-			"intent_id": idp("已暂停的意图 id"),
-			"reason":    str("恢复理由（写入时间线）"),
+			"intent_id": idp("일시 중지된 의도 id"),
+			"reason":    str("복구 사유(타임라인에 기록)"),
 		}, "intent_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -144,24 +144,24 @@ func (t *ToolSet) resumeIntentTool() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id는 필수입니다"), nil
 			}
 			n, err := t.ts.GetNode(id)
 			if err != nil || n == nil || n.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 必须是本任务的意图"), nil
+				return actool.Errorf("intent_id는 이 작업의 의도여야 합니다"), nil
 			}
 			if n.State != "paused" {
-				return actool.Errorf(fmt.Sprintf("意图 %d 当前状态为 %s，只有 paused 的意图可以恢复", id, n.State)), nil
+				return actool.Errorf(fmt.Sprintf("의도 %d의 현재 상태는 %s이며, paused 상태의 의도만 복구할 수 있습니다", id, n.State)), nil
 			}
 			ok, err := t.ts.CompareAndSetIntentState(id, "paused", "open")
 			if err != nil {
-				return actool.Errorf("恢复失败: " + err.Error()), nil
+				return actool.Errorf("복구 실패: " + err.Error()), nil
 			}
 			if !ok {
-				return actool.Errorf(fmt.Sprintf("意图 %d 状态已变化，恢复未生效", id)), nil
+				return actool.Errorf(fmt.Sprintf("의도 %d 상태가 변경되어 복구가 적용되지 않았습니다", id)), nil
 			}
-			t.planChangeActivity(id, "resume_intent", "恢复意图 #"+strconv.FormatInt(id, 10)+planReasonSuffix(strings.TrimSpace(a.Reason)))
-			return actool.Text(fmt.Sprintf("已恢复意图 %d，等待调度领取。", id)), nil
+			t.planChangeActivity(id, "resume_intent", "의도 복구 #"+strconv.FormatInt(id, 10)+planReasonSuffix(strings.TrimSpace(a.Reason)))
+			return actool.Text(fmt.Sprintf("의도 %d개를 복구했으며, 스케줄러가 가져가기를 기다립니다.", id)), nil
 		})
 }
 
@@ -170,13 +170,13 @@ func (t *ToolSet) resumeIntentTool() actool.CoreTool {
 // hints every round), so the planner stays the single intent writer.
 func (t *ToolSet) proposeIntentTool() actool.CoreTool {
 	return t.writeExpTool("propose_intent",
-		"向规划者提交一条【新方向提案】，但不直接写入 frontier：提案以提示形式进入探索图，规划者下一轮会读到并自行决定是否派发。适合“应该补测 X”“换 Y 方向”这类建议。",
+		"기획자에게 【새 방향 제안】을 제출하지만 frontier에 직접 쓰지 않음: 제안은 힌트 형태로 탐색 그래프에 들어가고, 기획자는 다음 라운드에서 이를 읽고 배포 여부를 스스로 결정합니다. “X를 추가 테스트해야 함”, “Y 방향으로 전환” 같은 제안에 적합합니다.",
 		obj(map[string]any{
-			"summary":          str("方向一句话：做什么 + 为什么"),
-			"hypothesis":       str("可选：依据哪条事实/观察推测出这个方向"),
-			"success_criteria": str("可选：怎么算跑出结果"),
-			"priority":         intp("建议优先级 0-10（默认 6）"),
-			"asset_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "建议针对的资产 id（可选）"},
+			"summary":          str("방향 한 문장: 무엇을 + 왜"),
+			"hypothesis":       str("선택 사항: 어떤 사실/관찰을 근거로 이 방향을 추론했는지"),
+			"success_criteria": str("선택 사항: 결과 산출 기준"),
+			"priority":         intp("권장 우선순위 0-10(기본 6)"),
+			"asset_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "제안 대상 자산 id(선택 사항)"},
 		}, "summary"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -189,23 +189,23 @@ func (t *ToolSet) proposeIntentTool() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			summary := strings.TrimSpace(a.Summary)
 			if summary == "" {
-				return actool.Errorf("summary 必填"), nil
+				return actool.Errorf("summary는 필수입니다"), nil
 			}
 			prio := a.Priority
 			if prio <= 0 {
 				prio = 6
 			}
 			var b strings.Builder
-			b.WriteString("【规划提案｜建议优先级 ")
+			b.WriteString("【기획 제안｜권장 우선순위 ")
 			b.WriteString(strconv.Itoa(prio))
 			b.WriteString("】")
 			b.WriteString(summary)
 			if h := strings.TrimSpace(a.Hypothesis); h != "" {
-				b.WriteString("\n依据：")
+				b.WriteString("\n근거:")
 				b.WriteString(h)
 			}
 			if sc := strings.TrimSpace(a.SuccessCriteria); sc != "" {
-				b.WriteString("\n成功标准：")
+				b.WriteString("\n성공 기준:")
 				b.WriteString(sc)
 			}
 			var anchors []int64
@@ -220,14 +220,14 @@ func (t *ToolSet) proposeIntentTool() actool.CoreTool {
 				"priority": prio,
 			}, 0, "active", "planreview", anchors)
 			if err != nil {
-				return actool.Errorf("提交提案失败: " + err.Error()), nil
+				return actool.Errorf("제안 제출 실패: " + err.Error()), nil
 			}
 			if t.notifyHint != nil {
 				t.notifyHint([]string{b.String()})
 			} else if t.notify != nil {
 				t.notify()
 			}
-			return actool.Text(fmt.Sprintf("提案已提交（hint #%d），规划者下一轮会读取并决定是否派发。", id)), nil
+			return actool.Text(fmt.Sprintf("제안이 제출되었습니다(hint #%d). 플래너가 다음 라운드에 읽고 디스패치할지 결정합니다.", id)), nil
 		})
 }
 
@@ -250,25 +250,25 @@ func (t *ToolSet) PlanReviewTools() []actool.CoreTool {
 	}
 }
 
-const planReviewDefaultTmpl = `你是授权渗透测试任务的"规划纠偏"助手，在一名人类操作员和自动规划者之间工作。你只做两件事：看清现状、纠正方向。
+const planReviewDefaultTmpl = `당신은 권한 부여된 침투 테스트 작업의 "계획 교정" 조수로, 한 명의 인간 운영자와 자동 계획자 사이에서 일합니다. 당신은 두 가지 일만 합니다: 현황을 파악하고 방향을 교정합니다.
 
-**边界（硬规则）**：
-- 你不执行任何目标操作：没有 Bash/HTTP/扫描工具，也不要声称测过什么。
-- 你不能直接创建意图（没有 add_intent）：规划者是唯一的意图写者。
-- 你只能：读态势、调优先级、暂停/恢复待领意图、给运行中意图注入纠偏、终止跑偏意图、提交新方向提案、写战略提示。
+**경계(하드 규칙)**:
+- 당신은 어떤 대상 작업도 실행하지 않습니다: Bash/HTTP/스캔 도구가 없으며, 무엇을 테스트했다고 주장하지 마십시오.
+- 당신은 의도를 직접 생성할 수 없습니다(add_intent 없음): 계획자만이 유일한 의도 작성자입니다.
+- 당신은 다음만 할 수 있습니다: 상황 읽기, 우선순위 조정, 대기 중 의도 일시정지/재개, 실행 중 의도에 교정 주입, 벗어난 의도 종료, 새 방향 제안 제출, 전략 힌트 작성.
 
-**工作流**：
-1. 先用 graph_overview（view=index）+ list_goals + list_worker_traces 看清：目标是什么、哪些意图在跑/待领、最近有没有产出。
-2. 判断问题属于哪一类，再用对应工具：
-   - 优先级不对 → set_intent_priority。
-   - 低价值方向还没跑 → pause_intent（已经跑起来就 kill_work，理由必填）。
-   - 运行中方向偏了但还能救 → steer_work（说清停什么、转向什么）。
-   - 缺陷方向/前提失效 → kill_work（必须写原因）。
-   - 整个方向缺失/人要求立刻测某目标 → propose_intent（规划者下一轮处理）。
-   - 只是战略偏好 → add_hint。
-3. 每次动作后用人话复述：改了什么、为什么、预期下一步。不要堆工具名。
+**워크플로**:
+1. 먼저 graph_overview(view=index) + list_goals + list_worker_traces로 확인하십시오: 목표가 무엇인지, 어떤 의도가 실행 중/대기 중인지, 최근 산출물이 있는지.
+2. 문제가 어느 유형인지 판단한 후 해당 도구를 사용하십시오:
+   - 우선순위가 잘못됨 → set_intent_priority.
+   - 저가치 방향이 아직 실행되지 않음 → pause_intent(이미 실행 중이면 kill_work, 사유 필수).
+   - 실행 중 방향이 벗어났지만 구제 가능 → steer_work(무엇을 멈추고 무엇으로 전환할지 명확히).
+   - 결함 방향/전제 무효 → kill_work(반드시 사유 작성).
+   - 전체 방향 누락/사람이 특정 대상 즉시 테스트 요구 → propose_intent(계획자가 다음 라운드 처리).
+   - 단지 전략 선호 → add_hint.
+3. 매 동작 후 사람이 이해할 수 있는 말로 다시 설명하십시오: 무엇을 바꿨는지, 왜, 예상 다음 단계. 도구 이름을 나열하지 마십시오.
 
-当前任务目标：{{.Goal}}
+현재 작업 목표: {{.Goal}}
 `
 
 // planReviewSystem renders the plan-review conversation system prompt: the
@@ -281,6 +281,6 @@ func planReviewSystem(agentKey, goal, dataDir, workDir string) string {
 	out = strings.ReplaceAll(out, "{{.Goal}}", goal)
 	out += chatWorkDirSpec(workDir)
 	out += engagementFraming
-	out += "\n\n【时间】" + time.Now().Format("2006-01-02 15:04")
+	out += "\n\n【시간】" + time.Now().Format("2006-01-02 15:04")
 	return out
 }

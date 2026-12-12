@@ -424,7 +424,7 @@ func IsIdentityEnvKey(key string) bool {
 func EnsureIdentityHome(dir string) error {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		return fmt.Errorf("identity home 为空")
+		return fmt.Errorf("identity home이 비어 있습니다")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

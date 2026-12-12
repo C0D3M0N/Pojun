@@ -76,15 +76,15 @@ type dnsForwarder struct {
 func startDNSForwarder(cfg dnsForwardConfig) (*dnsForwarder, error) {
 	cfg = cfg.withDefaults()
 	if cfg.Dial == nil {
-		return nil, errors.New("DNS 转发器缺少代理链拨号器")
+		return nil, errors.New("DNS 포워더에 프록시 체인 다이얼러가 없습니다")
 	}
 	addr, err := net.ResolveUDPAddr("udp", cfg.Addr)
 	if err != nil {
-		return nil, fmt.Errorf("DNS 转发监听地址非法: %w", err)
+		return nil, fmt.Errorf("DNS 포워딩 수신 주소가 잘못됨: %w", err)
 	}
 	conn, err := net.ListenUDP("udp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("DNS 转发监听 %s 失败: %w", cfg.Addr, err)
+		return nil, fmt.Errorf("DNS 포워딩 리스닝 %s 실패: %w", cfg.Addr, err)
 	}
 	f := &dnsForwarder{
 		cfg:  cfg,
@@ -139,7 +139,7 @@ func (f *dnsForwarder) serve() {
 			if errors.As(err, &ne) && ne.Timeout() {
 				continue
 			}
-			log.Printf("[egress] DNS 转发读取失败: %v", err)
+			log.Printf("[egress] DNS 전달 읽기 실패: %v", err)
 			return
 		}
 		msg := make([]byte, n)
@@ -173,7 +173,7 @@ func (f *dnsForwarder) handleQuery(query []byte, from *net.UDPAddr) {
 	defer cancel()
 	conn, err := f.cfg.Dial(ctx, f.cfg.Remote)
 	if err != nil {
-		log.Printf("[egress] DNS 远端查询连接失败: %v", err)
+		log.Printf("[egress] DNS 원격 쿼리 연결 실패: %v", err)
 		return
 	}
 	defer conn.Close()

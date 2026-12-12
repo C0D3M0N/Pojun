@@ -75,7 +75,7 @@ func (s *Server) pgSaveAgentPromptOverride(w http.ResponseWriter, r *http.Reques
 	}
 	id, err := parsePositivePathID(r, "profile_id")
 	if err != nil {
-		writeErr(w, 400, "profile_id 必须为正整数")
+		writeErr(w, 400, "profile_id는 양의 정수여야 합니다")
 		return
 	}
 	var req struct {
@@ -87,7 +87,7 @@ func (s *Server) pgSaveAgentPromptOverride(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if req.Prompt == nil {
-		writeErr(w, 400, "缺少 prompt（空字符串表示本 Agent 不注入；恢复继承请用 DELETE）")
+		writeErr(w, 400, "prompt가 없습니다(빈 문자열은 이 Agent에 주입하지 않음을 의미, 상속 복원은 DELETE 사용)")
 		return
 	}
 	text, mode, msg := normalizeAgentPromptRequest(*req.Prompt, req.PromptMode)
@@ -96,7 +96,7 @@ func (s *Server) pgSaveAgentPromptOverride(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if p, err := pg.ProfileByID(id); err != nil || p == nil {
-		writeErr(w, 404, "LLM 配置不存在")
+		writeErr(w, 404, "LLM 구성이 존재하지 않음")
 		return
 	}
 	if err := pg.SetAgentProfilePrompt(a.Key, id, text, mode); err != nil {
@@ -105,7 +105,7 @@ func (s *Server) pgSaveAgentPromptOverride(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if errors.Is(err, db.ErrLLMProfileNotFound) {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -124,7 +124,7 @@ func (s *Server) pgDeleteAgentPromptOverride(w http.ResponseWriter, r *http.Requ
 	}
 	id, err := parsePositivePathID(r, "profile_id")
 	if err != nil {
-		writeErr(w, 400, "profile_id 必须为正整数")
+		writeErr(w, 400, "profile_id는 양의 정수여야 합니다")
 		return
 	}
 	// 不做「配置是否存在」的前置校验：删除配置会级联清掉覆盖行，重试 DELETE 时

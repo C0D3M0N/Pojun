@@ -90,7 +90,7 @@ func (a *TaskAuthConfig) Normalize() error {
 	}
 	u, err := url.Parse(strings.TrimSpace(a.LoginURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("登录地址必须是完整的 http/https URL")
+		return fmt.Errorf("로그인 주소는 완전한 http/https URL이어야 합니다")
 	}
 	a.LoginURL = strings.TrimSpace(a.LoginURL)
 	a.Method = strings.ToUpper(strings.TrimSpace(a.Method))
@@ -98,14 +98,14 @@ func (a *TaskAuthConfig) Normalize() error {
 		a.Method = "POST"
 	}
 	if a.Method != "POST" && a.Method != "GET" {
-		return fmt.Errorf("登录方法只支持 POST / GET")
+		return fmt.Errorf("로그인 방법은 POST / GET만 지원합니다")
 	}
 	a.ContentType = strings.ToLower(strings.TrimSpace(a.ContentType))
 	if a.ContentType == "" {
 		a.ContentType = "json"
 	}
 	if a.ContentType != "json" && a.ContentType != "form" {
-		return fmt.Errorf("登录请求体只支持 json / form")
+		return fmt.Errorf("로그인 요청 본문은 json / form만 지원")
 	}
 	if strings.TrimSpace(a.UsernameField) == "" {
 		a.UsernameField = "username"
@@ -120,21 +120,21 @@ func (a *TaskAuthConfig) Normalize() error {
 	switch a.AuthMode {
 	case "form", "json":
 		if strings.TrimSpace(a.Username) == "" || a.Password == "" {
-			return fmt.Errorf("form/json 模式需要用户名与密码")
+			return fmt.Errorf("form/json 모드에는 사용자 이름과 비밀번호가 필요합니다")
 		}
 	case "basic":
 		if (strings.TrimSpace(a.Username) == "" || a.Password == "") && strings.TrimSpace(a.Token) == "" {
-			return fmt.Errorf("basic 模式需要用户名+密码或 token")
+			return fmt.Errorf("basic 모드에는 사용자 이름+비밀번호 또는 token이 필요합니다")
 		}
 	case "bearer", "cookie":
 		if strings.TrimSpace(a.Token) == "" {
-			return fmt.Errorf("%s 模式需要 token", a.AuthMode)
+			return fmt.Errorf("%s 모드에는 token이 필요합니다", a.AuthMode)
 		}
 	default:
-		return fmt.Errorf("auth_mode 只支持 form / json / basic / bearer / cookie")
+		return fmt.Errorf("auth_mode는 form / json / basic / bearer / cookie만 지원")
 	}
 	if a.SuccessStatus != 0 && (a.SuccessStatus < 100 || a.SuccessStatus > 599) {
-		return fmt.Errorf("成功状态码需在 100–599 之间（0 表示不校验）")
+		return fmt.Errorf("성공 상태 코드는 100–599 사이여야 합니다(0은 검사 안 함)")
 	}
 	a.HasPassword = a.Password != ""
 	a.HasTOTP = strings.TrimSpace(a.TOTPSecret) != ""
@@ -149,14 +149,14 @@ func (a *TaskAuthConfig) PromptBlock() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n━━ 目标登录凭据（任务级配置）━━\n")
-	b.WriteString("目标站点已配置登录凭据，测试前先用它登录并在会话内保持认证状态；不要在报告里写出密码或 TOTP 密钥。\n")
-	b.WriteString("登录地址：" + a.LoginURL + "\n")
-	b.WriteString("请求方法：" + a.Method + "，请求体格式：" + a.ContentType + "\n")
-	b.WriteString("用户名字段：" + a.UsernameField + " = " + a.Username + "\n")
-	b.WriteString("密码字段：" + a.PasswordField + " = " + a.Password + "\n")
+	b.WriteString("\n\n━━ 대상 로그인 자격 증명(작업 수준 구성)━━\n")
+	b.WriteString("대상 사이트에 로그인 자격 증명이 구성되어 있습니다. 테스트 전에 먼저 이를 사용하여 로그인하고 세션 내에서 인증 상태를 유지하세요. 보고서에 비밀번호나 TOTP 키를 작성하지 마세요.\n")
+	b.WriteString("로그인 주소:" + a.LoginURL + "\n")
+	b.WriteString("요청 메서드:" + a.Method + ", 요청 본문 형식:" + a.ContentType + "\n")
+	b.WriteString("사용자 이름 필드:" + a.UsernameField + " = " + a.Username + "\n")
+	b.WriteString("비밀번호 필드:" + a.PasswordField + " = " + a.Password + "\n")
 	if a.HasTOTP {
-		b.WriteString("TOTP 密钥（Base32）：" + a.TOTPSecret + "（按当前时间生成 6 位动态码填入动态码字段）\n")
+		b.WriteString("TOTP 키(Base32):" + a.TOTPSecret + "(현재 시간 기준 6자리 동적 코드를 생성하여 동적 코드 필드에 입력)\n")
 	}
 	if len(a.ExtraFields) > 0 {
 		keys := make([]string, 0, len(a.ExtraFields))
@@ -164,7 +164,7 @@ func (a *TaskAuthConfig) PromptBlock() string {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		b.WriteString("附加表单字段：")
+		b.WriteString("추가 폼 필드:")
 		for i, k := range keys {
 			if i > 0 {
 				b.WriteString("，")
@@ -174,7 +174,7 @@ func (a *TaskAuthConfig) PromptBlock() string {
 		b.WriteString("\n")
 	}
 	if len(a.Headers) > 0 {
-		b.WriteString("附加请求头：")
+		b.WriteString("추가 요청 헤더:")
 		first := true
 		for k, v := range a.Headers {
 			if !first {
@@ -186,15 +186,15 @@ func (a *TaskAuthConfig) PromptBlock() string {
 		b.WriteString("\n")
 	}
 	if a.SuccessStatus > 0 {
-		b.WriteString(fmt.Sprintf("成功判定：响应状态码 %d", a.SuccessStatus))
+		b.WriteString(fmt.Sprintf("성공 판정: 응답 상태 코드 %d", a.SuccessStatus))
 		if a.SuccessContains != "" {
-			b.WriteString(fmt.Sprintf("，且响应体包含 %q", a.SuccessContains))
+			b.WriteString(fmt.Sprintf(", 응답 본문에 %q 포함", a.SuccessContains))
 		}
 		b.WriteString("\n")
 	} else if a.SuccessContains != "" {
-		b.WriteString(fmt.Sprintf("成功判定：响应体包含 %q\n", a.SuccessContains))
+		b.WriteString(fmt.Sprintf("성공 판정: 응답 본문에 %q 포함\n", a.SuccessContains))
 	}
-	b.WriteString("登录成功后从响应头/响应体提取会话凭证（Set-Cookie/token），后续请求携带它。登录失败时如实记录失败原因，不要猜测其他凭据。")
+	b.WriteString("로그인 성공 후 응답 헤더/응답 본문에서 세션 자격 증명(Set-Cookie/token)을 추출하고, 이후 요청에 이를 포함합니다. 로그인 실패 시 실패 원인을 사실대로 기록하고 다른 자격 증명을 추측하지 마세요.")
 	return b.String()
 }
 

@@ -1,3 +1,3 @@
-# hpp-test（几乎不交）
+# hpp-test（거의 제출하지 않음）
 
-> HTTP 参数污染本身不交。污染导致越权/注入按那个洞写，走 `idor-test.md` / `injection-test.md`。
+> HTTP 파라미터 오염 자체는 제출하지 않는다. 오염으로 인한 권한 우회/인젝션은 해당 취약점에 맞춰 작성하고, `idor-test.md` / `injection-test.md`를 따른다.

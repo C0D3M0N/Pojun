@@ -109,7 +109,7 @@ func (e *Engine) autopilotTick(now time.Time) {
 	}
 	states, err := pg.AutopilotTaskStates()
 	if err != nil {
-		log.Printf("[autopilot] 扫描任务失败: %v", err)
+		log.Printf("[autopilot] 스캔 작업 실패: %v", err)
 		return
 	}
 	cfg := autopilotConfigFromPG(pg)
@@ -169,10 +169,10 @@ func (e *Engine) autopilotTick(now time.Time) {
 			continue // 冷却：一个停滞窗口只唤醒一次
 		}
 
-		detail := fmt.Sprintf("已 %d 分钟没有新事实/新漏洞/新资产，目标尚未全部达成（%d/%d）。立即派下一步或换方向；禁止以「探索完毕/信息不足」收场。",
+		detail := fmt.Sprintf("%d분 동안 새 사실/새 취약점/새 자산이 없었고, 목표가 아직 모두 달성되지 않았습니다(%d/%d). 즉시 다음 단계를 배정하거나 방향을 전환하세요; 「탐색 완료/정보 부족」으로 끝내지 마세요.",
 			int(now.Sub(tr.lastProgressAt).Minutes()), st.GoalsMet, st.GoalsTotal)
 		if inflight {
-			detail = fmt.Sprintf("已 %d 分钟没有新事实/新漏洞/新资产（仍有 worker 在跑但没有产出写回），目标尚未全部达成（%d/%d）。检查在跑意图是否空转：立即补充方向/给在跑意图纠偏，或派下一步；禁止以「探索完毕/信息不足」收场。",
+			detail = fmt.Sprintf("%d분 동안 새로운 사실/새 취약점/새 자산이 없습니다(worker는 계속 실행 중이지만 출력이 기록되지 않음). 목표가 아직 모두 달성되지 않았습니다(%d/%d). 실행 중인 의도가 공회전하는지 확인하세요: 즉시 방향을 보충하거나 실행 중인 의도를 교정하거나 다음 단계를 할당하세요; '탐색 완료/정보 부족'으로 마무리하지 마세요.",
 				int(now.Sub(tr.lastProgressAt).Minutes()), st.GoalsMet, st.GoalsTotal)
 		}
 		t.NotifyAutopilotStall(detail)
@@ -180,8 +180,8 @@ func (e *Engine) autopilotTick(now time.Time) {
 		tr.nudges++
 		_ = pg.InsertAutopilotEvent(id, "stall_nudge", detail)
 		e.emitActivity(t, db.Activity{Worker: "autopilot", Kind: "text",
-			Summary: "自主推进：检测到停滞，已唤醒 planner 重规划"})
-		log.Printf("[autopilot] task %s 停滞 %s 无进展 → 唤醒 planner（第 %d 次）",
+			Summary: "자율 진행: 정체가 감지되어 planner를 깨워 재계획했습니다"})
+		log.Printf("[autopilot] task %s이(가) %s 동안 진행 없이 정체 → planner를 깨움(%d번째)",
 			id, now.Sub(tr.lastProgressAt).Round(time.Minute), tr.nudges)
 
 		// 连续唤醒仍无进展 → 延长预算（有上限、次数落库、单次有封顶）。
@@ -221,7 +221,7 @@ func (e *Engine) tryAutopilotExtend(t *Task, cfg autopilotConfig) bool {
 	}
 	dl, used, ok, err := e.m.pg.ExtendTaskDeadline(id, int(ext.Seconds()), cfg.MaxExtensions)
 	if err != nil {
-		log.Printf("[autopilot] task %s 延长 deadline 失败: %v", t.ID, err)
+		log.Printf("[autopilot] task %s deadline 연장 실패: %v", t.ID, err)
 		return false
 	}
 	if !ok {
@@ -229,10 +229,10 @@ func (e *Engine) tryAutopilotExtend(t *Task, cfg autopilotConfig) bool {
 	}
 	e.deadline.Store(t.ID, dl.Unix())
 	t.updateLifecycle(func(s *taskLifecycleState) { s.DeadlineAt = dl.Unix() })
-	detail := fmt.Sprintf("目标未达成且连续无进展，deadline 自动延长 %s（第 %d/%d 次）→ %s",
+	detail := fmt.Sprintf("목표가 달성되지 않고 연속해서 진행이 없어 deadline이 %s 자동 연장됨(%d/%d번째) → %s",
 		ext.Round(time.Minute), used, cfg.MaxExtensions, dl.Format("15:04:05"))
 	_ = e.m.pg.InsertAutopilotEvent(t.ID, "deadline_extended", detail)
-	e.emitActivity(t, db.Activity{Worker: "autopilot", Kind: "text", Summary: "自主推进：" + detail})
+	e.emitActivity(t, db.Activity{Worker: "autopilot", Kind: "text", Summary: "자율 진행:" + detail})
 	log.Printf("[autopilot] task %s %s", t.ID, detail)
 	return true
 }

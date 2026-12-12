@@ -25,15 +25,15 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 		TimeoutSeconds int    `json:"timeout_seconds"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if len(req.Items) == 0 {
-		writeErr(w, 400, "items 不能为空")
+		writeErr(w, 400, "items는 비어 있을 수 없습니다")
 		return
 	}
 	if len(req.Items) > 50 {
-		writeErr(w, 400, "单次最多 50 个任务")
+		writeErr(w, 400, "한 번에 최대 50개 작업")
 		return
 	}
 	var profiles []int64
@@ -57,7 +57,7 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 	for i, it := range req.Items {
 		desc := strings.TrimSpace(it.Description)
 		if desc == "" {
-			results = append(results, itemResult{Index: i, Error: "description 不能为空"})
+			results = append(results, itemResult{Index: i, Error: "description은 비워 둘 수 없습니다"})
 			continue
 		}
 		goal := strings.TrimSpace(it.Goal)
@@ -65,7 +65,7 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 			goal = strings.TrimSpace(req.SharedGoal)
 		}
 		if goal == "" {
-			results = append(results, itemResult{Index: i, Error: "goal / shared_goal 至少给一个"})
+			results = append(results, itemResult{Index: i, Error: "goal / shared_goal 중 최소 하나를 지정해야 합니다"})
 			continue
 		}
 		t, err := s.m.CreateTaskWithOptions(desc, goal, db.TaskCreateOptions{
@@ -75,7 +75,7 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			msg := err.Error()
 			if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {
-				msg = "任务分类不存在或无效"
+				msg = "작업 분류가 존재하지 않거나 유효하지 않습니다"
 			}
 			results = append(results, itemResult{Index: i, Error: msg})
 			continue
@@ -86,10 +86,10 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 		s.launchTask(t, desc+" "+goal, false)
 		if req.Autopilot != nil && *req.Autopilot {
 			if _, err := s.m.SetTaskAutopilot(t.ID, true); err != nil {
-				log.Printf("[tasks-batch] #%s 开启自主推进失败: %v", t.ID, err)
+				log.Printf("[tasks-batch] #%s 자율 진행 활성화 실패: %v", t.ID, err)
 			}
 		}
-		log.Printf("[task] 批量新建任务 #%s «%s» 目标: %s", t.ID, desc, goal)
+		log.Printf("[task] 일괄 새 작업 #%s «%s» 대상: %s", t.ID, desc, goal)
 		results = append(results, itemResult{Index: i, ID: t.ID})
 	}
 	ok := 0

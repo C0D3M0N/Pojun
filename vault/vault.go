@@ -96,13 +96,13 @@ func loadKey(keyDir, dataDir string) ([]byte, error) {
 		if b, err := base64.StdEncoding.DecodeString(raw); err == nil && len(b) == chacha20poly1305.KeySize {
 			return b, nil
 		}
-		return nil, fmt.Errorf("POJUN_VAULT_KEY 必须是 %d 字节的 hex/base64", chacha20poly1305.KeySize)
+		return nil, fmt.Errorf("POJUN_VAULT_KEY는 %d바이트의 hex/base64여야 합니다", chacha20poly1305.KeySize)
 	}
 	if keyDir == "" {
 		keyDir = dataDir
 	}
 	if keyDir == "" {
-		return nil, errors.New("vault: keyDir 为空")
+		return nil, errors.New("vault: keyDir이 비어 있음")
 	}
 	path := filepath.Join(keyDir, "vault.key")
 	// 旧版本把主密钥放在可浏览的 data 目录，工作区接口能下载/删除它。
@@ -180,12 +180,12 @@ func (s *Store) decrypt(blob []byte) (string, error) {
 		return "", err
 	}
 	if len(blob) < aead.NonceSize() {
-		return "", errors.New("vault: 密文长度非法")
+		return "", errors.New("vault: 암호문 길이가 잘못되었습니다")
 	}
 	nonce, ct := blob[:aead.NonceSize()], blob[aead.NonceSize():]
 	plain, err := aead.Open(nil, nonce, ct, aad)
 	if err != nil {
-		return "", errors.New("vault: 解密失败（主密钥不匹配？）")
+		return "", errors.New("vault: 복호화 실패(마스터 키 불일치?)")
 	}
 	return string(plain), nil
 }
@@ -237,7 +237,7 @@ func normalizePrivilege(p string) string {
 
 func (s *Store) Save(ctx context.Context, in SaveInput, actor string) (int64, error) {
 	if strings.TrimSpace(in.Secret) == "" {
-		return 0, errors.New("secret 不能为空")
+		return 0, errors.New("secret은 비워 둘 수 없습니다")
 	}
 	enc, err := s.encrypt(in.Secret)
 	if err != nil {
@@ -328,7 +328,7 @@ FROM credentials WHERE 1=1`
 func (s *Store) ListByHost(ctx context.Context, taskID int64, host, kind string) ([]Item, error) {
 	h := normalizeHost(host)
 	if h == "" {
-		return nil, errors.New("vault: host 为空")
+		return nil, errors.New("vault: host가 비어 있음")
 	}
 	q := `SELECT c.id,c.task_id,c.asset_id,c.kind,c.username,c.secret_hint,c.privilege,c.meta,c.expires_at,c.created_at,c.last_used_at
 FROM credentials c

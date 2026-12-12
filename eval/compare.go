@@ -37,10 +37,10 @@ type Comparison struct {
 // CompareRuns 要求两次运行属于同一 scenario；不同 scenario 直接拒绝。
 func CompareRuns(a, b *RunResult) (*Comparison, error) {
 	if a == nil || b == nil {
-		return nil, fmt.Errorf("两个运行结果都不能为空")
+		return nil, fmt.Errorf("두 실행 결과 모두 비어 있으면 안 됩니다")
 	}
 	if a.ScenarioID != b.ScenarioID {
-		return nil, fmt.Errorf("scenario 不一致: %s vs %s", a.ScenarioID, b.ScenarioID)
+		return nil, fmt.Errorf("scenario 불일치: %s vs %s", a.ScenarioID, b.ScenarioID)
 	}
 	c := &Comparison{
 		ScenarioID: a.ScenarioID, ScenarioName: a.ScenarioName,
@@ -111,7 +111,7 @@ func ReadRunResult(path string) (*RunResult, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if r.ScenarioID == "" {
-		return nil, fmt.Errorf("%s: 不是有效的 RunResult（缺 scenario_id）", path)
+		return nil, fmt.Errorf("%s: 유효한 RunResult가 아닙니다(scenario_id 누락)", path)
 	}
 	return &r, nil
 }
@@ -119,33 +119,33 @@ func ReadRunResult(path string) (*RunResult, error) {
 // Markdown 渲染人类可读的 A/B 报告。
 func (c *Comparison) Markdown() string {
 	var b strings.Builder
-	b.WriteString("# 评测 A/B 对比\n\n")
+	b.WriteString("# 평가 A/B 대조\n\n")
 	b.WriteString(fmt.Sprintf("- Scenario: `%s` (%s)\n", c.ScenarioID, c.ScenarioName))
 	b.WriteString(fmt.Sprintf("- Task: #%d → #%d\n", c.TaskA, c.TaskB))
 	b.WriteString(fmt.Sprintf("- Pass: %s → %s", boolMark(c.PassBefore), boolMark(c.PassAfter)))
 	switch {
 	case c.Regressed:
-		b.WriteString("  **❌ 退步**")
+		b.WriteString("  **❌ 퇴보**")
 	case c.Improved:
-		b.WriteString("  **✅ 提升**")
+		b.WriteString("  **✅ 향상**")
 	}
-	b.WriteString("\n\n## 指标变化\n\n")
-	b.WriteString("| 指标 | Δ |\n|---|---:|\n")
-	b.WriteString(fmt.Sprintf("| 必得项命中 | %+d |\n", c.RequiredFoundDelta))
-	b.WriteString(fmt.Sprintf("| 额外发现 | %+d |\n", c.UnexpectedDelta))
-	b.WriteString(fmt.Sprintf("| 证据完整度 | %+.1f%% |\n", c.EvidenceDelta*100))
-	b.WriteString(fmt.Sprintf("| 阶段覆盖 | %+d |\n", c.StageDelta))
+	b.WriteString("\n\n## 지표 변화\n\n")
+	b.WriteString("| 지표 | Δ |\n|---|---:|\n")
+	b.WriteString(fmt.Sprintf("| 필수 항목 적중 | %+d |\n", c.RequiredFoundDelta))
+	b.WriteString(fmt.Sprintf("| 추가 발견 | %+d |\n", c.UnexpectedDelta))
+	b.WriteString(fmt.Sprintf("| 증거 완전성 | %+.1f%% |\n", c.EvidenceDelta*100))
+	b.WriteString(fmt.Sprintf("| 단계 커버리지 | %+d |\n", c.StageDelta))
 	b.WriteString(fmt.Sprintf("| Token | %+d |\n", c.TokensDelta))
-	b.WriteString(fmt.Sprintf("| 成本 USD | %+.4f |\n", c.CostDeltaUSD))
-	b.WriteString(fmt.Sprintf("| 耗时分钟 | %+.1f |\n", c.DurationDeltaMin))
+	b.WriteString(fmt.Sprintf("| 비용 USD | %+.4f |\n", c.CostDeltaUSD))
+	b.WriteString(fmt.Sprintf("| 소요 분 | %+.1f |\n", c.DurationDeltaMin))
 	if len(c.NewlyMissing) > 0 {
-		b.WriteString("\n## 新缺失\n\n")
+		b.WriteString("\n## 신규 누락\n\n")
 		for _, x := range c.NewlyMissing {
 			b.WriteString("- ❌ " + x + "\n")
 		}
 	}
 	if len(c.NewlyFound) > 0 {
-		b.WriteString("\n## 新命中\n\n")
+		b.WriteString("\n## 신규 적중\n\n")
 		for _, x := range c.NewlyFound {
 			b.WriteString("- ✅ " + x + "\n")
 		}

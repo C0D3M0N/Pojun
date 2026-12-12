@@ -73,7 +73,7 @@ func ParseEPSS(r io.Reader) ([]EPSSScore, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("解析 EPSS CSV: %w", err)
+			return nil, fmt.Errorf("EPSS CSV 구문 분석: %w", err)
 		}
 		if len(rec) == 0 {
 			continue
@@ -179,7 +179,7 @@ func (s *Store) upsertEPSSBatch(ctx context.Context, scores []EPSSScore) (int64,
 		FROM json_to_recordset($1::json) AS s(cve text, epss double precision, pct double precision, dt date)
 		WHERE v.cve_id=s.cve`, string(raw))
 	if err != nil {
-		return 0, fmt.Errorf("更新 EPSS 批次: %w", err)
+		return 0, fmt.Errorf("EPSS 배치 업데이트: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	return n, nil
@@ -240,7 +240,7 @@ func syncEPSS(ctx context.Context, st *Store, cfg Config) error {
 	case err != nil:
 		state.LastError = err.Error()
 	case len(scores) == 0:
-		state.LastError = "EPSS CSV 没有有效记录"
+		state.LastError = "EPSS CSV에 유효한 레코드가 없습니다"
 	case ctx.Err() != nil:
 		state.LastError = ctx.Err().Error()
 	default:

@@ -125,7 +125,7 @@ func (e *Engine) resetTerminalRevival(taskID string) {
 	// 若不把它一并归零，RecordTaskProgress 的 round_no<=旧值 守卫会让 idle_rounds
 	// 一直停在 0，auto_idle/auto_coverage 对复活任务静默失效一整个旧预算周期。
 	if err := e.m.pg.ResetPlannerRoundForRevival(taskID); err != nil {
-		log.Printf("[revival] task %s 重置 planner round 失败: %v", taskID, err)
+		log.Printf("[revival] task %s의 planner round 재설정 실패: %v", taskID, err)
 	}
 }
 
@@ -140,13 +140,13 @@ func (e *Engine) stampFirstRun(t *Task) {
 	}
 	dl, err := e.m.StampTaskFirstRun(t.ID)
 	if err != nil {
-		log.Printf("[deadline] task %s 盖章 first_run 失败: %v", t.ID, err)
+		log.Printf("[deadline] task %s 날인 first_run 실패: %v", t.ID, err)
 		e.stamped.Delete(t.ID) // 允许下次重试
 		return
 	}
 	if dl > 0 {
 		e.deadline.Store(t.ID, dl)
-		log.Printf("[deadline] task %s 首次运行,截止于 %s", t.ID, time.Unix(dl, 0).Format("2006-01-02 15:04:05"))
+		log.Printf("[deadline] task %s 첫 실행, 마감 %s", t.ID, time.Unix(dl, 0).Format("2006-01-02 15:04:05"))
 	}
 }
 
@@ -272,7 +272,7 @@ func settleTerminalStatus(metGoals, totalGoals int, reason string, finalRoundMet
 
 // settleTask runs the ordered settle sequence once (§4 steps ①–⑥).
 func (e *Engine) settleTask(ctx context.Context, t *Task) {
-	e.settleTaskWithReason(ctx, t, "timeout", "到达任务超时上限")
+	e.settleTaskWithReason(ctx, t, "timeout", "작업 시간 초과 상한에 도달")
 }
 
 // settleTaskWithReason 是统一收尾入口。reason:
@@ -288,25 +288,25 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 	label := reason
 	switch reason {
 	case "timeout":
-		label = "到达超时上限"
+		label = "타임아웃 한도에 도달했습니다"
 	case "goal_met":
-		label = "planner 判定目标达成且无在跑意图"
+		label = "planner가 목표 달성으로 판단했으며 실행 중인 의도가 없음"
 	case "auto_idle", "auto_coverage", "auto_rounds":
-		label = "自动收尾：" + detail
+		label = "자동 마무리:" + detail
 	case "budget":
-		label = "任务预算耗尽：" + detail
+		label = "태스크 예산 소진:" + detail
 	}
-	log.Printf("[settle] task %s 进入收尾（%s）", t.ID, label)
+	log.Printf("[settle] task %s 마무리 단계 진입(%s)", t.ID, label)
 	if reason != "timeout" {
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-			Summary: fmt.Sprintf("自动收尾：%s", detail)})
+			Summary: fmt.Sprintf("자동 마무리: %s", detail)})
 	}
 	// ④ 等在跑 worker/planner drain(在跑 run 因夹逼的 MaxDuration 自行进收尾);
 	// 超过 grace 仍未清空 → 硬 cancel 该任务 exec ctx(settling-aware 分支正确归类)。
 	hardStop := time.Now().Add(settleDrainGrace)
 	for e.inflightCount(t.ID) > 0 {
 		if time.Now().After(hardStop) {
-			log.Printf("[settle] task %s drain 超时(%s),硬取消在跑 run", t.ID, settleDrainGrace)
+			log.Printf("[settle] task %s drain 타임아웃(%s), 실행 중인 run 강제 취소", t.ID, settleDrainGrace)
 			e.cancelExec(t.ID, agent.AbortSettleDrainTimeout)
 			_ = sleepCtx(ctx, 3*time.Second) // 给 worker 分支一点时间落库/归类
 			break
@@ -329,7 +329,7 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 		// worker 空转、deadline 协调器已退出，只能重启进程。清掉后下一轮可重新收尾。
 		e.settling.Delete(t.ID)
 		t.requestSettle(reason, detail) // 删除回滚后下一轮继续收尾，不能把触发丢掉
-		log.Printf("[settle] task %s 落终态时被删除屏障挡住，已清除 settling 等待重试", t.ID)
+		log.Printf("[settle] task %s가 최종 상태에 도달할 때 삭제 배리어에 막혀 settling을 해제하고 재시도 대기 중", t.ID)
 		return
 	}
 	defer e.decInflight(t.ID)
@@ -344,7 +344,7 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 	metGoals, totalGoals := taskGoalProgress(t)
 	status := settleTerminalStatus(metGoals, totalGoals, reason, met)
 	if status == "timeout" && metGoals < totalGoals {
-		log.Printf("[settle] task %s 目标未全部达成(%d/%d)，终态记 timeout（未完成）而非 done", t.ID, metGoals, totalGoals)
+		log.Printf("[settle] task %s 목표가 모두 달성되지 않았습니다(%d/%d). 최종 상태는 done이 아니라 timeout(미완료)으로 기록합니다", t.ID, metGoals, totalGoals)
 	}
 	won, err := e.m.SetTaskStatusGuarded(t.ID, status)
 	switch {
@@ -352,17 +352,17 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 		// 终态写库失败：清掉 settling 并重新登记，避免任务永久卡在收尾中。
 		e.settling.Delete(t.ID)
 		t.requestSettle(reason, detail)
-		log.Printf("[settle] task %s 落终态失败（已安排重试）: %v", t.ID, err)
+		log.Printf("[settle] task %s 종료 상태 전환 실패(재시도 예약됨): %v", t.ID, err)
 	case won:
-		log.Printf("[settle] task %s 收尾完成,终态=%s（%s）", t.ID, status, label)
+		log.Printf("[settle] task %s 마무리 완료, 최종 상태=%s(%s)", t.ID, status, label)
 		// 任务到终态后后台作业不应继续打目标（授权窗口结束）。
 		if n := agent.KillJobsForTaskDir(filepath.Join(e.m.dir, "tasks", t.ID)); n > 0 {
-			log.Printf("[settle] task %s 收尾时清理后台作业 %d 个", t.ID, n)
+			log.Printf("[settle] task %s 마무리 시 백그라운드 작업 %d개를 정리했습니다", t.ID, n)
 		}
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-			Summary: fmt.Sprintf("任务收尾完成：%s；终态 %s", label, status)})
+			Summary: fmt.Sprintf("작업 마무리 완료: %s; 최종 상태 %s", label, status)})
 	default:
-		log.Printf("[settle] task %s 收尾时已是终态,保留原状态", t.ID)
+		log.Printf("[settle] task %s 마무리 시 이미 종료 상태이므로 원래 상태 유지", t.ID)
 	}
 }
 
@@ -380,7 +380,7 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, reason strin
 			// LLM 链不可用（provider 被禁用/配额耗尽）时不能无限等：任务会永远停在
 			// settling（worker 不再领意图、planner 丢弃唤醒、终态永远不写）。按「终局
 			// 判定不可得」处理，由调用方按 goal 实际达成情况落 timeout/done。
-			log.Printf("[settle] task %s 等待终局 planner 超过 90s（LLM 不可用？），跳过终局判定", t.ID)
+			log.Printf("[settle] task %s 최종 planner 대기 90s 초과(LLM 사용 불가?), 최종 판정 건너뜀", t.ID)
 			return false
 		}
 		if sleepCtx(ctx, deadlinePollInterval) {
@@ -403,9 +403,9 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, reason strin
 	}
 	defer e.decInflight(t.ID)
 	emit := func(r db.Activity) { e.emitActivity(t, r) }
-	summary := fmt.Sprintf("任务超时收尾·终局判定(第 %d 轮)", e.nextPlannerRound(t.ID))
+	summary := fmt.Sprintf("작업 시간 초과 마무리·최종 판정(%d번째 라운드)", e.nextPlannerRound(t.ID))
 	if reason != "timeout" {
-		summary = fmt.Sprintf("自动收尾·终局判定(第 %d 轮，原因 %s)", e.nextPlannerRound(t.ID), reason)
+		summary = fmt.Sprintf("자동 마무리·최종 판정(제 %d 라운드, 원인 %s)", e.nextPlannerRound(t.ID), reason)
 	}
 	e.emitActivity(t, db.Activity{Worker: "planner", Kind: "round", Summary: summary})
 	tTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
@@ -421,13 +421,13 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, reason strin
 	})
 	e.EndLLMCall(t.ID)
 	if res.err != nil && roundCtx.Err() != nil {
-		log.Printf("[deadline] task %s 终局规划超时(%s)，按未达成继续收尾", t.ID, plannerRoundLimit())
+		log.Printf("[deadline] task %s 최종 계획 시간 초과(%s), 미달성으로 마무리 계속", t.ID, plannerRoundLimit())
 		return false
 	}
 	if res.err != nil {
-		log.Printf("[deadline] task %s 终局规划出错: %v", t.ID, res.err)
+		log.Printf("[deadline] task %s 최종 계획 오류: %v", t.ID, res.err)
 	} else if res.met {
-		log.Printf("[deadline] task %s 终局判定目标达成: %s", t.ID, res.reason)
+		log.Printf("[deadline] task %s 최종 판정 목표 달성: %s", t.ID, res.reason)
 	}
 	return res.met
 }

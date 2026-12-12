@@ -142,16 +142,16 @@ func jobState(m jobMeta) (string, int) {
 func (t *ToolSet) jobStart() actool.CoreTool {
 	return writeTool(
 		"job_start",
-		"在任务级后台启动一个长任务（长扫描/爆破/监听/多步利用），run 结束后进程继续运行，"+
-			"后续任意意图或 planner 都能用 job_status/job_output 取结果。\n"+
-			"作业落在 tasks/<id>/shared/jobs/：脚本、日志、退出码。适合超过单意图预算的动作；"+
-			"一次性的短命令仍用 Bash。\n"+
-			"资源自适应开启时受全局/单任务后台作业上限约束，超限会排队；不要把长任务拆成一堆并行作业。\n"+
-			"注意：启动后不要立刻反复 job_output 空转——先去做别的，隔一段时间或换意图再看。",
+		"태스크 레벨 백그라운드에서 장기 작업(장시간 스캔/브루트포스/리스닝/다단계 익스플로잇)을 시작하며, run 종료 후에도 프로세스가 계속 실행됩니다,"+
+			"이후 어떤 의도나 planner든 job_status/job_output으로 결과를 가져올 수 있습니다.\n"+
+			"작업은 tasks/<id>/shared/jobs/에 남습니다: 스크립트, 로그, 종료 코드. 단일 의도 예산을 초과하는 작업에 적합합니다;"+
+			"일회성 짧은 명령은 여전히 Bash를 사용합니다.\n"+
+			"리소스 적응형이 켜져 있으면 전역/단일 작업 백그라운드 작업 상한에 의해 제약되며, 초과하면 대기열에 들어간다; 긴 작업을 여러 병렬 작업으로 나누지 마라.\n"+
+			"주의: 시작 후 즉시 job_output을 반복적으로 공회전하지 마세요—먼저 다른 일을 하고, 일정 시간이 지난 후 또는 의도를 바꿔 다시 확인하세요.",
 		obj(map[string]any{
-			"name":    str("作业名（字母数字-_，同名会覆盖旧作业）"),
-			"command": str("要执行的 bash 命令（工作目录为任务 shared 目录）"),
-			"env":     str("额外环境变量，'K=V&K2=V2'（可选）"),
+			"name":    str("작업 이름(영숫자-_, 같은 이름이면 기존 작업을 덮어씀)"),
+			"command": str("실행할 bash 명령(작업 디렉터리는 태스크의 shared 디렉터리)"),
+			"env":     str("추가 환경 변수, 'K=V&K2=V2'(선택 사항)"),
 		}, "name", "command"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -162,21 +162,21 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			name := sanitizeJobName(a.Name)
 			if name == "" || name != strings.TrimSpace(a.Name) {
-				return actool.Errorf("name 非法：只允许字母/数字/-/_（不能含路径分隔符或点）"), nil
+				return actool.Errorf("name이 잘못됨: 영문자/숫자/-/_만 허용(경로 구분자나 점 포함 불가)"), nil
 			}
 			if strings.TrimSpace(a.Command) == "" {
-				return actool.Errorf("command 不能为空"), nil
+				return actool.Errorf("command는 비어 있을 수 없습니다"), nil
 			}
 			dir := t.jobsDir()
 			if dir == "" {
-				return actool.Errorf("任务共享目录不可用（runDir 未注入）"), nil
+				return actool.Errorf("태스크 공유 디렉터리 사용 불가(runDir 미주입)"), nil
 			}
 			// 资源计划闸门（默认关闭）：超过全局/单任务后台作业上限时排队等待。
 			// 槽位在作业进程退出后释放；计划未启用时立即返回空 release，行为与
 			// 升级前完全一致。
 			releaseJob, gateErr := resource.AcquireJob(ctx, t.taskID)
 			if gateErr != nil {
-				return actool.Errorf(fmt.Sprintf("资源自适应：当前后台作业已达上限，等待超时（可调低作业并发或稍后重试）：%v", gateErr)), nil
+				return actool.Errorf(fmt.Sprintf("리소스 자동 조정: 현재 백그라운드 작업이 한도에 도달해 대기 시간 초과(작업 동시성을 낮추거나 나중에 재시도): %v", gateErr)), nil
 			}
 			started := false
 			defer func() {
@@ -193,7 +193,7 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			jobLifecycleMu.Lock()
 			defer jobLifecycleMu.Unlock()
 			if err := ctx.Err(); err != nil {
-				return actool.Errorf("任务已暂停或执行已取消，拒绝启动后台作业"), nil
+				return actool.Errorf("작업이 일시 중지되었거나 실행이 취소되어 백그라운드 작업 시작을 거부합니다"), nil
 			}
 			script := filepath.Join(dir, name+".sh")
 			logPath := filepath.Join(dir, name+".log")
@@ -207,7 +207,7 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			body := "#!/usr/bin/env bash\nset -uo pipefail\ncd " + shellQuote(workEnv) + "\n" +
 				a.Command + "\nrc=$?\necho $rc > " + shellQuote(rcEnv) + "\nexit $rc\n"
 			if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-				return actool.Errorf("写作业脚本失败: " + err.Error()), nil
+				return actool.Errorf("작업 스크립트 작성 실패: " + err.Error()), nil
 			}
 			logEnv := filepath.ToSlash(logPath)
 			// 头部单独写；子进程用 shell 重定向写日志（不依赖父进程持有句柄，
@@ -248,10 +248,10 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			}
 			cmd.Env = env
 			if err := ctx.Err(); err != nil {
-				return actool.Errorf("任务已暂停或执行已取消，拒绝启动后台作业"), nil
+				return actool.Errorf("작업이 일시 중지되었거나 실행이 취소되어 백그라운드 작업 시작을 거부합니다"), nil
 			}
 			if err := cmd.Start(); err != nil {
-				return actool.Errorf("启动作业失败: " + err.Error()), nil
+				return actool.Errorf("작업 시작 실패: " + err.Error()), nil
 			}
 			started = true
 			if jobStartAfterStartHook != nil {
@@ -280,14 +280,14 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 				// 立刻杀掉整组，不能留一个不可追踪的后台进程。
 				_ = jobKillGroup(pid)
 				jobWaitGone(pid, 2*time.Second)
-				return actool.Errorf("写作业元数据失败（已终止进程）: " + err.Error()), nil
+				return actool.Errorf("작업 메타데이터 쓰기 실패 (프로세스 종료됨): " + err.Error()), nil
 			}
 			return jsonResult(map[string]any{
 				"name":   name,
 				"pid":    pid,
 				"log":    logPath,
 				"script": script,
-				"note":   "作业已在后台运行。用 job_status/job_output 查看；不要立刻反复轮询，先做别的工作。",
+				"note":   "작업이 백그라운드에서 실행 중입니다. job_status/job_output으로 확인하세요. 즉시 반복 폴링하지 말고 먼저 다른 작업을 하세요.",
 			})
 		},
 	)
@@ -318,11 +318,11 @@ func resolveBash() string {
 func (t *ToolSet) jobStatus() actool.CoreTool {
 	return readTool(
 		"job_status",
-		"查看后台作业状态（running/finished/failed + 退出码 + 日志尾部）。不传 name 列出全部作业；"+
-			"传 name 看单个作业的最近输出。",
+		"백그라운드 작업 상태 확인(running/finished/failed + 종료 코드 + 로그 끝부분). name을 전달하지 않으면 모든 작업을 나열합니다;"+
+			"name을 전달하면 단일 작업의 최근 출력을 볼 수 있습니다.",
 		obj(map[string]any{
-			"name":       str("作业名（可选；省略=列出全部）"),
-			"tail_lines": intp("单作业时返回的日志尾部行数，默认 40，最大 400"),
+			"name":       str("작업 이름(선택 사항; 생략하면 전체 목록 표시)"),
+			"tail_lines": intp("단일 작업 시 반환되는 로그 끝부분 행 수, 기본값 40, 최대 400"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -332,16 +332,16 @@ func (t *ToolSet) jobStatus() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			dir := t.jobsDir()
 			if dir == "" {
-				return actool.Errorf("任务共享目录不可用（runDir 未注入）"), nil
+				return actool.Errorf("태스크 공유 디렉터리 사용 불가(runDir 미주입)"), nil
 			}
 			if strings.TrimSpace(a.Name) != "" {
 				name := sanitizeJobName(a.Name)
 				if name == "" {
-					return actool.Errorf("name 非法"), nil
+					return actool.Errorf("name이 유효하지 않습니다"), nil
 				}
 				m, ok := readJobMeta(dir, name)
 				if !ok {
-					return actool.Errorf("作业不存在: " + name), nil
+					return actool.Errorf("작업이 존재하지 않음: " + name), nil
 				}
 				state, code := jobState(m)
 				tail := a.TailLines
@@ -382,7 +382,7 @@ func (t *ToolSet) jobStatus() actool.CoreTool {
 				jobs = append(jobs, item)
 			}
 			return jsonResult(map[string]any{"count": len(jobs), "jobs": jobs,
-				"note": "running 的作业跨意图存活；failed 看 job_output 定位原因。"})
+				"note": "running 작업은 의도를 넘어 유지됩니다. failed는 job_output에서 원인을 확인하세요."})
 		},
 	)
 }
@@ -413,7 +413,7 @@ func readLogLine(r *bufio.Reader) (string, bool, error) {
 		}
 		line := strings.TrimRight(sb.String(), "\r\n")
 		if truncated {
-			line += " …(行超长已截断)"
+			line += " …(줄이 너무 길어 잘림)"
 		}
 		if err == io.EOF {
 			if line == "" {
@@ -497,12 +497,12 @@ func tailLines(path string, n int) string {
 func (t *ToolSet) jobOutput() actool.CoreTool {
 	return readTool(
 		"job_output",
-		"读后台作业日志（默认尾部 200 行）。日志很大时用 offset/lines 翻页；完整日志本身就在"+
-			"tasks/<id>/shared/jobs/<name>.log，可用 Bash grep。",
+		"백그라운드 작업 로그 읽기(기본 마지막 200줄). 로그가 클 때는 offset/lines로 페이징하세요. 전체 로그 자체는"+
+			"tasks/<id>/shared/jobs/<name>.log, Bash grep 사용 가능.",
 		obj(map[string]any{
-			"name":   str("作业名"),
-			"lines":  intp("返回行数，默认 200，最大 1000"),
-			"offset": intp("起始行号（0 基），用于翻页；省略=读尾部"),
+			"name":   str("작업 이름"),
+			"lines":  intp("반환 행 수, 기본값 200, 최대 1000"),
+			"offset": intp("시작 행 번호(0 기반), 페이징용; 생략=끝부분 읽기"),
 		}, "name"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -513,15 +513,15 @@ func (t *ToolSet) jobOutput() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			name := sanitizeJobName(a.Name)
 			if name == "" {
-				return actool.Errorf("name 非法"), nil
+				return actool.Errorf("name이 유효하지 않습니다"), nil
 			}
 			dir := t.jobsDir()
 			if dir == "" {
-				return actool.Errorf("任务共享目录不可用（runDir 未注入）"), nil
+				return actool.Errorf("태스크 공유 디렉터리 사용 불가(runDir 미주입)"), nil
 			}
 			m, ok := readJobMeta(dir, name)
 			if !ok {
-				return actool.Errorf("作业不存在: " + name), nil
+				return actool.Errorf("작업이 존재하지 않음: " + name), nil
 			}
 			lines := a.Lines
 			if lines <= 0 {
@@ -536,7 +536,7 @@ func (t *ToolSet) jobOutput() actool.CoreTool {
 			}
 			window, total, err := readJobLog(m.Log, start, lines)
 			if err != nil {
-				return actool.Errorf("读取日志失败: " + err.Error()), nil
+				return actool.Errorf("로그 읽기 실패: " + err.Error()), nil
 			}
 			from := start
 			if start == 0 && len(window) < total {
@@ -562,9 +562,9 @@ func (t *ToolSet) jobOutput() actool.CoreTool {
 func (t *ToolSet) jobStop() actool.CoreTool {
 	return writeTool(
 		"job_stop",
-		"停止一个后台作业（SIGKILL），并回读退出码。作业已完成时是 no-op。",
+		"백그라운드 작업 하나를 중지(SIGKILL)하고 종료 코드를 다시 읽습니다. 작업이 이미 완료되었으면 no-op입니다.",
 		obj(map[string]any{
-			"name": str("作业名"),
+			"name": str("작업 이름"),
 		}, "name"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -573,15 +573,15 @@ func (t *ToolSet) jobStop() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			name := sanitizeJobName(a.Name)
 			if name == "" {
-				return actool.Errorf("name 非法"), nil
+				return actool.Errorf("name이 유효하지 않습니다"), nil
 			}
 			dir := t.jobsDir()
 			if dir == "" {
-				return actool.Errorf("任务共享目录不可用（runDir 未注入）"), nil
+				return actool.Errorf("태스크 공유 디렉터리 사용 불가(runDir 미주입)"), nil
 			}
 			m, ok := readJobMeta(dir, name)
 			if !ok {
-				return actool.Errorf("作业不存在: " + name), nil
+				return actool.Errorf("작업이 존재하지 않음: " + name), nil
 			}
 			state, code := jobState(m)
 			stopped := false
@@ -599,7 +599,7 @@ func (t *ToolSet) jobStop() actool.CoreTool {
 			}
 			return jsonResult(map[string]any{
 				"name": name, "stopped": stopped, "state_before": state, "exit_code": code,
-				"note": "停止的是整个进程组（脚本及其子进程）。",
+				"note": "중지되는 것은 전체 프로세스 그룹(스크립트 및 하위 프로세스)입니다.",
 			})
 		},
 	)

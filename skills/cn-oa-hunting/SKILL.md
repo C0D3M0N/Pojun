@@ -1,49 +1,49 @@
 ---
 name: cn-oa-hunting
-description: 国产 OA/ERP/报表专项（致远、泛微、通达、蓝凌、若依、JeecgBoot、用友、金蝶、帆软、深信服、海康/大华）。当指纹命中这些产品、要判断未授权/上传/反序列化面时调用。
+description: "중국산 OA/ERP/리포트 특화(Zhiyuan, Weaver, Tongda, Landray, RuoYi, JeecgBoot, Yonyou, Kingdee, FanRuan, Sangfor, Hikvision/Dahua). 핑거프린트가 이 제품들과 일치하고 비인가/업로드/역직렬화 공격면을 판단해야 할 때 호출합니다."
 tags:
   cwe: [CWE-306, CWE-434, CWE-502, CWE-89]
   attack: [T1190, T1059]
   class: [cn, oa, erp, middleware]
 ---
 
-# 国产 OA/ERP/报表专项
+# 국산 OA/ERP/리포트 특별편
 
-## 通用流程
+## 일반 절차
 
-1. **指纹**：登录页版权/静态资源/路径前缀（`/seeyon/`、`/wui/`、`/general/`、
-   `/ekp/`、`/jeecg-boot/`、`/webroot/decision`）；记录产品与版本。
-2. **未授权面**：登录/注册/找回密码/接口/文件下载/上传/定时任务/报表。
-3. **版本匹配**：`search_vulns` 查厂商/产品/CVE；国产产品 NVD 覆盖不全，
-   以厂商公告 + 行为验证为准。CVE 流程细节见 `component-vuln-intel`。
-4. **行为验证**：未授权数据、上传解析、SQL 布尔/时间、反序列化 OOB；
-   每类先最小请求，再按响应扩大。
-5. **证据**：请求/响应、账号角色、时间、文件哈希；上传用带唯一 marker 的测试文件。
+1. **핑거프린트**: 로그인 페이지 저작권/정적 리소스/경로 접두사(`/seeyon/`, `/wui/`, `/general/`,
+   `/ekp/`, `/jeecg-boot/`, `/webroot/decision`); 제품과 버전을 기록.
+2. **미인증 공격면**: 로그인/회원가입/비밀번호 찾기/API/파일 다운로드/업로드/예약 작업/리포트.
+3. **버전 매칭**: `search_vulns`로 벤더/제품/CVE 조회; 국산 제품은 NVD 커버리지가 불완전하므로
+   벤더 공지 + 동작 검증을 기준으로 함. CVE 절차 세부 사항은 `component-vuln-intel` 참조.
+4. **동작 검증**: 미인증 데이터, 업로드 파싱, SQL 불리언/시간, 역직렬화 OOB;
+   각 유형은 최소 요청부터 시작한 뒤 응답에 따라 확장.
+5. **증거**: 요청/응답, 계정 역할, 시간, 파일 해시; 업로드는 고유 marker가 있는 테스트 파일 사용.
 
-## 产品速查（先看这些入口）
+## 제품 빠른 확인(이 진입점부터 확인)
 
-| 产品 | 常见入口 | 优先验证 |
+| 제품 | 일반적인 진입점 | 우선 검증 |
 |---|---|---|
-| 致远 | `/seeyon/`、`/seeyon/rest/`、`ajax.do` | 未授权接口、上传 |
-| 泛微 | `/wui/`、`/weaver/`、`/mobile/plugin/` | 未授权、文件读取/上传 |
-| 通达 | `/general/`、`/ispirit/`、`/module/upload` | 登录绕过、上传 |
-| 蓝凌 | `/ekp/`、`/ekp/sys/`、`/ekp/interface/` | SSRF、上传、未授权 |
-| 若依 | `/prod-api/`、`/druid/`、`/tool/gen` | Druid、接口未授权 |
-| JeecgBoot | `/jeecg-boot/`、`/jmreport/`、`/sys/common/upload` | SQLi、上传、未授权 |
-| 用友 | `/nc/`、`/portal/`、`/nccloud/` | 未授权、反序列化 |
-| 金蝶 | `/eas/`、`/k3cloud/`、`/KDService/` | 未授权、上传 |
-| 帆软 | `/webroot/decision/`、`/ReportServer` | 未授权系统信息/模板 |
-| 深信服 | `/por/login_psw.csp`、`/cgi-bin/` | 版本 CVE、登录面 |
-| 海康/大华 | `/ISAPI/`、`/cgi-bin/` | 未授权设备信息/快照 |
+| Seeyon | `/seeyon/`、`/seeyon/rest/`、`ajax.do` | 미인증 인터페이스, 업로드 |
+| 판웨이 | `/wui/`、`/weaver/`、`/mobile/plugin/` | 미인가, 파일 읽기/업로드 |
+| 퉁다 | `/general/`、`/ispirit/`、`/module/upload` | 로그인 우회, 업로드 |
+| 란링 | `/ekp/`、`/ekp/sys/`、`/ekp/interface/` | SSRF, 업로드, 미인가 |
+| 뤄이 | `/prod-api/`、`/druid/`、`/tool/gen` | Druid, 인터페이스 미인가 |
+| JeecgBoot | `/jeecg-boot/`、`/jmreport/`、`/sys/common/upload` | SQLi, 업로드, 비인가 |
+| 용유 | `/nc/`、`/portal/`、`/nccloud/` | 비인가, 역직렬화 |
+| 킹디 | `/eas/`、`/k3cloud/`、`/KDService/` | 비인가, 업로드 |
+| 판루안 | `/webroot/decision/`、`/ReportServer` | 비인가 시스템 정보/템플릿 |
+| 상포 | `/por/login_psw.csp`、`/cgi-bin/` | 버전 CVE, 로그인 표면 |
+| 하이크비전/다후아 | `/ISAPI/`、`/cgi-bin/` | 미인증 장치 정보/스냅샷 |
 
-## 误报
+## 오탐
 
-- 路径 200 但返回统一登录页/网关页 → 不是未授权；
-- 版本号可见但已热修 → 行为验证；
-- 上传成功但不可访问/不解析 → 不是 RCE；
-- 反序列化只有 DNS 回显、没有命令/文件影响 → 记录 OOB 证据，不直接写 RCE。
+- 경로 200이지만 통합 로그인 페이지/게이트웨이 페이지 반환 → 인가되지 않은 접근이 아님;
+- 버전 번호는 보이지만 이미 핫픽스됨 → 동작 검증;
+- 업로드는 성공했지만 접근 불가/파싱 불가 → RCE 아님;
+- 역직렬화에서 DNS 콜백만 있고 명령/파일 영향 없음 → OOB 증거를 기록하고 RCE로 바로 기재하지 않음.
 
-## 报告口径
+## 보고 기준
 
-产品 + 版本 + 入口 + 验证方式（未授权响应/上传标记/SQL 差异/OOB）+ 影响 + 修复
-（升级版本/关闭接口/网络隔离）。国内 SRC 报告附可复现 curl 与账号角色。
+제품 + 버전 + 진입점 + 검증 방식(미인가 응답/업로드 표시/SQL 차이/OOB) + 영향 + 수정
+(버전 업그레이드/인터페이스 비활성화/네트워크 격리). 중국 국내 SRC 보고서에는 재현 가능한 curl과 계정 역할을 첨부.

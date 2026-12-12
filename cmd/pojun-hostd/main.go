@@ -35,12 +35,12 @@ var version = "dev"
 
 func main() {
 	var (
-		socketPath  = flag.String("socket", "/run/pojun/hostd.sock", "Unix socket 路径")
-		socketMode  = flag.String("socket-mode", "0660", "socket 权限(八进制)")
-		socketGroup = flag.String("socket-group", "", "socket 属组(留空=不改,通常填主服务的运行用户)")
-		check       = flag.Bool("check", false, "自检后退出(不启动服务)")
-		installAll  = flag.Bool("install-all", false, "安装 catalog 中所有缺失工具后退出")
-		showVer     = flag.Bool("version", false, "打印版本后退出")
+		socketPath  = flag.String("socket", "/run/pojun/hostd.sock", "Unix socket 경로")
+		socketMode  = flag.String("socket-mode", "0660", "socket 권한(8진수)")
+		socketGroup = flag.String("socket-group", "", "socket 소유 그룹(비워 두면 변경 안 함, 보통 주 서비스 실행 사용자 입력)")
+		check       = flag.Bool("check", false, "자체 점검 후 종료(서비스 시작 안 함)")
+		installAll  = flag.Bool("install-all", false, "catalog의 모든 누락 도구를 설치한 후 종료")
+		showVer     = flag.Bool("version", false, "버전 출력 후 종료")
 	)
 	flag.Parse()
 
@@ -56,10 +56,10 @@ func main() {
 	}
 
 	if os.Geteuid() != 0 {
-		log.Fatalf("[hostd] 需要 root 运行(安装动作要写 /usr、调用包管理器)")
+		log.Fatalf("[hostd] root 권한으로 실행해야 합니다(설치 작업은 /usr에 쓰고 패키지 관리자를 호출)")
 	}
 	if mgr == hostd.PkgNone {
-		log.Printf("[hostd] 警告: 未检测到 apt/dnf,GitHub/pip 类工具仍可安装")
+		log.Printf("[hostd] 경고: apt/dnf가 감지되지 않았지만 GitHub/pip 계열 도구는 여전히 설치할 수 있습니다")
 	}
 	if *installAll {
 		runInstallAll(mgr)
@@ -69,9 +69,9 @@ func main() {
 	mode := parseMode(*socketMode)
 	ln, err := hostd.Listen(*socketPath, mode, *socketGroup)
 	if err != nil {
-		log.Fatalf("[hostd] 监听 %s 失败: %v", *socketPath, err)
+		log.Fatalf("[hostd] %s 수신 대기 실패: %v", *socketPath, err)
 	}
-	log.Printf("[hostd] v%s 就绪 socket=%s mode=%s group=%q pkg_mgr=%s tools=%d",
+	log.Printf("[hostd] v%s 준비 완료 socket=%s mode=%s group=%q pkg_mgr=%s tools=%d",
 		version, *socketPath, *socketMode, *socketGroup, mgr, len(hosttools.Inventory()))
 
 	// 任务的父 ctx = 进程生命周期：收到 SIGTERM 时连正在跑的安装一起取消。
@@ -96,11 +96,11 @@ func main() {
 
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("[hostd] 服务异常: %v", err)
+			log.Fatalf("[hostd] 서비스 오류: %v", err)
 		}
 	}()
 	<-ctx.Done()
-	log.Printf("[hostd] 收到停止信号,优雅退出")
+	log.Printf("[hostd] 중지 신호를 받아 정상 종료합니다")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
@@ -118,7 +118,7 @@ func runInstallAll(mgr hostd.PkgMgr) {
 	if v, err := hostd.ValidateProxy(proxy); err == nil {
 		proxy = v
 	} else {
-		log.Printf("[hostd] 忽略非法代理: %v", err)
+		log.Printf("[hostd] 잘못된 프록시 무시: %v", err)
 		proxy = ""
 	}
 	missing := 0
@@ -138,19 +138,19 @@ func runInstallAll(mgr hostd.PkgMgr) {
 		for job.State != hostd.StateDone && job.State != hostd.StateFailed && job.State != hostd.StateCancelled {
 			select {
 			case <-ctx.Done():
-				fmt.Printf("[stop] %-20s 收到中断\n", tool.ID)
+				fmt.Printf("[stop] %-20s 인터럽트 수신\n", tool.ID)
 				return
 			case <-time.After(500 * time.Millisecond):
 			}
 		}
 		if job.State == hostd.StateDone {
-			fmt.Printf("[ok]   %-20s 完成\n", tool.ID)
+			fmt.Printf("[ok]   %-20s 완료\n", tool.ID)
 		} else {
 			failed++
 			fmt.Printf("[fail] %-20s %s %s\n", tool.ID, job.State, job.Err)
 		}
 	}
-	fmt.Printf("[hostd] 预装结束：缺失 %d，失败 %d\n", missing, failed)
+	fmt.Printf("[hostd] 사전 설치 종료: 누락 %d, 실패 %d\n", missing, failed)
 	if failed > 0 {
 		os.Exit(1)
 	}
@@ -168,19 +168,19 @@ func firstNonEmpty(vals ...string) string {
 // runCheck 不启动服务,只报告环境是否满足安装条件——供部署脚本与排障用。
 func runCheck(socketPath, group string, mgr hostd.PkgMgr) {
 	fmt.Printf("pojun-hostd %s\n", version)
-	fmt.Printf("euid        : %d (需要 0)\n", os.Geteuid())
-	fmt.Printf("pkg_mgr     : %q (apt/dnf 用于系统源工具)\n", string(mgr))
+	fmt.Printf("euid        : %d (0 필요)\n", os.Geteuid())
+	fmt.Printf("pkg_mgr     : %q (apt/dnf는 시스템 소스 도구에 사용)\n", string(mgr))
 	fmt.Printf("socket      : %s\n", socketPath)
 	fmt.Printf("socket_group: %q\n", group)
 	if d := dirOf(socketPath); d != "" {
 		if err := os.MkdirAll(d, 0o755); err == nil {
-			fmt.Printf("socket dir  : %s 可创建 ✓\n", d)
+			fmt.Printf("socket dir  : %s 생성 가능 ✓\n", d)
 		} else {
-			fmt.Printf("socket dir  : %s 创建失败 ✗ %v\n", d, err)
+			fmt.Printf("socket dir  : %s 생성 실패 ✗ %v\n", d, err)
 		}
 	}
 	if _, err := net.ResolveUnixAddr("unix", socketPath); err != nil {
-		fmt.Printf("unix socket : 不支持 ✗ %v\n", err)
+		fmt.Printf("unix socket : 지원되지 않음 ✗ %v\n", err)
 	}
 	inv := hosttools.Inventory()
 	miss := 0
@@ -189,7 +189,7 @@ func runCheck(socketPath, group string, mgr hostd.PkgMgr) {
 			miss++
 		}
 	}
-	fmt.Printf("tools       : 可用 %d / %d,缺失 %d(可一键安装 %d)\n",
+	fmt.Printf("tools       : 사용 가능 %d / %d, 누락 %d(원클릭 설치 가능 %d)\n",
 		len(inv)-miss, len(inv), miss, countInstallable(inv))
 }
 
@@ -218,7 +218,7 @@ func dirOf(p string) string {
 func parseMode(s string) os.FileMode {
 	v, err := strconv.ParseUint(s, 8, 32)
 	if err != nil {
-		log.Fatalf("[hostd] socket-mode 需为八进制,收到 %q", s)
+		log.Fatalf("[hostd] socket-mode는 8진수여야 합니다. 받은 값: %q", s)
 	}
 	return os.FileMode(v)
 }

@@ -32,28 +32,28 @@ func (m *Manager) oastFindingDraft(it pgdb.OASTInteraction) (int64, error) {
 	}
 
 	// 命中规则：路径回调 /t/<token> 或主机名回调 <token>.zone。
-	rule := "路径回调 /t/" + it.Token
+	rule := "경로 콜백 /t/" + it.Token
 	if it.Host != "" && strings.HasPrefix(it.Host, it.Token+".") {
-		rule = "主机名回调 " + it.Host
+		rule = "호스트 이름 콜백 " + it.Host
 	}
 	received := it.Received
 	if received.IsZero() {
 		received = time.Now()
 	}
-	summary := fmt.Sprintf("带外回调命中：token %s 于 %s 收到来自 %s 的 %s 请求",
+	summary := fmt.Sprintf("대역 외 콜백 적중: token %s이(가) %s에서 %s로부터 %s 요청을 수신했습니다",
 		it.Token, received.Format(time.RFC3339), it.Peer, it.Method)
 	evidence := fmt.Sprintf("token: %s\n"+
-		"回调时间: %s\n"+
-		"来源 IP: %s\n"+
-		"命中规则: %s\n"+
-		"方法: %s\n"+
+		"콜백 시간: %s\n"+
+		"출발지 IP: %s\n"+
+		"적중 규칙: %s\n"+
+		"메서드: %s\n"+
 		"Host: %s\n"+
 		"Path: %s\n"+
 		"User-Agent: %s\n"+
-		"Body(截断预览):\n%s",
+		"Body(잘린 미리보기):\n%s",
 		it.Token, received.Format(time.RFC3339), it.Peer, rule,
 		it.Method, it.Host, it.Path, it.UserAgent, truncateFindingBody(it.Body))
-	return m.pg.AddFinding(it.TaskID, 0, "其他", "OAST 带外回调命中", "low",
+	return m.pg.AddFinding(it.TaskID, 0, "기타", "OAST 대역 외 콜백 적중", "low",
 		summary, evidence, "oast", nil)
 }
 
@@ -64,5 +64,5 @@ func truncateFindingBody(s string) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max] + "\n…(截断，完整正文见 oast_interactions)"
+	return s[:max] + "\n…(잘림, 전체 본문은 oast_interactions 참조)"
 }

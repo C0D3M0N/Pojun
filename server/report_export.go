@@ -43,7 +43,7 @@ func (s *Server) reportCoverage(t *Task) *report.CoverageSection {
 	return &report.CoverageSection{
 		Assets: m.Assets, Tested: m.Tested, InProgress: m.InProgress,
 		Findings: m.Findings, Rows: rows,
-		Note: "覆盖按「资产 × 维度」计算；未测不等于有漏洞，零产出方向也计入排除范围。",
+		Note: "커버리지는 「자산 × 차원」 기준으로 계산됩니다; 미측정은 취약점이 있음을 의미하지 않으며, 산출이 0인 방향도 제외 범위에 포함됩니다.",
 	}
 }
 
@@ -164,7 +164,7 @@ func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 	}
 	goals, _ := t.Store.ListByKind(db.KindGoal, 1000)
 	doc := report.BuildTaskDocx(report.TaskDocxInput{
-		Title:          fmt.Sprintf("渗透测试报告 — %s", t.Description),
+		Title:          fmt.Sprintf("침투 테스트 보고서 — %s", t.Description),
 		Goal:           t.Goal,
 		GeneratedAt:    time.Now(),
 		AssetCounts:    counts,
@@ -175,7 +175,7 @@ func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 		Customer:       s.taskCustomerNames(t),
 		TestWindow:     taskTestWindow(t),
 		AppendixAssets: appendix,
-		PageHeader:     fmt.Sprintf("渗透测试报告 — %s", t.Description),
+		PageHeader:     fmt.Sprintf("침투 테스트 보고서 — %s", t.Description),
 		ArtifactImage:  s.artifactImageResolver(t.ID, 0),
 		Coverage:       s.reportCoverage(t),
 	})
@@ -216,7 +216,7 @@ func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(
 			p := filepath.Join(s.previewDir(a.TaskID, a.ID), "page-1.jpg")
 			if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
 				data, ok = b, true
-				caption = caption + "（文档第 1 页预览）"
+				caption = caption + "(문서 1페이지 미리보기)"
 			}
 		}
 		if !ok {
@@ -313,7 +313,7 @@ func taskTestWindow(t *Task) string {
 	if t.CompletedAt > 0 {
 		return start + " ~ " + time.Unix(t.CompletedAt, 0).UTC().Format("2006-01-02 15:04 UTC")
 	}
-	return start + " 起（任务未收尾，数据截至报告生成时刻）"
+	return start + " 부터(작업 미완료, 데이터는 보고서 생성 시점 기준)"
 }
 
 // exportFindingDocx 单漏洞报告(Word)。
@@ -339,7 +339,7 @@ func (s *Server) exportFindingDocx(w http.ResponseWriter, r *http.Request) {
 	if f.TaskID != nil && *f.TaskID > 0 {
 		if t := s.m.ResolveTask(strconv.FormatInt(*f.TaskID, 10)); t != nil {
 			customer = s.taskCustomerNames(t)
-			classification = "内部资料 · 仅限授权方"
+			classification = "내부 자료 · 인가된 측만"
 		}
 	}
 	doc := report.BuildFindingDocx(report.FindingDocxInput{

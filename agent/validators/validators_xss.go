@@ -42,7 +42,7 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 			body, hdr, _, err := probeGet(ctx, client, u)
 			name := "reflection_raw"
 			if err != nil {
-				probes = append(probes, ProbeResult{Name: name, Injected: v, Detail: "请求失败: " + err.Error()})
+				probes = append(probes, ProbeResult{Name: name, Injected: v, Detail: "요청 실패: " + err.Error()})
 				continue
 			}
 			if strings.Contains(body, marker) {
@@ -53,19 +53,19 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 					probes = append(probes, ProbeResult{
 						Name: name, Injected: v, Hit: !strict,
 						Detail: verdictText(!strict,
-							"payload 未转义原样反射（含 "+marker+" 标记）；CSP "+cspNote(strict, csp),
-							"payload 未转义原样反射（含 "+marker+" 标记），但 CSP 严格（"+csp+"）——内联执行大概率被拦，verdict 降为 warn",
+							"payload가 이스케이프되지 않고 그대로 반사됨(포함 "+marker+" 표시); CSP "+cspNote(strict, csp),
+							"payload가 이스케이프되지 않고 그대로 반사됨(포함 "+marker+" 표시), 그러나 CSP가 엄격("+csp+"）——인라인 실행은 대부분 차단되어 verdict가 warn으로 낮아집니다",
 						),
 					})
 				} else {
 					escapedReflection = true
 					probes = append(probes, ProbeResult{
 						Name: name, Injected: v, Hit: false,
-						Detail: "标记有反射但 payload 已被 HTML 转义（&lt;svg 等）——不可执行",
+						Detail: "반사가 표시되었지만 payload가 HTML 이스케이프됨(&lt;svg 등) — 실행 불가",
 					})
 				}
 			} else {
-				probes = append(probes, ProbeResult{Name: name, Injected: v, Detail: "标记无反射"})
+				probes = append(probes, ProbeResult{Name: name, Injected: v, Detail: "마커 반사 없음"})
 			}
 		}
 	}
@@ -90,31 +90,31 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 					Name: "browser_exec", Injected: payloads[0], Hit: bres.Executed, Detail: bres.Detail,
 				})
 				if bres.Executed {
-					return joinProbes("xss", token, probes, "浏览器执行断言通过：alert() 真实触发，XSS 执行级证据完整。")
+					return joinProbes("xss", token, probes, "브라우저 실행 어설션 통과: alert()가 실제로 트리거되었고 XSS 실행 수준 증거가 완전합니다.")
 				}
 				if bres.Skipped {
 					r := joinProbes("xss", token, probes, "")
 					r.Verdict = VerdictWarn
 					r.Marker = ""
-					r.Note = "反射确认但执行断言跳过（" + bres.Detail + "）。"
+					r.Note = "리플렉션이 확인되었지만 실행 어설션은 건너뜀 (" + bres.Detail + "）。"
 					return r
 				}
 				r := joinProbes("xss", token, probes, "")
 				r.Verdict = VerdictFail
-				r.Note = "反射确认但浏览器实测未触发弹窗——payload 在真实 DOM 中不执行，降级为疑似。"
+				r.Note = "반사 확인됐지만 브라우저 실측에서 팝업이 발생하지 않음—payload가 실제 DOM에서 실행되지 않아 의심으로 강등."
 				return r
 			}
 		}
-		return joinProbes("xss", token, probes, "反射+上下文机验通过；执行级确认建议用浏览器 MCP 运行该 payload 或开 Browser 选项。")
+		return joinProbes("xss", token, probes, "리플렉션+컨텍스트 검증 통과; 실행 수준 확인은 브라우저 MCP로 해당 payload를 실행하거나 Browser 옵션을 켜는 것을 권장합니다.")
 	case rawReflection && strict:
 		r := joinProbes("xss", token, probes, "")
 		r.Verdict = VerdictWarn
 		r.Marker = "" // warn 不发 pass 标记
-		r.Note = "反射确认但 CSP 严格：执行存疑，用浏览器 MCP 实测后人工定级。"
+		r.Note = "리플렉션 확인됨, 그러나 CSP 엄격: 실행 불확실, 브라우저 MCP로 실측 후 수동 등급 지정."
 		return r
 	case escapedReflection:
 		r := joinProbes("xss", token, probes, "")
-		r.Note = "参数有回显但已转义——本组探针无法确认 XSS。"
+		r.Note = "파라미터가 반사되지만 이스케이프됨 — 이 프로브 그룹으로는 XSS를 확인할 수 없습니다."
 		return r
 	}
 	return joinProbes("xss", token, probes, "")
@@ -122,10 +122,10 @@ func RunXSS(ctx context.Context, client *http.Client, targetURL, param, token st
 
 func cspNote(strict bool, csp string) string {
 	if strict {
-		return "严格"
+		return "엄격"
 	}
 	if csp == "" {
-		return "缺失（无 CSP 限制）"
+		return "누락(CSP 제한 없음)"
 	}
-	return "宽松"
+	return "느슨함"
 }

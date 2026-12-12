@@ -119,9 +119,9 @@ func (f *firewallManager) status() map[string]any {
 	sort.Slice(leases, func(i, j int) bool { return leases[i]["port"].(int) < leases[j]["port"].(int) })
 	hint := ""
 	if f.backend == "" {
-		hint = "未检测到 ufw/firewalld：本机没有可管理的防火墙，若云厂商安全组拦截请自行放行 80/443"
+		hint = "ufw/firewalld가 감지되지 않았습니다: 이 컴퓨터에 관리 가능한 방화벽이 없습니다. 클라우드 공급업체 보안 그룹에서 차단하는 경우 80/443을 직접 허용하세요"
 	} else if !f.active {
-		hint = f.backend + " 未启用：端口默认可达，程序不会改动防火墙"
+		hint = f.backend + " 비활성화됨: 포트는 기본적으로 접근 가능하며, 프로그램은 방화벽을 변경하지 않습니다"
 	}
 	return map[string]any{
 		"available": f.backend != "",
@@ -134,7 +134,7 @@ func (f *firewallManager) status() map[string]any {
 
 func validFirewallPort(port int) error {
 	if port != 80 && port != 443 {
-		return fmt.Errorf("只允许临时放行 80/443（ACME 挑战端口），收到 %d", port)
+		return fmt.Errorf("80/443(ACME 챌린지 포트)만 임시 허용할 수 있습니다. 받은 값: %d", port)
 	}
 	return nil
 }
@@ -190,7 +190,7 @@ func (f *firewallManager) open(ctx context.Context, port int, ttl time.Duration)
 	f.leases[lease.ID] = lease
 	if err := f.persistLocked(); err != nil {
 		delete(f.leases, lease.ID)
-		return "", false, fmt.Errorf("记录防火墙租约失败（未改动规则）: %w", err)
+		return "", false, fmt.Errorf("방화벽 임대 기록 실패(규칙 변경 없음): %w", err)
 	}
 	if err := f.addLocked(ctx, port); err != nil {
 		// add 可能“部分生效”（v4 成功/v6 失败、命令超时），先尝试撤掉；
@@ -205,13 +205,13 @@ func (f *firewallManager) open(ctx context.Context, port int, ttl time.Duration)
 			_ = f.persistLocked()
 		}
 		if fwPermissionError(err) {
-			return "", false, fmt.Errorf("%w（助手缺少 CAP_NET_ADMIN/AF_NETLINK：请重启 hostd；仍未生效则重跑 install.sh 更新单元）", err)
+			return "", false, fmt.Errorf("%w(도우미에 CAP_NET_ADMIN/AF_NETLINK가 없음: hostd를 재시작하세요. 그래도 적용되지 않으면 install.sh를 다시 실행해 유닛을 업데이트하세요)", err)
 		}
 		return "", false, err
 	}
 	lease.State = "open"
 	_ = f.persistLocked()
-	f.logf("临时放行 %d/tcp（%s，%s 到期）lease=%s", port, f.backend, lease.ExpiresAt.Format(time.RFC3339), lease.ID)
+	f.logf("%d/tcp 임시 허용 (%s, %s 만료) lease=%s", port, f.backend, lease.ExpiresAt.Format(time.RFC3339), lease.ID)
 	time.AfterFunc(time.Until(lease.ExpiresAt), func() { f.expire(context.Background(), lease.ID) })
 	return lease.ID, true, nil
 }
@@ -237,13 +237,13 @@ func (f *firewallManager) release(ctx context.Context, id string) error {
 			}
 			_ = f.persistLocked()
 			time.AfterFunc(5*time.Minute, func() { f.expire(context.Background(), lease.ID) })
-			f.logf("撤销 %d/tcp 失败（保留租约重试）：%v", lease.Port, err)
+			f.logf("%d/tcp 취소 실패(리스 유지 후 재시도): %v", lease.Port, err)
 			return err
 		}
 	}
 	delete(f.leases, id)
 	_ = f.persistLocked()
-	f.logf("已撤销临时放行 %d/tcp lease=%s", lease.Port, id)
+	f.logf("임시 허용 취소됨 %d/tcp lease=%s", lease.Port, id)
 	return nil
 }
 
@@ -286,7 +286,7 @@ func (f *firewallManager) recover() {
 		// 只处理 80/443：租约文件被篡改或来自其它版本时，不能拿任意端口去
 		// ufw delete / firewall-cmd --remove-port，否则会删掉管理员自己的规则。
 		if validFirewallPort(l.Port) != nil {
-			f.logf("恢复：忽略非法端口的租约 %s（port=%d）", l.ID, l.Port)
+			f.logf("복구: 잘못된 포트의 임대 %s 무시(port=%d)", l.ID, l.Port)
 			continue
 		}
 		// 未过期且规则已确认写入：接管租约继续生效，到期再撤销。
@@ -296,7 +296,7 @@ func (f *firewallManager) recover() {
 			f.leases[l.ID] = l
 			f.mu.Unlock()
 			time.AfterFunc(time.Until(l.ExpiresAt), func() { f.expire(context.Background(), l.ID) })
-			f.logf("恢复：接管未过期的 %d/tcp 临时放行（%s 到期）", l.Port, l.ExpiresAt.Format(time.RFC3339))
+			f.logf("복구: 만료되지 않은 %d/tcp 임시 허용 인계(%s 만료)", l.Port, l.ExpiresAt.Format(time.RFC3339))
 			continue
 		}
 		if f.backend != "" && f.active {
@@ -311,11 +311,11 @@ func (f *firewallManager) recover() {
 				l.ExpiresAt = time.Now().UTC().Add(5 * time.Minute)
 				f.leases[l.ID] = l
 				f.mu.Unlock()
-				f.logf("恢复时撤销 %d/tcp 失败：%v", l.Port, err)
+				f.logf("복구 시 %d/tcp 철회 실패: %v", l.Port, err)
 				time.AfterFunc(5*time.Minute, func() { f.expire(context.Background(), l.ID) })
 				continue
 			}
-			f.logf("恢复：已撤销上次遗留的 %d/tcp 临时放行", l.Port)
+			f.logf("복구: 이전에 남은 %d/tcp 임시 허용을 취소했습니다", l.Port)
 		}
 	}
 	f.mu.Lock()
@@ -348,7 +348,7 @@ func (f *firewallManager) allowedLocked(ctx context.Context, port int) (bool, er
 		}
 		return false, err
 	}
-	return false, fmt.Errorf("不支持的防火墙后端")
+	return false, fmt.Errorf("지원되지 않는 방화벽 백엔드")
 }
 
 func (f *firewallManager) addLocked(ctx context.Context, port int) error {
@@ -360,7 +360,7 @@ func (f *firewallManager) addLocked(ctx context.Context, port int) error {
 		_, err := f.run(ctx, "firewall-cmd", fmt.Sprintf("--add-port=%d/tcp", port))
 		return err
 	}
-	return fmt.Errorf("不支持的防火墙后端")
+	return fmt.Errorf("지원되지 않는 방화벽 백엔드")
 }
 
 func (f *firewallManager) removeLocked(ctx context.Context, port int) error {
@@ -382,7 +382,7 @@ func (f *firewallManager) removeBackendLocked(ctx context.Context, backend strin
 		}
 		return err
 	}
-	return fmt.Errorf("不支持的防火墙后端")
+	return fmt.Errorf("지원되지 않는 방화벽 백엔드")
 }
 
 func (f *firewallManager) persistLocked() error {
@@ -400,11 +400,11 @@ func (f *firewallManager) persistLocked() error {
 	}
 	tmp := f.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		f.logf("写 lease 文件失败：%v", err)
+		f.logf("lease 파일 쓰기 실패: %v", err)
 		return err
 	}
 	if err := os.Rename(tmp, f.path); err != nil {
-		f.logf("替换 lease 文件失败：%v", err)
+		f.logf("lease 파일 교체 실패: %v", err)
 		return err
 	}
 	return nil

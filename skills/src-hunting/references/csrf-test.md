@@ -1,7 +1,7 @@
 # csrf
 
-> **SRC 纪律：** 本文测 **CSRF 写成功** 等仍可作中高（有跨用户/敏感写才报）。  
-> 文中出现的 CORS 仅作链路基座理解；**禁止**把 CORS 单独写成主洞报告（`cors-vuln-report-priority`：不挖不写）。
+> **SRC 규율:** 본문에서 **CSRF 쓰기 성공** 등을 테스트한 것은 여전히 중·고로 인정될 수 있음(교차 사용자/민감 쓰기가 있어야 보고).  
+> 본문에 나오는 CORS는 연결 체인 이해를 위한 기반일 뿐이며, CORS만 단독으로 메인 취약점 보고서로 작성하는 것은 **금지**(`cors-vuln-report-priority`: 발굴하지 않고 작성하지 않음).
 
 # CSRF — Cross-Site Request Forgery
 
@@ -226,9 +226,9 @@ OAuth flow without `state` parameter → CSRF on the OAuth authorization:
 □ Check if GET version of POST endpoint exists
 □ Check SameSite attribute of session cookie
 □ Test if Content-Type change (json → form → text/plain) still processes
-□ JSON CSRF：以「写操作是否跨站成功」为证；勿单独交 CORS 报告（SRC 不挖不写 CORS）
+□ JSON CSRF: '쓰기 작업이 교차 사이트에서 성공하는지'로 증명; CORS 보고서를 단독 제출하지 말 것(SRC는 CORS를 찾지도 작성하지도 않음)
 □ Check OAuth flows for missing state parameter
-□ QR / 扫码登录：token 能否进 URL、已登录点开是否等于确认（§18）
+□ QR / QR 코드 로그인: token이 URL에 들어갈 수 있는지, 로그인 상태에서 열면 확인으로 간주되는지(§18)
 □ Test referrer-based protection: send request with no Referer header
 □ Test referrer-based protection: spoof subdomain in referer
 ```
@@ -414,8 +414,8 @@ If the server processes `role=admin&user_id=123` the same as `{"role":"admin","u
 
 ## 15. CSRF + CORS MISCONFIGURATION CHAINS
 
-> **SRC：** 本节只帮助理解「读 token → 再 CSRF 写」。  
-> 主洞写 **CSRF / 越权写**；**不要**另交 CORS 报告。
+> **SRC:** 이 절은 「token 읽기 → 그다음 CSRF 쓰기」를 이해하는 데만 도움을 줌.  
+> 메인 취약점은 **CSRF / 권한 초과 쓰기**로 작성하고, CORS 보고서를 별도로 제출하지 **말 것**.
 
 ### Reflected Origin + Credentials
 
@@ -519,75 +519,75 @@ When CSRF protections are solid but `X-Frame-Options` / `frame-ancestors` is mis
 
 ---
 
-## 18. 扫码登录 CSRF → 用户接管（短表有指针）
+## 18. QR 로그인 CSRF → 사용자 계정 탈취(짧은 표에 포인터 있음)
 
-> 本质：已登录用户被骗打开一条 URL，Cookie 自己带过去，等于帮攻击者点了「确认扫码」。  
-> 和改密/转账 CSRF 同类，打在「确认扫码」这一下。短表一行指向本节。  
-> 进库的是手法，不是某个站的 token 实值。
+> 본질: 로그인된 사용자가 속아서 URL 하나를 열면 Cookie가 자동으로 함께 전달되어, 공격자를 대신해 「QR 확인」을 눌러준 것과 같음.  
+> 비밀번호 변경/송금 CSRF와 같은 부류로, 「QR 확인」을 누르는 시점을 노림. 짧은 표의 한 줄이 이 절을 가리킴.  
+> 저장되는 것은 수법이지 특정 사이트의 token 실제 값이 아님.
 
-### 18.1 认什么（开场就能认）
+### 18.1 무엇을 알아볼까(시작하자마자 알아볼 수 있는 것)
 
-同时出现就当开场几枪：
+동시에 나타나면 시작을 알리는 몇 가지 단서로 간주한다:
 
-- 登录页有二维码 / 「用 App 扫码」
-- 不登录调生成接口，回包里有 `token`（或 ticket / scene / sid），常带过期时间
-- 同一站还有登录 URL 吃 query：`/login?token=`、`?ticket=`、`agentType=` 之类
+- 로그인 페이지에 QR 코드 / 「App으로 스캔」이 있다
+- 로그인하지 않고 생성 API를 호출하면 응답에 `token`(또는 ticket / scene / sid)이 있고, 흔히 만료 시간이 붙어 있다
+- 같은 사이트에 query를 받는 로그인 URL도 있다: `/login?token=`, `?ticket=`, `agentType=` 등
 
-### 18.2 链怎么穿（两边浏览器）
-
-```
-攻击者（无痕、未登录）
-  → 打开扫码登录
-  → 抓住生成 token 的请求/响应（常见 path 含 qrcode / qr / gen_login_token / is_token_login）
-  → 把 token 塞进登录页 URL
-
-受害者（已登录同一站点）
-  → 打开这条 URL（顶栏跳转即可，和 SameSite=Lax 顶栏 GET 对得上）
-  → 服务端把该 token 绑到他的号上（等于扫码确认）
-
-攻击者无痕
-  → 轮询/刷新后变成受害者的号
-```
-
-构造形态（字段名按现场改，不要死抄）：
+### 18.2 체인을 어떻게 연결할까(양쪽 브라우저)
 
 ```
-https://目标登录页?token=刚才拿到的token
-https://目标登录页?agentType=数字&token=...&lang=...
+공격자(시크릿 모드, 미로그인)
+  → QR 코드 로그인 열기
+  → token 생성 요청/응답 캡처(일반적인 path: qrcode / qr / gen_login_token / is_token_login)
+  → token을 로그인 페이지 URL에 삽입
+
+피해자(같은 사이트에 이미 로그인됨)
+  → 이 URL을 엽니다(최상위 탐색이면 충분하며 SameSite=Lax 최상위 GET과 일치)
+  → 서버가 해당 token을 그의 계정에 연결합니다(QR 스캔 확인과 동일)
+
+공격자는 흔적을 남기지 않음
+  → 폴링/새로고침 후 피해자 계정으로 바뀜
 ```
 
-### 18.3 出什么算成
+구성 형태(필드명은 현장에 맞게 바꾸고, 그대로 베끼지 말 것):
 
-攻击者**未登录**的那一端出现对方头像/账号，能当对方用。  
-只证明「已登录的人打开了链接」不算；必须无痕那边登录态过来。
+```
+https://대상-로그인-페이지?token=방금-받은-token
+https://대상-로그인-페이지?agentType=숫자&token=...&lang=...
+```
 
-### 18.4 假点（形态不是洞，不是「这站没打穿」）
+### 18.3 무엇이 나와야 성공으로 칠까
 
-- token 过期后再点，两边都没登录
-- 点开只重新出一张码，不把 token 绑到当前已登录号
-- 必须手机 App 真扫，URL 打开不算确认
+공격자가 **로그인하지 않은** 쪽에 상대방의 프로필 사진/계정이 나타나 상대방으로 사용할 수 있다.  
+“이미 로그인한 사람이 링크를 열었다”는 것만으로는 증명되지 않는다; 반드시 시크릿 모드 쪽에서 로그인 상태가 넘어와야 한다.
 
-这站 401 / token 换了一串没中 → 只说明这站不行，**下一站同类照样打**，不删短表这行。
+### 18.4 가짜 포인트(형태는 취약점이 아니며, ‘이 사이트를 뚫지 못했다’는 것도 아니다)
 
-### 18.5 和邻近手法别混
+- token 만료 후 다시 클릭하면 양쪽 모두 로그인되어 있지 않다
+- 열면 새 코드만 다시 나오고, token을 현재 로그인된 계정에 바인딩하지 않는다
+- 반드시 휴대폰 App으로 실제 스캔해야 하며, URL로 여는 것은 확인으로 치지 않는다
 
-| 本条 | 别当成 |
+이 사이트는 401 / token이 다른 문자열로 바뀌었지만 맞지 않음 → 이 사이트는 안 된다는 것만 뜻하므로, **다음 사이트의 같은 유형은 그대로 공격한다**, 짧은 표의 이 행을 삭제하지 않는다.
+
+### 18.5 인접 기법과 혼동하지 말 것
+
+| 이 항목 | 다음과 혼동하지 말 것 |
 |------|--------|
-| 确认扫码这一下的 CSRF | 不登录直接读业务接口 |
-| 受害者要已登录（要会话） | 无密码登录绕过、空密进后台 |
-| GET 登录 URL 就能确认 | 必须 POST + 自定义头才改状态的 CSRF（那种还要另测） |
+| 스캔 확인 이 동작의 CSRF | 로그인 없이 업무용 API를 직접 읽는 것 |
+| 피해자가 이미 로그인되어 있어야 함(세션 필요) | 비밀번호 없는 로그인 우회, 빈 비밀번호로 관리자 페이지 진입 |
+| GET 로그인 URL만으로 확인 가능 | POST + 사용자 정의 헤더가 있어야 상태를 바꾸는 CSRF(그런 것은 별도로 테스트해야 함) |
 
-OAuth 缺 `state` 把 code 丢给受害者（§9）是近亲：都是「已登录的人打开攻击者准备好的回调」。扫码这条认的是 **QR token**，不是 authorization code。
+OAuth에서 `state`가 빠져 code를 피해자에게 넘기는 것(§9)은 사촌 격이다: 둘 다 ‘이미 로그인한 사람이 공격자가 준비한 콜백을 연다’는 것이다. QR 쪽이 인정하는 것은 **QR token**이며, authorization code가 아니다.
 
-### 18.6 开场探针（有入口就打，半分钟级）
+### 18.6 초기 프로브(입구가 있으면 바로 시도, 30초 수준)
 
-1. 不登录打开扫码登录，抓生成 token 的接口  
-2. 看响应有没有 token / 过期字段；看前端会不会拼 `/login?token=`  
-3. 自己已登录的另一个配置打开拼好的 URL  
-4. 回未登录端看是否变成自己的号  
+1. 로그인하지 않고 QR 로그인을 열어 token 생성 API를 캡처  
+2. 응답에 token / 만료 필드가 있는지 확인; 프런트가 `/login?token=`을 조립하는지 확인  
+3. 이미 로그인된 다른 프로필로 조립된 URL 열기  
+4. 로그인 안 한 쪽으로 돌아가 내 계정으로 바뀌었는지 확인  
 
-第 4 步成立 → 按 `src-value` 写接管报告。密钥/token 实值只写报告，不写进短表。
+4단계가 성립하면 → `src-value` 기준으로 탈취 보고서를 작성한다. 키/token 실제 값은 보고서에만 쓰고 짧은 표에는 넣지 않는다.
 
-### 18.7 社交 App 内置浏览器（见了再打）
+### 18.7 소셜 앱 인앱 브라우저(발견 시에만 시도)
 
-页是在社交 App WebView 里打开、且会按域自动带 `pskey` / 静默 OAuth 时：同域 XSS 可以顺手把凭证带出去，或替已登录用户点确认扫码。**不是每站必打**；没有这层壳，仍只打上面的扫码 CSRF。不进短表。
+페이지가 소셜 앱 WebView 안에서 열리고 도메인에 따라 `pskey`를 자동으로 붙이거나 조용한 OAuth를 수행한다면: 동일 도메인 XSS로 자격 증명을 함께 빼돌리거나, 이미 로그인한 사용자를 대신해 QR 확인을 클릭할 수 있다. **모든 사이트에서 반드시 시도하는 것은 아니다**; 이런 껍데기가 없으면 위의 QR CSRF만 시도한다. 짧은 표에는 넣지 않는다.

@@ -42,12 +42,12 @@ func normalizeToolUserAgent(raw string) (string, error) {
 		return "", nil
 	}
 	if len(ua) > toolUserAgentMaxBytes {
-		return "", fmt.Errorf("user_agent 过长：%d 字节，上限 %d 字节", len(ua), toolUserAgentMaxBytes)
+		return "", fmt.Errorf("user_agent가 너무 깁니다: %d바이트, 최대 %d바이트", len(ua), toolUserAgentMaxBytes)
 	}
 	for i := 0; i < len(ua); i++ {
 		if b := ua[i]; b < 0x20 || b > 0x7e {
 			return "", fmt.Errorf(
-				"user_agent 第 %d 字节为 0x%02X（0-based）：只允许可打印 ASCII（0x20-0x7E），禁止 CR/LF/NUL 等控制字符与非 ASCII",
+				"user_agent의 %d번째 바이트는 0x%02X(0-based): 인쇄 가능한 ASCII(0x20-0x7E)만 허용되며 CR/LF/NUL 등 제어 문자 및 비ASCII는 금지됩니다",
 				i, b)
 		}
 	}
@@ -64,7 +64,7 @@ func normalizeHeaderValue(raw string) (string, error) {
 		return "", nil
 	}
 	if strings.HasPrefix(ua, "@") {
-		return "", fmt.Errorf("header 值以 @ 开头：curl 会把本地文件的行当成请求头发给目标（本地文件读取外泄）；请直接传键值对")
+		return "", fmt.Errorf("header 값이 @로 시작함: curl은 로컬 파일의 행을 요청 헤더로 대상에 보냅니다(로컬 파일 읽기 외부 유출). 키-값 쌍을 직접 전달하세요")
 	}
 	return normalizeToolUserAgent(ua)
 }

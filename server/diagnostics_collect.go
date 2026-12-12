@@ -396,7 +396,7 @@ func diagLLMNote(usage map[string]any) string {
 		model, _ := r["model"].(string)
 		if role == "planner" || role == "worker" {
 			if model != "" {
-				return fmt.Sprintf("planner/worker 当前使用 %s；深挖/利用链判断建议绑定强推理档（设置 → 模型绑定）。", model)
+				return fmt.Sprintf("planner/worker는 현재 %s을(를) 사용합니다. 심층 조사/익스플로잇 체인 판단에는 강한 추론 등급을 바인딩하는 것이 좋습니다(설정 → 모델 바인딩).", model)
 			}
 		}
 	}

@@ -42,7 +42,7 @@ func (s *Server) c2ListListeners(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) c2CreateListener(w http.ResponseWriter, r *http.Request) {
 	if s.c2native == nil {
-		writeErr(w, http.StatusServiceUnavailable, "原生 C2 未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "네이티브 C2가 초기화되지 않았습니다")
 		return
 	}
 	var req struct {
@@ -54,16 +54,16 @@ func (s *Server) c2CreateListener(w http.ResponseWriter, r *http.Request) {
 		BaseURL  string `json:"base_url"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	if req.TaskID <= 0 {
-		writeErr(w, 400, "task_id 必填")
+		writeErr(w, 400, "task_id는 필수입니다")
 		return
 	}
 	var exists bool
 	if err := s.m.pg.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND deleted_at IS NULL)`, req.TaskID).Scan(&exists); err != nil || !exists {
-		writeErr(w, 400, "任务不存在或已删除")
+		writeErr(w, 400, "작업이 존재하지 않거나 삭제되었습니다")
 		return
 	}
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
@@ -71,11 +71,11 @@ func (s *Server) c2CreateListener(w http.ResponseWriter, r *http.Request) {
 		kind = "http"
 	}
 	if kind != "http" {
-		writeErr(w, 400, "v1 仅支持 kind=http（TCP 反向监听器下一阶段开放）")
+		writeErr(w, 400, "v1은 kind=http만 지원(TCP 역방향 리스너는 다음 단계에서 공개)")
 		return
 	}
 	if req.Port < 1024 || req.Port > 65535 {
-		writeErr(w, 400, "端口必须在 1024-65535 之间")
+		writeErr(w, 400, "포트는 1024-65535 사이여야 합니다")
 		return
 	}
 	bind := strings.TrimSpace(req.BindHost)
@@ -83,11 +83,11 @@ func (s *Server) c2CreateListener(w http.ResponseWriter, r *http.Request) {
 		bind = "127.0.0.1"
 	}
 	if !strings.HasPrefix(req.BaseURL, "http://") && !strings.HasPrefix(req.BaseURL, "https://") {
-		writeErr(w, 400, "base_url 必须是 http(s) 绝对地址（植入体回连用）")
+		writeErr(w, 400, "base_url은 http(s) 절대 주소여야 합니다(임플란트 콜백용)")
 		return
 	}
 	if u, err := url.Parse(req.BaseURL); err != nil || u.Host == "" {
-		writeErr(w, 400, "base_url 非法")
+		writeErr(w, 400, "base_url이 유효하지 않음")
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -104,7 +104,7 @@ func (s *Server) c2CreateListener(w http.ResponseWriter, r *http.Request) {
 	if err := s.c2native.StartHTTP(r.Context(), row.ID); err != nil {
 		_ = s.m.pg.SetC2ListenerStatus(row.ID, "error")
 		_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: row.ID, Level: "error", Category: "listener", Message: err.Error()})
-		writeErr(w, http.StatusConflict, "监听器已创建但启动失败: "+err.Error())
+		writeErr(w, http.StatusConflict, "리스너가 생성되었지만 시작에 실패했습니다: "+err.Error())
 		return
 	}
 	row.Status = "running"
@@ -114,7 +114,7 @@ func (s *Server) c2CreateListener(w http.ResponseWriter, r *http.Request) {
 func (s *Server) c2StartListener(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if s.c2native == nil {
-		writeErr(w, http.StatusServiceUnavailable, "原生 C2 未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "네이티브 C2가 초기화되지 않았습니다")
 		return
 	}
 	l, err := s.m.pg.GetC2Listener(id)
@@ -123,7 +123,7 @@ func (s *Server) c2StartListener(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l == nil {
-		writeErr(w, http.StatusNotFound, "监听器不存在")
+		writeErr(w, http.StatusNotFound, "리스너가 존재하지 않습니다")
 		return
 	}
 	if err := s.c2native.StartHTTP(r.Context(), id); err != nil {
@@ -136,7 +136,7 @@ func (s *Server) c2StartListener(w http.ResponseWriter, r *http.Request) {
 func (s *Server) c2StopListener(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if s.c2native == nil {
-		writeErr(w, http.StatusServiceUnavailable, "原生 C2 未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "네이티브 C2가 초기화되지 않았습니다")
 		return
 	}
 	l, err := s.m.pg.GetC2Listener(id)
@@ -145,7 +145,7 @@ func (s *Server) c2StopListener(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l == nil {
-		writeErr(w, http.StatusNotFound, "监听器不存在")
+		writeErr(w, http.StatusNotFound, "리스너가 존재하지 않습니다")
 		return
 	}
 	if err := s.c2native.StopHTTP(r.Context(), id); err != nil {
@@ -163,7 +163,7 @@ func (s *Server) c2DeleteListener(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l == nil {
-		writeErr(w, http.StatusNotFound, "监听器不存在")
+		writeErr(w, http.StatusNotFound, "리스너가 존재하지 않습니다")
 		return
 	}
 	if s.c2native != nil {
@@ -185,13 +185,13 @@ func (s *Server) c2DeleteListener(w http.ResponseWriter, r *http.Request) {
 // stored in plaintext or returned again.
 func (s *Server) c2GeneratePayload(w http.ResponseWriter, r *http.Request) {
 	if s.vault == nil {
-		writeErr(w, http.StatusServiceUnavailable, "凭据保险库未初始化，无法生成载荷")
+		writeErr(w, http.StatusServiceUnavailable, "자격 증명 보관소가 초기화되지 않아 페이로드를 생성할 수 없습니다")
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	l, err := s.m.pg.GetC2Listener(id)
 	if err != nil || l == nil {
-		writeErr(w, http.StatusNotFound, "监听器不存在")
+		writeErr(w, http.StatusNotFound, "리스너가 존재하지 않습니다")
 		return
 	}
 	var req struct {
@@ -223,7 +223,7 @@ func (s *Server) c2ListSessions(w http.ResponseWriter, r *http.Request) {
 // 拒绝置终态 rejected 并丢弃会话密钥，不留假回执；两者都写 approval 事件。
 func (s *Server) c2SessionApprove(w http.ResponseWriter, r *http.Request) {
 	if s.c2native == nil {
-		writeErr(w, http.StatusServiceUnavailable, "原生 C2 未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "네이티브 C2가 초기화되지 않았습니다")
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -231,7 +231,7 @@ func (s *Server) c2SessionApprove(w http.ResponseWriter, r *http.Request) {
 		Approve bool `json:"approve"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	sess, err := s.m.pg.GetC2Session(id)
@@ -240,7 +240,7 @@ func (s *Server) c2SessionApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess == nil {
-		writeErr(w, http.StatusNotFound, "C2 会话不存在")
+		writeErr(w, http.StatusNotFound, "C2 세션이 존재하지 않습니다")
 		return
 	}
 	if !req.Approve {
@@ -262,7 +262,7 @@ func (s *Server) c2SessionTasks(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if r.Method == http.MethodPost {
 		if s.c2native == nil {
-			writeErr(w, http.StatusServiceUnavailable, "原生 C2 未初始化")
+			writeErr(w, http.StatusServiceUnavailable, "네이티브 C2가 초기화되지 않았습니다")
 			return
 		}
 		var req struct {
@@ -270,7 +270,7 @@ func (s *Server) c2SessionTasks(w http.ResponseWriter, r *http.Request) {
 			RequireApproval bool   `json:"require_approval"`
 		}
 		if err := decode(r, &req); err != nil || strings.TrimSpace(req.Command) == "" {
-			writeErr(w, 400, "command 必填")
+			writeErr(w, 400, "command는 필수입니다")
 			return
 		}
 		approval := "approved"
@@ -283,7 +283,7 @@ func (s *Server) c2SessionTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if sess == nil {
-			writeErr(w, http.StatusNotFound, "C2 会话不存在")
+			writeErr(w, http.StatusNotFound, "C2 세션이 존재하지 않습니다")
 			return
 		}
 		taskID, err := s.c2native.EnqueueTask(r.Context(), id, req.Command, approval)
@@ -308,7 +308,7 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 		Approve bool `json:"approve"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	exists, existsErr := s.m.pg.C2TaskExists(id)
@@ -317,7 +317,7 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !exists {
-		writeErr(w, http.StatusNotFound, "任务不存在")
+		writeErr(w, http.StatusNotFound, "작업이 존재하지 않습니다")
 		return
 	}
 	if !req.Approve {
@@ -325,7 +325,7 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 		// 会让它永远挂在待办列表里，也等于默认可被再次批准。置终态并写事件留痕。
 		sessID, listenerID, err := s.m.pg.RejectC2Task(id)
 		if errors.Is(err, sql.ErrNoRows) {
-			writeErr(w, http.StatusConflict, "任务已不在待审批状态")
+			writeErr(w, http.StatusConflict, "작업이 더 이상 승인 대기 상태가 아닙니다")
 			return
 		}
 		if err != nil {
@@ -333,13 +333,13 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: listenerID, SessionID: sessID,
-			Level: "warn", Category: "approval", Message: fmt.Sprintf("任务 #%d 已被拒绝", id)})
+			Level: "warn", Category: "approval", Message: fmt.Sprintf("작업 #%d이(가) 거부되었습니다", id)})
 		writeJSON(w, 200, map[string]any{"ok": true, "approval_status": "rejected", "status": "cancelled"})
 		return
 	}
 	sessID, listenerID, err := s.m.pg.ApproveC2TaskRefs(id)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeErr(w, http.StatusConflict, "任务已不在待审批状态")
+		writeErr(w, http.StatusConflict, "작업이 더 이상 승인 대기 상태가 아닙니다")
 		return
 	}
 	if err != nil {
@@ -348,7 +348,7 @@ func (s *Server) c2TaskApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	// 与拒绝分支对称：批准也写 approval 事件。
 	_ = s.m.pg.AppendC2Event(db.C2Event{ListenerID: listenerID, SessionID: sessID,
-		Level: "info", Category: "approval", Message: fmt.Sprintf("任务 #%d 已批准", id)})
+		Level: "info", Category: "approval", Message: fmt.Sprintf("작업 #%d 승인됨", id)})
 	writeJSON(w, 200, map[string]any{"ok": true, "approval_status": "approved"})
 }
 
@@ -360,7 +360,7 @@ func (s *Server) c2TaskCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !exists {
-		writeErr(w, http.StatusNotFound, "任务不存在")
+		writeErr(w, http.StatusNotFound, "작업이 존재하지 않습니다")
 		return
 	}
 	if err := s.m.pg.CancelC2Task(id); err != nil {

@@ -41,7 +41,7 @@ func normalizeProfilePromptRequest(old db.PromptInfo, text, mode *string, apply 
 	if text != nil {
 		v := trimPromptText(*text)
 		if strings.ContainsRune(v, 0) {
-			return db.PromptInfo{}, "独立提示词包含非法字符"
+			return db.PromptInfo{}, "독립 프롬프트에 잘못된 문자가 포함되어 있습니다"
 		}
 		next.Text = v
 	}
@@ -52,10 +52,10 @@ func normalizeProfilePromptRequest(old db.PromptInfo, text, mode *string, apply 
 		next.ApplyInherited = *apply
 	}
 	if utf8.RuneCountInString(next.Text) > maxProfilePromptRunes {
-		return db.PromptInfo{}, fmt.Sprintf("独立提示词过长（上限 %d 字符）", maxProfilePromptRunes)
+		return db.PromptInfo{}, fmt.Sprintf("독립 프롬프트가 너무 깁니다(최대 %d자)", maxProfilePromptRunes)
 	}
 	if next.Mode != "" && !validProfilePromptMode(next.Mode) {
-		return db.PromptInfo{}, "prompt_mode 只能是 prepend / append / replace"
+		return db.PromptInfo{}, "prompt_mode는 prepend / append / replace 중 하나만 가능합니다"
 	}
 	if next.Text == "" {
 		next.Mode = ""
@@ -75,14 +75,14 @@ func normalizeProfilePromptRequest(old db.PromptInfo, text, mode *string, apply 
 func normalizeAgentPromptRequest(text, mode string) (string, string, string) {
 	v := trimPromptText(text)
 	if strings.ContainsRune(v, 0) {
-		return "", "", "独立提示词包含非法字符"
+		return "", "", "독립 프롬프트에 잘못된 문자가 포함되어 있습니다"
 	}
 	if utf8.RuneCountInString(v) > maxProfilePromptRunes {
-		return "", "", fmt.Sprintf("独立提示词过长（上限 %d 字符）", maxProfilePromptRunes)
+		return "", "", fmt.Sprintf("독립 프롬프트가 너무 깁니다(최대 %d자)", maxProfilePromptRunes)
 	}
 	m := strings.TrimSpace(mode)
 	if m != "" && !validProfilePromptMode(m) {
-		return "", "", "prompt_mode 只能是 prepend / append / replace"
+		return "", "", "prompt_mode는 prepend / append / replace 중 하나만 가능합니다"
 	}
 	if v == "" {
 		return "", "", ""

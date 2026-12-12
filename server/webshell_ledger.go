@@ -27,17 +27,17 @@ import (
 // deleted, so a failed save never leaves a half-updated record.
 func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 	if s.vault == nil {
-		writeErr(w, http.StatusServiceUnavailable, "凭据保险库未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "자격 증명 보관소가 초기화되지 않았습니다")
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	x, oldCred, err := s.webshellByID(id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "记录不存在")
+		writeErr(w, http.StatusNotFound, "레코드가 존재하지 않음")
 		return
 	}
 	if !x.Authorized {
-		writeErr(w, http.StatusForbidden, "该记录未标记为已授权，不能修改")
+		writeErr(w, http.StatusForbidden, "해당 레코드는 승인됨으로 표시되지 않아 수정할 수 없습니다")
 		return
 	}
 	var req struct {
@@ -54,7 +54,7 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 		Note         *string `json:"note"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		writeErr(w, http.StatusBadRequest, "요청 형식 오류")
 		return
 	}
 	name, targetURL, method, enc := x.Name, x.URL, x.Method, x.Encoding
@@ -65,7 +65,7 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 	if req.URL != nil {
 		targetURL = strings.TrimSpace(*req.URL)
 		if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
-			writeErr(w, http.StatusBadRequest, "url 必须是 http(s) 绝对地址")
+			writeErr(w, http.StatusBadRequest, "url은 http(s) 절대 주소여야 합니다")
 			return
 		}
 	}
@@ -73,7 +73,7 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 		method = strings.ToUpper(strings.TrimSpace(*req.Method))
 	}
 	if method != "POST" && method != "GET" {
-		writeErr(w, http.StatusBadRequest, "method 只支持 POST/GET")
+		writeErr(w, http.StatusBadRequest, "method는 POST/GET만 지원합니다")
 		return
 	}
 	if req.Encoding != nil {
@@ -110,7 +110,7 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 	// （{cmd}/{b64}）与新编码不匹配时，执行会静默把命令原样发出去。
 	// 无请求体的 GET shell（cred=0）由 URL 占位符决定，下面的校验已覆盖。
 	if req.BodyTemplate == nil && enc != x.Encoding && oldCred > 0 {
-		writeErr(w, http.StatusBadRequest, "切换编码必须同时提供新的请求体模板")
+		writeErr(w, http.StatusBadRequest, "인코딩을 전환하려면 새 요청 본문 템플릿을 함께 제공해야 합니다")
 		return
 	}
 	// 只改 URL、没有请求体的 shell（cred=0）：新 URL 仍要带占位符，否则执行时
@@ -137,7 +137,7 @@ func (s *Server) updateWebshell(w http.ResponseWriter, r *http.Request) {
 				TaskID: x.TaskID, AssetID: x.AssetID, Kind: "key", Username: "webshell", Secret: tpl, Meta: meta,
 			}, "admin")
 			if err != nil {
-				writeErr(w, http.StatusInternalServerError, "保存请求模板失败: "+err.Error())
+				writeErr(w, http.StatusInternalServerError, "요청 템플릿 저장 실패: "+err.Error())
 				return
 			}
 			newCred = cid
@@ -176,7 +176,7 @@ func (s *Server) probeOne(ctx context.Context, x *webshellRow, credID int64) (ma
 	if err != nil {
 		errText = err.Error()
 	} else if !alive {
-		errText = fmt.Sprintf("HTTP %d，响应中未找到探活标记", status)
+		errText = fmt.Sprintf("HTTP %d, 응답에서 활성 표시를 찾지 못함", status)
 	}
 	if _, uerr := s.m.pg.Exec(`UPDATE webshells SET last_checked_at=now(), last_error=$2, last_status=$3 WHERE id=$1`,
 		x.ID, errText, status); uerr != nil {
@@ -192,11 +192,11 @@ func (s *Server) probeWebshell(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	x, credID, err := s.webshellByID(id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "记录不存在")
+		writeErr(w, http.StatusNotFound, "레코드가 존재하지 않음")
 		return
 	}
 	if !x.Authorized {
-		writeErr(w, http.StatusForbidden, "该记录未标记为已授权")
+		writeErr(w, http.StatusForbidden, "해당 레코드는 승인됨으로 표시되지 않음")
 		return
 	}
 	out, err := s.probeOne(r.Context(), x, credID)
@@ -258,24 +258,24 @@ func (s *Server) registerWebshellAsset(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	x, _, err := s.webshellByID(id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "记录不存在")
+		writeErr(w, http.StatusNotFound, "레코드가 존재하지 않음")
 		return
 	}
 	var req struct {
 		AssetID int64 `json:"asset_id"`
 	}
 	if err := decode(r, &req); err != nil || req.AssetID <= 0 {
-		writeErr(w, http.StatusBadRequest, "asset_id 必填")
+		writeErr(w, http.StatusBadRequest, "asset_id 필수")
 		return
 	}
 	assets := s.m.Assets()
 	if assets == nil {
-		writeErr(w, http.StatusServiceUnavailable, "资产库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "자산 라이브러리 준비 안 됨")
 		return
 	}
 	got, err := assets.GetByIDs([]int64{req.AssetID})
 	if err != nil || len(got) == 0 {
-		writeErr(w, http.StatusNotFound, "资产不存在")
+		writeErr(w, http.StatusNotFound, "자산이 존재하지 않습니다")
 		return
 	}
 	belongs := false
@@ -286,7 +286,7 @@ func (s *Server) registerWebshellAsset(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !belongs {
-		writeErr(w, http.StatusConflict, "该资产不属于 WebShell 绑定的任务")
+		writeErr(w, http.StatusConflict, "이 자산은 WebShell에 바인딩된 작업에 속하지 않음")
 		return
 	}
 	if _, err := s.m.pg.Exec(`UPDATE webshells SET asset_id=$2, updated_at=now() WHERE id=$1`, x.ID, req.AssetID); err != nil {

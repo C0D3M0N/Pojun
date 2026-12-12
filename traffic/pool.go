@@ -70,7 +70,7 @@ func (s *selector) SetPool(items []PoolEntry, strategy string) error {
 	switch strategy {
 	case "", "round_robin", "sticky_host", "sticky_host_random", "random":
 	default:
-		return fmt.Errorf("未知策略 %q(round_robin/sticky_host/sticky_host_random/random)", strategy)
+		return fmt.Errorf("알 수 없는 정책 %q(round_robin/sticky_host/sticky_host_random/random)", strategy)
 	}
 	s.mu.Lock()
 	prev := s.entries

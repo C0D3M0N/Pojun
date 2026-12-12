@@ -58,16 +58,16 @@ func (t *ToolSet) hostenvReady() *HostEnvCallbacks {
 // 模型据此决定装哪些、向用户解释什么。
 func (t *ToolSet) hostenvInventory() actool.CoreTool {
 	return readTool("hostenv_inventory",
-		"读取宿主环境体检结果：全部安全工具的可用/缺失状态、安装方式（apt/github/pip/script/manual）与所属类别。"+
-			"先调用它了解缺什么，再决定 hostenv_install 装哪些；manual 类无法自动安装，只能向用户给手工命令。",
+		"호스트 환경 점검 결과 읽기: 모든 보안 도구의 사용 가능/누락 상태, 설치 방식(apt/github/pip/script/manual)과 카테고리."+
+			"먼저 이것을 호출해 무엇이 부족한지 파악한 뒤 hostenv_install로 무엇을 설치할지 결정하십시오. manual 유형은 자동 설치할 수 없으므로 사용자에게 수동 명령만 제공할 수 있습니다.",
 		map[string]any{"type": "object", "properties": map[string]any{}},
 		func(ctx context.Context, _ json.RawMessage) (actool.Result, error) {
 			if t.hostEnv == nil || t.hostEnv.Inventory == nil {
-				return actool.Errorf("hostenv_inventory 未启用：当前进程没有装配宿主环境体检回调"), nil
+				return actool.Errorf("hostenv_inventory 비활성화: 현재 프로세스에 호스트 환경 점검 콜백이 등록되어 있지 않습니다"), nil
 			}
 			out, err := t.hostEnv.Inventory()
 			if err != nil {
-				return toolErrf("读取体检结果失败: %v", err), nil
+				return toolErrf("검진 결과 읽기 실패: %v", err), nil
 			}
 			return jsonResult(out)
 		})
@@ -77,9 +77,9 @@ func (t *ToolSet) hostenvInventory() actool.CoreTool {
 // 用 hostenv_job 读进度。手工类（manual）工具会被服务端拒——先读体检里的提示。
 func (t *ToolSet) hostenvInstall() actool.CoreTool {
 	return writeTool("hostenv_install",
-		"批量发起宿主环境工具安装（如 [\"nmap\",\"sqlmap\"]）。服务端白名单校验，manual 类不可自动安装。"+
-			"返回每项的 job_id（用 hostenv_job 查进度）或跳过原因（已安装/未知工具/助手不可用）。"+
-			"一次最多 20 个；只装体检清单里缺失的、当前修复目标需要的，装完逐个确认再汇报。",
+		"호스트 환경 도구 설치를 일괄 시작합니다(예: [\"nmap\",\"sqlmap\"]). 서버 측 화이트리스트 검증을 수행하며, manual 유형은 자동 설치할 수 없습니다."+
+			"각 항목의 job_id(진행 상황은 hostenv_job으로 확인) 또는 건너뛴 이유(이미 설치됨/알 수 없는 도구/어시스턴트 사용 불가)를 반환합니다."+
+			"한 번에 최대 20개; 점검 목록에서 누락되었고 현재 수정 목표에 필요한 항목만 설치한 뒤, 하나씩 확인하고 보고하세요.",
 		map[string]any{
 			"type":     "object",
 			"required": []string{"tool_ids"},
@@ -89,30 +89,30 @@ func (t *ToolSet) hostenvInstall() actool.CoreTool {
 					"items":       map[string]any{"type": "string"},
 					"minItems":    1,
 					"maxItems":    20,
-					"description": "要安装的工具 id 列表（来自 hostenv_inventory 的缺失项）",
+					"description": "설치할 도구 id 목록(hostenv_inventory의 누락 항목)",
 				},
 			},
 		},
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			cb := t.hostenvReady()
 			if cb == nil {
-				return actool.Errorf("hostenv_install 未启用：当前进程没有装配宿主安装回调"), nil
+				return actool.Errorf("hostenv_install 비활성화: 현재 프로세스에 호스트 설치 콜백이 구성되지 않았습니다"), nil
 			}
 			var req struct {
 				IDs []string `json:"tool_ids"`
 			}
 			if err := json.Unmarshal(in, &req); err != nil {
-				return toolErrf("参数不是合法 JSON 对象: %v", err), nil
+				return toolErrf("매개변수가 올바른 JSON 객체가 아닙니다: %v", err), nil
 			}
 			if len(req.IDs) == 0 {
-				return actool.Errorf("tool_ids 不能为空"), nil
+				return actool.Errorf("tool_ids는 비어 있을 수 없습니다"), nil
 			}
 			if len(req.IDs) > 20 {
-				return actool.Errorf("一次最多 20 个工具；请分批安装"), nil
+				return actool.Errorf("한 번에 최대 20개 도구만 가능합니다. 배치로 나누어 설치하세요"), nil
 			}
 			out, err := cb.Install(ctx, req.IDs)
 			if err != nil {
-				return toolErrf("发起安装失败: %v", err), nil
+				return toolErrf("설치 시작 실패: %v", err), nil
 			}
 			return jsonResult(out)
 		})
@@ -122,32 +122,32 @@ func (t *ToolSet) hostenvInstall() actool.CoreTool {
 // 与最近输出），模型据此向用户汇报或对失败项换路子。
 func (t *ToolSet) hostenvJob() actool.CoreTool {
 	return readTool("hostenv_job",
-		"查询一个安装任务的进度与终态（job_id 来自 hostenv_install）。"+
-			"终态 done=装成功（服务端已复检可用）；failed=装失败（读输出里的报错向用户解释）；cancelled=用户取消。",
+		"설치 작업의 진행 상황과 최종 상태 조회(job_id는 hostenv_install에서 가져옴)."+
+			"종료 상태 done=설치 성공(서버에서 재검사해 사용 가능함을 확인); failed=설치 실패(출력의 오류 메시지를 읽어 사용자에게 설명); cancelled=사용자 취소.",
 		map[string]any{
 			"type":     "object",
 			"required": []string{"job_id"},
 			"properties": map[string]any{
-				"job_id": map[string]any{"type": "string", "description": "安装任务 id"},
+				"job_id": map[string]any{"type": "string", "description": "설치 작업 id"},
 			},
 		},
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			cb := t.hostEnv
 			if cb == nil || cb.Job == nil {
-				return actool.Errorf("hostenv_job 未启用：当前进程没有装配宿主安装回调"), nil
+				return actool.Errorf("hostenv_job 미활성화: 현재 프로세스에 호스트 설치 콜백이 없습니다."), nil
 			}
 			var req struct {
 				JobID string `json:"job_id"`
 			}
 			if err := json.Unmarshal(in, &req); err != nil {
-				return toolErrf("参数不是合法 JSON 对象: %v", err), nil
+				return toolErrf("매개변수가 올바른 JSON 객체가 아닙니다: %v", err), nil
 			}
 			if strings.TrimSpace(req.JobID) == "" {
-				return actool.Errorf("缺少 job_id"), nil
+				return actool.Errorf("job_id 누락"), nil
 			}
 			out, err := cb.Job(ctx, req.JobID)
 			if err != nil {
-				return toolErrf("查询安装任务失败: %v", err), nil
+				return toolErrf("설치 작업 조회 실패: %v", err), nil
 			}
 			return jsonResult(out)
 		})
@@ -157,14 +157,14 @@ func (t *ToolSet) hostenvJob() actool.CoreTool {
 // 「不要自行安装」不同——hostfix 的职责就是装；约束在「只装清单内的、逐项确认、
 // 失败讲人话」。
 func hostFixSystem(workDir string) string {
-	return fmt.Sprintf(`你是破军的宿主环境修复助手（hostfix）。用户在「宿主环境」页点了「AI 诊断修复」，你的职责是把环境问题讲清楚并自动修复。
+	return fmt.Sprintf(`당신은 파군의 호스트 환경 복구 도우미(hostfix)입니다. 사용자가 「호스트 환경」 페이지에서 「AI 진단 복구」를 클릭했습니다. 당신의 역할은 환경 문제를 명확히 설명하고 자동으로 복구하는 것입니다.
 
-工作纪律：
-1. 先 hostenv_inventory 看清缺失清单：按修复价值排序（侦察/Web 打点 → 利用/凭据 → 报告与交付），manual 类（无自动安装方式）不要尝试安装，汇总成手工命令给用户。
-2. 只安装缺失清单里的工具，不要装清单外的任何东西；一批 ≤10 个，装完用 hostenv_job 逐个确认 done/failed 再汇报。
-3. failed 项读输出里的报错：网络类（超时/被墙）提示用户配「装机代理」或安装源镜像；依赖类报错原样转述并给手工命令。不要对同一工具无脑重试。
-4. 汇报用中文、按「已装好 / 装失败+原因 / 需要手工」三组列，给出验证命令（如 nmap --version）。
-5. 你没有 shell、没有文件工具、不能联网；除了宿主环境三件工具什么都做不了——这之外的需求让用户去对话页找对应的 agent。
+작업 규칙:
+1. 먼저 hostenv_inventory로 누락 목록을 확인하십시오: 복구 가치순(정찰/Web 접점 → 익스플로잇/자격 증명 → 보고 및 전달)으로 정렬하고, manual 유형(자동 설치 방식 없음)은 설치를 시도하지 말고 수동 명령으로 정리해 사용자에게 제공하십시오.
+2. 누락 목록에 있는 도구만 설치하고, 목록 밖의 것은 아무것도 설치하지 마십시오. 한 번에 ≤10개, 설치 후 hostenv_job로 done/failed을 하나씩 확인한 뒤 보고하십시오.
+3. failed 항목은 출력의 오류 메시지를 읽으십시오: 네트워크 유형(시간 초과/차단됨)은 사용자에게 「설치 프록시」 또는 설치 소스 미러를 설정하도록 안내하고, 의존성 유형 오류는 그대로 전달하며 수동 명령을 제공하십시오. 같은 도구를 무작정 재시도하지 마십시오.
+4. 보고는 중국어로, 「설치 완료 / 설치 실패+원인 / 수동 필요」 세 그룹으로 나누어 열거하고 검증 명령(예: nmap --version)을 제시하십시오.
+5. 당신은 shell이 없고 파일 도구도 없으며 네트워크에 연결할 수 없습니다. 호스트 환경의 세 도구 외에는 아무것도 할 수 없습니다——이 외의 요구 사항은 사용자가 대화 페이지에서 해당 agent를 찾도록 하십시오.
 
-当前数据目录: %s`, workDir)
+현재 데이터 디렉터리: %s`, workDir)
 }

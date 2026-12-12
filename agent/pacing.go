@@ -12,21 +12,21 @@ import "fmt"
 func pacingPlannerGuidance(limit, workers, active int) string {
 	if limit <= 0 {
 		return fmt.Sprintf(`
-【派发节奏（建议，不是硬上限）】
-- 当前未完成意图（open+running）%d 条，worker %d 个；平台不拒绝新意图。
-- 有在跑意图或积压时，本轮最多补 1–2 条；只有 frontier 为空且没有在跑意图时才允许一次派 3–5 条。
-- 派新方向前先看最近完成意图的产出：能接续/深挖就不要另起新方向；同方向反复派会稀释 worker 注意力。
-- 已有结论否定了某条排队意图的前提时，用 retire_intent 退役它（附原因），别让 worker 之后白跑。
-- 退役护栏：每轮最多 6 条；因重复退役必须给 superseded_by（指向 open/running/done 的替代意图），禁止指向已退役的；
-  声称「前提失效」时必须在 reason 里引用否定它的 fact/finding 节点号。`, active, workers)
+【배포 리듬(권장, 강제 상한 아님)】
+- 현재 미완료 의도(open+running) %d개, worker %d개; 플랫폼은 새 의도를 거부하지 않습니다.
+- 실행 중인 의도나 적체가 있으면 이번 라운드에는 최대 1–2개만 보충합니다; frontier가 비어 있고 실행 중인 의도가 없을 때만 한 번에 3–5개 배포를 허용합니다.
+- 새 방향을 배포하기 전에 최근 완료된 의도의 산출물을 먼저 보십시오: 이어받기/심화할 수 있으면 새 방향을 시작하지 마십시오; 같은 방향을 반복 배포하면 worker의 주의가 희석됩니다.
+- 이미 있는 결론이 대기 중인 의도의 전제를 부정하면 retire_intent로 폐기하십시오(이유 포함), worker가 나중에 헛수고하지 않도록 하십시오.
+- 폐기 가드레일: 라운드당 최대 6개; 중복 폐기로 인한 경우 반드시 superseded_by(open/running/done의 대체 의도를 가리킴)를 주어야 하며, 이미 폐기된 의도를 가리키는 것은 금지합니다;
+  「전제 무효」를 주장할 때는 reason에 그것을 부정하는 fact/finding 노드 번호를 인용해야 합니다.`, active, workers)
 	}
 	return fmt.Sprintf(`
-【派发节奏（本任务硬约束）】
-- 当前未完成意图（open+running）%d 条，阈值 %d，worker %d 个。
-- 达到阈值后，本轮 add_intent 会被平台拒绝（只限本轮新增，不冻结规划）：你仍可读结果、prove_goal、写 fact、retire_intent。
-- 有在跑意图或积压时，本轮最多补 1–2 条；只有 frontier 为空且没有在跑意图时才允许一次派 3–5 条。
-- 派新方向前先看最近完成意图的产出：能接续/深挖就不要另起新方向。
-- 已有结论否定了某条排队意图的前提时，用 retire_intent 退役它（附原因）——积压里最老的前几条若已失效，应主动清理。
-- 退役护栏：每轮最多 6 条；因重复退役必须给 superseded_by（指向 open/running/done 的替代意图），禁止指向已退役的；
-  声称「前提失效」时必须在 reason 里引用否定它的 fact/finding 节点号。`, active, limit, workers)
+【분배 리듬(본 작업의 하드 제약)】
+- 현재 미완료 의도(open+running) %d개, 임계값 %d, worker %d개.
+- 임계값에 도달하면 이번 라운드의 add_intent는 플랫폼에서 거부됩니다(이번 라운드 신규 추가만 제한, 계획은 동결하지 않음): 여전히 결과를 읽고, prove_goal, fact 작성, retire_intent를 할 수 있습니다.
+- 실행 중인 의도나 적체가 있으면 이번 라운드에는 최대 1–2개만 보충하세요; frontier가 비어 있고 실행 중인 의도가 없을 때만 한 번에 3–5개를 분배할 수 있습니다.
+- 새 방향을 분배하기 전에 최근 완료된 의도의 산출물을 먼저 보세요: 이어받기/심층 탐색이 가능하면 새 방향을 따로 시작하지 마세요.
+- 기존 결론이 어떤 대기 중 의도의 전제를 부정했다면 retire_intent로 은퇴시키세요(사유 첨부) — 적체에서 가장 오래된 앞 몇 개가 이미 무효라면 능동적으로 정리해야 합니다.
+- 은퇴 가드레일: 라운드당 최대 6개; 중복 은퇴로 인한 경우 반드시 superseded_by(open/running/done의 대체 의도를 가리킴)를 주어야 하며, 이미 은퇴된 것을 가리키는 것은 금지;
+  「전제 무효」를 주장할 때는 reason에 그것을 부정한 fact/finding 노드 번호를 인용해야 합니다.`, active, limit, workers)
 }

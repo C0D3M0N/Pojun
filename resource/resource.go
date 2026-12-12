@@ -178,7 +178,7 @@ func Build(c Capacity) Plan {
 	reasons := append([]string{}, c.Warnings...)
 	if effMem == 0 {
 		effMem = 8 << 30
-		reasons = append(reasons, "未探测到内存总量，按 8G 保守估算")
+		reasons = append(reasons, "메모리 총량이 감지되지 않아 8G로 보수적으로 추정")
 	}
 	usableCPU := effCPU * 0.80
 	usableMem := float64(effMem) * 0.70
@@ -227,11 +227,11 @@ func Build(c Capacity) Plan {
 		crackW, crackT = 2, 3600
 	}
 	reasons = append(reasons,
-		"CPU "+formatFloat(effCPU)+" 核（含 cgroup 限额）",
-		"内存 "+formatBytes(effMem)+"（含 cgroup 限额）",
+		"CPU "+formatFloat(effCPU)+" 코어(cgroup 한도 포함)",
+		"메모리"+formatBytes(effMem)+"(cgroup 제한 포함)",
 	)
 	if c.DiskFree > 0 {
-		reasons = append(reasons, "数据目录磁盘剩余 "+formatBytes(c.DiskFree))
+		reasons = append(reasons, "데이터 디렉터리 디스크 남은 공간 "+formatBytes(c.DiskFree))
 	}
 	return Plan{
 		Enabled: true, Mode: "auto", Workers: workers, TaskConcurrency: taskConc,
@@ -359,7 +359,7 @@ func AcquireJob(ctx context.Context, taskID int64) (func(), error) {
 			return func() {}, nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("后台作业排队超过 %s 仍未获得槽位（全局上限 %d，单任务上限 %d）", jobQueueTimeout, p.MaxJobs, p.JobMaxPerTask)
+			return nil, fmt.Errorf("백그라운드 작업이 %s 이상 대기했지만 여전히 슬롯을 얻지 못했습니다 (전역 상한 %d, 단일 작업 상한 %d)", jobQueueTimeout, p.MaxJobs, p.JobMaxPerTask)
 		}
 		jobGate.mu.Lock()
 		ok := jobGate.inflight < p.MaxJobs

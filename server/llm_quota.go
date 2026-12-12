@@ -163,7 +163,7 @@ func (s *Server) buildLLMQuotaViews() ([]llmQuotaView, error) {
 			v.Status = llmQuotaStatusDisabled
 		} else if v.Status == "" {
 			v.Status = llmQuotaStatusError
-			v.Error = "尚未查询"
+			v.Error = "아직 조회하지 않음"
 		}
 		if v.IntervalMinutes <= 0 {
 			v.IntervalMinutes = 0 // 0=仅手动
@@ -175,12 +175,12 @@ func (s *Server) buildLLMQuotaViews() ([]llmQuotaView, error) {
 
 // errLLMQuotaNoProfile 区分「profile 已不存在」与普通查询失败：HTTP 层据此回 404，
 // 而不是 200+ok:false（批量刷新/自动化会把它当成普通失败继续重试）。
-var errLLMQuotaNoProfile = errors.New("配置不存在")
+var errLLMQuotaNoProfile = errors.New("설정이 존재하지 않습니다")
 
 // refreshLLMQuota 查询一个 profile 并落库。失败保留上一次快照（只更新错误）。
 func (s *Server) refreshLLMQuota(ctx context.Context, profileID int64) (llmQuotaView, error) {
 	if s.vault == nil {
-		return llmQuotaView{}, errors.New("凭据保险库未初始化")
+		return llmQuotaView{}, errors.New("자격 증명 보관소가 초기화되지 않았습니다")
 	}
 	p, err := s.m.pg.ProfileByID(profileID)
 	if err != nil {
@@ -214,7 +214,7 @@ func (s *Server) refreshLLMQuota(ctx context.Context, profileID int64) (llmQuota
 	}
 	tmpl := llmquota.Find(tmplID)
 	if tmpl == nil {
-		return fail("没有可用的额度查询模板，请手动选择")
+		return fail("사용 가능한 할당량 조회 템플릿이 없습니다. 수동으로 선택하세요")
 	}
 	creds := llmquota.Credentials{APIKey: p.APIKey, Proxy: p.Proxy}
 	if cfg != nil {
@@ -222,16 +222,16 @@ func (s *Server) refreshLLMQuota(ctx context.Context, profileID int64) (llmQuota
 		if cfg.CredentialID > 0 {
 			item, verr := s.vault.Get(ctx, cfg.CredentialID, -1)
 			if verr != nil || item == nil {
-				return fail("读取额度查询令牌失败")
+				return fail("할당량 조회 토큰 읽기 실패")
 			}
 			creds.Token = item.Secret
 		}
 	}
 	if tmpl.NeedsCredential && strings.TrimSpace(creds.Token) == "" {
-		return fail("该模板需要访问令牌")
+		return fail("이 템플릿은 액세스 토큰이 필요합니다")
 	}
 	if !tmpl.UsesProfileAPIKey && !tmpl.NeedsCredential && strings.TrimSpace(creds.APIKey) == "" {
-		return fail("该配置没有 API Key")
+		return fail("이 구성에는 API Key가 없음")
 	}
 	qctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -245,7 +245,7 @@ func (s *Server) refreshLLMQuota(ctx context.Context, profileID int64) (llmQuota
 	}
 	raw, merr := json.Marshal(snap)
 	if merr != nil {
-		return fail("额度结果序列化失败")
+		return fail("쿼터 결과 직렬화 실패")
 	}
 	if err := s.m.pg.SetLLMQuotaResult(profileID, llmQuotaStatusOK, "", raw); err != nil {
 		return llmQuotaView{}, err
@@ -346,7 +346,7 @@ func (s *Server) saveLLMQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == nil {
-		writeErr(w, 404, "配置不存在")
+		writeErr(w, 404, "설정이 존재하지 않습니다")
 		return
 	}
 	var req struct {
@@ -358,7 +358,7 @@ func (s *Server) saveLLMQuota(w http.ResponseWriter, r *http.Request) {
 		ClearCredential bool    `json:"clear_credential"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	cfg, err := s.m.pg.GetLLMQuotaConfig(id)
@@ -373,7 +373,7 @@ func (s *Server) saveLLMQuota(w http.ResponseWriter, r *http.Request) {
 	if req.Template != nil {
 		t := strings.TrimSpace(*req.Template)
 		if t != "" && llmquota.Find(t) == nil {
-			writeErr(w, 400, "未知的额度模板")
+			writeErr(w, 400, "알 수 없는 할당량 템플릿")
 			return
 		}
 		cfg.Template = t
@@ -402,7 +402,7 @@ func (s *Server) saveLLMQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Credential != nil && strings.TrimSpace(*req.Credential) != "" {
 		if s.vault == nil {
-			writeErr(w, 500, "凭据保险库未初始化")
+			writeErr(w, 500, "자격 증명 보관소가 초기화되지 않았습니다")
 			return
 		}
 		secret := strings.TrimSpace(*req.Credential)
@@ -416,7 +416,7 @@ func (s *Server) saveLLMQuota(w http.ResponseWriter, r *http.Request) {
 			Secret: secret, Meta: meta,
 		}, "admin")
 		if verr != nil {
-			writeErr(w, 500, "保存额度令牌失败: "+verr.Error())
+			writeErr(w, 500, "할당량 토큰 저장 실패: "+verr.Error())
 			return
 		}
 		if cfg.CredentialID > 0 {
@@ -450,7 +450,7 @@ func (s *Server) refreshLLMQuotaHandler(w http.ResponseWriter, r *http.Request) 
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	view, err := s.refreshLLMQuotaOnce(r.Context(), id)
 	if errors.Is(err, errLLMQuotaNoProfile) {
-		writeErr(w, 404, "配置不存在")
+		writeErr(w, 404, "설정이 존재하지 않습니다")
 		return
 	}
 	if err != nil {

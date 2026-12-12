@@ -77,7 +77,7 @@ func assetInputLabel(item assetInputItem) string {
 	case strings.TrimSpace(item.ServiceIP) != "":
 		target = strings.TrimSpace(item.ServiceIP)
 	default:
-		target = "(未知)"
+		target = "(알 수 없음)"
 	}
 	if typ != "" {
 		return fmt.Sprintf("[%s] %s", typ, target)
@@ -143,79 +143,79 @@ type assetInputItem struct {
 func (t *ToolSet) insertAssets() actool.CoreTool {
 	return writeTool(
 		"insert_assets",
-		"批量登记新发现的资产，一次可混合多种类型（type 见枚举）。\n"+
-			"各类型必填字段：root_domain→domain；ip→ip（须为 IPv4/IPv6，非主机名）；subdomain→domain；app→app_name；service(HTTP)→url；service(非HTTP)→service_name+port（ip/domain 至少填一个）；endpoint→url+method。其余字段含义见各自说明。\n"+
-			"auth/technologies/params 为追加合并(append)，不覆盖原值。\n"+
-			"返回：{results:[{index,id,type}], errors:[{index,error}]}",
+		"새로 발견된 자산을 일괄 등록하며, 한 번에 여러 유형을 혼합할 수 있습니다(type은 열거형 참조).\n"+
+			"각 유형의 필수 필드: root_domain→domain; ip→ip(IPv4/IPv6여야 하며 호스트명이 아님); subdomain→domain; app→app_name; service(HTTP)→url; service(비HTTP)→service_name+port(ip/domain 중 최소 하나 기입); endpoint→url+method. 나머지 필드의 의미는 각 설명을 참조하세요.\n"+
+			"auth/technologies/params는 추가 병합(append)이며 원래 값을 덮어쓰지 않습니다.\n"+
+			"반환: {results:[{index,id,type}], errors:[{index,error}]}",
 		obj(map[string]any{
 			// task_id 不暴露给模型：worker 归属哪个 task 由程序经 SetTaskID 权威赋值(见 handler)。
 			"assets": map[string]any{
 				"type":        "array",
-				"description": "资产数组，每个元素对应一条资产记录",
+				"description": "자산 배열이며, 각 요소는 하나의 자산 레코드에 대응합니다",
 				"items": obj(map[string]any{
 					"type": map[string]any{
 						"type":        "string",
 						"enum":        []string{"root_domain", "ip", "subdomain", "app", "service", "endpoint"},
-						"description": "资产类型",
+						"description": "자산 유형",
 					},
 					// root_domain / subdomain
-					"domain":      str("根域名或子域名（root_domain/subdomain 必填）"),
-					"icp":         str("ICP 备案号（可选）"),
-					"record_type": str("DNS 解析类型：A/AAAA/CNAME/MX 等（subdomain 可选）"),
+					"domain":      str("루트 도메인 또는 하위 도메인(root_domain/subdomain 필수)"),
+					"icp":         str("ICP 등록번호(선택)"),
+					"record_type": str("DNS 조회 유형: A/AAAA/CNAME/MX 등(subdomain 선택 사항)"),
 					"record_value": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": "DNS 解析值列表（subdomain 可选，如 [\"1.2.3.4\",\"2.3.4.5\"]）",
+						"description": "DNS 확인 값 목록(subdomain 선택 사항, 예: [\"1.2.3.4\",\"2.3.4.5\"])",
 					},
 					// ip
-					"ip": str("IP 地址，必须是 IPv4/IPv6 地址，不能填主机名（主机名请用 type=subdomain 的 domain 字段）；ip 类型必填；service/endpoint 类型可填，用于关联 IP"),
+					"ip": str("IP 주소는 IPv4/IPv6 주소여야 하며 호스트 이름을 입력할 수 없습니다(호스트 이름은 type=subdomain의 domain 필드를 사용하세요). ip 유형은 필수입니다. service/endpoint 유형은 선택 사항이며 IP 연결에 사용됩니다."),
 					"bound_domains": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": "该 IP 绑定的域名列表（ip 类型可选）",
+						"description": "이 IP에 바인딩된 도메인 목록(ip 유형은 선택 사항)",
 					},
 					"open_ports": map[string]any{
 						"type":        "array",
-						"description": "开放端口列表（ip 类型可选）",
+						"description": "개방 포트 목록(IP 유형 선택 사항)",
 						"items": obj(map[string]any{
-							"port":    intp("端口号"),
-							"service": str("服务名称，如 http/ssh/mysql 等（可选）"),
+							"port":    intp("포트 번호"),
+							"service": str("서비스 이름, 예: http/ssh/mysql 등 (선택 사항)"),
 						}, "port"),
 					},
 					// app
-					"app_name":    str("应用名称（app 类型必填）"),
-					"bundle_id":   str("Bundle ID（app 类型可选）"),
-					"category":    str("应用分类（可选）"),
-					"description": str("应用描述（可选）"),
-					"app_icp":     str("应用 ICP 备案（可选）"),
-					"company_id":  intp("归属企业 id（app 类型可选；app 无法靠 scope 自动归因，需显式指定。id 由 add_company_scope 返回）"),
+					"app_name":    str("앱 이름 (app 유형 필수)"),
+					"bundle_id":   str("Bundle ID(app 유형 선택 사항)"),
+					"category":    str("앱 분류(선택 사항)"),
+					"description": str("앱 설명(선택 사항)"),
+					"app_icp":     str("ICP 등록 신청(선택)"),
+					"company_id":  intp("소속 기업 id(app 유형은 선택 사항이며, app은 scope로 자동 귀속될 수 없어 명시적으로 지정해야 합니다. id는 add_company_scope에서 반환됩니다)"),
 					// service (http)
-					"url":         str("完整 URL，含协议和端口（HTTP 服务必填；service_type 自动设为 http）"),
-					"status_code": intp("HTTP 响应状态码，如 200/301/403/404（可选）"),
+					"url":         str("프로토콜과 포트를 포함한 전체 URL (HTTP 서비스 필수; service_type은 자동으로 http로 설정됨)"),
+					"status_code": intp("HTTP 응답 상태 코드, 예: 200/301/403/404 (선택 사항)"),
 					"content_length": map[string]any{
 						"type":        "integer",
-						"description": "HTTP 响应体字节数（可选）",
+						"description": "HTTP 응답 본문 바이트 수(선택 사항)",
 					},
-					"page_title":   str("页面 <title> 内容（可选）"),
-					"favicon_mmh3": str("favicon MMH3 哈希（可选）"),
+					"page_title":   str("페이지 <title> 내용(선택 사항)"),
+					"favicon_mmh3": str("favicon MMH3 해시(선택 사항)"),
 					"technologies": map[string]any{
 						"type":        "array",
 						"items":       map[string]any{"type": "string"},
-						"description": "指纹/技术栈列表，如 [\"Nginx\",\"Vue\",\"Bootstrap\"]（可选）",
+						"description": "지문/기술 스택 목록, 예: [\"Nginx\",\"Vue\",\"Bootstrap\"] (선택 사항)",
 					},
 					"auth": map[string]any{
 						"type":        "array",
-						"description": "发现的认证信息列表，每条含 type/username/password 等字段（可选，追加不覆盖）",
+						"description": "발견된 인증 정보 목록으로, 각 항목은 type/username/password 등의 필드를 포함합니다(선택 사항, 추가하며 덮어쓰지 않음)",
 						"items":       map[string]any{"type": "object"},
 					},
 					// service (other，非 HTTP)
-					"service_name": str("服务名称，如 ssh/mysql/redis（service 非 HTTP 时必填）"),
-					"port":         intp("端口号（service 非 HTTP 时必填）"),
+					"service_name": str("서비스 이름, 예: ssh/mysql/redis (service가 HTTP가 아닐 때 필수)"),
+					"port":         intp("포트 번호(service가 HTTP가 아닐 때 필수)"),
 					// endpoint
-					"method": str("HTTP 方法：GET/POST/PUT/PATCH/DELETE 等（endpoint 必填）"),
+					"method": str("HTTP 메서드: GET/POST/PUT/PATCH/DELETE 등 (endpoint 필수)"),
 					"params": map[string]any{
 						"type":        "array",
-						"description": "请求参数列表，每条含 location(query/body/header/path)/name/value/type（可选，追加不覆盖）",
+						"description": "요청 매개변수 목록, 각 항목은 location(query/body/header/path)/name/value/type 포함(선택 사항, 추가하며 덮어쓰지 않음)",
 						"items":       map[string]any{"type": "object"},
 					},
 				}, "type"),
@@ -223,7 +223,7 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 		}, "assets"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("insert_assets 未启用: AssetStore 未初始化"), nil
+				return actool.Errorf("insert_assets 비활성화됨: AssetStore 초기화되지 않음"), nil
 			}
 			var a struct {
 				Assets []assetInputItem `json:"assets"`
@@ -265,7 +265,7 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 				if d := db.EvaluateAssetGate(blockRules, allowRules, domains, ips, urls); !d.Allowed {
 					errs = append(errs, errEntry{
 						Index: i,
-						Error: fmt.Sprintf("资产 %s %s，已禁止插入", assetInputLabel(item), d.Reason),
+						Error: fmt.Sprintf("자산 %s %s, 삽입 금지됨", assetInputLabel(item), d.Reason),
 					})
 					continue
 				}
@@ -282,8 +282,8 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					if fid, owners, ferr := t.as.FindForeignAssetForTask(taskID, gd, gi, gu); ferr == nil && fid > 0 {
 						errs = append(errs, errEntry{
 							Index: i,
-							Error: fmt.Sprintf("资产 %s %s 已归属其他任务(任务 %s)且不在本任务自有范围，已跳过登记——"+
-								"防止跨任务串资产。如确属本任务授权，请先用 add_task_scope 显式纳入本任务范围后重试。",
+							Error: fmt.Sprintf("자산 %s %s은(는) 다른 작업(작업 %s)에 속해 있으며 이 작업의 자체 범위에 없으므로 등록을 건너뛰었습니다——"+
+								"작업 간 자산 혼입을 방지합니다. 정말 본 작업의 승인이라면 먼저 add_task_scope로 명시적으로 본 작업 범위에 포함한 뒤 재시도하세요.",
 								assetInputLabel(item), identityHint(gd, gi, gu), owners),
 						})
 						continue
@@ -383,9 +383,9 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 						nodeID := t.ownerNode
 						sourceNodeID = &nodeID
 					}
-					summary := "Agent 通过 insert_assets 登记"
+					summary := "Agent는 insert_assets를 통해 등록합니다"
 					if t.ownerNode > 0 {
-						summary = fmt.Sprintf("Worker 意图 #%d 通过 insert_assets 登记", t.ownerNode)
+						summary = fmt.Sprintf("Worker 의도 #%d이(가) insert_assets를 통해 등록됨", t.ownerNode)
 					}
 					_ = t.as.SetTaskAssetSource(taskID, id, "agent", summary, sourceNodeID)
 				}
@@ -414,20 +414,20 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 func (t *ToolSet) addCompanyScope() actool.CoreTool {
 	return writeTool(
 		"add_company_scope",
-		"把域名/IP/CIDR/ICP备案/企业关键词加入某公司的【资产范围】——域名、网络和ICP会自动认领命中的资产，关键词只提供给Agent作为范围提示。\n"+
-			"公司名唯一：company 不存在则新建，已存在则复用(只把范围并进去)。\n"+
-			"scope 一行一条，系统自动识别：根域名 / URL / 单个 IP / CIDR 网段 / ICP备案 / 企业关键词。\n"+
-			"务必给 reason 说明归属依据(whois/证书/ASN 等)。\n"+
-			"护栏：拒绝裸 TLD 与过宽网段(IPv4前缀需为/16-/32、IPv6前缀需为/32-/128)，非法行会被跳过并在 errors 返回。",
+		"도메인/IP/CIDR/ICP 등록/기업 키워드를 특정 회사의 【자산 범위】에 추가합니다——도메인, 네트워크 및 ICP는 일치하는 자산을 자동으로 인수하고, 키워드는 Agent에 범위 힌트로만 제공됩니다.\n"+
+			"회사 이름은 고유합니다: company가 없으면 새로 만들고, 이미 있으면 재사용합니다(범위만 병합).\n"+
+			"scope는 한 줄에 하나씩, 시스템이 자동 식별: 루트 도메인 / URL / 단일 IP / CIDR 대역 / ICP 등록 / 기업 키워드.\n"+
+			"반드시 reason에 귀속 근거(whois/인증서/ASN 등)를 설명하세요.\n"+
+			"가드레일: 단일 TLD와 지나치게 넓은 네트워크 대역(IPv4 접두사는 /16-/32, IPv6 접두사는 /32-/128이어야 함)을 거부하며, 잘못된 줄은 건너뛰고 errors에 반환됩니다.",
 		obj(map[string]any{
-			"company": str("公司名(不存在则新建、存在则复用；名称唯一)"),
-			"scope":   str("资产范围，一行一条：域名 / URL / IP / CIDR / ICP备案 / 企业关键词"),
-			"reason":  str("归属依据(证据/来源)，务必填写"),
-			"logo":    str("公司图标 URL(可选；仅新建公司时生效)"),
+			"company": str("회사명(없으면 새로 생성하고, 있으면 재사용; 이름은 고유)"),
+			"scope":   str("자산 범위, 한 줄에 하나씩: 도메인 / URL / IP / CIDR / ICP 등록 / 기업 키워드"),
+			"reason":  str("귀속 근거(증거/출처), 반드시 입력하세요"),
+			"logo":    str("회사 아이콘 URL(선택 사항, 새 회사 생성 시에만 적용)"),
 		}, "company", "scope"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.cs == nil {
-				return actool.Errorf("add_company_scope 未启用: CompanyStore 未初始化"), nil
+				return actool.Errorf("add_company_scope가 활성화되지 않음: CompanyStore가 초기화되지 않았습니다"), nil
 			}
 			var a struct {
 				Company string `json:"company"`
@@ -439,11 +439,11 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			if strings.TrimSpace(a.Company) == "" {
-				return actool.Errorf("company 不能为空"), nil
+				return actool.Errorf("company는 비어 있을 수 없습니다"), nil
 			}
 			companyID, _, err := t.cs.UpsertCompany(a.Company, a.Logo)
 			if err != nil {
-				return actool.Errorf("创建/获取公司失败: " + err.Error()), nil
+				return actool.Errorf("회사 생성/조회 실패: " + err.Error()), nil
 			}
 			lines := splitLines(a.Scope)
 			added, skipped, invalid, errMsgs := t.cs.AddScope(companyID, lines, a.Reason)
@@ -468,23 +468,23 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 func (t *ToolSet) addTaskScope() actool.CoreTool {
 	return writeTool(
 		"add_task_scope",
-		"把测试范围加入【本任务】——这是本任务的授权边界，也是资产测试覆盖度的分母。\n"+
-			"kind 支持：company(整个公司名下资产) / root_domain(整个根域，含所有子域) / subdomain(单个精确子域) / ip / cidr / icp / keyword。\n"+
-			"说明：worker 逐个碰到的主机会被系统【自动】加进范围(精确子域)；本工具用于【主动扩大】——把整个根域/整个公司纳入，或补充指定某子域/IP。\n"+
-			"value：company 传公司名或 id(公司须已存在)；root_domain/subdomain 传域名；ip/cidr 传 IP 或网段；icp/keyword 传备案号或企业关键词。\n"+
-			"务必给 reason 说明依据(可审计)。多条用 entries 数组。",
+		"테스트 범위를 【본 작업】에 추가하십시오——이는 본 작업의 권한 경계이며, 자산 테스트 커버리지의 분모입니다.\n"+
+			"kind 지원: company(회사 전체 명의 자산) / root_domain(전체 루트 도메인, 모든 하위 도메인 포함) / subdomain(단일 정확한 하위 도메인) / ip / cidr / icp / keyword.\n"+
+			"설명: worker가 하나씩 만나는 호스트는 시스템에 의해 범위(정확한 하위 도메인)에 【자동】 추가됩니다; 이 도구는 【능동 확장】에 사용됩니다 — 전체 루트 도메인/전체 회사를 포함하거나 특정 하위 도메인/IP를 추가 지정합니다.\n"+
+			"value: company에는 회사명 또는 id를 전달(회사는 이미 존재해야 함); root_domain/subdomain에는 도메인을 전달; ip/cidr에는 IP 또는 네트워크 대역을 전달; icp/keyword에는 등록번호 또는 기업 키워드를 전달.\n"+
+			"반드시 reason에 근거를 설명하세요(감사 가능). 여러 개는 entries 배열을 사용하세요.",
 		obj(map[string]any{
-			"entries": map[string]any{"type": "array", "description": "批量：[{kind, value}]。kind∈company/root_domain/subdomain/ip/cidr/icp/keyword。", "items": map[string]any{"type": "object"}},
-			"kind":    str("[单条] company / root_domain / subdomain / ip / cidr / icp / keyword"),
-			"value":   str("[单条] 公司名或id / 域名 / IP / CIDR / ICP / 关键词"),
-			"reason":  str("加入依据(用于审计)，务必填写"),
+			"entries": map[string]any{"type": "array", "description": "일괄: [{kind, value}]. kind∈company/root_domain/subdomain/ip/cidr/icp/keyword.", "items": map[string]any{"type": "object"}},
+			"kind":    str("[단건] company / root_domain / subdomain / ip / cidr / icp / keyword"),
+			"value":   str("[단일] 회사명 또는 id / 도메인 / IP / CIDR / ICP / 키워드"),
+			"reason":  str("추가 근거(감사용), 반드시 입력"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("add_task_scope 未启用: AssetStore 未初始化"), nil
+				return actool.Errorf("add_task_scope 활성화되지 않음: AssetStore 초기화되지 않음"), nil
 			}
 			if t.taskID <= 0 {
-				return actool.Errorf("add_task_scope 需要任务上下文(当前无 task)"), nil
+				return actool.Errorf("add_task_scope에는 작업 컨텍스트가 필요합니다(현재 task 없음)"), nil
 			}
 			type scopeEntry struct {
 				Kind  string `json:"kind"`
@@ -524,20 +524,20 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 func (t *ToolSet) listUntestedAssets() actool.CoreTool {
 	return readTool(
 		"list_untested_assets",
-		"查询【本任务及直接关联任务】范围内、还没被事实锚点覆盖的资产（关联范围只读，供你自己判断要不要补测，不代替你决策）。\n"+
-			"可选按资产类型过滤：root_domain/subdomain/service/app/endpoint/ip。\n"+
-			"分页：page 从 1 起、page_size 默认 10。返回 {assets:[{id,type,label}], total, page, page_size}。仅任务上下文可用。",
+		"【이 작업 및 직접 연관 작업】 범위 내에서 아직 사실 앵커로 커버되지 않은 자산을 조회하세요(연관 범위는 읽기 전용이며, 추가 테스트가 필요한지 스스로 판단하기 위한 참고용일 뿐, 결정을 대신하지 않습니다).\n"+
+			"선택적으로 자산 유형별 필터링: root_domain/subdomain/service/app/endpoint/ip.\n"+
+			"페이지네이션: page는 1부터 시작하고 page_size 기본값은 10입니다. {assets:[{id,type,label}], total, page, page_size}를 반환합니다. 작업 컨텍스트에서만 사용 가능합니다.",
 		obj(map[string]any{
-			"type":      str("资产类型过滤（可选）：root_domain/subdomain/service/app/endpoint/ip"),
-			"page":      intp("页码，从 1 起（默认 1）"),
-			"page_size": intp("每页数量（默认 10）"),
+			"type":      str("자산 유형 필터(선택 사항): root_domain/subdomain/service/app/endpoint/ip"),
+			"page":      intp("페이지 번호, 1부터 시작 (기본값 1)"),
+			"page_size": intp("페이지당 수량(기본 10)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("list_untested_assets 未启用: AssetStore 未初始化"), nil
+				return actool.Errorf("list_untested_assets 비활성화됨: AssetStore 초기화되지 않음"), nil
 			}
 			if t.taskID <= 0 || t.ts == nil {
-				return actool.Errorf("list_untested_assets 需要任务上下文"), nil
+				return actool.Errorf("list_untested_assets에는 작업 컨텍스트가 필요합니다"), nil
 			}
 			var a struct {
 				Type     string `json:"type"`
@@ -569,46 +569,46 @@ func (t *ToolSet) listUntestedAssets() actool.CoreTool {
 // mistake, because nothing told it that CIDR lookups go through cidr=...).
 func dslHint(errMsg string) string {
 	switch {
-	case strings.Contains(errMsg, "不支持运算符"):
-		return "提示：字符串字段(ip/domain/url 等)只支持 = == !=（模糊/精确/排除），不支持 > >= < <=；" +
-			"要按数值比就用数字字段(port/status_code)；要按网段查用 cidr=10.10.0.0/16。"
-	case strings.Contains(errMsg, "DSL 语法错误"):
-		return "提示：表达式形如 字段=值，用 AND/OR 组合、括号分组；字段与运算符之间不要有空格；" +
-			"值里有空格或特殊字符时用引号包起来。"
-	case strings.Contains(errMsg, "未知字段"):
-		return "提示：可用字段：domain、root_domain、ip、cidr、url、page_title、icp、service_name、" +
+	case strings.Contains(errMsg, "지원하지 않는 연산자"):
+		return "안내: 문자열 필드(ip/domain/url 등)는 = == !=(퍼지/정확/제외)만 지원하며 > >= < <=는 지원하지 않습니다;" +
+			"숫자 비교에는 숫자 필드(port/status_code)를 사용하고, 네트워크 대역 조회에는 cidr=10.10.0.0/16을 사용하세요."
+	case strings.Contains(errMsg, "DSL 문법 오류"):
+		return "힌트: 표현식은 필드=값 형식이며 AND/OR로 조합하고 괄호로 그룹화합니다. 필드와 연산자 사이에 공백을 두지 마세요;" +
+			"값에 공백이나 특수 문자가 있으면 따옴표로 묶으세요."
+	case strings.Contains(errMsg, "알 수 없는 필드"):
+		return "힌트: 사용 가능한 필드: domain, root_domain, ip, cidr, url, page_title, icp, service_name," +
 			"app_name、method、service_type、record_type、technology、port、status_code、company_id、task_id。"
-	case strings.Contains(errMsg, "需要整数值"):
-		return "提示：port/status_code/company_id 是整数，写成 port==443（用 == 或 =，不要加引号）。"
+	case strings.Contains(errMsg, "정수 값이 필요합니다"):
+		return "힌트: port/status_code/company_id는 정수이며, port==443처럼 작성하세요(== 또는 = 사용, 따옴표 금지)."
 	case strings.Contains(errMsg, "cidr"):
-		return "提示：cidr 要写成网段，如 10.10.0.0/16。"
+		return "안내: cidr은 네트워크 대역으로 작성해야 합니다(예: 10.10.0.0/16)."
 	}
-	return "提示：DSL 形如 字段=值；多个条件用 AND/OR 连接。字段清单见本工具描述。"
+	return "힌트: DSL 형식은 필드=값이며, 여러 조건은 AND/OR로 연결합니다. 필드 목록은 이 도구 설명을 참고하세요."
 }
 
 // listAssets lets an agent query the asset table.
 func (t *ToolSet) listAssets() actool.CoreTool {
 	return readTool(
 		"list_assets",
-		"查询资产库：DSL 表达式搜索，或按 id/ids 直取；支持分页。只返回【本任务及直接关联任务】测试范围内的资产。\n"+
-			"DSL：field=value 模糊(ILIKE) | field==value 精确 | field!=value 排除 | 数字字段支持 > >= < <= | 裸词=全文模糊；AND/OR 组合(AND 优先级高)，可用括号分组。资产类型用独立 type 参数，不写进 DSL。\n"+
-			"未传 id/ids 时 dsl 必须非空（不允许无条件全量查询）。\n"+
-			"可用字段：domain(根/子/服务域名)、root_domain、ip、cidr(网段，如 10.10.0.0/16)、url、page_title、icp、service_name、app_name、method(如 GET/POST)、service_type(http|other)、record_type(如 A/CNAME)、technology(数组，=模糊 ==精确)、port/status_code/company_id(整数)。\n"+
-			"**查某个网段用 cidr=10.10.0.0/16，不要用 ip>=10.0.0.0**（ip 是字符串字段，不支持大小比较）。\n"+
-			"**查空值用 field==\"\"**（精确匹配，同时覆盖空串与 NULL）；= 是模糊匹配、查不到空值。"+
-			"想找「已登记但还没测」的资产，用 list_untested_assets（它按类型分页给，比自己拼 DSL 省事）。\n"+
-			"示例：cidr=10.10.0.0/16 ；status_code>=400 AND technology=shiro ；(port==80 OR port==443) AND technology=nginx ；service_name==\"\"",
+		"자산 라이브러리 조회: DSL 표현식 검색 또는 id/ids로 직접 조회; 페이지네이션 지원. 【본 작업 및 직접 연관된 작업】 테스트 범위 내 자산만 반환합니다.\n"+
+			"DSL: field=value 퍼지(ILIKE) | field==value 정확 | field!=value 제외 | 숫자 필드는 > >= < <= 지원 | 단독 단어=전체 텍스트 퍼지; AND/OR 조합(AND 우선순위 높음), 괄호로 그룹화 가능. 자산 유형은 독립 type 파라미터를 사용하며 DSL에 쓰지 않습니다.\n"+
+			"id/ids를 전달하지 않을 때 dsl은 반드시 비어 있지 않아야 합니다(조건 없는 전체 조회는 허용되지 않습니다).\n"+
+			"사용 가능한 필드: domain(루트/서브/서비스 도메인), root_domain, ip, cidr(네트워크 대역, 예: 10.10.0.0/16), url, page_title, icp, service_name, app_name, method(예: GET/POST), service_type(http|other), record_type(예: A/CNAME), technology(배열, =부분 일치 ==정확 일치), port/status_code/company_id(정수).\n"+
+			"**특정 네트워크 대역을 조회하려면 cidr=10.10.0.0/16을 사용하고, ip>=10.0.0.0을 사용하지 마세요**(ip는 문자열 필드이며 크기 비교를 지원하지 않습니다).\n"+
+			"**빈 값 조회는 field==\"\" 사용** (정확 일치, 빈 문자열과 NULL 모두 포함); =는 유사 일치이며 빈 값은 조회되지 않습니다."+
+			"「등록되었지만 아직 테스트하지 않은」 자산을 찾으려면 list_untested_assets를 사용하세요(유형별로 페이지네이션되어 제공되므로 직접 DSL을 조합하는 것보다 편합니다).\n"+
+			"예: cidr=10.10.0.0/16 ; status_code>=400 AND technology=shiro ; (port==80 OR port==443) AND technology=nginx ; service_name==\"\"",
 		obj(map[string]any{
-			"dsl":    str(`DSL 查询表达式（语法/字段见工具描述）。未传 id/ids 时必须非空。`),
-			"type":   str("资产类型过滤：root_domain|ip|subdomain|app|service|endpoint（独立字段，可与 dsl 叠加；单独 type 不足以查询，仍需 dsl）"),
-			"id":     intp("直接按单个资产 id 取（可选，与 dsl/type 互斥）"),
-			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "直接按多个资产 id 取（可选，与 dsl/type 互斥）"},
-			"limit":  intp("返回上限，默认 10（可选）"),
-			"offset": intp("分页偏移，默认 0（可选）"),
+			"dsl":    str(`DSL 쿼리 표현식(문법/필드는 도구 설명 참조). id/ids를 전달하지 않으면 반드시 비어 있지 않아야 합니다.`),
+			"type":   str("자산 유형 필터: root_domain|ip|subdomain|app|service|endpoint (독립 필드이며 dsl과 함께 사용 가능; type만으로는 조회할 수 없고 dsl이 필요함)"),
+			"id":     intp("단일 자산 id로 직접 가져오기(선택 사항, dsl/type과 상호 배타적)"),
+			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "여러 자산 id로 직접 조회(선택 사항, dsl/type과 상호 배타적)"},
+			"limit":  intp("반환 상한, 기본값 10(선택 사항)"),
+			"offset": intp("페이지네이션 오프셋, 기본값 0(선택 사항)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil {
-				return actool.Errorf("list_assets 未启用: AssetStore 未初始化"), nil
+				return actool.Errorf("list_assets 비활성화됨: AssetStore가 초기화되지 않음"), nil
 			}
 			var a struct {
 				DSL    string  `json:"dsl"`
@@ -633,13 +633,13 @@ func (t *ToolSet) listAssets() actool.CoreTool {
 			case a.DSL != "":
 				assets, err = t.as.QueryDSLInScope(a.DSL, a.Type, t.taskID, a.Limit, a.Offset)
 			default:
-				return actool.Errorf("未传 id/ids 时 dsl 不能为空：不允许无条件查询全部资产，请提供查询条件"), nil
+				return actool.Errorf("id/ids를 전달하지 않은 경우 dsl은 비워 둘 수 없습니다: 조건 없이 모든 자산을 조회할 수 없으므로 조회 조건을 제공하세요"), nil
 			}
 			if err != nil {
 				// DSL 错误必须**可执行**：只回一句「DSL 错误: 字符串字段 ip 不支持运算符 >=」
 				// 的话，agent 只会再猜一次同样的写法（实测 42 次这类错误）。补上
 				// 「正确写法」提示，agent 才能自己纠正。
-				return actool.Errorf("DSL 错误: " + err.Error() + "\n" + dslHint(err.Error())), nil
+				return actool.Errorf("DSL 오류: " + err.Error() + "\n" + dslHint(err.Error())), nil
 			}
 			return jsonResult(map[string]any{
 				"count":  len(assets),
@@ -653,15 +653,15 @@ func (t *ToolSet) listAssets() actool.CoreTool {
 func (t *ToolSet) listCompanies() actool.CoreTool {
 	return readTool(
 		"list_companies",
-		"列出资产库中的【企业/公司】及其资产范围(scope)与已归属资产数。用于查看有哪些公司、"+
-			"拿到 company_id（insert_assets 关联 app、list_assets 按 company_id 过滤时用）。"+
-			"可选 search 按公司名模糊过滤(不区分大小写)，留空返回全部。",
+		"자산 저장소의 【기업/회사】와 해당 자산 범위(scope), 이미 귀속된 자산 수를 나열합니다. 어떤 회사가 있는지 확인하는 데 사용되며,"+
+			"company_id를 가져옵니다(insert_assets에서 app을 연결하고 list_assets에서 company_id로 필터링할 때 사용)."+
+			"선택적 search는 회사명으로 대소문자 구분 없이 퍼지 필터링하며, 비워 두면 전체를 반환합니다.",
 		obj(map[string]any{
-			"search": str("按公司名模糊过滤(可选，不区分大小写)；留空返回全部"),
+			"search": str("회사명 부분 일치 필터(선택, 대소문자 구분 없음); 비워 두면 전체 반환"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.cs == nil {
-				return actool.Errorf("list_companies 未启用: CompanyStore 未初始化"), nil
+				return actool.Errorf("list_companies가 활성화되지 않음: CompanyStore가 초기화되지 않음"), nil
 			}
 			var a struct {
 				Search string `json:"search"`
@@ -669,7 +669,7 @@ func (t *ToolSet) listCompanies() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			cos, err := t.cs.ListCompanies()
 			if err != nil {
-				return actool.Errorf("查询公司失败: " + err.Error()), nil
+				return actool.Errorf("회사 조회 실패: " + err.Error()), nil
 			}
 			q := strings.ToLower(strings.TrimSpace(a.Search))
 			type companyOut struct {

@@ -254,7 +254,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// OPSEC 身份环境目录（.curlrc/_curlrc，CURL_HOME 兜底）：失败只记日志，
 	// 身份注入的其余两层（guard 命令改写/HTTP transport）不依赖它。
 	if err := opsec.EnsureIdentityHome(filepath.Join(dataDir, "identity")); err != nil {
-		log.Printf("[opsec] 身份环境目录初始化失败: %v", err)
+		log.Printf("[opsec] 신원 환경 디렉터리 초기화 실패: %v", err)
 	}
 	s.listeners = listener.NewManager()
 	agent.SetListenerManager(s.listeners)
@@ -265,7 +265,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.egress = egress.NewManager()
 	if m.pg != nil {
 		if vs, verr := vault.Open(keyDir, dataDir, m.pg); verr != nil {
-			log.Printf("[vault] 初始化失败（凭据保险库不可用）: %v", verr)
+			log.Printf("[vault] 초기화 실패(자격 증명 볼트 사용 불가): %v", verr)
 		} else {
 			s.vault = vs
 		}
@@ -290,7 +290,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	if m.pg != nil {
 		if hash, _, gerr := m.pg.GetSetting(authPassKey); gerr == nil && hash == "" {
 			if tok, tpath, terr := ensureSetupToken(dataDir); terr == nil {
-				log.Printf("[auth] 管理员密码未初始化：setup token=%s（文件 %s，0600；首次 /api/auth/init 需携带请求头 X-Setup-Token）", tok, tpath)
+				log.Printf("[auth] 관리자 비밀번호가 초기화되지 않았습니다: setup token=%s (파일 %s, 0600; 최초 /api/auth/init 시 요청 헤더 X-Setup-Token 필요)", tok, tpath)
 			}
 		}
 	}
@@ -365,16 +365,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// 单个包损坏只记日志、不阻断启动（skills 目录可由用户自行扩展）。
 		agent.SetKBStore(m.pg.KB())
 		if seeded, skipped, errs := m.pg.SeedKBPacks(s.skillDir); seeded > 0 || skipped > 0 || len(errs) > 0 {
-			log.Printf("[kb] 内容包播种：新增 %d、已存在跳过 %d、失败 %d", seeded, skipped, len(errs))
+			log.Printf("[kb] 콘텐츠 팩 시딩: 신규 %d, 기존 건너뜀 %d, 실패 %d", seeded, skipped, len(errs))
 			for _, err := range errs {
-				log.Printf("[kb] 内容包失败：%v", err)
+				log.Printf("[kb] 콘텐츠 패키지 실패: %v", err)
 			}
 		}
 		// 存量行（v2 之前导入/同步）search_text 为空时在检索里不可见；异步回填。
 		s.goBackground(func() {
 			n, err := m.pg.KB().BackfillDerived(s.ctx)
 			if err != nil {
-				log.Printf("[kb] search_text 回填中断（已完成 %d 条）：%v", n, err)
+				log.Printf("[kb] search_text 백필이 중단되었습니다(%d개 완료): %v", n, err)
 			}
 		})
 		domainReg := buildDomainReg(s, m.Assets())
@@ -492,7 +492,7 @@ func (s *Server) restoreTaskRuntimes() {
 		// clear stale 'running' intents from a prior crash/restart (no live worker
 		// owns them) so they re-claim instead of spinning forever in the UI.
 		if n, _ := t.Store.ResetRunningIntents(); n > 0 {
-			log.Printf("[engine] task %s 重置 %d 个残留 running 意图为 open", t.ID, n)
+			log.Printf("[engine] task %s 잔여 running 의도 %d개를 open으로 재설정", t.ID, n)
 		}
 		if lifecycle.Paused || lifecycle.PeakHold {
 			s.engine.Pause(t.ID, agent.AbortPausedOnReload)
@@ -811,13 +811,13 @@ func (s *Server) resolveChatAgent(c *db.Conversation) *agent.ChatAgent {
 func (s *Server) chatUnavailableReason() string {
 	if s.m.pg != nil {
 		if profiles, err := s.m.pg.ListProfiles(); err == nil && len(profiles) == 0 {
-			return "尚未配置 LLM：请到 系统 → LLM 配置 添加一个配置"
+			return "LLM이 아직 구성되지 않았습니다: 시스템 → LLM 구성에서 구성을 추가하세요."
 		}
 		if active, err := s.m.pg.ActiveProfile(); err == nil && active == nil {
-			return "没有已激活的 LLM 配置：请到 系统 → LLM 配置 激活一个，或在本对话为该会话指定一个配置"
+			return "활성화된 LLM 구성이 없습니다: 시스템 → LLM 구성에서 하나를 활성화하거나, 이 대화에서 해당 세션에 사용할 구성을 지정하세요"
 		}
 	}
-	return "LLM 未就绪，无法对话：请检查 系统 → LLM 配置是否有可用且已激活的配置"
+	return "LLM이 준비되지 않아 대화할 수 없습니다: 시스템 → LLM 설정에 사용 가능하고 활성화된 설정이 있는지 확인하세요"
 }
 
 // providerForProfile returns a cached provider+cfg for a profile id using the
@@ -1605,12 +1605,12 @@ func (s *Server) taskAutopilot(w http.ResponseWriter, r *http.Request) {
 		Resume  bool  `json:"resume"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
-		writeErr(w, 400, "enabled 必填（true|false）")
+		writeErr(w, 400, "enabled는 필수입니다(true|false)")
 		return
 	}
 	ls := t.lifecycleSnapshot()
 	if *req.Enabled && req.Resume && isTerminalStatus(ls.Status) {
-		writeErr(w, 409, "任务已结束，请先复跑意图或新增目标恢复后再开启自主推进")
+		writeErr(w, 409, "작업이 종료되었습니다. 의도를 다시 실행하거나 목표를 추가해 복구한 후 자율 진행을 다시 켜세요")
 		return
 	}
 	updated, err := s.m.SetTaskAutopilot(id, *req.Enabled)
@@ -1675,7 +1675,7 @@ func (s *Server) controlIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除，无法控制意图")
+		writeErr(w, 409, "작업이 삭제 중이라 의도를 제어할 수 없습니다")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
@@ -1732,7 +1732,7 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除，无法重跑意图")
+		writeErr(w, 409, "작업이 삭제 중이어서 의도를 다시 실행할 수 없습니다")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
@@ -1747,7 +1747,7 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !reopened {
-		writeErr(w, 409, "该意图不是可重跑状态(仅 blocked/exhausted/stopped 可重跑)")
+		writeErr(w, 409, "이 인텐트는 재실행 가능한 상태가 아닙니다(blocked/exhausted/stopped만 재실행 가능)")
 		return
 	}
 	queued, err := s.admitTask(t, "resume")
@@ -1758,7 +1758,7 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[task] #%s 意图 #%d 已重开(重跑)", t.ID, iid)
+	log.Printf("[task] #%s 의도 #%d 다시 열림(재실행)", t.ID, iid)
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": iid, "queued": queued})
 }
 
@@ -1771,7 +1771,7 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除，无法重跑意图")
+		writeErr(w, 409, "작업이 삭제 중이어서 의도를 다시 실행할 수 없습니다")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
@@ -1808,7 +1808,7 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		log.Printf("[task] #%s 批量重开 %d 条 blocked 意图", t.ID, n)
+		log.Printf("[task] #%s blocked 인텐트 %d개를 일괄 재개", t.ID, n)
 	}
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": n, "queued": queued})
 }
@@ -1949,7 +1949,7 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 		s.cfgMu.Unlock()
 	}
 	if cfg.APIKey == "" {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": "未提供 API Key"})
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "API Key가 제공되지 않았습니다"})
 		return
 	}
 	// 重试参数【不】带进连接测试:测试有 30s 硬超时,把配置的重试次数/长间隔叠上去
@@ -1986,7 +1986,7 @@ const maxTaskTextLen = 64 << 10
 // validateTaskText 校验描述/目标长度，字段名用于错误文案。
 func validateTaskText(field, v string) error {
 	if len(v) > maxTaskTextLen {
-		return fmt.Errorf("%s 过长（最多 %d 字节）", field, maxTaskTextLen)
+		return fmt.Errorf("%s이(가) 너무 깁니다(최대 %d바이트)", field, maxTaskTextLen)
 	}
 	return nil
 }
@@ -2026,7 +2026,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Description) == "" {
-		req.Description = "未命名任务"
+		req.Description = "이름 없는 작업"
 	}
 	if len(req.LLMProfileIDs) == 0 && req.LLMProfileID != nil {
 		req.LLMProfileIDs = []int64{*req.LLMProfileID}
@@ -2039,7 +2039,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		req.TimeoutSeconds = 0
 	}
 	if len(req.SourceTaskIDs) > db.MaxTaskSourceCount {
-		writeErr(w, 400, fmt.Sprintf("关联任务最多选择 %d 个", db.MaxTaskSourceCount))
+		writeErr(w, 400, fmt.Sprintf("연관 작업은 최대 %d개까지 선택할 수 있습니다", db.MaxTaskSourceCount))
 		return
 	}
 	sourceIDs := make([]int64, 0, len(req.SourceTaskIDs))
@@ -2047,11 +2047,11 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	for _, raw := range req.SourceTaskIDs {
 		id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 		if err != nil || id <= 0 || seenSources[id] {
-			writeErr(w, 400, "关联任务 id 无效或重复")
+			writeErr(w, 400, "연관 작업 id가 유효하지 않거나 중복되었습니다")
 			return
 		}
 		if _, ok := s.m.Task(strconv.FormatInt(id, 10)); !ok {
-			writeErr(w, 400, fmt.Sprintf("关联任务 #%d 不存在", id))
+			writeErr(w, 400, fmt.Sprintf("연결된 작업 #%d이(가) 없습니다", id))
 			return
 		}
 		seenSources[id] = true
@@ -2059,18 +2059,18 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	companyIDs, err := db.NormalizeTaskCompanyIDs(req.CompanyIDs)
 	if err != nil {
-		writeErr(w, 400, fmt.Sprintf("关联企业无效：最多选择 %d 个有效企业", db.MaxTaskCompanyCount))
+		writeErr(w, 400, fmt.Sprintf("연관 기업이 유효하지 않습니다: 유효 기업은 최대 %d개까지 선택할 수 있습니다", db.MaxTaskCompanyCount))
 		return
 	}
 	req.CompanyIDs = companyIDs
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
-		writeErr(w, 400, "任务级拦截规则无效："+err.Error())
+		writeErr(w, 400, "작업 레벨 차단 규칙이 유효하지 않습니다:"+err.Error())
 		return
 	}
 	if req.AuthConfig != nil {
 		if err := req.AuthConfig.Normalize(); err != nil {
-			writeErr(w, 400, "登录配置无效："+err.Error())
+			writeErr(w, 400, "로그인 구성이 유효하지 않습니다: "+err.Error())
 			return
 		}
 	}
@@ -2084,17 +2084,17 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {
-			writeErr(w, 400, "任务分类不存在或无效")
+			writeErr(w, 400, "작업 분류가 존재하지 않거나 유효하지 않습니다")
 			return
 		}
 		if errors.Is(err, db.ErrTaskCompanyIDsInvalid) || errors.Is(err, db.ErrTaskCompanyNotFound) {
-			writeErr(w, 400, "关联企业不存在或无效")
+			writeErr(w, 400, "연관 기업이 존재하지 않거나 유효하지 않습니다")
 			return
 		}
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[task] 新建任务 #%s «%s» 目标: %s", t.ID, req.Description, req.Goal)
+	log.Printf("[task] 새 작업 #%s «%s» 대상: %s", t.ID, req.Description, req.Goal)
 	// 峰谷调度：高峰期创建的任务自动标记 peak_hold（等低谷再启动）。
 	s.applyPeakHoldToNewTask(t.ID)
 	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
@@ -2107,11 +2107,11 @@ func (s *Server) validateTaskProfileIDs(ids []int64) error {
 	seen := map[int64]bool{}
 	for _, id := range ids {
 		if id <= 0 || seen[id] {
-			return fmt.Errorf("LLM 配置 id 无效或重复")
+			return fmt.Errorf("LLM 설정 id가 유효하지 않거나 중복되었습니다")
 		}
 		seen[id] = true
 		if _, ok := s.loadProfileConfig(id); !ok {
-			return fmt.Errorf("LLM 配置 #%d 不存在或未设置 API Key", id)
+			return fmt.Errorf("LLM 구성 #%d이(가) 없거나 API Key가 설정되지 않았습니다", id)
 		}
 	}
 	return nil
@@ -2259,12 +2259,12 @@ func (s *Server) llmHost() string {
 func (s *Server) seed(t *Task, text string) {
 	scheme, host, port, ok := parseTarget(text)
 	if !ok {
-		log.Printf("[seed] task %s: 未能从 %q 解析出目标 host/IP，不创建站点（请手动配置 scope）", t.ID, text)
+		log.Printf("[seed] task %s: %q에서 대상 host/IP를 해석하지 못해 사이트를 만들지 않습니다(scope를 수동으로 설정하세요)", t.ID, text)
 		return
 	}
 	// P0-1 guard: never treat the configured LLM gateway as a target.
 	if gw := s.llmHost(); gw != "" && host == gw {
-		log.Printf("[seed] task %s: 目标 %q 是 LLM 网关，拒绝作为渗透目标", t.ID, host)
+		log.Printf("[seed] task %s: 대상 %q은(는) LLM 게이트웨이이므로 침투 대상으로 지정하는 것을 거부", t.ID, host)
 		return
 	}
 
@@ -2283,7 +2283,7 @@ func (s *Server) seed(t *Task, text string) {
 			rootID, _ = as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: host, TaskID: taskID})
 		}
 		if rootID > 0 {
-			_ = as.SetTaskAssetSource(taskID, rootID, "task", "由任务描述或目标初始化", nil)
+			_ = as.SetTaskAssetSource(taskID, rootID, "task", "작업 설명 또는 대상으로 초기화", nil)
 		}
 	}
 	// anchor the seeded assets to this task's begin root as lineage/provenance
@@ -2293,7 +2293,7 @@ func (s *Server) seed(t *Task, text string) {
 			_ = t.Store.Anchor(begin, rootID)
 		}
 	}
-	log.Printf("[seed] task %s: 目标站点 %s", t.ID, u)
+	log.Printf("[seed] task %s: 대상 사이트 %s", t.ID, u)
 	// 不在这里 Notify:首轮是否触发统一由 engine.Run 的 HasActiveIntent 决定(种子意图任务
 	// 跳过首轮)。seed 早于 Run 执行,若在此 Notify 会 buffered 到通道、被 plannerLoop 启动时
 	// 消费掉而绕过 Run 的门控 → 种子任务仍误触发首轮。
@@ -2310,19 +2310,19 @@ func (s *Server) seedFirstIntent(t *Task) {
 	// 意图，不生成「做整个任务」的种子——否则 worker 收到等于收到整个任务。
 	combined := strings.TrimSpace(t.Goal + " " + t.Description)
 	if len([]rune(combined)) > 200 {
-		log.Printf("[seed] task %s: 描述+目标合计 %d 字符超过 200，跳过种子意图（由 planner 拆解）", t.ID, len([]rune(combined)))
+		log.Printf("[seed] task %s: 설명+목표 합계 %d자가 200을 초과하여 시드 의도를 건너뜀(planner가 분해)", t.ID, len([]rune(combined)))
 		return
 	}
-	summary := fmt.Sprintf("完成任务目标：%s", t.Goal)
+	summary := fmt.Sprintf("작업 목표 완료: %s", t.Goal)
 	id, err := t.Store.AddIntent(map[string]any{"summary": summary}, 8, nil, "seed")
 	if err != nil {
-		log.Printf("[seed] task %s: 下发种子意图失败: %v", t.ID, err)
+		log.Printf("[seed] task %s: 시드 의도 전달 실패: %v", t.ID, err)
 		return
 	}
 	if origin, _ := t.Store.OriginFactID(); origin > 0 {
 		_ = t.Store.Link(origin, db.RelDerivedFrom, id)
 	}
-	log.Printf("[seed] task %s: 已下发种子意图 #%d（短任务）", t.ID, id)
+	log.Printf("[seed] task %s: 시드 의도 #%d이(가) 전달되었습니다(짧은 작업)", t.ID, id)
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -2365,7 +2365,7 @@ func (s *Server) taskCoverage(w http.ResponseWriter, r *http.Request) {
 	}
 	as := s.m.Assets()
 	if as == nil {
-		writeErr(w, 503, "asset store 未启用")
+		writeErr(w, 503, "asset store가 활성화되지 않았습니다.")
 		return
 	}
 	// 资产覆盖度功能关闭 → 短路返回 {enabled:false}，前端据此隐藏覆盖度卡片/进度。
@@ -2437,7 +2437,7 @@ func (s *Server) taskCoverageGraph(w http.ResponseWriter, r *http.Request) {
 	}
 	as := s.m.Assets()
 	if as == nil {
-		writeErr(w, 503, "asset store 未启用")
+		writeErr(w, 503, "asset store가 활성화되지 않았습니다.")
 		return
 	}
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
@@ -2459,7 +2459,7 @@ func (s *Server) taskAssetRefs(w http.ResponseWriter, r *http.Request) {
 	}
 	assetID, _ := strconv.ParseInt(r.URL.Query().Get("asset_id"), 10, 64)
 	if assetID <= 0 {
-		writeErr(w, 400, "需要 asset_id")
+		writeErr(w, 400, "asset_id가 필요합니다")
 		return
 	}
 	refs, err := t.Store.AssetRefsWithSources(assetID)
@@ -2493,7 +2493,7 @@ func (s *Server) taskScopeList(w http.ResponseWriter, r *http.Request) {
 	}
 	as := s.m.Assets()
 	if as == nil {
-		writeErr(w, 503, "asset store 未启用")
+		writeErr(w, 503, "asset store가 활성화되지 않았습니다.")
 		return
 	}
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
@@ -2513,7 +2513,7 @@ func (s *Server) taskScopeAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	as := s.m.Assets()
 	if as == nil {
-		writeErr(w, 503, "asset store 未启用")
+		writeErr(w, 503, "asset store가 활성화되지 않았습니다.")
 		return
 	}
 	var body struct {
@@ -2542,7 +2542,7 @@ func (s *Server) taskScopeDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	as := s.m.Assets()
 	if as == nil {
-		writeErr(w, 503, "asset store 未启用")
+		writeErr(w, 503, "asset store가 활성화되지 않았습니다.")
 		return
 	}
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
@@ -2843,7 +2843,7 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 			names := s.reportAssetNames([]*db.DBFinding{&fCopy})
 			retests, _ := s.m.pg.ListFindingRetests(fCopy.ID)
 			customer := ""
-			classification := "内部资料 · 仅限授权方"
+			classification := "내부 자료 · 인가된 측만"
 			if fCopy.TaskID != nil && *fCopy.TaskID > 0 {
 				if tt := s.m.ResolveTask(strconv.FormatInt(*fCopy.TaskID, 10)); tt != nil {
 					customer = s.taskCustomerNames(tt)
@@ -3010,7 +3010,7 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !notified && from != *body.Status {
-			log.Printf("[notify] 状态变更事件未登记 finding=%d %s→%s（状态已更新）", id, from, *body.Status)
+			log.Printf("[notify] 상태 변경 이벤트 미등록 finding=%d %s→%s(상태 업데이트됨)", id, from, *body.Status)
 		}
 	}
 	if body.Severity != nil {
@@ -3988,7 +3988,7 @@ func (s *Server) getTrafficBlob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", hash+".bin"))
 	if _, err := io.Copy(w, f); err != nil {
-		log.Printf("[traffic] 下载 blob %s 中断：%v", hash, err)
+		log.Printf("[traffic] blob %s 다운로드가 중단되었습니다: %v", hash, err)
 	}
 }
 
@@ -4124,7 +4124,7 @@ func notifyDigestIntervalMin(pg *db.DB) int {
 func (s *Server) pgDetectPython(w http.ResponseWriter, r *http.Request) {
 	p := detectPython()
 	if p == "" {
-		writeErr(w, 404, "未检测到 python(python3/python 均不在 PATH)")
+		writeErr(w, 404, "python을 감지하지 못했습니다(python3/python 모두 PATH에 없음)")
 		return
 	}
 	if err := s.m.pg.SetSetting(settingPythonInterp, p); err != nil {
@@ -4284,7 +4284,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// 留着尾部斜杠会产出 "//function/..." 这种双斜杠路径。
 		base := trimTrailingSlash(strings.TrimSpace(*req.NotifyBaseURL))
 		if base != "" && !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
-			writeErr(w, 400, "回链地址需以 http:// 或 https:// 开头")
+			writeErr(w, 400, "콜백 주소는 http:// 또는 https://로 시작해야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingNotifyPublicBaseURL, base); err != nil {
@@ -4295,7 +4295,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.NotifyDigestMins != nil {
 		// 下限 1 分钟:更短的周期等于实时推送,那样应该直接把渠道改成 realtime 模式。
 		if *req.NotifyDigestMins < 1 || *req.NotifyDigestMins > 24*60 {
-			writeErr(w, 400, "汇总周期需在 1 到 1440 分钟之间")
+			writeErr(w, 400, "집계 주기는 1분에서 1440분 사이여야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingNotifyDigestMinutes, strconv.Itoa(*req.NotifyDigestMins)); err != nil {
@@ -4366,7 +4366,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutoFinishIdleRounds != nil {
 		if *req.AutoFinishIdleRounds < 2 || *req.AutoFinishIdleRounds > 20 {
-			writeErr(w, 400, "auto_finish_idle_rounds 必须在 2–20 之间")
+			writeErr(w, 400, "auto_finish_idle_rounds는 2–20 사이여야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutoFinishIdleRounds, strconv.Itoa(*req.AutoFinishIdleRounds)); err != nil {
@@ -4376,7 +4376,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutoFinishMinRounds != nil {
 		if *req.AutoFinishMinRounds < 1 || *req.AutoFinishMinRounds > 50 {
-			writeErr(w, 400, "auto_finish_min_rounds 必须在 1–50 之间")
+			writeErr(w, 400, "auto_finish_min_rounds는 1–50 사이여야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutoFinishMinRounds, strconv.Itoa(*req.AutoFinishMinRounds)); err != nil {
@@ -4386,7 +4386,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutoFinishCoverage != nil {
 		if *req.AutoFinishCoverage < 0 || *req.AutoFinishCoverage > 100 {
-			writeErr(w, 400, "auto_finish_coverage_pct 必须在 0–100 之间（0=关闭）")
+			writeErr(w, 400, "auto_finish_coverage_pct는 0–100 사이여야 합니다(0=끔)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutoFinishCoverage, strconv.Itoa(*req.AutoFinishCoverage)); err != nil {
@@ -4396,7 +4396,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutoFinishMaxRounds != nil {
 		if *req.AutoFinishMaxRounds < 0 || *req.AutoFinishMaxRounds > 500 {
-			writeErr(w, 400, "auto_finish_max_rounds 必须在 0–500 之间（0=不限）")
+			writeErr(w, 400, "auto_finish_max_rounds는 0–500 사이여야 합니다(0=무제한)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutoFinishMaxRounds, strconv.Itoa(*req.AutoFinishMaxRounds)); err != nil {
@@ -4412,7 +4412,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.IntentBudgetTokens != nil {
 		if *req.IntentBudgetTokens < 500_000 || *req.IntentBudgetTokens > 20_000_000 {
-			writeErr(w, 400, "intent_budget_tokens 必须在 500000–20000000 之间")
+			writeErr(w, 400, "intent_budget_tokens는 500000–20000000 사이여야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingIntentBudgetTokens, strconv.Itoa(*req.IntentBudgetTokens)); err != nil {
@@ -4422,7 +4422,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.IntentBudgetMinutes != nil {
 		if *req.IntentBudgetMinutes < 0 || *req.IntentBudgetMinutes > 240 {
-			writeErr(w, 400, "intent_budget_minutes 必须在 0–240（0=关）")
+			writeErr(w, 400, "intent_budget_minutes은(는) 0–240이어야 합니다(0=끄기)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingIntentBudgetMinutes, strconv.Itoa(*req.IntentBudgetMinutes)); err != nil {
@@ -4445,7 +4445,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	// 任务级预算（v0.4.101）：0=不限；token 最小 100k，USD 最小 0.01，分钟 1-10080。
 	if req.TaskBudgetTokens != nil {
 		if *req.TaskBudgetTokens != 0 && (*req.TaskBudgetTokens < 100_000 || *req.TaskBudgetTokens > 2_000_000_000) {
-			writeErr(w, 400, "task_budget_tokens 必须为 0（不限）或 100000–2000000000")
+			writeErr(w, 400, "task_budget_tokens는 0(제한 없음) 또는 100000–2000000000이어야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingTaskBudgetTokens, strconv.FormatInt(*req.TaskBudgetTokens, 10)); err != nil {
@@ -4455,7 +4455,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TaskBudgetUSD != nil {
 		if *req.TaskBudgetUSD < 0 || *req.TaskBudgetUSD > 1_000_000 {
-			writeErr(w, 400, "task_budget_usd 必须在 0–1000000（0=不限）")
+			writeErr(w, 400, "task_budget_usd는 0–1000000 사이여야 합니다(0=무제한)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingTaskBudgetUSD, strconv.FormatFloat(*req.TaskBudgetUSD, 'f', 2, 64)); err != nil {
@@ -4465,7 +4465,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TaskBudgetMinutes != nil {
 		if *req.TaskBudgetMinutes < 0 || *req.TaskBudgetMinutes > 10080 {
-			writeErr(w, 400, "task_budget_minutes 必须在 0–10080（0=不限）")
+			writeErr(w, 400, "task_budget_minutes는 0–10080 범위여야 합니다(0=무제한)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingTaskBudgetMinutes, strconv.Itoa(*req.TaskBudgetMinutes)); err != nil {
@@ -4475,7 +4475,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TaskBudgetWarnPct != nil {
 		if *req.TaskBudgetWarnPct < 50 || *req.TaskBudgetWarnPct > 95 {
-			writeErr(w, 400, "task_budget_warn_pct 必须在 50–95")
+			writeErr(w, 400, "task_budget_warn_pct는 50–95여야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingTaskBudgetWarnPct, strconv.Itoa(*req.TaskBudgetWarnPct)); err != nil {
@@ -4486,7 +4486,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.IntentBudgetMode != nil {
 		mode := strings.TrimSpace(*req.IntentBudgetMode)
 		if mode != "" && mode != "soft" && mode != "hard" {
-			writeErr(w, 400, "intent_budget_mode 仅支持 soft|hard")
+			writeErr(w, 400, "intent_budget_mode는 soft|hard만 지원합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingIntentBudgetMode, mode); err != nil {
@@ -4500,7 +4500,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			_ = s.m.pg.SetSetting(db.SettingArtifactMaxCount, "")
 		} else {
 			if err := s.m.pg.SetSetting(db.SettingArtifactMaxCount, strconv.Itoa(*req.ArtifactMaxCount)); err != nil {
-				writeErr(w, 500, "保存失败: "+err.Error())
+				writeErr(w, 500, "저장 실패: "+err.Error())
 				return
 			}
 		}
@@ -4510,7 +4510,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			_ = s.m.pg.SetSetting(db.SettingArtifactMaxBytes, "")
 		} else {
 			if err := s.m.pg.SetSetting(db.SettingArtifactMaxBytes, strconv.FormatInt(*req.ArtifactMaxBytes, 10)); err != nil {
-				writeErr(w, 500, "保存失败: "+err.Error())
+				writeErr(w, 500, "저장 실패: "+err.Error())
 				return
 			}
 		}
@@ -4542,7 +4542,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.IntentQueueLimit != nil {
 		if *req.IntentQueueLimit < 0 || *req.IntentQueueLimit > 200 {
-			writeErr(w, 400, "intent_queue_limit 必须在 0–200 之间（0=关闭节流）")
+			writeErr(w, 400, "intent_queue_limit은 0–200 사이여야 합니다 (0=스로틀 끄기)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingIntentQueueLimit, strconv.Itoa(*req.IntentQueueLimit)); err != nil {
@@ -4564,7 +4564,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutopilotStallMinutes != nil {
 		if *req.AutopilotStallMinutes < 3 || *req.AutopilotStallMinutes > 120 {
-			writeErr(w, 400, "autopilot_stall_minutes 必须在 3–120 之间")
+			writeErr(w, 400, "autopilot_stall_minutes은(는) 3–120 사이여야 합니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutopilotStallMinutes, strconv.Itoa(*req.AutopilotStallMinutes)); err != nil {
@@ -4574,7 +4574,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutopilotMaxExtensions != nil {
 		if *req.AutopilotMaxExtensions < 0 || *req.AutopilotMaxExtensions > 10 {
-			writeErr(w, 400, "autopilot_max_extensions 必须在 0–10 之间（0=不延长）")
+			writeErr(w, 400, "autopilot_max_extensions은(는) 0–10 사이여야 합니다(0=연장 안 함)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutopilotMaxExtensions, strconv.Itoa(*req.AutopilotMaxExtensions)); err != nil {
@@ -4584,7 +4584,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AutopilotExtendWaves != nil {
 		if *req.AutopilotExtendWaves < 0 || *req.AutopilotExtendWaves > 10 {
-			writeErr(w, 400, "autopilot_extend_waves 必须在 0–10 之间（0=关闭续杯）")
+			writeErr(w, 400, "autopilot_extend_waves는 0–10 사이여야 합니다(0=리필 비활성화)")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutopilotExtendWaves, strconv.Itoa(*req.AutopilotExtendWaves)); err != nil {
@@ -4595,7 +4595,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.EvidenceVerify != nil {
 		v := strings.ToLower(strings.TrimSpace(*req.EvidenceVerify))
 		if v != "off" && v != "warn" && v != "block" {
-			writeErr(w, 400, "finding_evidence_verify 必须是 off/warn/block")
+			writeErr(w, 400, "finding_evidence_verify는 off/warn/block 중 하나여야 합니다.")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingEvidenceVerify, v); err != nil {
@@ -4630,14 +4630,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.PeakStart != nil {
 		if _, _, err := parseHHMM(*req.PeakStart); err != nil {
-			writeErr(w, 400, "peak_start 格式错误："+err.Error())
+			writeErr(w, 400, "peak_start 형식 오류:"+err.Error())
 			return
 		}
 		_ = s.m.pg.SetSetting(settingPeakStart, strings.TrimSpace(*req.PeakStart))
 	}
 	if req.PeakEnd != nil {
 		if _, _, err := parseHHMM(*req.PeakEnd); err != nil {
-			writeErr(w, 400, "peak_end 格式错误："+err.Error())
+			writeErr(w, 400, "peak_end 형식 오류:"+err.Error())
 			return
 		}
 		_ = s.m.pg.SetSetting(settingPeakEnd, strings.TrimSpace(*req.PeakEnd))
@@ -4646,7 +4646,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		tz := strings.TrimSpace(*req.PeakTimezone)
 		if tz != "" {
 			if _, lErr := time.LoadLocation(tz); lErr != nil {
-				writeErr(w, 400, "peak_timezone 无效："+lErr.Error())
+				writeErr(w, 400, "peak_timezone 유효하지 않음:"+lErr.Error())
 				return
 			}
 		}
@@ -4707,7 +4707,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.TrafficRetentionDays != nil {
 		days := *req.TrafficRetentionDays
 		if days < 0 || days > maxTrafficRetentionDays {
-			writeErr(w, 400, fmt.Sprintf("traffic_retention_days 必须在 0-%d 之间", maxTrafficRetentionDays))
+			writeErr(w, 400, fmt.Sprintf("traffic_retention_days는 0-%d 사이여야 합니다", maxTrafficRetentionDays))
 			return
 		}
 		if err := s.m.pg.SetSetting(settingTrafficRetentionDays, strconv.Itoa(days)); err != nil {
@@ -4730,7 +4730,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if *item.value < 0 || *item.value > item.max {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("%s 必须在 0-%d 之间（0=关闭）", item.label, item.max))
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("%s은(는) 0-%d 사이여야 합니다(0=끄기)", item.label, item.max))
 			return
 		}
 		if err := s.m.pg.SetSetting(item.key, strconv.Itoa(*item.value)); err != nil {
@@ -4740,7 +4740,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.GlobalProxy != nil {
 		if s.proxyLoopsToRecorder(*req.GlobalProxy) {
-			writeErr(w, 400, "全局出口代理不能指向录制代理自身（会形成请求回环，表现为 502/录不到流量）")
+			writeErr(w, 400, "전역 이그레스 프록시는 레코딩 프록시 자신을 가리킬 수 없습니다(요청 루프가 발생해 502가 표시되거나 트래픽이 녹화되지 않음)")
 			return
 		}
 		// Validation failure (bad scheme/host) is a client error, not a 500.
@@ -4756,7 +4756,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// 挡掉换行/空格（该值会被拼进 apt 的 Acquire 选项）。
 		clean, err := hostd.ValidateProxy(raw)
 		if err != nil {
-			writeErr(w, 400, "安装代理无效："+err.Error())
+			writeErr(w, 400, "에이전트 설치가 유효하지 않음:"+err.Error())
 			return
 		}
 		if err := s.m.pg.SetSetting(settingInstallProxy, clean); err != nil {
@@ -4867,7 +4867,7 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(results) == 0 {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": "搜索返回 0 条结果（可能被限流或代理不通）", "backend": backend})
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "검색 결과 0건 (속도 제한 또는 프록시 연결 불가 가능성 있음)", "backend": backend})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "count": len(results), "backend": backend})
@@ -4903,7 +4903,7 @@ func (s *Server) newMainSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.engine.IsDeleting(t.ID) {
-		writeErr(w, 409, "任务正在删除，无法新建会话")
+		writeErr(w, 409, "작업 삭제 중, 새 세션을 만들 수 없습니다")
 		return
 	}
 	m, err := t.Store.NewMainSession()
@@ -4921,7 +4921,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.engine.IsDeleting(t.ID) {
-		writeErr(w, 409, "任务正在删除，无法发送新消息")
+		writeErr(w, 409, "작업을 삭제하는 중이라 새 메시지를 보낼 수 없습니다")
 		return
 	}
 	// 注意:任务暂停(paused)不拦截主 Agent 对话。主 Agent 编排会话独立于 planner/
@@ -4945,12 +4945,12 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	s.chatMu.Lock()
 	if s.engine.IsDeleting(t.ID) {
 		s.chatMu.Unlock()
-		writeErr(w, 409, "任务正在删除，无法发送新消息")
+		writeErr(w, 409, "작업을 삭제하는 중이라 새 메시지를 보낼 수 없습니다")
 		return
 	}
 	if s.chatBusy[t.ID] {
 		s.chatMu.Unlock()
-		writeErr(w, 409, "主 Agent 正在处理上一条消息，请稍候")
+		writeErr(w, 409, "메인 Agent가 이전 메시지를 처리 중입니다. 잠시 기다려 주세요")
 		return
 	}
 	ctx, cancel := context.WithCancelCause(s.ctx)
@@ -5010,7 +5010,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			_, err := ma.Chat(ctx, maTaskID, mainSeg, s.m.Assets(), t.Store, t.Goal, agentMsg, emit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
 			s.engine.EndLLMCall(t.ID)
 			if err != nil && ctx.Err() == nil {
-				s.engine.emitActivity(t, db.Activity{Worker: "mainagent", Kind: "text", IsError: true, Summary: "（主 Agent 出错：" + err.Error() + "）", MainSeg: segPtr})
+				s.engine.emitActivity(t, db.Activity{Worker: "mainagent", Kind: "text", IsError: true, Summary: "（메인 Agent 오류: " + err.Error() + "）", MainSeg: segPtr})
 			}
 		}()
 		writeJSON(w, 202, map[string]any{"status": "accepted", "mode": "llm"})
@@ -5076,14 +5076,14 @@ func (s *Server) fallbackChat(t *Task, msg string) string {
 	m := strings.TrimSpace(msg)
 	lower := strings.ToLower(m)
 	switch {
-	case strings.HasPrefix(m, "意图") || strings.HasPrefix(lower, "intent"):
-		text := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(m, "意图"), "intent"))
+	case strings.HasPrefix(m, "의도") || strings.HasPrefix(lower, "intent"):
+		text := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(m, "의도"), "intent"))
 		_, _ = t.Store.AddIntent(map[string]any{"summary": text}, 9, nil, "human")
-		return "已注入一条高优先级意图：" + text
-	case strings.HasPrefix(m, "提示") || strings.HasPrefix(lower, "hint"):
-		text := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(m, "提示"), "hint"))
+		return "우선순위가 높은 의도 1개를 주입했습니다:" + text
+	case strings.HasPrefix(m, "안내") || strings.HasPrefix(lower, "hint"):
+		text := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(m, "안내"), "hint"))
 		_, _ = t.Store.AddNode(db.KindHint, map[string]any{"text": text}, 0, "active", "human", nil)
-		return "已记录提示，规划者下次会读到：" + text
+		return "힌트가 기록되어, 플래너가 다음에 읽게 됩니다:" + text
 	default:
 		assetCounts, _ := s.m.Assets().CountsByType()
 		assets := 0
@@ -5092,7 +5092,7 @@ func (s *Server) fallbackChat(t *Task, msg string) string {
 		}
 		fnd, _ := t.Store.ListByKind(db.KindFinding, 1000)
 		fr, _ := t.Store.Frontier(1000)
-		return fmt.Sprintf("（规则模式，未配置 LLM）当前态势：资产 %d，待领意图 %d，确认发现 %d。\n可用指令：以\"意图 ...\"注入意图，\"提示 ...\"给规划者提示。", assets, len(fr), len(fnd))
+		return fmt.Sprintf("（규칙 모드, LLM 미구성）현재 상황: 자산 %d, 수령 대기 의도 %d, 확인된 발견 %d.\n사용 가능한 명령: \"의도 ...\"로 의도를 주입하고, \"힌트 ...\"로 플래너에게 힌트를 제공한다.", assets, len(fr), len(fnd))
 	}
 }
 
@@ -5163,7 +5163,7 @@ func limitRequestBody(next http.Handler) http.Handler {
 		}
 		if r.ContentLength > maxAPIBody {
 			writeErr(w, http.StatusRequestEntityTooLarge,
-				fmt.Sprintf("请求体过大（上限 %d MB）", maxAPIBody>>(10*3)))
+				fmt.Sprintf("요청 본문이 너무 큽니다(최대 %d MB)", maxAPIBody>>(10*3)))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
@@ -5204,7 +5204,7 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 // cause server-side: database/driver details must not reach the browser.
 func writeInternalError(w http.ResponseWriter, scope string, err error) {
 	log.Printf("[api] %s: %v", scope, err)
-	writeErr(w, http.StatusInternalServerError, "服务器内部错误")
+	writeErr(w, http.StatusInternalServerError, "서버 내부 오류")
 }
 
 func atoiDefault(s string, d int) int {

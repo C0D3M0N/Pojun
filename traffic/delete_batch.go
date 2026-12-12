@@ -70,7 +70,7 @@ func (t *Traffic) DeleteHostsBatched(ctx context.Context, hosts []string, cutoff
 
 	conn, err := t.db.Conn(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("获取流量库连接: %w", err)
+		return 0, fmt.Errorf("트래픽 저장소 연결 가져오기: %w", err)
 	}
 	defer func() {
 		// PRAGMA is per physical connection: leaving autocheckpoint off would
@@ -81,16 +81,16 @@ func (t *Traffic) DeleteHostsBatched(ctx context.Context, hosts []string, cutoff
 		_ = conn.Close()
 	}()
 	if _, err := conn.ExecContext(ctx, `PRAGMA wal_autocheckpoint=0`); err != nil {
-		return 0, fmt.Errorf("关闭自动 checkpoint: %w", err)
+		return 0, fmt.Errorf("자동 checkpoint 끄기: %w", err)
 	}
 	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout=10000`); err != nil {
-		return 0, fmt.Errorf("设置 busy_timeout: %w", err)
+		return 0, fmt.Errorf("busy_timeout 설정: %w", err)
 	}
 
 	// The host set lives in a TEMP table on this dedicated connection. It
 	// survives across the per-batch transactions below and disappears with it.
 	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS _cleanup_hosts(host TEXT PRIMARY KEY)`); err != nil {
-		return 0, fmt.Errorf("创建待删 host 表: %w", err)
+		return 0, fmt.Errorf("삭제 대기 host 테이블 생성: %w", err)
 	}
 	if _, err := conn.ExecContext(ctx, `DELETE FROM _cleanup_hosts`); err != nil {
 		return 0, err
@@ -106,11 +106,11 @@ func (t *Traffic) DeleteHostsBatched(ctx context.Context, hosts []string, cutoff
 		}
 		q := `INSERT OR IGNORE INTO _cleanup_hosts(host) VALUES ` + strings.Join(placeholders, ",")
 		if _, err := conn.ExecContext(ctx, q, args...); err != nil {
-			return 0, fmt.Errorf("登记待删 host: %w", err)
+			return 0, fmt.Errorf("삭제 대기 host 등록: %w", err)
 		}
 	}
 	if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS _del_ids(rowid INTEGER PRIMARY KEY, id TEXT)`); err != nil {
-		return 0, fmt.Errorf("创建待删行表: %w", err)
+		return 0, fmt.Errorf("삭제 대기 행 테이블 생성: %w", err)
 	}
 
 	if guard != nil {
@@ -123,7 +123,7 @@ func (t *Traffic) DeleteHostsBatched(ctx context.Context, hosts []string, cutoff
 	if err := conn.QueryRowContext(ctx, `
 SELECT count(*) FROM exchanges
 WHERE COALESCE(ts,0) <= ? AND host IN (SELECT host FROM _cleanup_hosts)`, cutoff).Scan(&total); err != nil {
-		return 0, fmt.Errorf("统计待删流量: %w", err)
+		return 0, fmt.Errorf("삭제 대기 트래픽 집계: %w", err)
 	}
 	if total == 0 {
 		return 0, nil
@@ -172,7 +172,7 @@ WHERE COALESCE(ts,0) <= ? AND host IN (SELECT host FROM _cleanup_hosts)`, cutoff
 		gcErr := t.gcBlobs()
 		t.wmu.Unlock()
 		if gcErr != nil {
-			log.Printf("[traffic] 批量删除后回收 blob 失败（下轮继续）：%v", gcErr)
+			log.Printf("[traffic] 일괄 삭제 후 blob 회수 실패(다음 라운드에서 계속): %v", gcErr)
 		}
 		t.checkpointTruncateBestEffort(conn)
 		// 历史 host 目录（老版本落盘的 .http 树）在数据库行删完后才能移除。
@@ -186,7 +186,7 @@ WHERE COALESCE(ts,0) <= ? AND host IN (SELECT host FROM _cleanup_hosts)`, cutoff
 			}
 			if _, statErr := os.Lstat(dir); statErr == nil {
 				if rmErr := os.RemoveAll(dir); rmErr != nil {
-					log.Printf("[traffic] 删除历史流量目录 %s 失败：%v", dir, rmErr)
+					log.Printf("[traffic] 이전 트래픽 디렉터리 %s 삭제 실패: %v", dir, rmErr)
 				}
 			}
 		}
@@ -217,14 +217,14 @@ func trimBlockedHosts(ctx context.Context, conn *sql.Conn, guard HostGuard, host
 	}
 	allowed, err := guard(ctx, hosts)
 	if err != nil {
-		return fmt.Errorf("复核 host 所有权: %w", err)
+		return fmt.Errorf("host 소유권 재검토: %w", err)
 	}
 	for _, host := range hosts {
 		if allowed[host] {
 			continue
 		}
 		if _, err := conn.ExecContext(ctx, `DELETE FROM _cleanup_hosts WHERE host=?`, host); err != nil {
-			return fmt.Errorf("移除被其他任务接管的 host %s: %w", host, err)
+			return fmt.Errorf("다른 작업이 인수한 host %s 제거: %w", host, err)
 		}
 	}
 	return nil
@@ -268,20 +268,20 @@ LIMIT ?`, cutoff, limit); err != nil {
 	}
 	if t.fts {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM ex_fts WHERE rowid IN (SELECT rowid FROM _del_ids)`); err != nil {
-			return 0, fmt.Errorf("删除全文索引: %w", err)
+			return 0, fmt.Errorf("전문 인덱스 삭제: %w", err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM exchange_bodies WHERE id IN (SELECT id FROM _del_ids)`); err != nil {
-		return 0, fmt.Errorf("删除正文: %w", err)
+		return 0, fmt.Errorf("본문 삭제: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM blob_refs WHERE exchange_id IN (SELECT id FROM _del_ids)`); err != nil {
-		return 0, fmt.Errorf("删除 blob 引用: %w", err)
+		return 0, fmt.Errorf("blob 참조 삭제: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM evidence_pins WHERE exchange_id IN (SELECT id FROM _del_ids)`); err != nil {
-		return 0, fmt.Errorf("删除证据标记: %w", err)
+		return 0, fmt.Errorf("증거 마커 삭제: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM exchanges WHERE rowid IN (SELECT rowid FROM _del_ids)`); err != nil {
-		return 0, fmt.Errorf("删除索引行: %w", err)
+		return 0, fmt.Errorf("인덱스 행 삭제: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
@@ -298,7 +298,7 @@ func (t *Traffic) checkpointPassive(ctx context.Context, conn *sql.Conn) {
 	defer cancel()
 	var busy, logFrames, checkpointed int
 	if err := conn.QueryRowContext(ckCtx, `PRAGMA wal_checkpoint(PASSIVE)`).Scan(&busy, &logFrames, &checkpointed); err != nil {
-		log.Printf("[traffic] 批量删除 checkpoint 失败（下轮继续）：%v", err)
+		log.Printf("[traffic] checkpoint 일괄 삭제 실패(다음 라운드에 계속): %v", err)
 	}
 }
 
@@ -307,10 +307,10 @@ func (t *Traffic) checkpointTruncateBestEffort(conn *sql.Conn) {
 	defer cancel()
 	var busy, logFrames, checkpointed int
 	if err := conn.QueryRowContext(ckCtx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed); err != nil {
-		log.Printf("[traffic] 批量删除后截断 WAL 失败（下轮继续）：%v", err)
+		log.Printf("[traffic] 일괄 삭제 후 WAL 잘라내기 실패(다음 라운드에 계속): %v", err)
 		return
 	}
 	if busy != 0 {
-		log.Printf("[traffic] 批量删除后 WAL 截断被占用（busy=%d log=%d checkpointed=%d）", busy, logFrames, checkpointed)
+		log.Printf("[traffic] 일괄 삭제 후 WAL 잘림이 사용 중입니다(busy=%d log=%d checkpointed=%d)", busy, logFrames, checkpointed)
 	}
 }

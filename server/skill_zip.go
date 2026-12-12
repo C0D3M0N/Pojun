@@ -46,7 +46,7 @@ var zipMethodNames = map[uint16]string{
 	zipMethodJPEG:      "JPEG",
 	zipMethodWavPack:   "WavPack",
 	zipMethodPPMd:      "PPMd",
-	zipMethodAES:       "AES 加密",
+	zipMethodAES:       "AES 암호화",
 }
 
 func zipMethodName(m uint16) string {
@@ -61,7 +61,7 @@ func zipMethodName(m uint16) string {
 func newSkillZipReader(buf []byte) (*zip.Reader, error) {
 	zr, err := zip.NewReader(bytes.NewReader(buf), int64(len(buf)))
 	if err != nil {
-		return nil, fmt.Errorf("无法解析压缩包(需为 zip 格式)：%w", err)
+		return nil, fmt.Errorf("압축 패키지를 구문 분석할 수 없습니다(zip 형식이어야 함): %w", err)
 	}
 	zr.RegisterDecompressor(zipMethodBzip2, func(r io.Reader) io.ReadCloser {
 		return io.NopCloser(bzip2.NewReader(r))
@@ -115,14 +115,14 @@ func zipEntryName(f *zip.File) string {
 func checkSkillZipMethods(entries []skillZipEntry) error {
 	for _, e := range entries {
 		if e.f.Flags&0x1 != 0 || e.f.Method == zipMethodAES {
-			return fmt.Errorf("压缩包已加密(%s)，请上传未加密的 zip", e.name)
+			return fmt.Errorf("압축 파일이 암호화되어 있습니다(%s). 암호화되지 않은 zip을 업로드하세요", e.name)
 		}
 		switch e.f.Method {
 		case zipMethodStore, zipMethodDeflate, zipMethodBzip2, zipMethodZstd, zipMethodZstdPKW:
 		default:
-			return fmt.Errorf("压缩包使用了不支持的压缩方式 %s(method %d)：%s。"+
-				"请改用「存储」或「Deflate」重新打包(7-Zip/WinRAR 的压缩方式选 Deflate，"+
-				"或直接用系统自带的“压缩/发送到压缩文件夹”、命令行 zip -r)",
+			return fmt.Errorf("압축 파일에 지원되지 않는 압축 방식 %s(method %d)이 사용되었습니다: %s."+
+				"「저장」 또는 「Deflate」로 다시 패키징하세요(7-Zip/WinRAR의 압축 방식에서 Deflate 선택, "+
+				"또는 시스템에 내장된 “압축/압축 폴더로 보내기”, 명령줄 zip -r)을 직접 사용",
 				zipMethodName(e.f.Method), e.f.Method, e.name)
 		}
 	}

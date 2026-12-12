@@ -53,9 +53,9 @@ func BuiltinLexicon() *IdentityLexicon {
 		// A. Brand and namespace. Overlapping substrings (pojun-hostd,
 		// /opt/pojun, ghcr.io/chu0119/pojun) are intentionally not duplicated:
 		// the base token already covers them, and one span must not count twice.
-		{ID: "A-brand-pojun", List: "A", Pattern: "pojun", Boundary: true, Note: "产品名（大小写折叠后统一匹配）"},
-		{ID: "A-brand-cjk", List: "A", Pattern: "破军", CJK: true, Note: "中文产品名"},
-		{ID: "A-namespace-chu0119", List: "A", Pattern: "chu0119", Boundary: true, Note: "上游 GitHub 命名空间"},
+		{ID: "A-brand-pojun", List: "A", Pattern: "pojun", Boundary: true, Note: "제품명(대소문자 폴딩 후 통일 매칭)"},
+		{ID: "A-brand-cjk", List: "A", Pattern: "파군", CJK: true, Note: "중국어 제품명"},
+		{ID: "A-namespace-chu0119", List: "A", Pattern: "chu0119", Boundary: true, Note: "업스트림 GitHub 네임스페이스"},
 
 		// B. Platform tool and skill names. A single B is only a notice; two
 		// distinct B terms in one exchange promote to a finding.
@@ -136,7 +136,7 @@ func BuiltinLexicon() *IdentityLexicon {
 func LoadLexicon(path string) (*IdentityLexicon, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("读取词表失败：%w", err)
+		return nil, fmt.Errorf("어휘 목록 읽기 실패: %w", err)
 	}
 	return parseLexicon(raw)
 }
@@ -146,7 +146,7 @@ func parseLexicon(raw []byte) (*IdentityLexicon, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&file); err != nil {
-		return nil, fmt.Errorf("解析词表失败：%w", err)
+		return nil, fmt.Errorf("단어 목록 구문 분석 실패: %w", err)
 	}
 	mode := strings.ToLower(strings.TrimSpace(file.Mode))
 	switch mode {
@@ -185,13 +185,13 @@ func parseLexicon(raw []byte) (*IdentityLexicon, error) {
 		}
 		return &file, nil
 	default:
-		return nil, fmt.Errorf("词表 mode 只支持 merge 或 replace，实际 %q", file.Mode)
+		return nil, fmt.Errorf("단어 목록 mode는 merge 또는 replace만 지원하며, 실제 %q", file.Mode)
 	}
 }
 
 func (l *IdentityLexicon) validate() error {
 	if l == nil {
-		return fmt.Errorf("词表为空")
+		return fmt.Errorf("워드리스트가 비어 있음")
 	}
 	if strings.TrimSpace(l.Version) == "" {
 		l.Version = IdentityLexiconVersion
@@ -204,33 +204,33 @@ func (l *IdentityLexicon) validate() error {
 		t.List = strings.ToUpper(strings.TrimSpace(t.List))
 		t.Pattern = strings.TrimSpace(t.Pattern)
 		if t.ID == "" {
-			return fmt.Errorf("词表第 %d 条缺少 id", i+1)
+			return fmt.Errorf("어휘 목록 %d번째 항목에 id가 없음", i+1)
 		}
 		if prev, ok := ids[t.ID]; ok {
-			return fmt.Errorf("词表 id 重复：%s（第 %d 条与第 %d 条）", t.ID, prev, i+1)
+			return fmt.Errorf("단어 목록 id 중복: %s(%d번째와 %d번째)", t.ID, prev, i+1)
 		}
 		ids[t.ID] = i + 1
 		switch t.List {
 		case "A", "B", "C":
 		default:
-			return fmt.Errorf("词条 %s 的 list 必须是 A/B/C，实际 %q", t.ID, t.List)
+			return fmt.Errorf("항목 %s의 list는 A/B/C여야 하며 실제 값은 %q입니다", t.ID, t.List)
 		}
 		if t.Pattern == "" {
-			return fmt.Errorf("词条 %s 缺少 pattern", t.ID)
+			return fmt.Errorf("항목 %s에 pattern이 없습니다", t.ID)
 		}
 		fold := foldASCII(t.Pattern)
 		if t.CJK && t.Boundary {
-			return fmt.Errorf("词条 %s 是 CJK，不能启用 boundary", t.ID)
+			return fmt.Errorf("항목 %s은(는) CJK이므로 boundary를 활성화할 수 없습니다", t.ID)
 		}
 		if t.Boundary && len(fold) < 3 {
-			return fmt.Errorf("词条 %s 启用 boundary 后折叠长度小于 3 字节", t.ID)
+			return fmt.Errorf("항목 %s에 boundary 활성화 후 접힘 길이가 3바이트 미만입니다", t.ID)
 		}
 		if !isASCII(t.Pattern) && !t.CJK {
-			return fmt.Errorf("词条 %s 含非 ASCII 字符，必须标记 cjk", t.ID)
+			return fmt.Errorf("항목 %s에 비 ASCII 문자가 포함되어 있어 cjk로 표시해야 합니다", t.ID)
 		}
 		key := string(fold)
 		if prev, ok := patterns[key]; ok {
-			return fmt.Errorf("词条 %s 与 %s 折叠后 pattern 相同（%q）", t.ID, prev, t.Pattern)
+			return fmt.Errorf("항목 %s 및 %s는 접은 후 pattern이 동일합니다(%q)", t.ID, prev, t.Pattern)
 		}
 		patterns[key] = t.ID
 		t.folded = fold
@@ -254,13 +254,13 @@ type IdentityAllowlist struct {
 func LoadAllowlist(path string) (*IdentityAllowlist, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("读取白名单失败：%w", err)
+		return nil, fmt.Errorf("화이트리스트 읽기 실패: %w", err)
 	}
 	var a IdentityAllowlist
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&a); err != nil {
-		return nil, fmt.Errorf("解析白名单失败：%w", err)
+		return nil, fmt.Errorf("화이트리스트 파싱 실패: %w", err)
 	}
 	if err := a.validate(); err != nil {
 		return nil, err
@@ -278,10 +278,10 @@ func (a *IdentityAllowlist) validate() error {
 		r.Host = normalizeIdentityHost(r.Host)
 		r.Reason = strings.TrimSpace(r.Reason)
 		if r.TermID == "" && r.Host == "" {
-			return fmt.Errorf("白名单第 %d 条必须至少指定 term_id 或 host", i+1)
+			return fmt.Errorf("화이트리스트 %d번째 항목은 최소한 term_id 또는 host를 지정해야 합니다", i+1)
 		}
 		if r.Reason == "" {
-			return fmt.Errorf("白名单第 %d 条缺少 reason（抑制必须可审计）", i+1)
+			return fmt.Errorf("화이트리스트 %d번째 항목에 reason이 누락되었습니다(억제는 감사 가능해야 함)", i+1)
 		}
 	}
 	return nil

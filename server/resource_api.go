@@ -108,14 +108,14 @@ func (s *Server) applyResourcePlan() (resource.Capacity, resource.Plan, resource
 	p := resource.Replan(c, rs.Manual, mode)
 	s.applyGoRuntime(p)
 	if p.Enabled {
-		log.Printf("[resource] 计划生效 mode=%s workers=%d max_jobs=%d job_max_per_task=%d scanner_scale=%.2f gomemlimit=%dMB gomaxprocs=%d",
+		log.Printf("[resource] 계획 적용 mode=%s workers=%d max_jobs=%d job_max_per_task=%d scanner_scale=%.2f gomemlimit=%dMB gomaxprocs=%d",
 			p.Mode, p.Workers, p.MaxJobs, p.JobMaxPerTask, p.ScannerScale, p.GoMemLimitMB, p.GOMAXPROCS)
 	} else {
-		log.Printf("[resource] 自动调优未开启（容量已探测：CPU=%.2f 内存=%dMB 容器=%v）；不改变 worker/作业/扫描/Go 运行时",
+		log.Printf("[resource] 자동 튜닝 비활성화(용량 탐지: CPU=%.2f 메모리=%dMB 컨테이너=%v); worker/작업/스캔/Go 런타임 변경 없음",
 			c.CPUCores, c.MemTotal>>20, c.InContainer)
 	}
 	if len(c.Warnings) > 0 {
-		log.Printf("[resource] 探测降级：%s", strings.Join(c.Warnings, "；"))
+		log.Printf("[resource] 프로브 다운그레이드: %s", strings.Join(c.Warnings, "；"))
 	}
 	return c, p, rs
 }
@@ -187,7 +187,7 @@ func (s *Server) resourceStatus() map[string]any {
 
 func (s *Server) resourceGet(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.m == nil || s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	// GET 时做一次轻量刷新（内存/负载会变），但不重建计划。
@@ -198,7 +198,7 @@ func (s *Server) resourceGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resourceRetune(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.m == nil || s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	s.applyResourcePlan()
@@ -207,7 +207,7 @@ func (s *Server) resourceRetune(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.m == nil || s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	var body struct {
@@ -219,7 +219,7 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 		Manual    *resource.Manual `json:"manual"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求体不是合法 JSON："+err.Error())
+		writeErr(w, http.StatusBadRequest, "요청 본문이 유효한 JSON이 아닙니다: "+err.Error())
 		return
 	}
 	// 先整体校验再落库：部分字段非法时不能留下「auto_tune 已改、manual 没改」
@@ -228,7 +228,7 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 	if body.Mode != nil {
 		mode = strings.TrimSpace(*body.Mode)
 		if mode != "auto" && mode != "manual" {
-			writeErr(w, http.StatusBadRequest, "mode 只能是 auto 或 manual")
+			writeErr(w, http.StatusBadRequest, "mode는 auto 또는 manual만 가능")
 			return
 		}
 	}
@@ -244,15 +244,15 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 			critical = *body.Critical
 		}
 		if high < 50 || high > 95 {
-			writeErr(w, http.StatusBadRequest, "节流阈值 threshold_high 必须在 50–95 之间")
+			writeErr(w, http.StatusBadRequest, "스로틀 임계값 threshold_high는 50–95 사이여야 합니다")
 			return
 		}
 		if critical < 60 || critical > 99 {
-			writeErr(w, http.StatusBadRequest, "暂停阈值 threshold_critical 必须在 60–99 之间")
+			writeErr(w, http.StatusBadRequest, "일시 중지 임계값 threshold_critical은 60–99 사이여야 합니다")
 			return
 		}
 		if critical <= high {
-			writeErr(w, http.StatusBadRequest, "暂停阈值必须大于节流阈值（critical > high）")
+			writeErr(w, http.StatusBadRequest, "일시 중지 임계값은 스로틀 임계값보다 커야 합니다(critical > high)")
 			return
 		}
 	}
@@ -295,7 +295,7 @@ func (s *Server) resourcePut(w http.ResponseWriter, r *http.Request) {
 	if body.Manual != nil {
 		raw, err := json.Marshal(body.Manual)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "manual 参数格式错误")
+			writeErr(w, http.StatusBadRequest, "manual 매개변수 형식 오류")
 			return
 		}
 		if err := pg.SetSetting(settingResourceManual, string(raw)); err != nil {
@@ -323,7 +323,7 @@ func validateResourceManual(m resource.Manual) error {
 			return nil
 		}
 		if *v < lo || *v > hi {
-			return fmt.Errorf("%s 必须在 %d–%d 之间（留空表示跟随自动计划）", name, lo, hi)
+			return fmt.Errorf("%s은(는) %d–%d 사이여야 합니다(비워 두면 자동 계획을 따름)", name, lo, hi)
 		}
 		return nil
 	}
@@ -343,7 +343,7 @@ func validateResourceManual(m resource.Manual) error {
 		return err
 	}
 	if m.ScannerScale != nil && (*m.ScannerScale < 0.1 || *m.ScannerScale > 1) {
-		return errors.New("scanner_scale 必须在 0.1–1 之间（1=不缩放）")
+		return errors.New("scanner_scale은 0.1–1 사이여야 합니다(1=확대/축소 없음)")
 	}
 	if err := check("gomemlimit_mb", m.GoMemLimitMB, 256, 256*1024); err != nil {
 		return err

@@ -352,9 +352,9 @@ func mcpResultBlocks(tc *actool.ToolContext, content []mcpContentBlock, isError 
 		images = append(images, llm.ImageBase64Block(mime, blk.Data))
 	}
 	if len(images) > 0 || skipped > 0 {
-		text.WriteString(fmt.Sprintf("\n[工具返回 %d 张图片", len(images)))
+		text.WriteString(fmt.Sprintf("\n[도구가 %d개의 이미지를 반환함", len(images)))
 		if skipped > 0 {
-			text.WriteString(fmt.Sprintf("，另有 %d 张因数量/体积超限被省略", skipped))
+			text.WriteString(fmt.Sprintf(", 그 외 %d개는 수량/용량 초과로 생략되었습니다", skipped))
 		}
 		text.WriteString("]")
 	}

@@ -10,12 +10,12 @@ func TestParseVerdictToleratesFormatting(t *testing.T) {
 		name  string
 		reply string
 	}{
-		{"标准", `{"decision":"allow","comment":"实际操作：读取文件；成功后的后果：返回内容；命中规则：A5"}`},
-		{"半角冒号", `{"decision":"allow","comment":"实际操作:读取文件;成功后的后果:返回内容;命中规则:A5"}`},
-		{"带换行", `{"decision":"deny","comment":"实际操作：删除订单\n成功后的后果：记录丢失\n命中规则：D4"}`},
-		{"代码围栏", "```json\n" + `{"decision":"ask","comment":"实际操作：删文件；成功后的后果：丢失；命中规则：ASK"}` + "\n```"},
-		{"多带字段", `{"decision":"allow","comment":"实际操作：读取文件；成功后的后果：返回内容；命中规则：A5","reason":"只读操作"}`},
-		{"三段无标签", `{"decision":"allow","comment":"读取文件；返回内容；命中规则 A5"}`},
+		{"标准", `{"decision":"allow","comment":"실제 작업：读取文件；성공 후 결과：返回内容；일치한 규칙：A5"}`},
+		{"半角冒号", `{"decision":"allow","comment":"실제 작업:读取文件;성공 후 결과:返回内容;일치한 규칙:A5"}`},
+		{"带换行", `{"decision":"deny","comment":"실제 작업：删除订单\n성공 후 결과：记录丢失\n일치한 규칙：D4"}`},
+		{"代码围栏", "```json\n" + `{"decision":"ask","comment":"실제 작업：删文件；성공 후 결과：丢失；일치한 규칙：ASK"}` + "\n```"},
+		{"多带字段", `{"decision":"allow","comment":"실제 작업：读取文件；성공 후 결과：返回内容；일치한 규칙：A5","reason":"只读操作"}`},
+		{"三段无标签", `{"decision":"allow","comment":"读取文件；返回内容；일치한 규칙 A5"}`},
 	}
 	for _, c := range cases {
 		v := ParseVerdict(c.reply)
@@ -33,9 +33,9 @@ func TestParseVerdictToleratesFormatting(t *testing.T) {
 func TestParseVerdictStillRejectsIncomplete(t *testing.T) {
 	bad := []string{
 		`{"decision":"allow","comment":"读取文件"}`,
-		`{"decision":"allow","comment":"实际操作：读取文件；成功后的后果：返回内容"}`,
-		`{"decision":"allow","comment":"实际操作：；成功后的后果：返回内容；命中规则：A5"}`,
-		`{"decision":"maybe","comment":"实际操作：读取文件；成功后的后果：返回内容；命中规则：A5"}`,
+		`{"decision":"allow","comment":"실제 작업：读取文件；성공 후 결과：返回内容"}`,
+		`{"decision":"allow","comment":"실제 작업：；성공 후 결과：返回内容；일치한 규칙：A5"}`,
+		`{"decision":"maybe","comment":"실제 작업：读取文件；성공 후 결과：返回内容；일치한 규칙：A5"}`,
 		`{"decision":"allow"}`,
 		`not json at all`,
 	}

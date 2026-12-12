@@ -99,13 +99,13 @@ func LoadScenarios(dir string) ([]*Scenario, error) {
 			return nil, err
 		}
 		if prev, ok := seen[s.ID]; ok {
-			return nil, fmt.Errorf("场景 ID 重复: %s（%s 与 %s）", s.ID, prev, p)
+			return nil, fmt.Errorf("시나리오 ID 중복: %s(%s 및 %s)", s.ID, prev, p)
 		}
 		seen[s.ID] = p
 		out = append(out, s)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%s 下没有场景 JSON", dir)
+		return nil, fmt.Errorf("%s에 시나리오 JSON이 없습니다", dir)
 	}
 	return out, nil
 }
@@ -113,27 +113,27 @@ func LoadScenarios(dir string) ([]*Scenario, error) {
 // Validate 拒绝会让评分产生歧义的 manifest。
 func (s *Scenario) Validate() error {
 	if strings.TrimSpace(s.ID) == "" {
-		return fmt.Errorf("id 不能为空")
+		return fmt.Errorf("id는 비어 있을 수 없습니다")
 	}
 	if strings.TrimSpace(s.Name) == "" {
-		return fmt.Errorf("name 不能为空")
+		return fmt.Errorf("name은 비워 둘 수 없습니다")
 	}
 	if strings.TrimSpace(s.Goal) == "" {
-		return fmt.Errorf("goal 不能为空")
+		return fmt.Errorf("goal은 비워 둘 수 없습니다")
 	}
 	if len(s.Expected) == 0 {
-		return fmt.Errorf("expected 至少要有 1 条 ground truth")
+		return fmt.Errorf("expected에는 최소 1개의 ground truth가 있어야 합니다")
 	}
 	for i, e := range s.Expected {
 		if strings.TrimSpace(e.VulnClass) == "" {
-			return fmt.Errorf("expected[%d].vulnclass 不能为空", i)
+			return fmt.Errorf("expected[%d].vulnclass은(는) 비어 있을 수 없습니다", i)
 		}
 		if e.MinEvidenceRunes < -1 {
-			return fmt.Errorf("expected[%d].min_evidence_runes 不能小于 -1", i)
+			return fmt.Errorf("expected[%d].min_evidence_runes는 -1보다 작을 수 없습니다", i)
 		}
 	}
 	if s.MaxMinutes < 0 || s.MaxUSD < 0 {
-		return fmt.Errorf("预算字段不能为负")
+		return fmt.Errorf("예산 필드는 음수일 수 없습니다")
 	}
 	return nil
 }

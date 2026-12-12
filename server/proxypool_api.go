@@ -100,7 +100,7 @@ func (s *Server) validateProxyScheme(raw string) error {
 		return err
 	}
 	if (strings.EqualFold(u.Scheme, "socks5") || strings.EqualFold(u.Scheme, "socks5h")) && !s.socks5Allowed() {
-		return fmt.Errorf("当前版本默认不启用 socks5 上游（历史版本在 socks5 拨号失败时会 panic，且握手无超时）。请改用 http(s):// 代理；确需 socks5 请在系统设置开启 proxypool_allow_socks5")
+		return fmt.Errorf("현재 버전은 기본적으로 socks5 업스트림을 사용하지 않습니다(이전 버전은 socks5 다이얼 실패 시 panic이 발생하고 핸드셰이크에 타임아웃이 없습니다). http(s):// 프록시를 사용하세요. socks5가 꼭 필요하면 시스템 설정에서 proxypool_allow_socks5를 활성화하세요")
 	}
 	return nil
 }
@@ -156,7 +156,7 @@ func (s *Server) applyProxyPool(st proxyPoolState) error {
 	}
 	entries, blocked := s.effectivePoolEntries(&st)
 	if blocked > 0 {
-		log.Printf("[proxypool] 已跳过 %d 条 socks5 上游（默认禁用；如需启用请开启 proxypool_allow_socks5）", blocked)
+		log.Printf("[proxypool] %d개의 socks5 업스트림을 건너뛰었습니다(기본 비활성화; 활성화하려면 proxypool_allow_socks5를 켜세요)", blocked)
 	}
 	var err error
 	if !st.Enabled {
@@ -188,7 +188,7 @@ func (s *Server) refreshAgentsForEgressChange() {
 		return
 	}
 	if err := s.applyLLM(cfg); err != nil {
-		log.Printf("[proxypool] 出口变更后重建 Agent 失败: %v", err)
+		log.Printf("[proxypool] 이그레스 변경 후 Agent 재생성 실패: %v", err)
 	}
 }
 
@@ -285,7 +285,7 @@ func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
 	st := proxyPoolState{Entries: in.Entries, Strategy: in.Strategy, Enabled: true}
 	prev := s.loadProxyPool()
 	if len(st.Entries) == 0 && len(prev.Entries) > 0 && !in.ConfirmClear {
-		writeErr(w, 400, "清空代理池需要 confirm_clear=true（防止页面状态过期误清空）；只想停用请传 enabled=false")
+		writeErr(w, 400, "프록시 풀을 비우려면 confirm_clear=true가 필요합니다(페이지 상태 만료로 잘못 비우는 것 방지). 비활성화만 하려면 enabled=false를 전달하세요")
 		return
 	}
 	if st.Strategy == "" {
@@ -313,14 +313,14 @@ func (s *Server) proxyPoolPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.proxyLoopsToRecorder(e.URL) {
-			writeErr(w, 400, "代理条目不能指向录制代理自身（会形成请求回环，表现为 502/录不到流量）")
+			writeErr(w, 400, "프록시 항목은 녹화 프록시 자신을 가리킬 수 없습니다(요청 루프가 발생해 502/트래픽이 녹화되지 않는 증상이 나타남)")
 			return
 		}
 		if e.Weight < 1 {
 			e.Weight = 1
 		}
 		if seen[e.URL] {
-			writeErr(w, 400, "重复的代理地址: "+e.URL)
+			writeErr(w, 400, "중복된 프록시 주소: "+e.URL)
 			return
 		}
 		seen[e.URL] = true
@@ -424,7 +424,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 		req.Mode = "append"
 	}
 	if req.Mode != "append" && req.Mode != "replace" {
-		writeErr(w, 400, "mode 只能是 append 或 replace")
+		writeErr(w, 400, "mode는 append 또는 replace만 가능합니다")
 		return
 	}
 	weight := req.Weight
@@ -474,7 +474,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.proxyLoopsToRecorder(norm.String()) {
 			invalid = append(invalid, proxyBulkInvalid{Line: i + 1, Raw: strings.TrimSpace(ln),
-				Reason: "指向录制代理自身（会形成请求回环）"})
+				Reason: "녹화 프록시 자체를 가리킴(요청 루프 발생)"})
 			continue
 		}
 		if name == "" {
@@ -501,9 +501,9 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 	if req.Mode == "replace" && len(incoming) == 0 {
 		// 替换模式 + 空文本/全是无效行/只有注释：st.Entries 已在上面清空，
 		// 再往下走会把现有池真的清掉。必须在这里拒绝并保留原池。
-		msg := "替换导入没有可用的代理，已拒绝（不会清空现有池）"
+		msg := "대체 가져오기에 사용 가능한 프록시가 없어 거부했습니다(기존 풀은 지워지지 않습니다)"
 		if strings.TrimSpace(req.Text) == "" {
-			msg = "替换导入的文本为空，已拒绝（不会清空现有池）"
+			msg = "가져오기로 대체할 텍스트가 비어 있어 거부됨(기존 풀은 비우지 않음)"
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg, "invalid": invalid})
 		return
@@ -527,7 +527,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 		if !targetReachableDirect(target, 4*time.Second) {
 			// 验活环境本身不可用：宁可全导入也不能把整包误杀。
 			verifySkipped = true
-			verifyNote = "验证目标 " + target + " 直连不可达，本次跳过连通性验证（可在设置页改 proxypool_check_target）"
+			verifyNote = "검증 대상 " + target + " 직접 연결 불가하여 이번 연결성 검증은 생략합니다(설정 페이지에서 proxypool_check_target 변경 가능)"
 		} else {
 			entries := make([]traffic.PoolEntry, len(incoming))
 			for i, f := range incoming {
@@ -548,7 +548,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 				}
 				reason := res.Error
 				if !incoming[i].isNew {
-					reason = "已停用（连不通）: " + reason
+					reason = "중지됨(연결 불가): " + reason
 					disabled++
 				}
 				rejected = append(rejected, proxyBulkInvalid{
@@ -581,7 +581,7 @@ func (s *Server) proxyPoolBulk(w http.ResponseWriter, r *http.Request) {
 		// 验活把所有新代理都判死时，同样不能把池清空（否则用户只是导入失败，
 		// 却把正在工作的旧池一起弄没了）。
 		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": "替换导入的代理全部未通过验活，已保留现有池", "invalid": invalid, "rejected": rejected,
+			"error": "가져온 교체 프록시가 모두 활성 검증을 통과하지 못해 기존 풀을 유지했습니다", "invalid": invalid, "rejected": rejected,
 		})
 		return
 	}

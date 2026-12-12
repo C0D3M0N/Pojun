@@ -78,7 +78,7 @@ func (m *Manager) GenerateSelfSigned(extra []string) (CertInfo, error) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &leafKey.PublicKey, caKey)
 	if err != nil {
-		return CertInfo{}, fmt.Errorf("签发自签证书: %w", err)
+		return CertInfo{}, fmt.Errorf("자체 서명 인증서 발급: %w", err)
 	}
 	leafPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	keyDER, err := x509.MarshalECPrivateKey(leafKey)
@@ -147,18 +147,18 @@ func (m *Manager) loadOrCreateCA() (*x509.Certificate, *ecdsa.PrivateKey, error)
 func parseCA(certPEM, keyPEM []byte) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	cb, _ := pem.Decode(certPEM)
 	if cb == nil {
-		return nil, nil, fmt.Errorf("CA 证书不是 PEM")
+		return nil, nil, fmt.Errorf("CA 인증서가 PEM이 아닙니다")
 	}
 	cert, err := x509.ParseCertificate(cb.Bytes)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !cert.IsCA || time.Now().After(cert.NotAfter.Add(-30*24*time.Hour)) {
-		return nil, nil, fmt.Errorf("CA 已过期或不是 CA 证书")
+		return nil, nil, fmt.Errorf("CA가 만료되었거나 CA 인증서가 아닙니다")
 	}
 	kb, _ := pem.Decode(keyPEM)
 	if kb == nil {
-		return nil, nil, fmt.Errorf("CA 私钥不是 PEM")
+		return nil, nil, fmt.Errorf("CA 개인 키가 PEM이 아닙니다")
 	}
 	key, err := x509.ParseECPrivateKey(kb.Bytes)
 	if err != nil {
@@ -166,7 +166,7 @@ func parseCA(certPEM, keyPEM []byte) (*x509.Certificate, *ecdsa.PrivateKey, erro
 	}
 	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
 	if !ok || !pub.Equal(&key.PublicKey) {
-		return nil, nil, fmt.Errorf("CA 证书与私钥不匹配")
+		return nil, nil, fmt.Errorf("CA 인증서와 개인 키가 일치하지 않습니다")
 	}
 	return cert, key, nil
 }
@@ -213,7 +213,7 @@ func collectSANs(extra []string) ([]string, error) {
 			continue
 		}
 		if ip := net.ParseIP(s); ip == nil && !validDNSName(s) {
-			return nil, fmt.Errorf("无效的 SAN: %s", s)
+			return nil, fmt.Errorf("유효하지 않은 SAN: %s", s)
 		}
 		add(s)
 	}

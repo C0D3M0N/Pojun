@@ -25,15 +25,15 @@ type cleanupJobView struct {
 
 func (s *Server) listCleanupJobs(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	activeOnly := r.URL.Query().Get("active") == "1"
 	jobs, err := s.m.pg.ListCleanupJobs(r.Context(), activeOnly)
 	if err != nil {
 		// 清理队列是运维辅助信息；原始数据库错误可能含 SQL/连接串片段，不回显。
-		log.Printf("[cleanup] 读取作业列表失败：%v", err)
-		writeErr(w, http.StatusInternalServerError, "读取清理作业失败")
+		log.Printf("[cleanup] 작업 목록 읽기 실패: %v", err)
+		writeErr(w, http.StatusInternalServerError, "정리 작업 읽기 실패")
 		return
 	}
 	out := make([]cleanupJobView, 0, len(jobs))
@@ -49,22 +49,22 @@ func (s *Server) listCleanupJobs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) retryCleanupJob(w http.ResponseWriter, r *http.Request) {
 	if s.m == nil || s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "无效的作业 ID")
+		writeErr(w, http.StatusBadRequest, "잘못된 작업 ID")
 		return
 	}
 	ok, err := s.m.pg.RetryCleanupJob(r.Context(), id)
 	if err != nil {
-		log.Printf("[cleanup] 重试作业 %d 失败：%v", id, err)
-		writeErr(w, http.StatusInternalServerError, "重试清理作业失败")
+		log.Printf("[cleanup] 작업 %d 재시도 실패: %v", id, err)
+		writeErr(w, http.StatusInternalServerError, "정리 작업 재시도 실패")
 		return
 	}
 	if !ok {
-		writeErr(w, http.StatusNotFound, "作业不存在或不是失败状态")
+		writeErr(w, http.StatusNotFound, "작업이 존재하지 않거나 실패 상태가 아닙니다")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

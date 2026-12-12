@@ -32,7 +32,7 @@ UNION
 SELECT v FROM exploration_nodes, LATERAL jsonb_array_elements_text(payload->'traffic_ids') AS v
 WHERE jsonb_typeof(payload->'traffic_ids') = 'array'`)
 	if err != nil {
-		return nil, fmt.Errorf("读取流量保护集: %w", err)
+		return nil, fmt.Errorf("트래픽 보호 세트 읽기: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {

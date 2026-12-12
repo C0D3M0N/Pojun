@@ -26,7 +26,7 @@ func TestDocxImageEmbed(t *testing.T) {
 
 	d := NewDocx()
 	d.P("before")
-	if !d.Image(pngBuf.Bytes(), "登录后的用户列表页面") {
+	if !d.Image(pngBuf.Bytes(), "로그인 후 사용자 목록 페이지") {
 		t.Fatal("Image() rejected valid png")
 	}
 	d.P("after")
@@ -51,7 +51,7 @@ func TestDocxImageEmbed(t *testing.T) {
 	}
 	doc := files["word/document.xml"]
 	for _, want := range []string{
-		"<w:drawing>", `r:embed="rIdImg1"`, "图 1：登录后的用户列表页面",
+		"<w:drawing>", `r:embed="rIdImg1"`, "그림 1: 로그인 후 사용자 목록 페이지",
 		`xmlns:wp=`, `xmlns:pic=`, `<wp:extent cx=`,
 	} {
 		if !strings.Contains(doc, want) {

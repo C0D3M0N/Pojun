@@ -95,7 +95,7 @@ func (m *Manager) SyncVulnIntelNow() bool {
 		defer m.vulnSyncRunning.Store(false)
 		defer m.clearSyncCancel()
 		if err := m.vulnIntelPassLocked(ctx); err != nil {
-			log.Printf("[vulnintel] 手动同步未完整完成: %v", err)
+			log.Printf("[vulnintel] 수동 동기화가 완전히 완료되지 않았습니다: %v", err)
 		}
 	}()
 	return true
@@ -122,7 +122,7 @@ func (m *Manager) CancelVulnIntelSync() bool {
 	}
 	if cancel, ok := m.vulnSyncCancel.Load().(context.CancelFunc); ok {
 		cancel()
-		log.Printf("[vulnintel] 收到中断请求，当前同步轮将被取消")
+		log.Printf("[vulnintel] 중단 요청을 받았으며 현재 동기화 라운드가 취소됩니다")
 		return true
 	}
 	return false
@@ -312,17 +312,17 @@ func (m *Manager) fastLaneOnce() {
 
 	res, err := vulnintel.RunFastLane(ctx, m.vulnintel, m.fastLaneConfig())
 	if err != nil {
-		log.Printf("[vulnintel] 快通道本轮失败: %v", err)
+		log.Printf("[vulnintel] 빠른 채널 이번 라운드 실패: %v", err)
 		return
 	}
 	if res.Stored > 0 {
-		log.Printf("[vulnintel] 快通道: 扫 %d 条，入库 %d 条（其中版本待定 %d 条），游标 %s",
+		log.Printf("[vulnintel] 빠른 채널: %d건 스캔, %d건 저장(버전 미정 %d건 포함), 커서 %s",
 			res.Scanned, res.Stored, res.VersionUndetermined, res.Cursor)
 		// 新漏洞进了库 → 立刻做资产联动，让受影响的任务看到。
 		m.linkVulnIntelAssets()
 	}
 	if res.Truncated {
-		log.Printf("[vulnintel] 快通道本轮未拉完（页数/时间上限），游标 %s 已保留", res.Cursor)
+		log.Printf("[vulnintel] 빠른 채널이 이번 라운드에 모두 가져오지 못했습니다(페이지 수/시간 한도), 커서 %s는 유지되었습니다", res.Cursor)
 	}
 
 	// GHSA 补充版本区间（第二数据源）。
@@ -352,7 +352,7 @@ func (m *Manager) syncGhsaVersions(ctx context.Context) {
 	}
 	client, err := vulnintel.NewGhsaClient(token, m.vulnIntelProxy())
 	if err != nil {
-		log.Printf("[vulnintel] GHSA 客户端初始化失败: %v", err)
+		log.Printf("[vulnintel] GHSA 클라이언트 초기화 실패: %v", err)
 		return
 	}
 	// 游标：上次同步时间。首轮用「7 天前」——GHSA 的 updated_at 排序配合
@@ -365,16 +365,16 @@ func (m *Manager) syncGhsaVersions(ctx context.Context) {
 	}
 	res, err := m.vulnintel.SyncGhsa(ctx, client, since, defaultVulnIntelGhsaMaxPages)
 	if err != nil {
-		log.Printf("[vulnintel] GHSA 同步失败: %v", err)
+		log.Printf("[vulnintel] GHSA 동기화 실패: %v", err)
 		m.recordGhsaState(ctx, since, 0, err)
 		return
 	}
 	if res.Upserted > 0 || res.Merged > 0 {
-		log.Printf("[vulnintel] GHSA: 拉 %d 条，新增 %d 条，补版本区间 %d 条",
+		log.Printf("[vulnintel] GHSA: %d개 가져옴, %d개 추가, 버전 범위 %d개 보완",
 			res.Fetched, res.Upserted, res.Merged)
 	}
 	if len(res.Errors) > 0 {
-		log.Printf("[vulnintel] GHSA 本轮 %d 条出错（首个: %s）", len(res.Errors), res.Errors[0])
+		log.Printf("[vulnintel] GHSA 이번 라운드 %d건 오류（첫 번째: %s）", len(res.Errors), res.Errors[0])
 	}
 	// 记游标：取本轮最晚的 updated。
 	latest := m.latestGhsaUpdated(ctx)
@@ -429,21 +429,21 @@ func (m *Manager) latestGhsaUpdated(ctx context.Context) time.Time {
 // nuclei template tree. The caller holds vulnSyncMu.
 func (m *Manager) vulnIntelPassLocked(ctx context.Context) error {
 	cfg := m.vulnIntelConfig()
-	m.SetVulnSyncPhase("漏洞情报同步中（CVE / KEV / GHSA / EPSS / PoC）")
+	m.SetVulnSyncPhase("취약점 정보 동기화 중(CVE / KEV / GHSA / EPSS / PoC)")
 	err := vulnintel.Run(ctx, m.vulnintel, cfg)
 	if ctx.Err() != nil {
-		m.SetVulnSyncPhase("已中断")
-		log.Printf("[vulnintel] 本轮同步被中断（进度保留，可重新发起）")
+		m.SetVulnSyncPhase("중단됨")
+		log.Printf("[vulnintel] 이번 동기화가 중단됨(진행 상황은 유지되며 다시 시작 가능)")
 		return ctx.Err()
 	}
 	if err != nil {
-		log.Printf("[vulnintel] 本轮同步未完整完成: %v（游标已保留，下轮续跑）", err)
+		log.Printf("[vulnintel] 이번 라운드 동기화가 완전히 완료되지 않았습니다: %v (커서는 유지되었으며, 다음 라운드에서 계속 실행됩니다)", err)
 	}
 	// 资产联动：新同步的 CVE 反向匹配 service 资产指纹，受影响任务挂 hint。
 	// 同步没完整完成也照跑——KEV stub 与已 upsert 的记录都已可查。
-	m.SetVulnSyncPhase("资产指纹联动")
+	m.SetVulnSyncPhase("자산 지문 연동")
 	m.linkVulnIntelAssets()
-	m.SetVulnSyncPhase("nuclei 模板树更新")
+	m.SetVulnSyncPhase("nuclei 템플릿 트리 업데이트")
 	m.refreshNucleiTemplates(cfg.ProxyURL)
 	m.SetVulnSyncPhase("")
 	return nil
@@ -459,7 +459,7 @@ func (m *Manager) refreshNucleiTemplates(proxyURL string) {
 	tplCtx, tplCancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer tplCancel()
 	if err := vulnintel.EnsureTemplates(tplCtx, m.nucleiDir, proxyURL); err != nil {
-		log.Printf("[vulnintel] nuclei 模板树更新失败: %v", err)
+		log.Printf("[vulnintel] nuclei 템플릿 트리 업데이트 실패: %v", err)
 	}
 }
 

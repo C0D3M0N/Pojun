@@ -43,11 +43,11 @@ var wrapupTurnDefaults = map[string]int{
 
 const genericWrapupTurns = 10
 
-const plannerWrapUpDefault = "你本轮规划的步数即将用尽——注意只是【这一轮】结束,系统之后仍会随态势变化再次唤醒你继续规划,并非任务终止,你无需在此收束整个规划。请把本轮已经想清楚的结论落地、别让这一轮白跑,但也【不要为了收尾硬凑意图】(本轮 0 个意图仍是完全正常的结果)：(1) 若已判断出【当前就该派发】的探索方向,用一次 add_intent 批量提交(想好的别憋着不发);(2) 对已被某发现/事实证明达成的目标,调 prove_goal 标记 met(别漏判);(3) 若识别出需要分步的串行利用链,用 TodoWrite 记下,便于下次唤醒接着派。做完直接结束本轮,无需输出总结文本。"
+const plannerWrapUpDefault = "이번 라운드에 계획한 스텝이 곧 소진됩니다——주의: 단지 【이번 라운드】가 끝나는 것일 뿐이며, 시스템은 이후에도 상황 변화에 따라 다시 깨워 계획을 계속하게 하므로 작업이 종료된 것이 아니며, 여기서 전체 계획을 마무리할 필요는 없습니다. 이번 라운드에서 이미 명확히 생각한 결론을 반영해 이번 라운드가 헛돌지 않게 하되, 【마무리를 위해 억지로 의도를 채우지 마세요】(이번 라운드 0개의 의도도 완전히 정상적인 결과입니다): (1) 【지금 바로 배포해야 한다】고 판단한 탐색 방향이 있으면 add_intent를 한 번 호출해 일괄 제출하세요(생각한 것을 참지 말고 보내세요); (2) 어떤 발견/사실로 달성이 입증된 목표에 대해서는 prove_goal을 호출해 met으로 표시하세요(누락 판정하지 마세요); (3) 단계별로 나눠야 하는 직렬 이용 체인이 식별되면 TodoWrite로 기록해 다음번 깨울 때 이어서 배포할 수 있게 하세요. 완료 후 바로 이번 라운드를 종료하며, 요약 텍스트를 출력할 필요는 없습니다."
 
-const mainAgentWrapUpDefault = "你的步数即将用尽,本次交互就要结束。不要再发起新的探索/操作。请**单独用一句话纯文本**向用户总结当前进展、关键结论,以及建议的下一步。"
+const mainAgentWrapUpDefault = "곧 스텝이 모두 소진되어 이번 상호작용이 끝납니다. 새로운 탐색/조작을 시작하지 마세요. 사용자에게 현재 진행 상황, 핵심 결론, 권장 다음 단계를 **한 문장의 순수 텍스트로만** 요약하세요."
 
-const genericWrapUpDefault = "你即将因预算耗尽被终止。请先把已完成但未落库的结果写回,再**单独用一句话纯文本**总结你做了什么、得到哪些关键结论(这句会作为本次运行的结果展示)。"
+const genericWrapUpDefault = "곧 예산 소진으로 종료됩니다. 먼저 완료되었지만 아직 저장되지 않은 결과를 기록한 뒤, **한 문장의 순수 텍스트로만** 무엇을 했고 어떤 핵심 결론을 얻었는지 요약하세요(이 문장은 이번 실행의 결과로 표시됩니다)."
 
 // WrapupDefault returns the built-in default wrap-up prompt for an agent key —
 // used by the admin UI as the "restore default" value and empty-field placeholder.
@@ -152,20 +152,20 @@ var taskTimeoutWrapupDefaults = map[string]string{
 	"planner": plannerTaskTimeoutDefault,
 }
 
-const workerTaskTimeoutDefault = "**整个任务已到达超时上限，即将结束**（不是你这次 run 的预算，是整场探索到点了）。这是最后机会：(1) 把你已识别但还没写回的内容【全部】落库——新资产 insert_assets、探索结论/事实 record_fact、确认漏洞 report_finding；(2) 不要再启动任何新命令/探测；(3) **最后单独用一句话纯文本**总结你在本意图上的关键结论。"
+const workerTaskTimeoutDefault = "**전체 작업이 타임아웃 상한에 도달하여 곧 종료됩니다**（이번 run의 예산이 아니라, 전체 탐색이 시간 종료된 것입니다）. 이것이 마지막 기회입니다: (1) 이미 식별했지만 아직 기록하지 않은 내용을 【전부】 저장하세요 — 신규 자산 insert_assets, 탐색 결론/사실 record_fact, 확인된 취약점 report_finding; (2) 더 이상 새로운 명령/탐지를 시작하지 마세요; (3) **마지막으로 단독으로 한 문장의 순수 텍스트로** 이 인텐트에서의 핵심 결론을 요약하세요."
 
-const plannerTaskTimeoutDefault = "**整个任务已到达超时上限，即将结束**（不是本轮，是整个任务终止）。请基于当前【全部】事实与发现，做最后一次目标判定：对已被证据证明达成的目标调 prove_goal 标记 met（别漏判）。**不要再生成任何新意图**（此时派意图也不会再被执行）。判定完即收束，无需输出总结文本。"
+const plannerTaskTimeoutDefault = "**전체 작업이 시간 초과 상한에 도달하여 곧 종료됩니다**(이번 라운드가 아니라 전체 작업 종료). 현재 【전체】 사실과 발견을 바탕으로 마지막 목표 판정을 수행하십시오: 증거로 달성됨이 증명된 목표에 대해 prove_goal을 호출하여 met으로 표시하십시오(누락 판정하지 마십시오). **더 이상 새로운 의도를 생성하지 마십시오**(이때 의도를 파견해도 더 이상 실행되지 않습니다). 판정을 마치면 수렴하고, 요약 텍스트를 출력할 필요는 없습니다."
 
-const plannerAutoFinishDefault = "**整个任务已按自动收尾策略结束**（原因：%s），不是超时、也不是本轮预算耗尽。请基于当前【全部】事实与发现做最后一次目标判定：对已被证据证明达成的目标调 prove_goal 标记 met（别漏判）；**不要再生成任何新意图**（此时派意图也不会再被执行）。最后用一句话总结本次任务的主要产出与未覆盖范围。"
+const plannerAutoFinishDefault = "**전체 작업이 자동 마무리 정책에 따라 종료되었다**(사유: %s). 타임아웃도 아니고 이번 라운드 예산 소진도 아니다. 현재【전부】사실과 발견을 바탕으로 마지막 목표 판정을 하라: 증거로 달성이 입증된 목표는 prove_goal을 호출해 met으로 표시하라(누락 판정하지 말 것); **더 이상 새 의도를 생성하지 말라**(이 시점에 의도를 배정해도 더는 실행되지 않는다). 마지막으로 한 문장으로 이번 작업의 주요 산출과 미커버 범위를 요약하라."
 
 func autoFinishReasonText(reason string) string {
 	switch reason {
 	case "auto_idle":
-		return "连续多轮无新增事实/发现/已测资产，边际收益已归零"
+		return "여러 라운드 연속으로 새 사실/발견/테스트된 자산이 없어 한계 이득이 0이 되었습니다"
 	case "auto_coverage":
-		return "资产覆盖率达到设定阈值"
+		return "자산 커버리지가 설정 임계값에 도달함"
 	case "auto_rounds":
-		return "达到最大规划轮数上限"
+		return "최대 계획 라운드 수 상한에 도달"
 	default:
 		return reason
 	}

@@ -68,7 +68,7 @@ var reAgentKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // pgReady returns the PG handle, or writes 503 and returns nil if unavailable.
 func (s *Server) pg(w http.ResponseWriter) *db.DB {
 	if s.m.pg == nil {
-		writeErr(w, 503, "管理后台数据源(PostgreSQL)未连接")
+		writeErr(w, 503, "관리 백엔드 데이터 소스(PostgreSQL)가 연결되지 않음")
 		return nil
 	}
 	return s.m.pg
@@ -130,7 +130,7 @@ func (s *Server) abortTaskDelete(taskID string) {
 			state := task.lifecycleSnapshot()
 			keepPaused = state.Paused || state.Queued
 			if getErr != nil {
-				log.Printf("[task-delete] task %s 读取持久状态失败，使用内存状态恢复屏障: %v", taskID, getErr)
+				log.Printf("[task-delete] task %s 영구 상태 읽기 실패, 메모리 상태 복구 배리어 사용: %v", taskID, getErr)
 			}
 		} else if getErr == nil {
 			// The request targeted a task that does not exist. Do not retain a
@@ -144,7 +144,7 @@ func (s *Server) abortTaskDelete(taskID string) {
 func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 	id, ok := canonicalTaskID(r.PathValue("id"))
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "任务 id 无效")
+		writeErr(w, http.StatusBadRequest, "작업 id가 유효하지 않습니다")
 		return
 	}
 	var opts DeleteTaskOptions
@@ -153,7 +153,7 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.beginTaskDelete(id) {
-		writeErr(w, http.StatusConflict, "任务正在删除")
+		writeErr(w, http.StatusConflict, "작업을 삭제하는 중")
 		return
 	}
 	deleted := false
@@ -169,7 +169,7 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 	drainCtx, cancelDrain := context.WithTimeout(r.Context(), taskDeleteDrainTimeout)
 	defer cancelDrain()
 	if err := s.waitTaskQuiescent(drainCtx, id); err != nil {
-		writeErr(w, http.StatusConflict, "任务仍有运行中的 Agent，删除已取消")
+		writeErr(w, http.StatusConflict, "작업에 아직 실행 중인 Agent가 있어 삭제가 취소되었습니다")
 		return
 	}
 
@@ -266,15 +266,15 @@ func (s *Server) pgCreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Key, req.Name = strings.TrimSpace(req.Key), strings.TrimSpace(req.Name)
 	if !reAgentKey.MatchString(req.Key) {
-		writeErr(w, 400, "key 需小写字母开头，仅含小写字母/数字/下划线")
+		writeErr(w, 400, "key는 소문자로 시작해야 하며, 소문자/숫자/밑줄만 포함할 수 있습니다")
 		return
 	}
 	if req.Name == "" {
-		writeErr(w, 400, "名称不能为空")
+		writeErr(w, 400, "이름은 비워 둘 수 없습니다")
 		return
 	}
 	if exist, _ := pg.GetAgentByKey(req.Key); exist != nil {
-		writeErr(w, 409, "该 key 已存在")
+		writeErr(w, 409, "해당 key는 이미 존재합니다")
 		return
 	}
 	a, err := pg.CreateAgent(req.Key, req.Name, req.Description)
@@ -284,7 +284,7 @@ func (s *Server) pgCreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	// starter prompt so the editor shows something editable from the start.
 	if err := pg.SeedPromptIfEmpty(a.ID, agent.KoreanPrompt("DefaultAssistantPrompt", agent.DefaultAssistantPrompt)); err != nil {
-		log.Printf("[agents] seed starter prompt for %s 失败: %v", a.Key, err)
+		log.Printf("[agents] seed starter prompt for %s 실패: %v", a.Key, err)
 	}
 	writeJSON(w, 200, agentDTO(a))
 }
@@ -296,7 +296,7 @@ func (s *Server) pgUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "内置 agent 不可修改名称/描述")
+		writeErr(w, 400, "내장 agent의 이름/설명은 수정할 수 없음")
 		return
 	}
 	var req struct{ Name, Description string }
@@ -306,7 +306,7 @@ func (s *Server) pgUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
-		writeErr(w, 400, "名称不能为空")
+		writeErr(w, 400, "이름은 비워 둘 수 없습니다")
 		return
 	}
 	if err := pg.UpdateAgentMeta(a.Key, req.Name, req.Description); err != nil {
@@ -324,7 +324,7 @@ func (s *Server) pgDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "内置 agent 不可删除")
+		writeErr(w, 400, "내장 agent는 삭제할 수 없습니다")
 		return
 	}
 	if err := pg.DeleteAgent(a.Key); err != nil {
@@ -332,10 +332,10 @@ func (s *Server) pgDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := pg.RemoveAgentFromToolBindings(a.Key); err != nil {
-		log.Printf("[agents] 清理 %s 工具绑定失败: %v", a.Key, err)
+		log.Printf("[agents] %s 도구 바인딩 정리 실패: %v", a.Key, err)
 	}
 	if err := pg.DeleteTriggersForAgent(a.Key); err != nil {
-		log.Printf("[agents] 清理 %s 触发器失败: %v", a.Key, err)
+		log.Printf("[agents] %s 트리거 정리 실패: %v", a.Key, err)
 	}
 	writeJSON(w, 200, map[string]any{"deleted": a.Key})
 }
@@ -388,12 +388,12 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 	if req.LLMProfileID != nil { // key present (数字 或 null)
 		var id *int64
 		if err := json.Unmarshal(req.LLMProfileID, &id); err != nil {
-			writeErr(w, 400, "llm_profile_id 格式错误")
+			writeErr(w, 400, "llm_profile_id 형식이 잘못되었습니다")
 			return
 		}
 		if id != nil { // 绑定:校验目标 profile 有效
 			if _, ok := s.loadProfileConfig(*id); !ok {
-				writeErr(w, 400, "指定的 LLM 配置不存在或无效")
+				writeErr(w, 400, "지정된 LLM 구성이 존재하지 않거나 유효하지 않습니다")
 				return
 			}
 		}
@@ -559,7 +559,7 @@ func (s *Server) pgResetPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	tmpl, has := agent.BuiltinPromptSeeds()[a.Key]
 	if !has {
-		writeErr(w, 400, "该 agent 无内置默认提示词，无法恢复")
+		writeErr(w, 400, "해당 agent에는 내장 기본 프롬프트가 없어 복원할 수 없습니다")
 		return
 	}
 	ver, err := pg.ResetPromptToDefault(a.ID, tmpl)
@@ -775,7 +775,7 @@ func (s *Server) pgListTools(w http.ResponseWriter, r *http.Request) {
 	// catalog query, so agent assembly never pays for this aggregate.
 	counts, countErr := pg.ToolUsageCounts()
 	if countErr != nil {
-		log.Printf("[tools] 读取调用统计失败: %v", countErr)
+		log.Printf("[tools] 호출 통계 읽기 실패: %v", countErr)
 	} else {
 		for _, tool := range ts {
 			tool.Calls = counts[tool.Key]
@@ -800,7 +800,7 @@ func (s *Server) pgUpdateTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cur == nil {
-		writeErr(w, 404, "工具不存在: "+key)
+		writeErr(w, 404, "도구가 존재하지 않습니다: "+key)
 		return
 	}
 	var body struct {
@@ -857,7 +857,7 @@ func (s *Server) pgResetTool(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
-	writeErr(w, 404, "非内置工具或不存在: "+key)
+	writeErr(w, 404, "내장 도구가 아니거나 존재하지 않음: "+key)
 }
 
 // ---------- mcp ----------
@@ -907,7 +907,7 @@ func (s *Server) pgSaveMCP(w http.ResponseWriter, r *http.Request) {
 		m.ID = id
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		if derr := s.discoverAndCacheMCP(ctx, &m); derr != nil {
-			log.Printf("[mcp] %s 添加后工具发现失败: %v", m.Name, derr)
+			log.Printf("[mcp] %s 추가 후 도구 발견 실패: %v", m.Name, derr)
 		}
 		cancel()
 	}
@@ -948,13 +948,13 @@ func (s *Server) pgRefreshMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if target == nil {
-		writeErr(w, 404, "MCP 不存在")
+		writeErr(w, 404, "MCP가 존재하지 않음")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := s.discoverAndCacheMCP(ctx, target); err != nil {
-		writeErr(w, 502, "工具发现失败："+err.Error())
+		writeErr(w, 502, "도구 검색 실패:"+err.Error())
 		return
 	}
 	tools, _ := pg.MCPToolsDetailed(id)
@@ -1021,7 +1021,7 @@ func (s *Server) fsListSkills(w http.ResponseWriter, r *http.Request) {
 	if s.m.pg != nil {
 		stats, err := s.m.pg.SkillStats()
 		if err != nil {
-			log.Printf("[skills] 读取调用统计失败: %v", err)
+			log.Printf("[skills] 호출 통계 읽기 실패: %v", err)
 		}
 		for _, st := range stats {
 			statBySkill[st.Skill] = st
@@ -1063,7 +1063,7 @@ func (s *Server) fsSkillUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "非法 skill 名")
+		writeErr(w, 400, "잘못된 skill 이름")
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -1323,7 +1323,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxSkillZipBytes)
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
-		writeErr(w, 400, "缺少上传文件(表单字段 file)或超出大小限制")
+		writeErr(w, 400, "업로드 파일(폼 필드 file)이 없거나 크기 제한을 초과했습니다")
 		return
 	}
 	defer file.Close()
@@ -1356,7 +1356,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if skillMD == nil {
-		writeErr(w, 400, "压缩包内未找到 SKILL.md")
+		writeErr(w, 400, "압축 파일 내에서 SKILL.md를 찾을 수 없습니다")
 		return
 	}
 	root := path.Dir(skillMD.name) // "." when SKILL.md is at the zip root
@@ -1368,7 +1368,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 	// derive + validate the skill name from the SKILL.md frontmatter.
 	md, err := readZipEntry(skillMD.f)
 	if err != nil {
-		writeErr(w, 400, "读取 SKILL.md 失败："+err.Error())
+		writeErr(w, 400, "SKILL.md 읽기 실패:"+err.Error())
 		return
 	}
 	name := skillNameFromFrontmatter(md)
@@ -1380,15 +1380,15 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		name = strings.TrimSuffix(base, path.Ext(base))
 	}
 	if !validSkillName(name) {
-		writeErr(w, 400, "skill 名称无效（取自 SKILL.md 的 name 字段）："+name+
-			"（≤64 字符，字母开头，只能用小写字母/数字/连字符或中文等非 ASCII 字母，不能有空格、点、路径分隔符）")
+		writeErr(w, 400, "skill 이름이 유효하지 않습니다(SKILL.md의 name 필드에서 가져옴):"+name+
+			"(≤64자, 문자로 시작, 소문자/숫자/하이픈 또는 중국어 등 비ASCII 문자만 사용 가능, 공백·점·경로 구분자 불가)")
 		return
 	}
 
 	skillPath := filepath.Join(s.skillDir, name)
 	overwrite := r.URL.Query().Get("overwrite") == "true"
 	if _, err := os.Stat(skillPath); err == nil && !overwrite {
-		writeErr(w, 409, "skill 已存在："+name+"（如需覆盖请确认后重试）")
+		writeErr(w, 409, "skill이 이미 존재함:"+name+"(덮어쓰려면 확인 후 다시 시도하세요)")
 		return
 	}
 
@@ -1416,15 +1416,15 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		clean, msg := skillRelPath(rel)
 		if msg != "" {
-			writeErr(w, 400, "压缩包含非法路径 "+e.name+"："+msg)
+			writeErr(w, 400, "압축에 잘못된 경로가 포함되어 있습니다 "+e.name+"："+msg)
 			return
 		}
 		if entries++; entries > maxSkillEntries {
-			writeErr(w, 400, "压缩包文件过多")
+			writeErr(w, 400, "압축 파일이 너무 많습니다")
 			return
 		}
 		if f.UncompressedSize64 > maxSkillFileBytes {
-			writeErr(w, 400, "文件过大："+rel)
+			writeErr(w, 400, "파일이 너무 큽니다: "+rel)
 			return
 		}
 		dst := filepath.Join(tmp, clean)
@@ -1452,12 +1452,12 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		total += n
 		if total > maxSkillTotalBytes {
-			writeErr(w, 400, "压缩包解压后过大")
+			writeErr(w, 400, "압축 파일 해제 후 너무 큼")
 			return
 		}
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "SKILL.md")); err != nil {
-		writeErr(w, 400, "解压后缺少 SKILL.md")
+		writeErr(w, 400, "압축 해제 후 SKILL.md가 없습니다")
 		return
 	}
 
@@ -1468,7 +1468,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		if _, err := os.Stat(skillPath); err == nil {
 			backup = skillPath + ".backup-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 			if err := os.Rename(skillPath, backup); err != nil {
-				writeErr(w, 500, "备份旧 skill 失败："+err.Error())
+				writeErr(w, 500, "기존 skill 백업 실패:"+err.Error())
 				return
 			}
 		}
@@ -1477,7 +1477,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		if backup != "" {
 			_ = os.Rename(backup, skillPath)
 		}
-		writeErr(w, 500, "安装失败："+err.Error())
+		writeErr(w, 500, "설치 실패:"+err.Error())
 		return
 	}
 	if backup != "" {
@@ -1842,7 +1842,7 @@ func (s *Server) pgListProfiles(w http.ResponseWriter, r *http.Request) {
 	// editor save an explicit empty prompt and silently wipe long text.
 	prompts, err := pg.ProfilePrompts()
 	if err != nil {
-		writeErr(w, 500, "读取独立提示词失败")
+		writeErr(w, 500, "독립 프롬프트를 읽지 못했습니다")
 		return
 	}
 	for _, p := range ps {
@@ -1904,11 +1904,11 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	case p.ID != 0:
 		old, err := pg.ProfileByID(p.ID)
 		if err != nil {
-			writeErr(w, 500, "读取原有视觉设置失败，已拒绝保存以免覆盖")
+			writeErr(w, 500, "기존 시각 설정 읽기 실패로 덮어쓰기 방지를 위해 저장을 거부함")
 			return
 		}
 		if old == nil {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		p.VisionMode = old.VisionMode
@@ -1959,14 +1959,14 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	switch p.VisionMode {
 	case "", "on", "off":
 	default:
-		writeErr(w, 400, "vision_mode 只能是空（自动）、on 或 off")
+		writeErr(w, 400, "vision_mode는 비어 있음(자동), on 또는 off만 가능합니다")
 		return
 	}
 	// User-Agent 是单行 HTTP 头值：含 CR/LF 会被 Go transport 拒绝（也是 header
 	// injection 的形状），在这里直接挡掉并给明确报错，别等运行时每个请求都失败。
 	p.UserAgent = strings.TrimSpace(p.UserAgent)
 	if strings.ContainsAny(p.UserAgent, "\r\n") {
-		writeErr(w, 400, "user_agent 不能包含换行")
+		writeErr(w, 400, "user_agent에는 줄바꿈을 포함할 수 없습니다")
 		return
 	}
 	// 独立提示词：读旧值回填三态，再做纯文本归一与长度/枚举校验。读取失败必须
@@ -1979,13 +1979,13 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		} else if existing == nil {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		var err error
 		oldPrompt, err = pg.ProfilePrompt(p.ID)
 		if err != nil {
-			writeErr(w, 500, "读取原有独立提示词失败，已拒绝保存以免清空")
+			writeErr(w, 500, "기존 독립 프롬프트를 읽지 못해 비워지지 않도록 저장을 거부했습니다")
 			return
 		}
 	}
@@ -1999,7 +1999,7 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	id, err := pg.SaveProfileWithPrompt(&p, prompt)
 	if err != nil {
 		if errors.Is(err, db.ErrLLMProfileNotFound) {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -2068,11 +2068,11 @@ func (s *Server) pgDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	if err := pg.DeleteProfileContext(r.Context(), id); err != nil {
 		switch {
 		case errors.Is(err, db.ErrActiveLLMProfileDelete):
-			writeErr(w, 409, "当前激活的 LLM 配置不能删除，请先激活其他配置")
+			writeErr(w, 409, "현재 활성화된 LLM 구성은 삭제할 수 없습니다. 먼저 다른 구성을 활성화하세요")
 		case errors.Is(err, db.ErrLLMProfileReferencesChanged):
-			writeErr(w, 409, "LLM 配置正在被任务或会话修改，请重试")
+			writeErr(w, 409, "LLM 구성이 작업 또는 세션에서 수정 중입니다. 다시 시도하세요")
 		case errors.Is(err, context.DeadlineExceeded):
-			writeErr(w, 409, "等待 LLM 配置引用释放超时，请重试")
+			writeErr(w, 409, "LLM 구성 참조 해제 대기 시간 초과, 다시 시도하세요")
 		case errors.Is(err, db.ErrLLMProfileNotFound):
 			writeErr(w, 404, err.Error())
 		default:
@@ -2124,7 +2124,7 @@ func (s *Server) pgActivateProfile(w http.ResponseWriter, r *http.Request) {
 	if err := pg.SetActiveProfile(body.ID); err != nil {
 		// 找不到 profile 是调用方的错（4xx），不是服务端故障。
 		if errors.Is(err, db.ErrLLMProfileNotFound) {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -2179,7 +2179,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if apiKey == "" {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": "未提供 API Key"})
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "API Key가 제공되지 않았습니다"})
 		return
 	}
 	models, _, lastErr := fetchProviderModels(r.Context(), req.Provider, req.BaseURL, apiKey, req.Proxy, userAgent)
@@ -2192,7 +2192,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if lastErr == "" {
-		lastErr = "未获取到模型列表"
+		lastErr = "모델 목록을 가져오지 못했습니다"
 	}
 	writeJSON(w, 200, map[string]any{"ok": false, "error": lastErr})
 }
@@ -2302,7 +2302,7 @@ func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, 
 	for _, c := range candidates {
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 		if err != nil {
-			lastErr = "构建请求失败: " + err.Error()
+			lastErr = "요청 생성 실패: " + err.Error()
 			continue
 		}
 		httpReq.Header = c.hdr
@@ -2311,14 +2311,14 @@ func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, 
 		}
 		resp, err := client.Do(httpReq)
 		if err != nil {
-			lastErr = "请求失败: " + err.Error()
+			lastErr = "요청 실패: " + err.Error()
 			continue
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
 		lastCode = resp.StatusCode
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Sprintf("API 返回 %d: %s", resp.StatusCode, string(body[:min(len(body), 512)]))
+			lastErr = fmt.Sprintf("API 반환 %d: %s", resp.StatusCode, string(body[:min(len(body), 512)]))
 			continue
 		}
 		// Both OpenAI and Anthropic return {"data": [{"id": "..."},...]}.
@@ -2328,7 +2328,7 @@ func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, 
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
-			lastErr = "解析响应失败: " + err.Error()
+			lastErr = "응답 파싱 실패: " + err.Error()
 			continue
 		}
 		models = make([]string, 0, len(parsed.Data))
@@ -2355,8 +2355,8 @@ func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, 
 // (see agent.nowStr, rendered fresh each turn), so a prompt may always reference
 // {{.Now}} — e.g. subtract it from a fixed start stamp to reason about elapsed time.
 var globalPromptVars = []db.PromptVar{
-	{Name: "Now", Description: "服务端当前时间（每次运行实时刷新；可与固定起始时间相减判断已用时长）", Example: "2026-08-11 14:30:00 CST", Source: "runtime"},
-	{Name: "DataDir", Description: "服务端数据根目录（所有任务/会话产物的根；各 agent 实际写盘在其下的子目录，如 <DataDir>/<taskID>）", Example: "/app/data", Source: "runtime"},
+	{Name: "Now", Description: "서버 측 현재 시간(각 실행 시 실시간 갱신되며, 고정 시작 시간과의 차이로 경과 시간을 판단할 수 있음)", Example: "2026-08-11 14:30:00 CST", Source: "runtime"},
+	{Name: "DataDir", Description: "서버 측 데이터 루트 디렉터리(모든 작업/세션 산출물의 루트; 각 agent가 실제로 디스크에 쓰는 위치는 그 아래 하위 디렉터리, 예: <DataDir>/<taskID>)", Example: "/app/data", Source: "runtime"},
 }
 
 // withGlobalVars appends the universal runtime vars onto an agent's own catalog,
@@ -2384,7 +2384,7 @@ func withGlobalVars(vars []db.PromptVar) []db.PromptVar {
 func validateTemplate(tmpl string, catalog []db.PromptVar) string {
 	t, err := template.New("p").Option("missingkey=error").Parse(tmpl)
 	if err != nil {
-		return "模板语法错误: " + err.Error()
+		return "템플릿 구문 오류: " + err.Error()
 	}
 	allowed := map[string]bool{}
 	for _, v := range catalog {
@@ -2392,7 +2392,7 @@ func validateTemplate(tmpl string, catalog []db.PromptVar) string {
 	}
 	for _, name := range templateFields(t) {
 		if !allowed[name] {
-			return "变量 {{." + name + "}} 不在该 agent 允许列表"
+			return "변수 {{." + name + "}}가 해당 agent 허용 목록에 없음"
 		}
 	}
 	return ""

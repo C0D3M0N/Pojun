@@ -110,13 +110,13 @@ func NewManager() *Manager {
 // validateName 校验监听器名（防路径类注入，只是个键）。
 func validateName(name string) error {
 	if name == "" || len(name) > 64 {
-		return fmt.Errorf("名称须为 1-64 字符")
+		return fmt.Errorf("이름은 1-64자여야 합니다")
 	}
 	for _, r := range name {
 		ok := r == '-' || r == '_' || r == '.' ||
 			(r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
 		if !ok {
-			return fmt.Errorf("名称只允许字母数字与 -_.")
+			return fmt.Errorf("이름에는 영문자, 숫자 및 -_.만 허용됩니다")
 		}
 	}
 	return nil
@@ -128,17 +128,17 @@ func (m *Manager) Start(name string, port int) (*Listener, error) {
 		return nil, err
 	}
 	if port < MinPort || port > MaxPort {
-		return nil, fmt.Errorf("端口须在 %d-%d（低端口需要特权，走端口转发）", MinPort, MaxPort)
+		return nil, fmt.Errorf("포트는 %d-%d 범위여야 합니다(낮은 포트는 권한이 필요하며, 포트 포워딩을 사용합니다)", MinPort, MaxPort)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.listeners[name]; ok {
-		return nil, fmt.Errorf("监听器 %q 已存在", name)
+		return nil, fmt.Errorf("리스너 %q이(가) 이미 존재합니다", name)
 	}
 	// 不同监听器抢同一端口在 net.Listen 处自然失败，无需额外查重。
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
-		return nil, fmt.Errorf("绑定 :%d 失败: %w", port, err)
+		return nil, fmt.Errorf(":%d 바인딩 실패: %w", port, err)
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	l := &Listener{Name: name, Port: port, StartedAt: time.Now(), ln: ln, ctx: ctx, stop: stop}
@@ -218,7 +218,7 @@ func (m *Manager) Stop(name string) ([]Session, error) {
 	l, ok := m.listeners[name]
 	if !ok {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("监听器 %q 不存在", name)
+		return nil, fmt.Errorf("리스너 %q이(가) 존재하지 않습니다", name)
 	}
 	delete(m.listeners, name)
 	m.mu.Unlock()

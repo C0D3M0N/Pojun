@@ -18,8 +18,8 @@ import (
 
 // ErrSofficeMissing / ErrPdftoppmMissing 让调用方能区分“依赖没装”和“文档坏了”。
 var (
-	ErrSofficeMissing  = errors.New("未安装 LibreOffice（soffice）")
-	ErrPdftoppmMissing = errors.New("未安装 poppler-utils（pdftoppm）")
+	ErrSofficeMissing  = errors.New("LibreOffice(soffice)가 설치되지 않음")
+	ErrPdftoppmMissing = errors.New("poppler-utils(pdftoppm)가 설치되지 않았습니다")
 )
 
 // DefaultPages 是每份文档的取样页数上限。
@@ -55,14 +55,14 @@ func Generate(ctx context.Context, src, outDir string, maxPages int) (int, error
 		maxPages = DefaultPages
 	}
 	if st, err := os.Stat(src); err != nil || !st.Mode().IsRegular() {
-		return 0, fmt.Errorf("源文件不可读")
+		return 0, fmt.Errorf("원본 파일을 읽을 수 없음")
 	}
 	if !Supports(src) {
-		return 0, fmt.Errorf("不支持的文件类型：%s", filepath.Ext(src))
+		return 0, fmt.Errorf("지원하지 않는 파일 형식: %s", filepath.Ext(src))
 	}
 	tmp, err := os.MkdirTemp("", "pojun-preview-")
 	if err != nil {
-		return 0, fmt.Errorf("创建临时目录：%w", err)
+		return 0, fmt.Errorf("임시 디렉터리 생성: %w", err)
 	}
 	defer os.RemoveAll(tmp)
 
@@ -74,7 +74,7 @@ func Generate(ctx context.Context, src, outDir string, maxPages int) (int, error
 		}
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return 0, fmt.Errorf("创建预览目录：%w", err)
+		return 0, fmt.Errorf("미리보기 디렉터리 생성: %w", err)
 	}
 	// 清掉上一次的页文件，避免重试后残留多余页。
 	if olds, _ := filepath.Glob(filepath.Join(outDir, "page-*.jpg")); len(olds) > 0 {
@@ -116,16 +116,16 @@ func officeToPDF(ctx context.Context, src, tmp string) (string, error) {
 			msg = msg[:300] + "…"
 		}
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("LibreOffice 转换超时（%s）", convertTimeout)
+			return "", fmt.Errorf("LibreOffice 변환 시간 초과(%s)", convertTimeout)
 		}
 		if msg != "" {
-			return "", fmt.Errorf("LibreOffice 转换失败：%v（%s）", runErr, msg)
+			return "", fmt.Errorf("LibreOffice 변환 실패: %v(%s)", runErr, msg)
 		}
-		return "", fmt.Errorf("LibreOffice 转换失败：%v", runErr)
+		return "", fmt.Errorf("LibreOffice 변환 실패: %v", runErr)
 	}
 	matches, _ := filepath.Glob(filepath.Join(tmp, "*.pdf"))
 	if len(matches) == 0 {
-		return "", fmt.Errorf("LibreOffice 未产出 PDF")
+		return "", fmt.Errorf("LibreOffice가 PDF를 생성하지 않았습니다")
 	}
 	// 优先同名 PDF，否则取第一个（LibreOffice 可能规整文件名）。
 	want := strings.TrimSuffix(filepath.Base(src), filepath.Ext(src)) + ".pdf"
@@ -149,7 +149,7 @@ func pdfToJPEGs(ctx context.Context, pdf, outDir string, maxPages int) (int, err
 	}
 	stage, err := os.MkdirTemp(outDir, ".stage-")
 	if err != nil {
-		return 0, fmt.Errorf("创建预览暂存目录：%w", err)
+		return 0, fmt.Errorf("미리보기 스테이징 디렉터리 생성: %w", err)
 	}
 	defer os.RemoveAll(stage)
 	prefix := filepath.Join(stage, "page")
@@ -163,7 +163,7 @@ func pdfToJPEGs(ctx context.Context, pdf, outDir string, maxPages int) (int, err
 	cmd.Dir = stage
 	out, runErr := cmd.CombinedOutput()
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		return 0, fmt.Errorf("PDF 渲染超时（%s）", convertTimeout)
+		return 0, fmt.Errorf("PDF 렌더링 시간 초과(%s)", convertTimeout)
 	}
 	if runErr != nil {
 		msg := strings.TrimSpace(string(out))
@@ -171,13 +171,13 @@ func pdfToJPEGs(ctx context.Context, pdf, outDir string, maxPages int) (int, err
 			msg = msg[:300] + "…"
 		}
 		if msg != "" {
-			return 0, fmt.Errorf("PDF 渲染失败：%v（%s）", runErr, msg)
+			return 0, fmt.Errorf("PDF 렌더링 실패: %v(%s)", runErr, msg)
 		}
-		return 0, fmt.Errorf("PDF 渲染失败：%v", runErr)
+		return 0, fmt.Errorf("PDF 렌더링 실패: %v", runErr)
 	}
 	files, _ := filepath.Glob(prefix + "-*.jpg")
 	if len(files) == 0 {
-		return 0, fmt.Errorf("PDF 未产出页面图片（文件可能加密或损坏）")
+		return 0, fmt.Errorf("PDF가 페이지 이미지를 생성하지 못함 (파일이 암호화되었거나 손상되었을 수 있음)")
 	}
 	sort.Slice(files, func(i, j int) bool {
 		return pageNo(files[i]) < pageNo(files[j])
@@ -188,7 +188,7 @@ func pdfToJPEGs(ctx context.Context, pdf, outDir string, maxPages int) (int, err
 	for i, f := range files {
 		dst := filepath.Join(outDir, fmt.Sprintf("page-%d.jpg", i+1))
 		if err := os.Rename(f, dst); err != nil {
-			return 0, fmt.Errorf("写入预览页：%w", err)
+			return 0, fmt.Errorf("미리보기 페이지 쓰기: %w", err)
 		}
 		_ = os.Chmod(dst, 0o644) // maint 以 root 跑时也要让服务用户可读
 	}

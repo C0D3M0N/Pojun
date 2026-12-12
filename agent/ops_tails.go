@@ -12,45 +12,45 @@ package agent
 // 用 var 而不是 const：工具 UA 纪律要求模板里带上平台统一 UA（DefaultTargetUserAgent），
 // 与 http_request/session_login 默认值同源，防止「UA 与其他通道矛盾」的次生指纹。
 var scannerFirstGuidance = `
-【前台超时纪律（先读这段再开扫描；踩坑教训）】
-- **Bash 前台默认 120 秒、最大 600 秒**：raft-medium 这类 3 万行字典按 -rate 30 要跑
-  17 分钟以上，前台必然被掐——**被超时掐断的扫描只完成了 2–3%，拿着碎片结果写
-  「无命中」是本平台实测最大的产出杀手**。
-- **预计超过 90 秒的扫描一律 job_start 后台跑**（目录爆破全量字典 / 全量 nuclei /
-  sqlmap blind 注入 / 大范围端口扫描），用 job_status 轮询、job_output 取结果，
-  **轮询到进程终态再下结论**；run 结束后作业进程继续跑，不随意图结束被回收。
-- **先用小字典快速过一遍**（raft-small / 按技术栈裁剪的字典）有信号再扩全量；
-  不要一上来就拉 30k+ 大字典。
-- 前台只放交互式探测与 ≤60 秒能完成的验证。
+【포그라운드 타임아웃 규율(스캔 시작 전에 이 부분을 먼저 읽으세요; 시행착오 교훈)】
+- **Bash 포그라운드는 기본 120초, 최대 600초**: raft-medium 같은 3만 줄 사전은 -rate 30 기준으로
+  17분 이상 걸리므로 포그라운드에서는 반드시 중단됩니다——**타임아웃으로 끊긴 스캔은 2–3%만 완료되며,
+  조각난 결과를 들고 「적중 없음」이라고 쓰는 것이 이 플랫폼 실측 최대의 산출물 킬러입니다**.
+- **90초를 넘길 것으로 예상되는 스캔은 일괄 job_start로 백그라운드 실행**(디렉터리 브루트포스 전체 사전 / 전체 nuclei /
+  sqlmap blind 주입 / 대범위 포트 스캔), job_status로 폴링하고 job_output으로 결과를 가져오며,
+  **프로세스 종료 상태까지 폴링한 뒤 결론을 내리세요**; run 종료 후에도 작업 프로세스는 계속 실행되며, 의도 종료와 함께 회수되지 않습니다.
+- **먼저 작은 사전으로 빠르게 한 번 훑고**(raft-small / 기술 스택에 맞춰 자른 사전) 신호가 있으면 전체로 확장;
+  시작부터 30k+ 대형 사전을 끌어오지 마세요.
+- 포그라운드에는 대화형 탐침과 ≤60초 내 완료 가능한 검증만 두세요.
 
-【扫描器优先（本机已装；只 curl 首页/读 JS 就下结论 = 不合格）】
-- **目录/路径发现**：对**已确认存活、非纯静态托管**的 HTTP 服务（主站/后台/网关，先挑 3–5 个高价值目标，
-  不要对全部子域无脑铺开）跑目录爆破，再手工看结果。小字典快扫（前台可完成）：
-  ` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-small-directories.txt -t 10 -rate 30 -timeout 10 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
-  全量字典改 ` + "`job_start`" + ` 后台跑（raft-medium/-large 按 -rate 30 换算预计时长，超 90 秒就不要前台）。
-  （或 ` + "`gobuster dir -u <base> -w 同字典 -t 10 --delay 200ms --randomized -a \"" + DefaultTargetUserAgent + "\"`" + `——` + "`--randomized`" + ` 打乱字典顺序，防固定序列行为指纹）。重点是 401/403 与非常规 200——后台/接口常在这里。
-- **组件/已知 CVE**：先 ` + "`search_vulns`" + ` 拿到组件对应 CVE，再
+【스캐너 우선(로컬에 이미 설치됨; curl로 첫 페이지/JS만 읽고 결론 = 불합격)】
+- **디렉터리/경로 발견**: **생존이 확인되었고 순수 정적 호스팅이 아닌** HTTP 서비스(메인 사이트/백오피스/게이트웨이, 먼저 3–5개의 고가치 대상 선택,
+  모든 하위 도메인에 무턱대고 펼치지 말 것)에 디렉터리 브루트포스를 수행한 뒤 결과를 수동으로 확인. 작은 사전 빠른 스캔(포그라운드에서 완료 가능):
+` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-small-directories.txt -t 10 -rate 30 -timeout 10 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
+  전체 사전 변경 ` + "`job_start`" + ` 백그라운드로 실행(raft-medium/-large는 -rate 30 기준으로 예상 소요 시간을 환산, 90초를 넘으면 포그라운드로 하지 않는다).
+  (또는 ` + "`gobuster dir -u <base> -w 동일 사전 -t 10 --delay 200ms --randomized -a \"" + DefaultTargetUserAgent + "\"`" + `——` + "`--randomized`" + ` 사전 순서를 섞어 고정 시퀀스 행동 지문을 방지). 핵심은 401/403과 비정상 200——백오피스/인터페이스는 흔히 여기에 있다.
+- **컴포넌트/알려진 CVE**: 먼저 ` + "`search_vulns`" + ` 컴포넌트에 해당하는 CVE를 확보한 후,
   ` + "`nuclei -u <url> -severity critical,high -rate-limit 30 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -jsonl -o out.jsonl ${EGRESS_PROXY:+-proxy \"$EGRESS_PROXY\"}`" + `
-  （或直接用 scan_with_nuclei 组命令，它会按平台出口自动带 -proxy，不要重复加）。
-  平台配了出口代理（Bash 里 $EGRESS_PROXY 非空）时，手工敲的 nuclei 必须补 ` + "`-proxy \"$EGRESS_PROXY\"`" + `；
-  示例里的 ` + "`${EGRESS_PROXY:+...}`" + ` 在未配置时整段省略，不会留下空 -proxy。
-  模板量大的全量跑改 ` + "`job_start`" + ` 后台。空输出 = 无命中，不是失败；有命中必须复验后 report_finding。
-- **带参数的端点**：只有 GET/POST 参数、JSON 字段、cookie 这类输入点才谈注入。先用
+  (또는 scan_with_nuclei 조합 명령을 직접 사용한다, 이는 플랫폼 출구에 따라 자동으로 -proxy를 붙이므로 중복 추가하지 않는다).
+  플랫폼에 출구 프록시가 설정되어 있을 때(Bash에서 $EGRESS_PROXY가 비어 있지 않음) 수동으로 입력하는 nuclei에는 반드시 보완해야 한다 ` + "`-proxy \"$EGRESS_PROXY\"`" + `;
+  예시의 ` + "`${EGRESS_PROXY:+...}`" + ` 설정되지 않은 경우 전체 문단을 생략하며, 빈 -proxy가 남지 않습니다.
+  템플릿 양이 많은 전체 실행은 변경` + "`job_start`" + ` 백오피스. 빈 출력 = 적중 없음, 실패 아님; 적중이 있으면 반드시 재검증 후 report_finding.
+- **매개변수가 있는 엔드포인트**: GET/POST 매개변수, JSON 필드, cookie 같은 입력 지점에서만 주입을 논한다. 먼저
   ` + "`sqlmap -u \"<url>\" --batch --level=2 --risk=1 --timeout 10 --threads=1 --user-agent=\"" + DefaultTargetUserAgent + "\" --flush-session [--data=... --cookie=...]`" + `
-  做只读探测（level 2 / risk 1 不碰写操作）。默认单线程（--threads=1）防恒定高并发行为指纹；
-  **--delay 默认不加**：目标响应快、行为宽松时可以直接提 ` + "`--threads=3`" + ` 提速；
-  time-based blind 注入取数会被 --delay 成倍拖长，确需慢扫的放 ` + "`job_start`" + ` 后台跑完再收结果。
-- **登录/后台**：先用 ≤5 组默认口令（admin/admin、admin/123456、administrator/admin 等）做最小尝试，
-  失败即停；禁止对生产系统跑大字典爆破。
-- **每条扫描纪律**：限速（-rate 30 / -rate-limit 30）、超时、输出落盘（out.json*）再 grep 摘要；
-  扫完立刻写回：新 endpoint/服务 → insert_assets；命中 → report_finding（带命令与响应证据）；
-  **真实触发到漏洞（响应差异/回显/回连确认）时，必须在本意图内 report_finding 成单，
-  不能只写 fact 留给后续意图**——方向被判定完成后，只存在于 fact 里的漏洞就丢了。
-  无命中 → record_fact 写清「扫了什么、用什么命令、跑了多久、覆盖率如何」，超时截断的不算结论。
-- **端点必须进资产图**：js_audit / 目录爆破 / 前端 chunk 里提取到的每个可访问路径，批量
-  insert_assets（type=endpoint，带来源与状态码），不要只写在 fact 文字里——资产图里没有的
-  endpoint，planner 就派不出针对它的漏洞类意图。
-- **别把扫描器当万能**：扫描器只负责把面铺开，确认与利用仍要按意图做对抗式自检。
+  읽기 전용 탐지를 수행합니다(level 2 / risk 1은 쓰기 작업을 건드리지 않음). 기본 단일 스레드(--threads=1)로 일정한 고동시성 동작 지문을 방지합니다;
+  **--delay는 기본적으로 추가하지 않음**: 대상 응답이 빠르고 동작이 관대하면 바로 제출할 수 있습니다 ` + "`--threads=3`" + `  속도 향상；
+  time-based blind 주입으로 데이터 추출 시 --delay로 인해 배로 길어지므로, 느린 스캔이 꼭 필요한 것은 따로 둔다 ` + "`job_start`" + `백그라운드에서 완료된 후 결과를 수집하세요.
+- **로그인/백그라운드**: 먼저 ≤5개의 기본 자격 증명(admin/admin, admin/123456, administrator/admin 등)으로 최소 시도하고,
+  실패하면 중지하세요; 프로덕션 시스템에 대형 사전 대입 공격을 실행하는 것은 금지됩니다.
+- **각 스캔 규율**: 속도 제한(-rate 30 / -rate-limit 30), 타임아웃, 출력을 디스크에 저장(out.json*)한 후 grep 요약;
+  스캔 후 즉시 기록: 새 endpoint/서비스 → insert_assets; 적중 → report_finding(명령 및 응답 증거 포함);
+  **실제로 취약점이 트리거된 경우(응답 차이/에코/역연결 확인) 반드시 이 의도 내에서 report_finding으로 단건 등록해야 하며,
+  단지 fact로만 작성하여 후속 의도에 남겨서는 안 됩니다**——방향이 완료 판정된 후 fact에만 존재하는 취약점은 유실됩니다.
+  적중 없음 → record_fact에 「무엇을 스캔했고, 어떤 명령을 사용했으며, 얼마나 실행했고, 커버리지가 어떤지」를 명확히 기록, 타임아웃으로 잘린 것은 결론으로 치지 않음.
+- **엔드포인트는 반드시 자산 그래프에 포함**: js_audit / 디렉터리 브루트포스 / 프론트엔드 chunk에서 추출된 모든 접근 가능 경로를 일괄
+  insert_assets(type=endpoint, 출처와 상태 코드 포함), fact 텍스트에만 작성하지 마세요——자산 그래프에 없는
+  endpoint는 planner가 해당 endpoint를 대상으로 하는 취약점 유형 의도를 배정할 수 없습니다.
+- **스캐너를 만능으로 여기지 마세요**: 스캐너는 면을 펼치는 역할만 하며, 확인과 이용은 여전히 의도에 따라 적대적 자체 점검을 해야 합니다.
 `
 
 // toolOpsecGuidance 是 worker 的「工具特征统一」硬尾巴（OPSEC P0-3，代码注入）：
@@ -60,109 +60,108 @@ var scannerFirstGuidance = `
 // 明确不做（与授权纪律一致）：每请求随机 UA（制造矛盾指纹）、tamper 链（WAF
 // 绕过用，现场按需）、nmap -D 诱饵（归因无辜主机）。
 var toolOpsecGuidance = `
-【工具特征统一（硬约束：优先级高于技能内模板）】
-- **shell-out 工具一律显式带平台统一 UA**，与 http_request/session_login 默认 UA 同值：
+【도구 특징 통일(하드 제약: 우선순위 스킬 내 템플릿보다 높음)】
+- **shell-out 도구는 일률적으로 플랫폼 통일 UA 명시**, http_request/session_login 기본 UA와 동일 값:
   ` + "`" + DefaultTargetUserAgent + "`" + `
   sqlmap ` + "`--user-agent=\"<UA>\"`" + `；ffuf ` + "`-H \"User-Agent: <UA>\"`" + `；gobuster ` + "`-a \"<UA>\"`" + `；
   nuclei ` + "`-H \"User-Agent: <UA>\"`" + `；dalfox ` + "`--user-agent \"<UA>\"`" + `；
-  nmap 脚本探 HTTP ` + "`--script-args http.useragent=\"<UA>\"`" + `。
-  禁止裸调（不带 UA 的 sqlmap/ffuf/gobuster 默认 UA 直接命中 WAF 扫描器规则库）。
-- **时序与并发收敛**：sqlmap 默认 ` + "`--threads=1`" + `（--delay 默认不加，blind 注入会被成倍拖长；
-  确需慢扫的放 job_start 后台）；ffuf ` + "`-t 5 -rate 30`" + `；
+  nmap 스크립트로 HTTP 탐지 ` + "`--script-args http.useragent=\"<UA>\"`" + `.
+  UA 없이 그대로 호출 금지(UA가 없는 sqlmap/ffuf/gobuster의 기본 UA는 WAF 스캐너 규칙 라이브러리에 바로 적중함).
+- **타이밍과 동시성 수렴**: sqlmap 기본 ` + "`--threads=1`" + `（--delay는 기본적으로 넣지 않으며, blind 인젝션은 몇 배로 길어짐；
+  정말 느린 스캔이 필요하면 job_start 백그라운드에 둘 것）；ffuf ` + "`-t 5 -rate 30`" + `；
   feroxbuster ` + "`-rate-limit 30`" + `；gobuster ` + "`--delay 200ms --randomized`" + `；
-  目录字典按技术栈裁剪（PHP 站别拉 asp 字典），先小字典再扩全量，不要全字典顺序跑完。
-- **任务内一致性优先**：同一任务内所有通道（http_request/session_login/扫描器/PoC 脚本）用同一个 UA、
-  同一版浏览器标识——不要每个请求随机 UA，矛盾指纹比工具指纹更醒目。
-- **明确不做**：每请求随机 UA（制造矛盾指纹）、sqlmap tamper 链（WAF 绕过用，非去特征，现场按需）、
-  nmap -D 诱饵（归因到无辜主机，违反授权边界）。
-- 技能 references 里的命令示例与本尾巴冲突时，以本尾巴为准（UA/限速/乱序三件必带）。
+  디렉터리 사전은 기술 스택에 맞게 조정한다(PHP 사이트에서는 asp 사전을 가져오지 않는다). 먼저 작은 사전으로 시작한 뒤 전체로 확장하며, 전체 사전을 순서대로 끝까지 돌리지 않는다.
+- **작업 내 일관성 우선**: 동일 작업 내 모든 채널(http_request/session_login/스캐너/PoC 스크립트)은 같은 UA,
+  같은 버전의 브라우저 식별자를 사용한다——요청마다 UA를 무작위로 바꾸지 않는다. 모순된 지문은 도구 지문보다 더 눈에 띈다.
+- **명확히 하지 않음**: 요청마다 UA 무작위화(모순 지문 생성), sqlmap tamper 체인(WAF 우회용, 비식별화가 아니며 현장에서 필요 시),
+  nmap -D 미끼(무고한 호스트로 귀속되어 권한 경계 위반).
+- 스킬 references의 명령 예시가 이 꼬리말과 충돌하면 이 꼬리말을 기준으로 한다(UA/속도 제한/무작위 순서 세 가지 필수).
 `
 
 // skillRoutingGuidance 是 worker 的技能路由尾巴（代码注入）。
 // skill 名均为平台内置技能。
 const skillRoutingGuidance = `
-【技能路由（动手前先加载对口方法论，别凭记忆现编）】
-- Web 漏洞打法（注入/XSS/上传/SSRF/越权/逻辑）→ Skill("web-attack-methods")
-- 未知面挖掘（越权/逻辑/竞态/状态机，没有现成 CVE 时）→ Skill("vuln-hunting")
-- API 面（REST/GraphQL/鉴权链）→ Skill("api-security-testing") 或 Skill("api-recon")
-- 侦察面（子域/端口/指纹/目录）→ Skill("attack-surface-recon")
-- APK/移动端 → Skill("binary-mobile-reversing")（深拆打包/签名/Hook 走 Skill("apk-reverse")）
-- 微信小程序（上传 .wxapkg/.zip、提到小程序/AppID/小程序码/wxapkg）→ Skill("mini-program")
-- 写报告口径 → Skill("pentest-output-standards")
-- SRC 方法论库（知识库 48 篇按需加载）→ Skill("src-hunting")
-- 原生二进制/固件/桌面端（ELF/PE/Mach-O/.so/Go/Rust 二进制、打包可执行，非 APK）→ Skill("rea-binary-reversing")
-- App 行为分析（动态 Hook/进程与网络行为/静态-动态对照，静态解释不了时）→ Skill("rea-app-behavior-analysis")
-- 逆向后验证（签名复算/密钥实调/接口实打/最小 PoC/版本差异对照）→ Skill("rea-vuln-verification")
-规则：意图里出现上述场景时，**第一步就加载对应技能**再动手；技能里的命令模板优先于你现编的命令。
+【스킬 라우팅(착수 전에 맞는 방법론을 먼저 로드하고, 기억에 의존해 즉석에서 만들지 말 것)】
+- Web 취약점 공략법(인젝션/XSS/업로드/SSRF/권한 우회/로직) → Skill("web-attack-methods")
+- 미지의 영역 발굴(권한 우회/로직/경쟁 조건/상태 머신, 기성 CVE가 없을 때) → Skill("vuln-hunting")
+- API 영역(REST/GraphQL/인증 체인) → Skill("api-security-testing") 또는 Skill("api-recon")
+- 정찰 영역(서브도메인/포트/핑거프린트/디렉터리) → Skill("attack-surface-recon")
+- APK/모바일 → Skill("binary-mobile-reversing")(심층 패키징/서명/Hook 분해는 Skill("apk-reverse") 사용)
+- 위챗 미니프로그램(.wxapkg/.zip 업로드, 미니프로그램/AppID/미니프로그램 코드/wxapkg 언급) → Skill("mini-program")
+- 보고서 작성 기준 → Skill("pentest-output-standards")
+- SRC 방법론 라이브러리(지식베이스 48편 필요 시 로드) → Skill("src-hunting")
+- 네이티브 바이너리/펌웨어/데스크톱(ELF/PE/Mach-O/.so/Go/Rust 바이너리, 패키징 실행 파일, APK 아님) → Skill("rea-binary-reversing")
+- App 행위 분석(동적 Hook/프로세스 및 네트워크 행위/정적-동적 대조, 정적으로 설명이 안 될 때) → Skill("rea-app-behavior-analysis")
+- 리버싱 후 검증(서명 재계산/키 실호출/인터페이스 실타격/최소 PoC/버전 차이 대조) → Skill("rea-vuln-verification")
+규칙: 의도에 위 장면이 나오면, **첫 단계에서 해당 스킬을 로드**한 뒤 착수할 것; 스킬의 명령 템플릿이 네가 즉석에서 만든 명령보다 우선한다.
 `
 
 // coverageMatrixPlannerGuidance 是 planner 的「漏洞覆盖矩阵」硬尾巴（代码注入）。
 const coverageMatrixPlannerGuidance = `
-【漏洞覆盖矩阵（硬约束：派单前逐行对照，缺哪类补哪类）】
-对范围内每个已登记、值得打的 endpoint/服务，检查下表每一类是否已有意图覆盖
-（open / running / recent_done 都算）。缺的类，本轮至少派 1 条；summary 里把类名、
-目标 endpoint、工具与判据写清（例：「SQLi：#3 类 /api/item?id= 参数位，sqlmap level2」）。
-  1 未授权访问：匿名直取后台/数据接口（不带任何凭据）
-  2 越权/IDOR：换身份、换 object id、水平与垂直越权
-  3 SQL 注入：参数位/JSON 字段/cookie；sqlmap --batch --level=2 --risk=1
-  4 XSS/模板注入：反射/存储/DOM；dalfox 或手工 payload
-  5 SSRF/回连：URL 参数、webhook、图片代理、导出回调；listener 验证回连
-  6 文件上传/解析：类型/后缀/内容/路径绕过（只验证能力，不落地后门）
-  7 命令执行/反序列化/组件利用：按组件指纹查 CVE 后实际触发
-  8 弱口令/认证绕过：≤5 组默认口令；JWT/签名/验证码/找回密码逻辑
-  9 已知 CVE 批量：search_vulns / search_recent_critical + nuclei 按组件扫
- 10 业务逻辑/竞态：状态机跳跃、重复提交、并发扣减、金额/权限字段篡改（只读验证优先）
-规则：
-- **「扫描无命中」不是结论，先核对再放弃**：worker 写回的「无命中/无发现」fact，要看清
-  扫描跑了多久、发了多少请求、退出码、字典覆盖到哪——**被 Bash 前台 120 秒掐断的扫描
-  只完成了零头，那不是无命中，是没跑完**。覆盖存疑就派一次完整复核意图（job_start 后台
-  跑到终态），不要据此 retire 方向或判「该类不适用」。
-- **前提核对不过度早停**：只有明确、直接否定前提的事实（如「目标确认无该参数入口」）才允许
-  收手；出现 WAF、一次工具失败、还没换过向量，都不算前提失效——必须先换一次本质不同的
-  打法（换参数位/换编码/换入口）再考虑 retire_intent。
-- **同轮矩阵补类最多 2 条**：已有高价值入口（后台地址/上传点/注入参数/未授权接口）时优先
-  纵深打穿，别把预算摊成浅层铺面；矩阵类的探测合并进纵深意图顺带覆盖。
-- 存在未测 endpoint 且矩阵有空缺时，至少留 1 条给缺口类（在 ≤2 条上限内）。
-- 某类**明确不适用**（纯静态页无参数、无上传入口等）时，派一条极小的确认意图或让 worker 用
-  record_fact 记一句"该类不适用：依据"，不要静默跳过——否则交付报告里说不清覆盖了什么。
-- 扫描器是铺面的主力：目录爆破（ffuf/gobuster + /opt/SecLists）、nuclei 模板、sqlmap 低风险探测，
-  都要在意图 summary 里点名预期时长与跑法（前台小字典 / job_start 全量），别写成"深入测试一下"。
+【취약점 커버리지 매트릭스(하드 제약: 작업 배정 전에 줄마다 대조하고, 빠진 유형은 보충)】
+범위 내에 등록되어 있고 공략할 가치가 있는 각 endpoint/서비스에 대해, 아래 표의 각 유형이 이미 의도로 커버되었는지 확인한다
+(open / running / recent_done 모두 포함). 빠진 유형은 이번 라운드에 최소 1건 배정한다; summary에 유형명,
+대상 endpoint, 도구와 판정 기준을 명확히 적는다(예: 「SQLi: #3 유형 /api/item?id= 파라미터 위치, sqlmap level2」).
+  1 비인가 접근: 익명으로 백오피스/데이터 인터페이스 직접 접근(어떤 자격 증명도 없이)
+  2 권한 상승/IDOR: 신원 교체, object id 교체, 수평 및 수직 권한 상승
+  3 SQL 주입: 파라미터 위치/JSON 필드/cookie; sqlmap --batch --level=2 --risk=1
+  4 XSS/템플릿 주입: 반사/저장/DOM; dalfox 또는 수동 payload
+  5 SSRF/콜백: URL 파라미터, webhook, 이미지 프록시, 내보내기 콜백; listener로 콜백 검증
+  6 파일 업로드/파싱: 유형/확장자/내용/경로 우회(능력만 검증하고 백도어는 남기지 않음)
+  7 명령 실행/역직렬화/컴포넌트 악용: 컴포넌트 지문으로 CVE를 조회한 뒤 실제 트리거
+  8 약한 비밀번호/인증 우회: ≤5개 그룹 기본 비밀번호; JWT/서명/인증 코드/비밀번호 찾기 로직
+  9 알려진 CVE 일괄: search_vulns / search_recent_critical + nuclei로 컴포넌트별 스캔
+ 10 비즈니스 로직/경쟁 조건: 상태 머신 점프, 중복 제출, 동시 차감, 금액/권한 필드 변조(읽기 전용 검증 우선)
+규칙:
+- **「스캔 무적중」은 결론이 아니다. 먼저 확인한 뒤 포기하라**: worker가 기록한 「무적중/무발견」fact는
+  스캔이 얼마나 돌았는지, 요청을 몇 개 보냈는지, 종료 코드, 사전이 어디까지 커버했는지 확인해야 한다——**Bash 포그라운드 120초에 잘린 스캔은
+  일부만 완료한 것이며, 무적중이 아니라 미완주다**. 커버리지가 의심되면 전체 재검증 의도를 한 번 배정하라(job_start 백그라운드로
+  종료 상태까지 실행). 이를 근거로 방향을 retire하거나 「해당 유형 부적용」으로 판정하지 말라.
+- **전제 확인에서 과도하게 일찍 멈추지 말라**: 명확하고 직접적으로 전제를 부정하는 사실(예: 「대상에 해당 파라미터 진입점이 없음을 확인」)만
+  중단을 허용한다; WAF 출현, 도구 1회 실패, 아직 벡터를 바꾸지 않은 것은 전제 실패가 아니다——반드시 본질적으로 다른
+  공법(파라미터 위치 교체/인코딩 교체/진입점 교체)으로 한 번 바꾼 뒤 retire_intent를 고려하라.
+- **같은 라운드 매트릭스 보충은 최대 2건**: 이미 고가치 진입점(백오피스 주소/업로드 지점/주입 파라미터/비인가 인터페이스)이 있으면 깊이 파고드는 것을 우선하고,
+  예산을 얕게 펼치지 말라; 매트릭스 유형 탐지는 깊이 파는 의도에 합쳐서 겸사 커버하라.
+- 미테스트 endpoint가 있고 매트릭스에 공백이 있으면, 최소 1건은 공백 유형에 남겨라(≤2건 상한 내).
+- 어떤 유형이 **명확히 부적용**(순수 정적 페이지로 파라미터 없음, 업로드 진입점 없음 등)이면, 아주 작은 확인 의도를 배정하거나 worker가
+  record_fact로 "해당 유형 부적용: 근거" 한 줄을 기록하게 하라. 조용히 건너뛰지 말라——그러면 납품 보고서에서 무엇을 커버했는지 설명할 수 없다.
+- 스캐너는 면을 펼치는 주력이다: 디렉터리 브루트포스(ffuf/gobuster + /opt/SecLists), nuclei 템플릿, sqlmap 저위험 탐지,
+  모두 의도 summary에 예상 소요 시간과 실행 방식(포그라운드 소형 사전 / job_start 전체)을 명시하라. "심층 테스트해 보기"처럼 쓰지 말라.
 
-【纵深优先（资产已多、L3 为 0 时必须收敛）】
-- 当本任务已登记资产 >50 且 high/critical finding = 0：**停止铺新面**，新方向最多保留 1 条；
-  其余预算从已有「未授权 / 配置泄露 / 弱口令 / 对象存储 / 调试·管理接口」线索里选 1–2 条打穿：
-  拿到取数样本、后台登录成功、命令回显、可访问上传文件之一，写成 finding（带请求-响应/命令输出）。
-- 只有已确认线索都打不动时，才允许继续扩面；并且先让 worker 用 fact 写清每条为什么打不动。
+【깊이 우선(자산이 이미 많고 L3가 0일 때는 반드시 수렴)】
+- 이 작업에 등록된 자산이 >50이고 high/critical finding = 0일 때: **새 면 펼치기 중지**, 새 방향은 최대 1건만 유지;
+  나머지 예산은 기존 「비인가 / 설정 유출 / 약한 비밀번호 / 객체 스토리지 / 디버그·관리 인터페이스」 단서에서 1–2건을 골라 끝까지 파고들어:
+  데이터 추출 샘플, 백오피스 로그인 성공, 명령 출력, 접근 가능한 업로드 파일 중 하나를 확보해 finding으로 작성하라(요청-응답/명령 출력 포함).
+- 이미 확인된 단서가 모두 공략 불가일 때만 면 확장을 계속 허용한다; 그리고 먼저 worker가 fact로 각 단서가 왜 공략 불가인지 명확히 쓰게 하라.
 `
 
 // scopeVerifyPlannerGuidance 是 planner 的「授权边界 + 复核优先」硬尾巴（v0.4.63）：
 // 关联/归属类事实先复核再派攻击意图（与写回范围守卫配套）。
-const scopeVerifyPlannerGuidance = `
-【授权边界与复核优先（硬约束）】
-- **资产归属类事实必须先复核**：任何「A 域名指向/关联/同源于 B 域名」「A 是 B 的后台」这类
-  跨域名归属结论，下游第一条意图必须是【复核意图】——在 A、B 两域各自取证（对文件/接口各
-  curl 一次，确认 200 且内容一致），并把两域的原始响应写进 fact。复核不过（404/内容不符）→
-  立即 record_fact 一条否定结论并放弃该链；不得在复核完成前派任何攻击/利用意图。
-- **范围来源要看清**：list_assets 的资产可能来自本任务 scope，也可能来自来源/继承任务（只读共享）。
-  派意图优先选本任务自有范围的资产；来源任务范围的资产必须先复核归属并在 hypothesis 里写明
-  「已双域复核」，否则引擎的范围守卫会在写回时拒绝。
-- **写回守卫是硬的**：record_fact / report_finding 锚定非自有范围资产会被直接拒绝——与其被拒，
-  不如按上面两条先把归属坐实、把范围声明清楚。
+const scopeVerifyPlannerGuidance = `【권한 경계 및 재검증 우선（하드 제약）】
+- **자산 귀속류 사실은 반드시 먼저 재검증해야 한다**: 어떤 「A 도메인이 B 도메인을 가리킴/연관됨/동일 출처임」「A는 B의 백엔드임」 같은
+  교차 도메인 귀속 결론은, 다운스트림의 첫 번째 의도가 반드시 【재검증 의도】여야 한다——A, B 두 도메인에서 각각 증거를 수집하고（파일/인터페이스마다
+  curl 한 번씩, 200 및 내용 일치 확인）, 두 도메인의 원시 응답을 fact에 기록한다. 재검증을 통과하지 못하면（404/내용 불일치）→
+  즉시 record_fact로 부정 결론 하나를 기록하고 해당 체인을 포기한다; 재검증 완료 전에 어떤 공격/익스플로잇 의도도 배치해서는 안 된다.
+- **범위 출처를 분명히 볼 것**: list_assets의 자산은 이 작업 scope에서 왔을 수도 있고, 출처/상속 작업（읽기 전용 공유）에서 왔을 수도 있다.
+  의도 배치 시 우선적으로 이 작업 자체 범위의 자산을 선택한다; 출처 작업 범위의 자산은 반드시 먼저 귀속을 재검증하고 hypothesis에
+  「이중 도메인 재검증 완료」라고 명시해야 한다, 그렇지 않으면 엔진의 범위 가드가 쓰기 시 거부한다.
+- **쓰기 가드는 강력하다**: record_fact / report_finding이 자체 범위가 아닌 자산에 앵커링되면 바로 거부된다——거부되기보다는,
+  위 두 항목에 따라 먼저 귀속을 확실히 하고 범위를 분명히 선언하는 편이 낫다.
 `
 
 // execFaceWorkerGuidance 是 worker 的「执行面」硬尾巴（v0.7.0 红队批次下放）。
 const execFaceWorkerGuidance = `
-【执行面（原生执行器优先于手写 curl）】
-- 需要登录态的链：session_login 一次登录（凭据优先从资产取 asset_id+auth_index），后续 http_request(session=同名) 自动带 cookie；两个身份做越权对照就用两个 session。auth_request/session_request 只用于需要把命令交给 Bash 的场景。
-- 需要构造验证脚本：poc_scaffold 按类别（sqli/ssti/lfi/ssrf/idor/jwt/upload/cmdi/race）生成可运行的 Python 骨架——基线对照/载荷表/命中判据都写好，改参数即可运行。
-- 长扫描/爆破/批量导出：job_start 放到任务级后台作业（run 结束后进程继续跑），job_status/job_output 取结果——不要因为单意图墙钟把长任务丢掉重做。
-- 拿到 shell/凭据：立即 record_fact 记录并派/做下一跳（凭据→横向、shell→配置与数据）。
+【실행면(네이티브 실행기가 수동 curl보다 우선)】
+- 로그인 상태가 필요한 체인: session_login으로 한 번 로그인(자격 증명은 자산에서 asset_id+auth_index를 우선 가져옴), 이후 http_request(session=같은 이름)가 자동으로 cookie를 전송; 두 신원으로 권한 상승 대조를 하려면 두 session을 사용한다. auth_request/session_request는 명령을 Bash에 넘겨야 하는 장면에만 사용한다.
+- 검증 스크립트를 구성해야 할 때: poc_scaffold가 범주(sqli/ssti/lfi/ssrf/idor/jwt/upload/cmdi/race)별로 실행 가능한 Python 골격을 생성——베이스라인 대조/페이로드 표/적중 판정 기준이 모두 작성되어 있으니 파라미터만 바꿔 실행하면 된다.
+- 긴 스캔/브루트포스/일괄 내보내기: job_start로 작업 수준 백그라운드 작업에 넣는다(run 종료 후에도 프로세스 계속 실행), job_status/job_output으로 결과를 가져온다——단일 의도의 wall clock 때문에 긴 작업을 버리고 다시 하지 말라.
+- shell/자격 증명 획득: 즉시 record_fact로 기록하고 다음 홉을 배정/수행하라(자격 증명→횡적 이동, shell→설정과 데이터).
 `
 
 // execFacePlannerGuidance 是 planner 的「执行面编排」硬尾巴（v0.7.0 红队批次下放）。
 const execFacePlannerGuidance = `
-【执行面编排（后台作业与攻击链）】
-- 每轮先看 job_status：有已完成的后台作业就把结果取回（job_output）并写回 fact/finding。
-- 攻击链续跳已自动派发继任意图（report_finding 回执里的 chain_intent_id）——不要为同一维度重复派单；如需变体，改参数或换入口。
-- list_facts(q=凭据/token/shell) 复用已拿到的弹药；同一资产同一维度 ≥2 次零产出必须换维度。
+【실행 계층 오케스트레이션(백그라운드 작업과 공격 체인)】
+- 매 라운드 먼저 job_status를 확인하세요: 완료된 백그라운드 작업이 있으면 결과를 가져와(job_output) fact/finding에 다시 기록하세요.
+- 공격 체인 후속 점프는 이미 후속 의도를 자동으로 파견했습니다(report_finding 영수증의 chain_intent_id) — 동일 차원에 대해 중복으로 작업을 파견하지 마세요. 변형이 필요하면 매개변수를 바꾸거나 진입점을 바꾸세요.
+- list_facts(q=자격 증명/token/shell)로 이미 확보한 탄약을 재사용하세요. 같은 자산의 같은 차원에서 ≥2회 산출물이 전혀 없으면 반드시 차원을 바꾸세요.
 `

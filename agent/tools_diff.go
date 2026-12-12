@@ -183,19 +183,19 @@ func diffResponse(statusA, statusB int, bodyA, bodyB string) responseDiff {
 
 	switch {
 	case !d.StatusKnown:
-		d.Note = "**状态码未知**（未提供且响应里没有 HTTP 头）——先看键集合差异；" +
-			"若要判断可枚举，请带上状态码或用 curl -i 保存完整响应。"
+		d.Note = "**상태 코드 알 수 없음**(제공되지 않았고 응답에 HTTP 헤더가 없음) — 먼저 키 집합 차이를 확인하세요;" +
+			"열거 가능 여부를 판단하려면 상태 코드를 포함하거나 curl -i로 전체 응답을 저장하세요."
 	case !d.SameStatus:
-		d.Note = "状态码不同——若一个是 200 另一个是 403/404，且**同一个身份**访问的，" +
-			"说明该对象对当前身份可见性不同（横向越权或可枚举）。"
+		d.Note = "상태 코드가 다름——하나는 200이고 다른 하나는 403/404이며, **동일한 신원**으로 접근한 경우," +
+			"이 객체가 현재 신원에 대해 가시성이 다름을 나타냅니다(수평 권한 우회 또는 열거 가능)."
 	case len(d.KeysOnlyInA) > 0 || len(d.KeysOnlyInB) > 0:
-		d.Note = "键集合不同——多出来的字段往往就是**本不该看到的字段**（越权拿到的数据）。" +
-			"看多出来的键是什么。"
+		d.Note = "키 집합이 다릅니다——추가로 나온 필드는 흔히 **보아서는 안 되는 필드**(권한을 초과해 얻은 데이터)입니다." +
+			"추가된 키가 무엇인지 확인하세요."
 	case len(d.ValueDiffs) > 0:
-		d.Note = "结构相同但值不同——若差异字段是权限/状态类（role/status/owner/level），" +
-			"说明同一接口对不同对象返回了不同内容（越权）。若值是业务数据本身，说明正常。"
+		d.Note = "구조는 같지만 값이 다름 — 차이가 나는 필드가 권한/상태 유형(role/status/owner/level)이라면," +
+			"동일 인터페이스가 서로 다른 객체에 다른 내용을 반환함(권한 우회)을 설명합니다. 값이 비즈니스 데이터 자체라면 정상임을 설명합니다."
 	default:
-		d.Note = "无结构性差异（差异都在噪声字段里）——这两次请求的响应在语义上等价。"
+		d.Note = "구조적 차이 없음(차이는 모두 노이즈 필드에 있음) — 두 요청의 응답은 의미상 동등합니다."
 	}
 	return d
 }
@@ -433,31 +433,31 @@ func valuePreview(v any) string {
 func (t *ToolSet) diffResponses() actool.CoreTool {
 	return readTool(
 		"diff_responses",
-		"对比两个 HTTP 响应的**结构性差异**（越权/可枚举/状态机三类判断的共同基础）。\n"+
-			"用法二选一：\n"+
-			"  A) 已把两个响应存成文件 → 给 file_a / file_b（工作目录下的相对路径，"+
-			"也接受绝对路径；用 curl -i 保存的完整响应会自动剥掉 HTTP 头并取出状态码）\n"+
-			"  B) 还没取 → 给 url_a / url_b（+ 可选 header_a/header_b），工具会生成"+
-			"「取两段响应并做差分」的命令，交给 Bash 执行\n"+
-			"输出：状态码是否相同、JSON 顶层键集合的差集（**只在一侧有的键往往就是越权拿到的字段**）、"+
-			"同名字段的值差异（值像时间戳/id 的已标为噪声略过、凭据类字段的值已抹掉）、"+
-			"以及「这组差异是否支持可枚举」的判断。\n"+
-			"**差异本身不是漏洞**——工具已滤掉时间戳/trace id/随机串这类噪声，剩下的要你结合语义判断。",
+		"두 HTTP 응답의 **구조적 차이**를 비교합니다(권한 우회/열거 가능/상태 머신 세 가지 판단의 공통 기반).\n"+
+			"사용법은 둘 중 하나를 선택하세요:\n"+
+			"  A) 두 응답을 파일로 저장했습니다 → file_a / file_b(작업 디렉터리 내 상대 경로,"+
+			"절대 경로도 허용됩니다; curl -i로 저장한 전체 응답은 HTTP 헤더를 자동으로 제거하고 상태 코드를 추출합니다)\n"+
+			"  B) 아직 가져오지 않음 → url_a / url_b 제공(+ 선택 header_a/header_b), 도구가 생성합니다"+
+			"「응답 두 개를 가져와 차이를 계산하는」 명령을 Bash에 전달해 실행\n"+
+			"출력: 상태 코드 동일 여부, JSON 최상위 키 집합의 차집합(**한쪽에만 있는 키가 흔히 권한을 초과해 얻은 필드입니다**),"+
+			"동일 이름 필드의 값 차이(타임스탬프/id처럼 보이는 값은 노이즈로 표시해 건너뛰었고, 자격 증명류 필드 값은 마스킹됨),"+
+			"그리고 「이 차이 집합이 열거 가능성을 뒷받침하는지」에 대한 판단.\n"+
+			"**차이 자체는 취약점이 아닙니다**——도구가 타임스탬프/trace id/랜덤 문자열 같은 노이즈를 이미 걸러냈으므로, 남은 것은 의미를 고려해 판단해야 합니다.",
 		obj(map[string]any{
-			"file_a":     str("响应 A 的文件路径（已取好的响应体；相对路径相对于本次 run 的工作目录）"),
-			"file_b":     str("响应 B 的文件路径"),
-			"url_a":      str("响应 A 的 URL（未取响应时用）"),
-			"url_b":      str("响应 B 的 URL"),
-			"header_a":   str("请求 A 的认证头（如 'Authorization: Bearer xxx'，可选）"),
-			"header_b":   str("请求 B 的认证头（可选）"),
-			"user_agent": str("自定义 User-Agent（可选；省略则沿用 curl 默认 UA。仅 URL 模式（url_a/url_b）生效；对 A、B 两次请求同时生效，需要两侧不同 UA 请用 header_a/header_b 分别传 User-Agent——-H 优先于 -A；只覆盖 User-Agent 头，不改其它头；仅可打印 ASCII，≤1024 字节）"),
-			"status_a":   intp("响应 A 的状态码（知道就填，可选）"),
-			"status_b":   intp("响应 B 的状态码（可选）"),
+			"file_a":     str("응답 A의 파일 경로 (이미 가져온 응답 본문; 상대 경로는 이번 run의 작업 디렉터리 기준)"),
+			"file_b":     str("응답 B의 파일 경로"),
+			"url_a":      str("응답 A의 URL (응답을 가져오지 않았을 때 사용)"),
+			"url_b":      str("응답 B의 URL"),
+			"header_a":   str("요청 A의 인증 헤더 (예: 'Authorization: Bearer xxx', 선택)"),
+			"header_b":   str("요청 B의 인증 헤더 (선택)"),
+			"user_agent": str("사용자 정의 User-Agent(선택 사항이며, 생략하면 curl 기본 UA를 사용합니다. URL 모드(url_a/url_b)에서만 적용되며, A, B 두 요청에 동시에 적용됩니다. 양쪽에 서로 다른 UA가 필요하면 header_a/header_b로 각각 User-Agent를 전달하세요——-H가 -A보다 우선합니다. User-Agent 헤더만 덮어쓰고 다른 헤더는 변경하지 않습니다. 인쇄 가능한 ASCII만 사용 가능하며, 1024바이트 이하)"),
+			"status_a":   intp("응답 A의 상태 코드 (알면 입력, 선택)"),
+			"status_b":   intp("응답 B의 상태 코드 (선택)"),
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a diffArgs
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			ua, uaErr := normalizeToolUserAgent(a.UserAgent)
 			if uaErr != nil {
@@ -467,7 +467,7 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 			hasFiles := strings.TrimSpace(a.FileA) != "" && strings.TrimSpace(a.FileB) != ""
 			hasURLs := strings.TrimSpace(a.URLA) != "" && strings.TrimSpace(a.URLB) != ""
 			if !hasFiles && !hasURLs {
-				return actool.Errorf("要给 file_a+file_b（已有响应文件）或 url_a+url_b（还没取）"), nil
+				return actool.Errorf("file_a+file_b(응답 파일 이미 있음) 또는 url_a+url_b(아직 가져오지 않음)를 제공해야 함"), nil
 			}
 
 			workDir := intercept.ReviewWorkingDirectory(ctx)
@@ -476,11 +476,11 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 				// 文件已在手边：直接读文件算 diff（不联网、不写脚本）。
 				bodyA, statusA, err := readResponseFile(workDir, a.FileA)
 				if err != nil {
-					return actool.Errorf("读取响应 A 失败: " + err.Error()), nil
+					return actool.Errorf("응답 A 읽기 실패: " + err.Error()), nil
 				}
 				bodyB, statusB, err := readResponseFile(workDir, a.FileB)
 				if err != nil {
-					return actool.Errorf("读取响应 B 失败: " + err.Error()), nil
+					return actool.Errorf("응답 B 읽기 실패: " + err.Error()), nil
 				}
 				// 模型显式给了状态码就以它为准（文件头里的可能有中间层改写）。
 				if a.StatusA != 0 {
@@ -492,32 +492,32 @@ func (t *ToolSet) diffResponses() actool.CoreTool {
 				d := diffResponse(statusA, statusB, bodyA, bodyB)
 				return jsonResult(map[string]any{
 					"diff":   d,
-					"source": fmt.Sprintf("已读文件 %s / %s", a.FileA, a.FileB),
-					"note": "输出是 JSON：状态码、键集合差集、值差异（噪声已滤、凭据已抹）、" +
-						"是否支持可枚举。**差异本身不是漏洞**——结合语义判断" +
-						"（多出来的键常是越权拿到的数据）。",
+					"source": fmt.Sprintf("읽은 파일 %s / %s", a.FileA, a.FileB),
+					"note": "출력은 JSON입니다: 상태 코드, 키 집합 차집합, 값 차이(노이즈 필터링됨, 자격 증명 마스킹됨)," +
+						"열거 가능성 지원 여부. **차이 자체는 취약점이 아님**—의미를 함께 고려해 판단" +
+						"(여분의 키는 흔히 권한을 초과해 획득한 데이터입니다).",
 				})
 			}
 
 			// 还没取响应：需要工作目录来放差分脚本。
 			if workDir == "" {
-				return actool.Errorf("本次 run 没有绑定工作目录，无法写出差分脚本——" +
-					"请改用文件模式（先用 Bash 取好两个响应并存成文件，再给 file_a/file_b）"), nil
+				return actool.Errorf("이번 run에는 작업 디렉터리가 바인딩되지 않아 diff 스크립트를 작성할 수 없습니다—" +
+					"파일 모드로 전환하세요(먼저 Bash로 두 응답을 가져와 파일로 저장한 후 file_a/file_b 제공)"), nil
 			}
 			if err := os.MkdirAll(workDir, 0o755); err != nil {
-				return actool.Errorf("创建工作目录失败: " + err.Error()), nil
+				return actool.Errorf("작업 디렉터리 생성 실패: " + err.Error()), nil
 			}
 			scriptPath, err := WriteDiffScript(workDir)
 			if err != nil {
-				return actool.Errorf("写出差分脚本失败: " + err.Error()), nil
+				return actool.Errorf("diff 스크립트 작성 실패: " + err.Error()), nil
 			}
 			a.UserAgent = ua
 			cmd := buildDiffScript(a, scriptPath, workDir)
 			return jsonResult(map[string]any{
 				"run_with_bash": cmd,
 				"script_path":   scriptPath,
-				"note": "用 Bash 工具执行上面这条命令（会取两次响应并做结构化差分）。输出是 JSON。" +
-					"**差异本身不是漏洞**——结合语义判断。",
+				"note": "Bash 도구로 위 명령을 실행하세요(응답을 두 번 받아 구조적 차이를 비교합니다). 출력은 JSON입니다." +
+					"**차이 자체는 취약점이 아닙니다** — 의미를 함께 고려해 판단하세요.",
 			})
 		},
 	)
@@ -533,19 +533,19 @@ const maxResponseFileBytes = 16 << 20
 func readResponseFile(workDir, p string) (string, int, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
-		return "", 0, fmt.Errorf("路径为空")
+		return "", 0, fmt.Errorf("경로가 비어 있음")
 	}
 	full := p
 	if !filepath.IsAbs(p) {
 		if workDir == "" {
-			return "", 0, fmt.Errorf("没有绑定工作目录，无法解析相对路径 %q；请给绝对路径", p)
+			return "", 0, fmt.Errorf("작업 디렉터리가 바인딩되지 않아 상대 경로 %q를 확인할 수 없습니다. 절대 경로를 제공하세요", p)
 		}
 		full = filepath.Join(workDir, p)
 	}
 	// 先 Stat 判类型再打开：open(2) 一个无写端的 FIFO 会阻塞到有写端出现，
 	// Stat 永远执行不到——防挂死的检查必须发生在打开之前。
 	if st, err := os.Stat(full); err == nil && !st.Mode().IsRegular() {
-		return "", 0, fmt.Errorf("%q 不是普通文件，拒绝读取", p)
+		return "", 0, fmt.Errorf("%q는 일반 파일이 아니므로 읽기를 거부합니다", p)
 	}
 	f, err := os.Open(full)
 	if err != nil {
@@ -557,17 +557,17 @@ func readResponseFile(workDir, p string) (string, int, error) {
 		return "", 0, err
 	}
 	if !st.Mode().IsRegular() {
-		return "", 0, fmt.Errorf("%q 不是普通文件，拒绝读取", p)
+		return "", 0, fmt.Errorf("%q는 일반 파일이 아니므로 읽기를 거부합니다", p)
 	}
 	if st.Size() > maxResponseFileBytes {
-		return "", 0, fmt.Errorf("响应文件过大（%d 字节，上限 %d）：请截取相关部分再比较", st.Size(), maxResponseFileBytes)
+		return "", 0, fmt.Errorf("응답 파일이 너무 큽니다(%d바이트, 상한 %d): 관련 부분을 잘라낸 후 비교하세요", st.Size(), maxResponseFileBytes)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxResponseFileBytes+1))
 	if err != nil {
 		return "", 0, err
 	}
 	if len(b) > maxResponseFileBytes {
-		return "", 0, fmt.Errorf("响应文件超过 %d 字节上限", maxResponseFileBytes)
+		return "", 0, fmt.Errorf("응답 파일이 %d바이트 제한을 초과했습니다", maxResponseFileBytes)
 	}
 	body, status := stripHTTPHeader(string(b))
 	return body, status, nil
@@ -669,11 +669,11 @@ func WriteDiffScript(dir string) (string, error) {
 
 // diffScriptSource 是差分脚本的源码（与 Go 侧逻辑等价）。
 const diffScriptSource = `#!/usr/bin/env python3
-"""响应结构化差分（diff_responses 工具的执行端）。
+"""응답 구조화 차분(diff_responses 도구의 실행 측).
 
-用法: resp_diff.py <文件A> <文件B> [状态码A] [状态码B]
-文件内容是响应体（或 curl -i 的完整响应，会自动剥头）；状态码可选。
-输出 JSON: 状态码、键集合差集、值差异（滤掉时间戳/id 类噪声、抹掉凭据类字段）、是否可枚举。
+사용법: resp_diff.py <파일A> <파일B> [상태 코드 A] [상태 코드 B]
+파일 내용은 응답 본문(또는 curl -i의 전체 응답, 자동으로 헤더 제거); 상태 코드 선택 사항.
+출력 JSON: 상태 코드, 키 집합 차집합, 값 차이(타임스탬프/id 유형 노이즈 필터링, 자격 증명 유형 필드 마스킹), 열거 가능 여부.
 """
 import json, re, sys
 
@@ -700,7 +700,7 @@ SENSITIVE_SUFFIXES = {
 
 
 def split_words(k):
-    """把键名拆成小写单词：分隔符 / 驼峰转折 / 大写串接小写 都是断点。"""
+    """키 이름을 소문자 단어로 분할: 구분자 / 카멜 케이스 전환 / 대문자 뒤 소문자 연결 모두 분기점입니다."""
     parts, cur = [], []
 
     def flush():
@@ -812,7 +812,7 @@ def preview(v, limit=60):
 
 def main():
     if len(sys.argv) < 3:
-        print(json.dumps({"error": "用法: resp_diff.py <文件A> <文件B> [状态码A] [状态码B]"}))
+        print(json.dumps({"error": "사용법: resp_diff.py <파일A> <파일B> [상태 코드 A] [상태 코드 B]"}))
         return 1
     sa = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     sb = int(sys.argv[4]) if len(sys.argv) > 4 else 0
@@ -854,15 +854,15 @@ def main():
     out["enumerable"] = ((status_known and not out["same_status"])
                          or bool(out["keys_only_in_a"]) or bool(out["keys_only_in_b"]))
     if not status_known:
-        out["note"] = "状态码未知——先看键集合差异；若要判断可枚举，请带上状态码或用 curl -i 保存完整响应"
+        out["note"] = "상태 코드를 알 수 없음 — 먼저 키 집합 차이를 확인하세요; 열거 가능 여부를 판단하려면 상태 코드를 포함하거나 curl -i로 전체 응답을 저장하세요"
     elif not out["same_status"]:
-        out["note"] = "状态码不同——若是同一身份访问不同对象，可能是越权或可枚举"
+        out["note"] = "상태 코드가 다름 — 동일 신원이 다른 객체에 접근한 경우 권한 초과 또는 열거 가능성일 수 있습니다"
     elif out["keys_only_in_a"] or out["keys_only_in_b"]:
-        out["note"] = "键集合不同——多出来的字段常是本不该看到的数据（越权）"
+        out["note"] = "키 집합이 다름 — 추가된 필드는 흔히 보지 말아야 할 데이터(권한 초과)입니다"
     elif out["value_diffs"]:
-        out["note"] = "结构相同值不同——看差异字段是否为权限/状态类"
+        out["note"] = "구조는 같고 값이 다름 — 차이 필드가 권한/상태 유형인지 확인하세요"
     else:
-        out["note"] = "无结构性差异"
+        out["note"] = "구조적 차이 없음"
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 

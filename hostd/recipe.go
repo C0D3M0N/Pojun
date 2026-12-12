@@ -49,19 +49,19 @@ func ValidateProxy(raw string) (string, error) {
 		return "", nil
 	}
 	if strings.ContainsAny(raw, "\n\r\t ") {
-		return "", fmt.Errorf("代理地址含非法空白字符")
+		return "", fmt.Errorf("프록시 주소에 잘못된 공백 문자가 포함되어 있습니다")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", fmt.Errorf("代理地址无法解析: %v", err)
+		return "", fmt.Errorf("프록시 주소를 해석할 수 없습니다: %v", err)
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5", "socks5h":
 	default:
-		return "", fmt.Errorf("代理仅支持 http/https/socks5,收到 %q", u.Scheme)
+		return "", fmt.Errorf("프록시는 http/https/socks5만 지원하며, %q을(를) 받았습니다", u.Scheme)
 	}
 	if u.Host == "" {
-		return "", fmt.Errorf("代理地址缺少 host:port")
+		return "", fmt.Errorf("프록시 주소에 host:port가 누락되었습니다")
 	}
 	return raw, nil
 }
@@ -86,15 +86,15 @@ func aptArgv(tool hosttools.Tool, mgr PkgMgr, proxy string) ([]string, error) {
 	case PkgDnf:
 		pkg = tool.Dnf
 	default:
-		return nil, fmt.Errorf("%s 需要系统包管理器(apt/dnf),本机未检测到", tool.Name)
+		return nil, fmt.Errorf("%s에는 시스템 패키지 관리자(apt/dnf)가 필요하지만 이 머신에서 감지되지 않았습니다", tool.Name)
 	}
 	if pkg == "" {
-		return nil, fmt.Errorf("%s 没有适配本机包管理器的包名", tool.Name)
+		return nil, fmt.Errorf("%s에는 이 머신의 패키지 관리자에 맞는 패키지명이 없습니다", tool.Name)
 	}
 	// 一个工具可能对应多个系统包（如 LibreOffice 三组件），包名字段允许空格分隔。
 	pkgs := strings.Fields(pkg)
 	if len(pkgs) == 0 {
-		return nil, fmt.Errorf("%s 没有适配本机包管理器的包名", tool.Name)
+		return nil, fmt.Errorf("%s에는 이 머신의 패키지 관리자에 맞는 패키지명이 없습니다", tool.Name)
 	}
 	if mgr == PkgApt {
 		argv := append([]string{"apt-get"}, APTProxyArgs(proxy)...)

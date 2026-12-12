@@ -65,12 +65,12 @@ func runLibrary(args []string) {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("library "+sub, flag.ExitOnError)
-	packDir := fs.String("pack", "", "内容包目录（含 manifest.json）")
-	cfgPath := fs.String("config", "/opt/pojun/config.json", "import: POJUN config.json 路径")
-	status := fs.String("status", "", "import: 初始状态（缺省 draft；approved 才进默认检索）")
+	packDir := fs.String("pack", "", "콘텐츠 팩 디렉터리(manifest.json 포함)")
+	cfgPath := fs.String("config", "/opt/pojun/config.json", "import: POJUN config.json 경로")
+	status := fs.String("status", "", "import: 초기 상태(기본값 draft; approved만 기본 검색에 포함)")
 	_ = fs.Parse(args[1:])
 	if strings.TrimSpace(*packDir) == "" {
-		fail(fmt.Errorf("必须指定 --pack"))
+		fail(fmt.Errorf("--pack을 지정해야 합니다"))
 	}
 	switch sub {
 	case "lint":
@@ -98,35 +98,35 @@ func lintKBPack(dir string) error {
 		prefix := "《" + e.Title + "》"
 		for _, c := range e.Commands {
 			if dangerousCommandRE.MatchString(c) {
-				errs = append(errs, fmt.Errorf("%s 含破坏性命令：%s", prefix, clipForLint(c, 120)))
+				errs = append(errs, fmt.Errorf("%s에 파괴적 명령 포함: %s", prefix, clipForLint(c, 120)))
 			}
 			if secretRE.MatchString(c) {
-				errs = append(errs, fmt.Errorf("%s 命令里疑似硬编码密钥", prefix))
+				errs = append(errs, fmt.Errorf("%s 명령에 하드코딩된 키가 있는 것으로 보입니다", prefix))
 			}
 			if ips := publicIPs(c); len(ips) > 0 {
-				fmt.Printf("警告：%s 含公网 IP %s（内容包应使用文档占位网段）\n", prefix, strings.Join(ips, ","))
+				fmt.Printf("경고: %s에 공인 IP %s 포함(콘텐츠 패키지는 문서 자리표시자 대역을 사용해야 함)\n", prefix, strings.Join(ips, ","))
 				warnings++
 			}
 		}
 		for _, text := range []string{e.Title, e.Description, e.Detail} {
 			if secretRE.MatchString(text) {
-				errs = append(errs, fmt.Errorf("%s 正文疑似含密钥", prefix))
+				errs = append(errs, fmt.Errorf("%s 본문에 키가 포함된 것으로 보입니다", prefix))
 				break
 			}
 			if ips := publicIPs(text); len(ips) > 0 {
-				fmt.Printf("警告：%s 正文含公网 IP %s（内容包应使用文档占位网段）\n", prefix, strings.Join(ips, ","))
+				fmt.Printf("경고: %s 본문에 공인 IP %s가 포함되어 있습니다(콘텐츠 패키지는 문서 자리 표시자 네트워크 대역을 사용해야 합니다)\n", prefix, strings.Join(ips, ","))
 				warnings++
 				break
 			}
 		}
 	}
 	for _, e := range errs {
-		fmt.Printf("错误：%v\n", e)
+		fmt.Printf("오류: %v\n", e)
 	}
 	m := pack.Manifest
-	fmt.Printf("包 %s@%s：%d 条，错误 %d，警告 %d\n", m.ID, m.Version, len(pack.Entries), len(errs), warnings)
+	fmt.Printf("패키지 %s@%s: %d건, 오류 %d, 경고 %d\n", m.ID, m.Version, len(pack.Entries), len(errs), warnings)
 	if len(errs) > 0 {
-		return fmt.Errorf("内容包校验未通过（%d 个错误）", len(errs))
+		return fmt.Errorf("콘텐츠 패키지 검증 실패(%d개 오류)", len(errs))
 	}
 	return nil
 }
@@ -142,7 +142,7 @@ func importKBPack(dir, cfgPath, status string) error {
 		target = strings.TrimSpace(status)
 	}
 	if err := db.SetKBPackStatus(pack, target); err != nil {
-		return fmt.Errorf("--status 只能是 draft/approved")
+		return fmt.Errorf("--status 는 draft/approved 만 가능합니다")
 	}
 	dsn, err := loadDSN(cfgPath)
 	if err != nil {
@@ -155,16 +155,16 @@ func importKBPack(dir, cfgPath, status string) error {
 	}
 	pg, err := db.Open(dsn)
 	if err != nil {
-		return fmt.Errorf("连接数据库失败：%w", err)
+		return fmt.Errorf("데이터베이스 연결 실패: %w", err)
 	}
 	defer pg.Close()
 	if err := pg.SeedKBPack(pack); err != nil {
 		return err
 	}
-	fmt.Printf("已导入包 %s@%s：%d 条（状态 %s）。同一版本重复导入会被 flag 跳过。\n",
+	fmt.Printf("패키지 %s@%s을(를) 가져왔습니다: %d개(상태 %s). 동일 버전을 중복으로 가져오면 flag에 의해 건너뜁니다.\n",
 		pack.Manifest.ID, pack.Manifest.Version, len(pack.Entries), target)
 	if target == db.KBStatusDraft {
-		fmt.Println("提示：草稿不会进入默认检索；在知识页采纳（approved）后才对 agent 可见。")
+		fmt.Println("안내: 초안은 기본 검색에 포함되지 않습니다. 지식 페이지에서 승인(approved)된 후에만 agent에 표시됩니다.")
 	}
 	return nil
 }

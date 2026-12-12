@@ -215,7 +215,7 @@ var reToolBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?l
 
 // platformBlockMarker 是平台拦截消息的固定前缀（见 guard.systemBlockMessage）。
 // 出现它 = 这次调用被 POJUN 自己拦了，与目标侧的 WAF 是两回事。
-const platformBlockMarker = "【POJUN 平台管控·非目标防御】"
+const platformBlockMarker = "[POJUN 플랫폼 관리·비목표 방어]"
 
 // classifyToolResult 把工具结果压成一个分类标签。
 //

@@ -103,7 +103,7 @@ func (s *Server) ResolveConnectBack(listenerPort int) ConnectBack {
 	case "ssh", "manual":
 		if strings.TrimSpace(cfg.Host) != "" {
 			return ConnectBack{Mode: cfg.Mode, LHOST: strings.TrimSpace(cfg.Host), LPORT: listenerPort,
-				Via: "中转 " + strings.TrimSpace(cfg.Host)}
+				Via: "중계 " + strings.TrimSpace(cfg.Host)}
 		}
 	}
 	return ConnectBack{Mode: "direct", LHOST: s.localIPFor(cfg.Iface), LPORT: listenerPort}
@@ -151,7 +151,7 @@ var relayTunnelMgr = &relayTunnels{byName: map[string]*exec.Cmd{}, cancels: map[
 func (s *Server) startRelayTunnel(name string, port int) error {
 	cfg := s.c2RelayConfig()
 	if strings.TrimSpace(cfg.SSH) == "" {
-		return fmt.Errorf("ssh 中继未配置（c2_relay_ssh = user@host:port）")
+		return fmt.Errorf("ssh 릴레이가 구성되지 않았습니다(c2_relay_ssh = user@host:port)")
 	}
 	userHost, sshPort := cfg.SSH, "22"
 	if i := strings.LastIndex(cfg.SSH, ":"); i > 0 {
@@ -189,7 +189,7 @@ func (s *Server) startRelayTunnel(name string, port int) error {
 
 	first := build()
 	if err := first.Start(); err != nil {
-		return fmt.Errorf("启动 SSH 中继失败: %w", err)
+		return fmt.Errorf("SSH 릴레이 시작 실패: %w", err)
 	}
 	// 隧道生命周期跟随监听器，不绑 HTTP 请求 context（请求结束就 cancel 会把隧道杀掉）。
 	tunnelCtx, cancel := context.WithCancel(context.Background())
@@ -207,7 +207,7 @@ func (s *Server) startRelayTunnel(name string, port int) error {
 			if tunnelCtx.Err() != nil {
 				return // 监听器停止：正常退出
 			}
-			log.Printf("[c2] SSH 中继隧道断开（%s :%d）: %v，%s 后重连", name, port, waitErr, backoff)
+			log.Printf("[c2] SSH 릴레이 터널 끊김(%s :%d): %v, %s 후 재연결", name, port, waitErr, backoff)
 			for {
 				select {
 				case <-tunnelCtx.Done():
@@ -219,7 +219,7 @@ func (s *Server) startRelayTunnel(name string, port int) error {
 				}
 				next := build()
 				if err := next.Start(); err != nil {
-					log.Printf("[c2] SSH 中继重连失败（%s :%d）: %v", name, port, err)
+					log.Printf("[c2] SSH 릴레이 재연결 실패(%s :%d): %v", name, port, err)
 					continue
 				}
 				cmd = next
@@ -230,7 +230,7 @@ func (s *Server) startRelayTunnel(name string, port int) error {
 			}
 		}
 	}()
-	log.Printf("[c2] SSH 中继隧道已建立（%s）：中转 :%d → 本机 127.0.0.1:%d", name, port, port)
+	log.Printf("[c2] SSH 중계 터널이 설정되었습니다(%s): 중계 :%d → 로컬 127.0.0.1:%d", name, port, port)
 	return nil
 }
 
@@ -284,11 +284,11 @@ func (s *Server) c2ConfigPut(w http.ResponseWriter, r *http.Request) {
 	if req.Mode != nil {
 		m := strings.TrimSpace(*req.Mode)
 		if m != "direct" && m != "ssh" && m != "manual" {
-			writeErr(w, 400, "mode 只允许 direct/ssh/manual")
+			writeErr(w, 400, "mode는 direct/ssh/manual만 허용됩니다")
 			return
 		}
 		if err := s.m.pg.SetSetting(settingC2RelayMode, m); err != nil {
-			writeErr(w, 500, "保存 mode 失败: "+err.Error())
+			writeErr(w, 500, "mode 저장 실패: "+err.Error())
 			return
 		}
 	}
@@ -310,7 +310,7 @@ func (s *Server) c2ConfigPut(w http.ResponseWriter, r *http.Request) {
 		{settingC2RelayIface, req.Iface},
 	} {
 		if err := put(kv.key, kv.val); err != nil {
-			writeErr(w, 500, "保存 "+kv.key+" 失败: "+err.Error())
+			writeErr(w, 500, "저장 "+kv.key+" 실패: "+err.Error())
 			return
 		}
 	}

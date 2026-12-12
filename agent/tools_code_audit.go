@@ -95,10 +95,10 @@ func (t *ToolSet) codeAuditDir(p string) (string, error) {
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return "", fmt.Errorf("目录不存在：%s", p)
+		return "", fmt.Errorf("디렉터리가 존재하지 않습니다: %s", p)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s 不是目录", p)
+		return "", fmt.Errorf("%s은(는) 디렉터리가 아닙니다", p)
 	}
 	return target, nil
 }
@@ -107,7 +107,7 @@ func (t *ToolSet) codeAuditDir(p string) (string, error) {
 // （sast_scan 的 config 既可能是规则文件也可能是规则目录）。
 func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 	if strings.TrimSpace(t.runDir) == "" {
-		return "", fmt.Errorf("本次 run 没有工作目录")
+		return "", fmt.Errorf("이번 run에는 작업 디렉터리가 없습니다")
 	}
 	root := filepath.Dir(t.runDir)
 	if filepath.Base(root) == "tasks" { // planner/mainagent 注入的就是任务目录
@@ -138,13 +138,13 @@ func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 	clean := filepath.Clean(strings.TrimSpace(p))
 	if filepath.IsAbs(clean) {
 		if !within(clean) {
-			return "", fmt.Errorf("路径必须位于任务工作目录内（相对路径基准：%s；源码先 clone/解压到 code/）", root)
+			return "", fmt.Errorf("경로는 반드시 태스크 작업 디렉터리 안에 있어야 합니다(상대 경로 기준: %s; 소스 코드는 먼저 code/로 clone/압축 해제하세요)", root)
 		}
 		if _, err := os.Stat(clean); err != nil {
-			return "", fmt.Errorf("路径不存在：%s", p)
+			return "", fmt.Errorf("경로 없음: %s", p)
 		}
 		if !symlinkSafe(clean) {
-			return "", fmt.Errorf("路径经符号链接解析后逃逸出任务工作目录：%s", p)
+			return "", fmt.Errorf("경로가 심볼릭 링크 해석 후 작업 디렉터리 밖으로 이탈함: %s", p)
 		}
 		return clean, nil
 	}
@@ -157,16 +157,16 @@ func (t *ToolSet) codeAuditResolve(p string) (string, error) {
 	}
 	for _, c := range candidates {
 		if !within(c) {
-			return "", fmt.Errorf("路径逃逸出任务工作目录：%s（相对路径基准：%s）", p, root)
+			return "", fmt.Errorf("경로가 작업 작업 디렉터리를 벗어났습니다: %s (상대 경로 기준: %s)", p, root)
 		}
 		if _, err := os.Stat(c); err == nil {
 			if !symlinkSafe(c) {
-				return "", fmt.Errorf("路径经符号链接解析后逃逸出任务工作目录：%s", p)
+				return "", fmt.Errorf("경로가 심볼릭 링크 해석 후 작업 디렉터리 밖으로 이탈함: %s", p)
 			}
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("路径不存在：%s（已尝试 %s；源码先 clone/解压到 code/）", p, strings.Join(candidates, " 与 "))
+	return "", fmt.Errorf("경로가 존재하지 않음: %s(%s 시도함; 소스는 먼저 code/에 clone/압축 해제하세요)", p, strings.Join(candidates, " 및 "))
 }
 
 // walkCodeRepo 有界遍历源码目录；truncated=true 表示命中文件数上限。
@@ -438,14 +438,14 @@ func codeSecretHotspots(files []codeFile, limit int) []codeSecretHotspot {
 
 func (t *ToolSet) repoMap() actool.CoreTool {
 	return readTool("repo_map",
-		"(白盒审计·第 1 步)源码仓库地图：语言分布、依赖清单、框架指纹、入口文件、路由候选、"+
-			"信任边界（controller/handler）与密钥热点，结果落盘 code/repo_map.json 供 taint_spec/sast_scan 复用。\n"+
-			"前置：源码要在任务工作目录内——先 Bash `git clone <repo> code` 或解压到 code/，再传 dir=code。\n"+
-			"目标仓库检出前先消毒（蜜罐反制）：`GIT_CONFIG_NOSYSTEM=1 git -c protocol.ext.allow=never -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --no-checkout <repo> code` 后 `git -C code archive HEAD | tar -x -C code`；仓库 .git/config 可在 checkout 时执行任意命令。\n"+
-			"只读、有界（默认 5000 文件 / 64MB）。这是**地图**不是结论：路由/入口只用于排优先级。",
+		"(화이트박스 감사·1단계) 소스 저장소 지도: 언어 분포, 의존성 목록, 프레임워크 지문, 진입 파일, 라우트 후보,"+
+			"신뢰 경계(controller/handler)와 비밀 키 핫스팟, 결과는 code/repo_map.json에 저장하여 taint_spec/sast_scan에서 재사용하도록 합니다.\n"+
+			"전제: 소스 코드는 태스크 작업 디렉터리 안에 있어야 합니다 — 먼저 Bash `git clone <repo> code`를 실행하거나 code/에 압축을 푼 다음 dir=code를 전달하십시오.\n"+
+			"대상 저장소를 체크아웃하기 전에 먼저 소독한다(허니팟 역공격): `GIT_CONFIG_NOSYSTEM=1 git -c protocol.ext.allow=never -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --no-checkout <repo> code` 후 `git -C code archive HEAD | tar -x -C code`; 저장소 .git/config는 checkout 시 임의 명령을 실행할 수 있다.\n"+
+			"읽기 전용, 범위 제한(기본 파일 5000개 / 64MB). 이는 **지도**일 뿐 결론이 아닙니다: 라우트/진입점은 우선순위 지정에만 사용됩니다.",
 		obj(map[string]any{
-			"dir":       str("源码目录（相对任务工作目录，如 code）"),
-			"max_files": intp("最多扫描文件数（默认 5000，上限 20000）"),
+			"dir":       str("소스 디렉터리(작업 디렉터리 기준, 예: code)"),
+			"max_files": intp("최대 스캔 파일 수(기본 5000, 최대 20000)"),
 		}, "dir"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -453,7 +453,7 @@ func (t *ToolSet) repoMap() actool.CoreTool {
 				MaxFiles int    `json:"max_files"`
 			}
 			if uErr := json.Unmarshal(in, &a); uErr != nil {
-				return actool.Errorf(fmt.Sprintf("参数不是合法 JSON：%v", uErr)), nil
+				return actool.Errorf(fmt.Sprintf("파라미터가 유효한 JSON이 아닙니다: %v", uErr)), nil
 			}
 			root, err := t.codeAuditDir(a.Dir)
 			if err != nil {
@@ -468,7 +468,7 @@ func (t *ToolSet) repoMap() actool.CoreTool {
 			}
 			files, totalBytes, truncated, err := walkCodeRepo(root, maxFiles)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("遍历源码失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("소스 코드 순회 실패: %v", err)), nil
 			}
 			langCount := map[string]int{}
 			langBytes := map[string]int64{}
@@ -515,8 +515,8 @@ func (t *ToolSet) repoMap() actool.CoreTool {
 				}
 			}
 			report["index_file"] = indexPath
-			report["next"] = "按框架/路由选高价值入口，用 taint_spec 生成 source→sink 规则，再 sast_scan(file://规则) 扫；" +
-				"静态命中只是候选，必须 code_trace 或动态复现后才能在 report_finding 里写 confirmed。"
+			report["next"] = "프레임워크/라우팅 기준으로 고가치 진입점을 선택하고, taint_spec로 source→sink 규칙을 생성한 뒤 sast_scan(file://규칙)으로 스캔;" +
+				"정적 매치는 후보일 뿐이며, code_trace 또는 동적 재현 후에만 report_finding에 confirmed를 기록할 수 있습니다."
 			return jsonResult(report)
 		})
 }
@@ -595,31 +595,31 @@ var codeTaintPresets = map[string]codeTaintPreset{
 // 只需把 `'` 双写；换行会破坏 YAML 结构，直接拒绝（规则模式本来也不该跨行）。
 func renderTaintRule(ruleID, language, message, severity string, sources, sinks, sanitizers []string) (string, error) {
 	if !regexp.MustCompile(`^[A-Za-z0-9._-]{3,120}$`).MatchString(ruleID) {
-		return "", fmt.Errorf("rule_id 只能包含字母/数字/._-，长度 3-120")
+		return "", fmt.Errorf("rule_id는 영문자/숫자/._-만 포함할 수 있으며, 길이는 3-120이어야 합니다")
 	}
 	switch language {
 	case "java", "python", "php", "javascript", "typescript", "go", "ruby", "csharp", "kotlin", "scala":
 	default:
-		return "", fmt.Errorf("不支持的语言 %q（可用：java/python/php/javascript/typescript/go/ruby/csharp/kotlin/scala）", language)
+		return "", fmt.Errorf("지원하지 않는 언어 %q(사용 가능: java/python/php/javascript/typescript/go/ruby/csharp/kotlin/scala)", language)
 	}
 	if len(sinks) == 0 {
-		return "", fmt.Errorf("sinks 至少要有 1 条（危险操作模式）")
+		return "", fmt.Errorf("sinks는 최소 1개가 있어야 합니다(위험 작업 패턴)")
 	}
 	if len(sources) == 0 {
-		return "", fmt.Errorf("sources 至少要有 1 条（用户输入模式）；不知道就先用 preset，再按框架补充")
+		return "", fmt.Errorf("sources는 최소 1개 항목이 있어야 합니다(사용자 입력 모드). 모르면 먼저 preset을 사용하고, 프레임워크에 따라 보충하십시오")
 	}
 	switch strings.ToUpper(severity) {
 	case "ERROR", "WARNING", "INFO":
 	default:
-		return "", fmt.Errorf("severity 只能是 ERROR/WARNING/INFO")
+		return "", fmt.Errorf("severity는 ERROR/WARNING/INFO만 가능")
 	}
 	quote := func(s string) (string, error) {
 		s = strings.TrimSpace(s)
 		if s == "" {
-			return "", fmt.Errorf("模式不能为空")
+			return "", fmt.Errorf("모드는 비어 있을 수 없습니다")
 		}
 		if strings.ContainsAny(s, "\r\n") {
-			return "", fmt.Errorf("模式不能含换行：%q", clipText(s, 40))
+			return "", fmt.Errorf("모드에는 줄바꿈을 포함할 수 없습니다: %q", clipText(s, 40))
 		}
 		return "'" + strings.ReplaceAll(s, "'", "''") + "'", nil
 	}
@@ -662,7 +662,7 @@ func renderTaintRule(ruleID, language, message, severity string, sources, sinks,
 func yamlQuote(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		s = "疑似污点数据流向危险操作"
+		s = "의심되는 오염 데이터가 위험한 작업으로 전달됨"
 	}
 	repl := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
 	return `"` + repl.Replace(s) + `"`
@@ -670,20 +670,20 @@ func yamlQuote(s string) string {
 
 func (t *ToolSet) taintSpec() actool.CoreTool {
 	return writeTool("taint_spec",
-		"(白盒审计·第 2 步)把模型推断的 source→sink 规格**确定性**渲染成 Semgrep taint 规则，"+
-			"落盘到 code/rules/<id>.yaml 并返回路径，交给 sast_scan(config=该路径)。\n"+
-			"用法：先用 repo_map 看框架，再按框架写 source（如 Spring @RequestParam、Flask request.args），"+
-			"不必写全量规则。preset 提供 java/python/php/node/go 的命令注入/SQLi/SSRF 起点，自定义字段会覆盖预设。\n"+
-			"规则质量决定召回：写完先在 sast_scan 里跑一遍，命中为空就补 source/sanitizer 再试。",
+		"(화이트박스 감사·2단계) 모델이 추론한 source→sink 사양을 **결정적으로** Semgrep taint 규칙으로 렌더링하고,"+
+			"code/rules/<id>.yaml 에 저장하고 경로를 반환하여 sast_scan(config=해당 경로)에 넘기세요.\n"+
+			"사용법: 먼저 repo_map으로 프레임워크를 확인한 뒤, 프레임워크에 맞게 source를 작성하세요(예: Spring @RequestParam, Flask request.args),"+
+			"전체 규칙을 모두 작성할 필요는 없다. preset은 java/python/php/node/go의 명령 주입/SQLi/SSRF 시작점을 제공하며, 사용자 정의 필드는 프리셋을 덮어쓴다.\n"+
+			"규칙 품질이 재현율을 결정한다: 작성 후 먼저 sast_scan에서 한 번 실행하고, 히트가 비어 있으면 source/sanitizer를 보완한 뒤 다시 시도한다.",
 		obj(map[string]any{
-			"language":   str("语言：java/python/php/javascript/typescript/go/ruby/csharp/kotlin/scala"),
-			"preset":     str("可选预设：java-cmd/java-sqli/java-ssrf/python-cmd/python-sqli/php-cmd/php-sqli/node-cmd/go-cmd"),
-			"sources":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "用户输入模式（Semgrep pattern）"},
-			"sinks":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "危险操作模式（Semgrep pattern）"},
-			"sanitizers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选中和函数（命中后不再算污点）"},
-			"rule_id":    str("规则 ID（字母/数字/._-，默认按语言+时间生成）"),
-			"message":    str("命中时给模型/报告看的说明"),
-			"severity":   str("ERROR/WARNING/INFO（默认 ERROR）"),
+			"language":   str("언어: java/python/php/javascript/typescript/go/ruby/csharp/kotlin/scala"),
+			"preset":     str("선택 가능한 프리셋: java-cmd/java-sqli/java-ssrf/python-cmd/python-sqli/php-cmd/php-sqli/node-cmd/go-cmd"),
+			"sources":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "사용자 입력 모드(Semgrep pattern)"},
+			"sinks":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "위험 작업 모드(Semgrep pattern)"},
+			"sanitizers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "선택적 정화 함수(적중 후에는 더 이상 오염으로 간주하지 않음)"},
+			"rule_id":    str("규칙 ID(문자/숫자/._-, 기본적으로 언어+시간으로 생성)"),
+			"message":    str("적중 시 모델/리포트에 보여 주는 설명"),
+			"severity":   str("ERROR/WARNING/INFO (기본값 ERROR)"),
 		}, "language"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -697,7 +697,7 @@ func (t *ToolSet) taintSpec() actool.CoreTool {
 				Severity   string   `json:"severity"`
 			}
 			if uErr := json.Unmarshal(in, &a); uErr != nil {
-				return actool.Errorf(fmt.Sprintf("参数不是合法 JSON：%v", uErr)), nil
+				return actool.Errorf(fmt.Sprintf("파라미터가 유효한 JSON이 아닙니다: %v", uErr)), nil
 			}
 			lang := strings.ToLower(strings.TrimSpace(a.Language))
 			var preset codeTaintPreset
@@ -705,16 +705,16 @@ func (t *ToolSet) taintSpec() actool.CoreTool {
 				var ok bool
 				preset, ok = codeTaintPresets[p]
 				if !ok {
-					return actool.Errorf(fmt.Sprintf("未知 preset %q", a.Preset)), nil
+					return actool.Errorf(fmt.Sprintf("알 수 없는 preset %q", a.Preset)), nil
 				}
 				if lang == "" {
 					lang = preset.Language
 				} else if lang != preset.Language {
-					return actool.Errorf(fmt.Sprintf("preset %q 的语言是 %s，与 language=%s 不一致；换 preset 或去掉 language", a.Preset, preset.Language, lang)), nil
+					return actool.Errorf(fmt.Sprintf("preset %q의 언어는 %s이며 language=%s와 일치하지 않음; preset을 바꾸거나 language를 제거하세요", a.Preset, preset.Language, lang)), nil
 				}
 			}
 			if lang == "" {
-				return actool.Errorf("language 必填（或给 preset）"), nil
+				return actool.Errorf("language는 필수입니다(preset 제공 가능)"), nil
 			}
 			sources := a.Sources
 			if len(sources) == 0 {
@@ -738,26 +738,26 @@ func (t *ToolSet) taintSpec() actool.CoreTool {
 			}
 			yamlText, err := renderTaintRule(ruleID, lang, a.Message, severity, sources, sinks, sanitizers)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("生成规则失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("규칙 생성 실패: %v", err)), nil
 			}
 			dir := ensureCodeDir(t.runDir)
 			if dir == "" {
-				return actool.Errorf("本次 run 没有可写工作目录"), nil
+				return actool.Errorf("이번 run에는 쓰기 가능한 작업 디렉터리가 없습니다"), nil
 			}
 			ruleDir := filepath.Join(dir, "rules")
 			if err := os.MkdirAll(ruleDir, 0o755); err != nil {
-				return actool.Errorf(fmt.Sprintf("创建规则目录失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("규칙 디렉터리 생성 실패: %v", err)), nil
 			}
 			path := filepath.Join(ruleDir, ruleID+".yaml")
 			if err := os.WriteFile(path, []byte(yamlText), 0o644); err != nil {
-				return actool.Errorf(fmt.Sprintf("写入规则失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("규칙 쓰기 실패: %v", err)), nil
 			}
 			return jsonResult(map[string]any{
 				"rule_id":     ruleID,
 				"language":    lang,
 				"config_path": path,
 				"rule_yaml":   yamlText,
-				"next":        "sast_scan(dir=..., config=" + path + ")。命中为 0 时先怀疑 source 太窄，再补 sanitizer 后重试。",
+				"next":        "sast_scan(dir=..., config=" + path + "). 적중이 0이면 먼저 source가 너무 좁다고 의심하고, sanitizer를 보충한 뒤 다시 시도하세요.",
 			})
 		})
 }
@@ -797,8 +797,8 @@ func findSemgrep() (string, error) {
 	if p, err := exec.LookPath("semgrep"); err == nil {
 		return p, nil
 	}
-	return "", fmt.Errorf("未找到 semgrep：请先安装（pipx install semgrep / pojun-hostd 的宿主工具安装），" +
-		"或改用 code_trace 做纯静态调用链分析")
+	return "", fmt.Errorf("semgrep을 찾을 수 없습니다: 먼저 설치하세요(pipx install semgrep / pojun-hostd의 호스트 도구 설치)," +
+		"또는 code_trace를 사용한 순수 정적 호출 체인 분석")
 }
 
 type semgrepFinding struct {
@@ -887,17 +887,17 @@ func parseSemgrepOutput(raw []byte, root, minSeverity string) ([]semgrepFinding,
 
 func (t *ToolSet) sastScan() actool.CoreTool {
 	return writeTool("sast_scan",
-		"(白盒审计·第 3 步)对任务目录内的源码跑 Semgrep，解析 JSON 并按规则分组返回候选。"+
-			"config 可以是 taint_spec 产出的规则文件路径、任务内规则目录，或 Semgrep 规则包（p/default、p/java 等，首次需要能访问规则仓库）。"+
-			"**静态命中只是候选**：必须 code_trace 或动态复现确认，才能在 report_finding 写 confirmed；"+
-			"证据里要带上规则 ID、文件:行、原始匹配片段。全程无 shell、无目标请求，超时可配。",
+		"(화이트박스 감사·3단계) 작업 디렉터리 내 소스 코드에 Semgrep을 실행하고, JSON을 파싱해 규칙별로 그룹화한 후보를 반환합니다."+
+			"config는 taint_spec이 생성한 규칙 파일 경로, 작업 내 규칙 디렉터리 또는 Semgrep 규칙 팩(p/default, p/java 등, 최초에는 규칙 저장소에 접근할 수 있어야 함)일 수 있습니다."+
+			"**정적 매칭은 후보일 뿐**: code_trace 또는 동적 재현으로 확인해야 report_finding에 confirmed를 기록할 수 있습니다;"+
+			"증거에는 규칙 ID, 파일:행, 원본 매칭 조각을 포함해야 합니다. 전체 과정에서 shell 없음, 대상 요청 없음, 타임아웃 설정 가능.",
 		obj(map[string]any{
-			"dir":          str("源码目录（相对任务工作目录）"),
-			"config":       str("规则来源：任务内路径（taint_spec 的 config_path）或 p/<pack>；与 rules 二选一"),
-			"rules":        str("规则 YAML 原文（可选；给了就写入 code/rules/inline-*.yaml 并优先于 config）"),
-			"severity":     str("最低级别过滤：ERROR/WARNING/INFO（默认不过滤）"),
-			"max_findings": intp("最多返回多少条（默认 100，上限 200）"),
-			"timeout_sec":  intp("扫描超时秒数（默认 600，上限 1800）"),
+			"dir":          str("소스 디렉터리(태스크 작업 디렉터리 기준)"),
+			"config":       str("규칙 출처: 작업 내 경로(taint_spec의 config_path) 또는 p/<pack>; rules와 택일"),
+			"rules":        str("규칙 YAML 원문(선택 사항; 제공되면 code/rules/inline-*.yaml에 기록되고 config보다 우선함)"),
+			"severity":     str("최소 레벨 필터: ERROR/WARNING/INFO(기본적으로 필터링하지 않음)"),
+			"max_findings": intp("최대 반환 개수(기본 100, 상한 200)"),
+			"timeout_sec":  intp("스캔 타임아웃 초(기본 600, 최대 1800)"),
 		}, "dir"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -909,7 +909,7 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 				TimeoutSec  int    `json:"timeout_sec"`
 			}
 			if uErr := json.Unmarshal(in, &a); uErr != nil {
-				return actool.Errorf(fmt.Sprintf("参数不是合法 JSON：%v", uErr)), nil
+				return actool.Errorf(fmt.Sprintf("파라미터가 유효한 JSON이 아닙니다: %v", uErr)), nil
 			}
 			root, err := t.codeAuditDir(a.Dir)
 			if err != nil {
@@ -919,15 +919,15 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 			if strings.TrimSpace(a.Rules) != "" {
 				dir := ensureCodeDir(t.runDir)
 				if dir == "" {
-					return actool.Errorf("本次 run 没有可写工作目录"), nil
+					return actool.Errorf("이번 run에는 쓰기 가능한 작업 디렉터리가 없습니다"), nil
 				}
 				ruleDir := filepath.Join(dir, "rules")
 				if err := os.MkdirAll(ruleDir, 0o755); err != nil {
-					return actool.Errorf(fmt.Sprintf("创建规则目录失败：%v", err)), nil
+					return actool.Errorf(fmt.Sprintf("규칙 디렉터리 생성 실패: %v", err)), nil
 				}
 				path := filepath.Join(ruleDir, fmt.Sprintf("inline-%d.yaml", time.Now().UnixNano()))
 				if err := os.WriteFile(path, []byte(a.Rules), 0o644); err != nil {
-					return actool.Errorf(fmt.Sprintf("写入规则失败：%v", err)), nil
+					return actool.Errorf(fmt.Sprintf("규칙 쓰기 실패: %v", err)), nil
 				}
 				cfg = path
 			}
@@ -935,7 +935,7 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 				if p, err := t.codeAuditResolve(cfg); err == nil {
 					cfg = p
 				} else if !regexp.MustCompile(`^p/[a-z0-9-]+$`).MatchString(cfg) {
-					return actool.Errorf(fmt.Sprintf("config 必须是任务内规则路径或 p/<pack>：%v", err)), nil
+					return actool.Errorf(fmt.Sprintf("config는 작업 내 규칙 경로 또는 p/<pack>이어야 합니다: %v", err)), nil
 				}
 			}
 			if cfg == "" {
@@ -980,10 +980,10 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 				if cmd.Process != nil {
 					_ = jobKillGroup(cmd.Process.Pid)
 				}
-				return actool.Errorf(fmt.Sprintf("semgrep 超时（%ds）。缩小 dir（先扫一个模块）或减小规则范围后重试", timeout)), nil
+				return actool.Errorf(fmt.Sprintf("semgrep 시간 초과(%ds). dir을 줄이거나(먼저 모듈 하나 스캔) 규칙 범위를 축소한 후 재시도", timeout)), nil
 			}
 			if stdout.truncated {
-				return actool.Errorf(fmt.Sprintf("semgrep 输出超过 %dMB 上限，JSON 不完整。缩小 dir（先扫一个模块）或用 rules/taint 限定范围后重试", codeAuditMaxSastBytes>>20)), nil
+				return actool.Errorf(fmt.Sprintf("semgrep 출력이 %dMB 상한을 초과하여 JSON이 불완전합니다. dir을 줄이거나(먼저 한 모듈만 스캔) rules/taint로 범위를 제한한 후 다시 시도하세요", codeAuditMaxSastBytes>>20)), nil
 			}
 			allFindings, byRule, ruleErrors, pErr := parseSemgrepOutput(stdout.buf.Bytes(), root, a.Severity)
 			if pErr != nil {
@@ -991,9 +991,9 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 				if detail == "" {
 					detail = clipText(strings.TrimSpace(stdout.buf.String()), 500)
 				}
-				msg := fmt.Sprintf("semgrep 未返回可解析 JSON（exit=%v）：%s", runErr, detail)
+				msg := fmt.Sprintf("semgrep이 파싱 가능한 JSON을 반환하지 않았습니다(exit=%v): %s", runErr, detail)
 				if cfg == "p/default" {
-					msg += "；规则包需要访问 Semgrep 规则仓库，离线环境请先用 taint_spec 生成本地规则"
+					msg += "; 규칙 패키지는 Semgrep 규칙 저장소에 접근해야 하며, 오프라인 환경에서는 먼저 taint_spec으로 로컬 규칙을 생성하세요"
 				}
 				return actool.Errorf(msg), nil
 			}
@@ -1024,8 +1024,8 @@ func (t *ToolSet) sastScan() actool.CoreTool {
 				"stderr":       clipText(strings.TrimSpace(stderr.buf.String()), 400),
 				"report_file":  reportPath,
 				"semgrep_exit": fmt.Sprint(runErr),
-				"note": "静态命中=候选。逐条用 code_trace 定位调用链、能在动态面复现的才 report_finding；" +
-					"报告里带规则 ID + 文件:行 + 原始片段。规则噪音高时给 sinks 加限定（如特定库调用）或补 sanitizer。",
+				"note": "정적 적중=후보. 각 항목을 code_trace로 호출 체인을 추적하고, 동적 면에서 재현 가능한 것만 report_finding;" +
+					"보고서에 규칙 ID + 파일:행 + 원본 조각을 포함합니다. 규칙 노이즈가 높을 때는 sinks에 제한(예: 특정 라이브러리 호출)을 추가하거나 sanitizer를 보충합니다.",
 			})
 		})
 }
@@ -1099,7 +1099,7 @@ func parseUnifiedDiff(diff string) (patchParseResult, error) {
 	}
 
 	if len(out.Files) == 0 {
-		return out, fmt.Errorf("没有解析到文件段：需要 unified diff（git diff / git show 输出，含 ---/+++/@@）")
+		return out, fmt.Errorf("파일 세그먼트를 파싱하지 못했습니다: unified diff(git diff / git show 출력, ---/+++/@@ 포함)가 필요합니다")
 	}
 	return out, nil
 }
@@ -1118,14 +1118,14 @@ func patchLineSignature(line string) string {
 
 func (t *ToolSet) patchVariants() actool.CoreTool {
 	return readTool("patch_variants",
-		"(白盒审计·变体分析)给一段 unified diff（git diff/git show 输出，或任务内 diff 文件路径），"+
-			"从被删除的脆弱代码出发找变体：同仓库中复制粘贴的相同代码行（copy_paste），以及同一函数在别处的调用点（same_call）。\n"+
-			"用途：补丁只修了一处时，确认同类写法是否还在别处（Big Sleep 的 patch→变体思路）。\n"+
-			"这是文本级启发式：same_call 只说明同一函数在别处也被调用，是否有污点要看调用方；候选必须 code_trace 或动态验证。",
+		"(화이트박스 감사·변형 분석) unified diff(git diff/git show 출력 또는 작업 내 diff 파일 경로)를 제공하세요,"+
+			"삭제된 취약한 코드에서 출발해 변형을 찾으세요: 같은 저장소에서 복사-붙여넣기된 동일 코드 줄(copy_paste), 그리고 같은 함수가 다른 곳에서 호출되는 지점(same_call).\n"+
+			"용도: 패치가 한 곳만 수정했을 때, 동일한 작성 방식이 다른 곳에 남아 있는지 확인합니다(Big Sleep의 patch→변형 아이디어).\n"+
+			"텍스트 수준 휴리스틱: same_call은 같은 함수가 다른 곳에서도 호출됨을 나타낼 뿐이며, 오염 여부는 호출자를 확인해야 합니다; 후보는 반드시 code_trace 또는 동적 검증이어야 합니다.",
 		obj(map[string]any{
-			"dir":            str("源码目录（相对任务工作目录，如 code）"),
-			"diff":           str("unified diff 原文；若给的是任务内文件路径（如 code/fix.patch）则读该文件"),
-			"max_candidates": intp("每类最多返回多少条（默认 30，上限 100）"),
+			"dir":            str("소스 디렉터리(작업 디렉터리 기준, 예: code)"),
+			"diff":           str("unified diff 원문이며, 작업 내 파일 경로(예: code/fix.patch)가 주어지면 해당 파일을 읽으세요."),
+			"max_candidates": intp("카테고리당 최대 반환 개수(기본 30, 최대 100)"),
 		}, "dir", "diff"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -1134,7 +1134,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 				MaxCandidates int    `json:"max_candidates"`
 			}
 			if uErr := json.Unmarshal(in, &a); uErr != nil {
-				return actool.Errorf(fmt.Sprintf("参数不是合法 JSON：%v", uErr)), nil
+				return actool.Errorf(fmt.Sprintf("파라미터가 유효한 JSON이 아닙니다: %v", uErr)), nil
 			}
 			root, err := t.codeAuditDir(a.Dir)
 			if err != nil {
@@ -1142,7 +1142,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 			}
 			diff := strings.TrimSpace(a.Diff)
 			if diff == "" {
-				return actool.Errorf("diff 不能为空"), nil
+				return actool.Errorf("diff는 비워 둘 수 없습니다"), nil
 			}
 			// 允许把 diff 存成任务内文件（长 diff 粘贴不方便）。
 			if !strings.Contains(diff, "diff --git") && !strings.Contains(diff, "--- ") && !strings.Contains(diff, "@@") {
@@ -1165,7 +1165,7 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 			}
 			files, _, _, err := walkCodeRepo(root, codeAuditMaxFiles)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("遍历源码失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("소스 코드 순회 실패: %v", err)), nil
 			}
 			// copy_paste：删除行的归一签名 → 其他文件中出现同样签名。
 			sigToPattern := map[string]string{}
@@ -1262,9 +1262,9 @@ func (t *ToolSet) patchVariants() actool.CoreTool {
 				"copy_paste":    copyPaste,
 				"same_call":     sameCall,
 				"report_file":   reportPath,
-				"note": "copy_paste=其他文件里存在与修复前完全相同的代码行（优先确认是否同样可控）；" +
-					"same_call=同一函数在别处也被调用（需要看调用方参数是否来自外部输入）。" +
-					"两类都只是候选：用 code_trace 查数据流，能动态复现才 report_finding。",
+				"note": "copy_paste=다른 파일에 수정 전과 완전히 동일한 코드 줄이 존재함(동일하게 제어 가능한지 우선 확인);" +
+					"same_call=동일 함수가 다른 곳에서도 호출됨(호출자 인자가 외부 입력에서 오는지 확인 필요)." +
+					"두 유형 모두 후보일 뿐입니다: code_trace로 데이터 흐름을 확인하고, 동적으로 재현할 수 있을 때만 report_finding하세요.",
 			})
 		})
 }
@@ -1349,17 +1349,17 @@ type codeTracePath struct {
 
 func (t *ToolSet) codeTrace() actool.CoreTool {
 	return readTool("code_trace",
-		"(白盒审计·第 4 步)静态调用链反查：给定 sink 模式（函数/表达式）与可选 source 模式，"+
-			"找出 sink 出现在哪些函数里、谁能调到这些函数（最多 5 层），以及路径上是否出现过 source。"+
-			"输出按置信度排序的候选路径，并累计到 code/code_trace.json。\n"+
-			"这是**启发式**：只看文本调用关系，不解析类型/动态派发；结论只能用于排序和补证据，"+
-			"不能单独当漏洞证明。source 只按文件匹配，不保证同一数据流。",
+		"(화이트박스 감사·4단계) 정적 호출 체인 역추적: 주어진 sink 패턴(함수/표현식)과 선택적 source 패턴,"+
+			"sink가 어떤 함수들에 나타나는지, 누가 해당 함수들을 호출할 수 있는지(최대 5단계), 경로상에 source가 나타났는지 찾으세요."+
+			"신뢰도 순으로 정렬된 후보 경로를 출력하고, code/code_trace.json에 누적한다.\n"+
+			"이는 **휴리스틱**입니다: 텍스트 호출 관계만 보며 타입/동적 디스패치는 분석하지 않습니다. 결론은 정렬과 증거 보강에만 사용할 수 있으며,"+
+			"단독으로 취약점 증명이 될 수 없습니다. source는 파일 기준으로만 매칭되며, 동일한 데이터 흐름을 보장하지 않습니다.",
 		obj(map[string]any{
-			"dir":       str("源码目录（相对任务工作目录）"),
-			"sink":      str("危险操作模式（正则；写错会按字面量匹配），如 Runtime.getRuntime\\(\\).exec 或 exec.Command"),
-			"source":    str("可选：用户输入模式（正则），用于判断路径上是否存在 source"),
-			"max_depth": intp("向上追几层调用（1-5，默认 3）"),
-			"max_nodes": intp("最多访问多少个函数节点（默认 200，上限 500）"),
+			"dir":       str("소스 디렉터리(태스크 작업 디렉터리 기준)"),
+			"sink":      str("위험 작업 패턴(정규식, 잘못 작성하면 리터럴로 매칭됨), 예: Runtime.getRuntime\\(\\).exec 또는 exec.Command"),
+			"source":    str("선택 사항: 경로에 source가 존재하는지 판단하는 데 사용되는 사용자 입력 패턴(정규식)"),
+			"max_depth": intp("상위 호출을 몇 단계까지 추적할지 (1-5, 기본값 3)"),
+			"max_nodes": intp("최대 방문 함수 노드 수(기본 200, 최대 500)"),
 		}, "dir", "sink"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -1370,14 +1370,14 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 				MaxNodes int    `json:"max_nodes"`
 			}
 			if uErr := json.Unmarshal(in, &a); uErr != nil {
-				return actool.Errorf(fmt.Sprintf("参数不是合法 JSON：%v", uErr)), nil
+				return actool.Errorf(fmt.Sprintf("파라미터가 유효한 JSON이 아닙니다: %v", uErr)), nil
 			}
 			root, err := t.codeAuditDir(a.Dir)
 			if err != nil {
 				return actool.Errorf(fmt.Sprintf("%v", err)), nil
 			}
 			if strings.TrimSpace(a.Sink) == "" {
-				return actool.Errorf("sink 不能为空"), nil
+				return actool.Errorf("sink는 비어 있을 수 없습니다"), nil
 			}
 			depth := a.MaxDepth
 			if depth <= 0 {
@@ -1395,7 +1395,7 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 			}
 			files, _, _, err := walkCodeRepo(root, codeAuditMaxFiles)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("遍历源码失败：%v", err)), nil
+				return actool.Errorf(fmt.Sprintf("소스 코드 순회 실패: %v", err)), nil
 			}
 			// 两遍读、不驻留全文：5000 文件 × 256KB 全存内存会到 GB 级。
 			// 第一遍拿 source 文件集；第二遍逐文件找 sink 命中；第三遍按合并后的
@@ -1435,8 +1435,8 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 			if len(names) == 0 {
 				return jsonResult(map[string]any{
 					"sink": a.Sink, "hits": len(sites), "paths": []any{},
-					"note": "sink 命中的位置不在可识别函数内（脚本/顶层代码），无法向上追调用链；" +
-						"可直接看命中行的上下文，或换一个包含调用点的函数名作为 sink。",
+					"note": "sink가 적중한 위치가 인식 가능한 함수 내에 없습니다(스크립트/최상위 코드). 위로 호출 체인을 추적할 수 없습니다;" +
+						"일치한 라인의 컨텍스트를 바로 확인하거나, 호출 지점이 포함된 다른 함수명을 sink로 바꿀 수 있습니다.",
 				})
 			}
 			nameList := make([]string, 0, len(names))
@@ -1527,9 +1527,9 @@ func (t *ToolSet) codeTrace() actool.CoreTool {
 				"paths":      paths,
 				"confidence": dist,
 				"trace_file": memFile,
-				"note": "路径来自文本调用关系（启发式）：confidence=high 表示 sink 与 source 同文件，" +
-					"medium 表示路径上出现过 source，low 表示没找到 source。先在动态面复现（http_request/Bash）" +
-					"或补上鉴权条件，再决定是否 report_finding。",
+				"note": "경로는 텍스트 호출 관계(휴리스틱)에서 비롯됨: confidence=high는 sink와 source가 동일 파일에 있음을 의미," +
+					"medium은 경로상에서 source가 발견되었음을, low는 source를 찾지 못했음을 의미합니다. 먼저 동적 면에서 재현하세요(http_request/Bash)." +
+					"또는 인증 조건을 보완한 뒤 report_finding 여부를 결정.",
 			})
 		})
 }

@@ -25,10 +25,10 @@ import (
 )
 
 // ErrTransparentTCPNotLinux：在非 Linux 平台显式启用透明 TCP 转发时返回。
-var ErrTransparentTCPNotLinux = errors.New("透明 TCP 转发（SO_ORIGINAL_DST）仅支持 Linux；本平台退化为 SOCKS5 模式")
+var ErrTransparentTCPNotLinux = errors.New("투명 TCP 포워딩(SO_ORIGINAL_DST)은 Linux에서만 지원됩니다. 이 플랫폼에서는 SOCKS5 모드로 대체됩니다")
 
 // ErrTransparentTCPIPv6Unsupported：透明转发当前只覆盖 IPv4。
-var ErrTransparentTCPIPv6Unsupported = errors.New("透明 TCP 转发当前仅支持 IPv4")
+var ErrTransparentTCPIPv6Unsupported = errors.New("투명 TCP 전달은 현재 IPv4만 지원")
 
 // 透明 TCP 默认参数（与本地 SOCKS5 一致）。
 const (
@@ -107,7 +107,7 @@ func startTCPRedirect(cfg TCPRedirectConfig) (*tcpRedirectServer, error) {
 	cfg = cfg.withDefaults()
 	ln, err := net.Listen("tcp4", cfg.Addr)
 	if err != nil {
-		return nil, fmt.Errorf("透明 TCP 监听 %s 失败: %w", cfg.Addr, err)
+		return nil, fmt.Errorf("투명 TCP 리스닝 %s 실패: %w", cfg.Addr, err)
 	}
 	s := &tcpRedirectServer{
 		cfg:    cfg,
@@ -183,7 +183,7 @@ func (s *tcpRedirectServer) serve() {
 			if errors.As(err, &ne) && ne.Timeout() {
 				continue
 			}
-			log.Printf("[egress] 透明 TCP accept 失败: %v", err)
+			log.Printf("[egress] 투명 TCP accept 실패: %v", err)
 			return
 		}
 		if !s.track(conn) {
@@ -230,7 +230,7 @@ func (s *tcpRedirectServer) handleConn(client net.Conn) {
 	defer cancel()
 	upstream, err := s.cfg.Dial(ctx, target)
 	if err != nil {
-		log.Printf("[egress] 透明 TCP 拨号 %s 失败: %v", target, err)
+		log.Printf("[egress] 투명 TCP 다이얼 %s 실패: %v", target, err)
 		return
 	}
 	if !s.track(upstream) {
@@ -268,10 +268,10 @@ func (s *tcpRedirectServer) recoverOriginalDst(client net.Conn) (net.IP, int, er
 			return nil, 0, ErrTransparentTCPIPv6Unsupported
 		}
 		if r.port <= 0 || r.port > 65535 {
-			return nil, 0, fmt.Errorf("原始目标端口非法: %d", r.port)
+			return nil, 0, fmt.Errorf("원본 대상 포트가 잘못되었습니다: %d", r.port)
 		}
 		if r.ip.To4().IsUnspecified() {
-			return nil, 0, fmt.Errorf("原始目标 IP 未指定")
+			return nil, 0, fmt.Errorf("원본 대상 IP 미지정")
 		}
 		return r.ip.To4(), r.port, nil
 	case <-timer.C:
@@ -290,22 +290,22 @@ func (s *tcpRedirectServer) recoverOriginalDst(client net.Conn) (net.IP, int, er
 //	bytes 8..15: sin_zero
 func parseOriginalDstIPv4(raw []byte) (net.IP, int, error) {
 	if len(raw) < sockaddrInSize {
-		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST 缓冲过短: %d 字节，需要 %d", len(raw), sockaddrInSize)
+		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST 버퍼가 너무 짧습니다: %d바이트, %d바이트 필요", len(raw), sockaddrInSize)
 	}
 	family := binary.NativeEndian.Uint16(raw[0:2])
 	if family != afInet {
 		if family == 10 { // Linux AF_INET6
 			return nil, 0, ErrTransparentTCPIPv6Unsupported
 		}
-		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST 地址族不支持: %d（需要 AF_INET=%d）", family, afInet)
+		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST 주소 패밀리는 지원되지 않음: %d (AF_INET=%d 필요)", family, afInet)
 	}
 	port := int(binary.BigEndian.Uint16(raw[2:4]))
 	if port <= 0 || port > 65535 {
-		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST 端口非法: %d", port)
+		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST 포트가 잘못됨: %d", port)
 	}
 	ip := net.IPv4(raw[4], raw[5], raw[6], raw[7]).To4()
 	if ip == nil || ip.IsUnspecified() {
-		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST IP 非法: %v", ip)
+		return nil, 0, fmt.Errorf("SO_ORIGINAL_DST IP가 유효하지 않음: %v", ip)
 	}
 	return ip, port, nil
 }

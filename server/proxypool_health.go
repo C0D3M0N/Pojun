@@ -30,7 +30,7 @@ func (m *Manager) StartProxyPoolHealthCheck() {
 	}
 	interval := time.Duration(intSetting(m.pg, settingProxyHealthMinutes, defaultProxyHealthMinutes)) * time.Minute
 	if interval <= 0 {
-		log.Printf("[proxypool] 主动健康检查已关闭（proxypool_health_minutes=0）")
+		log.Printf("[proxypool] 능동 상태 검사가 꺼져 있습니다(proxypool_health_minutes=0)")
 		return
 	}
 	go func() {
@@ -84,7 +84,7 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 		m.traffic.ProxyPoolMarkBad(raw, cooldown)
 	}
 	if dead > 0 {
-		log.Printf("[proxypool] 健康检查：%d/%d 个上游不可用，已熔断", dead, len(enabled))
+		log.Printf("[proxypool] 헬스 체크: %d/%d개 업스트림 사용 불가, 서킷 브레이커 작동", dead, len(enabled))
 		// 本机 mihomo 进程死亡后自动拉起（仅当失败的出口是 loopback）：mihomo 是
 		// 平台自己管理的本地内核，没有 systemd 守护；不自动恢复会让录制代理整条
 		// 出口长期失效（任务 21 实测 6 小时无流量）。
@@ -96,9 +96,9 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 				}
 				port, _ := strconv.Atoi(u.Port())
 				if st, rerr := m.mihomo.RestartFromConfig(ctx, port); rerr != nil {
-					log.Printf("[proxypool] 自动拉起 mihomo 失败: %v", rerr)
+					log.Printf("[proxypool] mihomo 자동 시작 실패: %v", rerr)
 				} else if st.Running {
-					log.Printf("[proxypool] 已自动拉起 mihomo（端口 %d），下一轮健康检查复验", st.Port)
+					log.Printf("[proxypool] mihomo(포트 %d)를 자동으로 기동했습니다. 다음 헬스 체크에서 재검증합니다", st.Port)
 				}
 				break
 			}
@@ -108,9 +108,9 @@ func (m *Manager) RunProxyPoolHealthCheck() {
 	// 非严格模式才会回退直连/全局代理——文案必须区分，否则会误导 worker。
 	if n := m.traffic.ProxyPoolAvailable(); n == 0 && len(enabled) > 0 {
 		if m.traffic.StrictEgress() && m.traffic.ProxyPoolConfigured() {
-			log.Printf("[proxypool] 警告：池内 %d 个上游全部不可用，且严格出口已阻止直连——目标请求会快速失败（真实 IP 未暴露），需恢复上游或临时关闭严格出口", len(enabled))
+			log.Printf("[proxypool] 경고: 풀의 업스트림 %d개가 모두 사용 불가이고 strict egress가 직접 연결을 차단했습니다——대상 요청은 빠르게 실패합니다(실제 IP는 노출되지 않음). 업스트림을 복구하거나 strict egress를 일시적으로 비활성화해야 합니다", len(enabled))
 		} else {
-			log.Printf("[proxypool] 警告：池内 %d 个上游全部不可用，任务出口已回退直连/全局代理（真实 IP 暴露）", len(enabled))
+			log.Printf("[proxypool] 경고: 풀 내 %d개 업스트림이 모두 사용 불가하여 작업 이그레스가 직접 연결/전역 프록시로 폴백됨(실제 IP 노출)", len(enabled))
 		}
 	}
 	// 页面上的「最近检查」时间戳与手动验证共用同一份快照。
@@ -142,7 +142,7 @@ func (m *Manager) restoreProxyBreaks() {
 		return
 	}
 	if n := m.traffic.RestoreProxyBreaks(state); n > 0 {
-		log.Printf("[proxypool] 已恢复 %d 个出口的熔断状态（重启不复活死代理）", n)
+		log.Printf("[proxypool] %d개 출구의 서킷 브레이커 상태를 복구했습니다(재시작해도 죽은 프록시가 되살아나지 않음)", n)
 	}
 }
 
@@ -157,7 +157,7 @@ func (m *Manager) persistProxyBreaks() {
 		return
 	}
 	if err := m.pg.SetSetting(settingProxyBreaks, string(raw)); err != nil {
-		log.Printf("[proxypool] 熔断状态持久化失败: %v", err)
+		log.Printf("[proxypool] 회로 차단 상태 영속화 실패: %v", err)
 	}
 }
 
@@ -166,7 +166,7 @@ func (m *Manager) persistProxyBreaks() {
 func (s *Server) proxyTools() []actool.CoreTool {
 	proxyStatus := actool.Build(actool.Spec{
 		Name:        "proxy_status",
-		Description: "查当前出口代理池的状态：策略、每个上游的可用性/熔断剩余/最近一次成功失败时间、当前是否在生效。判断「目标连不通」是不是出口的问题时先看这里。",
+		Description: "현재 이그레스 프록시 풀 상태 확인: 정책, 각 업스트림의 가용성/서킷 브레이커 잔여/최근 성공·실패 시간, 현재 적용 여부. '대상 연결 불가'가 이그레스 문제인지 판단할 때 먼저 확인.",
 		Schema: map[string]any{
 			"type":       "object",
 			"properties": map[string]any{},
@@ -177,13 +177,13 @@ func (s *Server) proxyTools() []actool.CoreTool {
 	})
 	proxyReport := actool.Build(actool.Spec{
 		Name: "proxy_report",
-		Description: "上报「当前出口对这个目标不好使」（被限速 / 连不通 / 被封），平台会立即熔断该出口并换一个。" +
-			"target 填你刚才访问的目标 host（可带端口）。只有确认是出口问题才调——目标本身拒绝服务不算。",
+		Description: "「현재 출구가 이 대상에 통하지 않음」을 보고하면(속도 제한 / 연결 불가 / 차단됨) 플랫폼이 즉시 해당 출구를 차단(서킷 브레이크)하고 다른 출구로 교체합니다." +
+			"target에는 방금 액세스한 대상 host를 입력하세요(포트 포함 가능). egress 문제로 확인된 경우에만 호출하세요—대상 자체의 서비스 거부는 해당되지 않습니다.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"target": map[string]any{"type": "string", "description": "刚才访问的目标 host（可带端口，如 10.10.0.5:8080）"},
-				"reason": map[string]any{"type": "string", "description": "原因（限速/超时/拒绝连接等），便于审计"},
+				"target": map[string]any{"type": "string", "description": "방금 액세스한 대상 host(포트 포함 가능, 예: 10.10.0.5:8080)"},
+				"reason": map[string]any{"type": "string", "description": "원인(속도 제한/시간 초과/연결 거부 등)으로, 감사에 용이함"},
 			},
 			"required": []any{"target"},
 		},
@@ -196,7 +196,7 @@ func (s *Server) proxyTools() []actool.CoreTool {
 
 func (s *Server) proxyStatusResult() (actool.Result, error) {
 	if s.m == nil || s.m.traffic == nil {
-		return actool.Errorf("代理池未初始化"), nil
+		return actool.Errorf("프록시 풀이 초기화되지 않았습니다"), nil
 	}
 	st := s.loadProxyPool()
 	available := 0
@@ -217,21 +217,21 @@ func (s *Server) proxyStatusResult() (actool.Result, error) {
 		"health_check":   settingOr(s.m.pg, settingProxyCheckTarget, defaultProxyCheckTarget),
 	}
 	if socks5Blocked > 0 {
-		out["socks5_note"] = fmt.Sprintf("有 %d 条 socks5 上游因默认策略未生效（历史版本 socks5 拨号失败会 panic）。如需启用请在设置开启 proxypool_allow_socks5。", socks5Blocked)
+		out["socks5_note"] = fmt.Sprintf("%d개의 socks5 업스트림이 기본 정책으로 인해 활성화되지 않았습니다(이전 버전에서는 socks5 연결 실패 시 panic이 발생했습니다). 활성화하려면 설정에서 proxypool_allow_socks5를 켜세요.", socks5Blocked)
 	}
 	switch {
 	case len(st.Entries) == 0:
-		out["note"] = "代理池为空：流量直接出本机（或走「全局出口代理」）。要轮换出口请在 系统 → 代理池 配置。"
+		out["note"] = "프록시 풀이 비어 있음: 트래픽이 로컬에서 직접 나감(또는 「전역 출구 프록시」 경유). 출구를 순환하려면 시스템 → 프록시 풀에서 설정하세요."
 	case !st.Enabled:
-		out["note"] = "代理池已被总开关停用：出口回退全局代理/直连。"
+		out["note"] = "프록시 풀이 마스터 스위치로 비활성화됨: 출구는 전역 프록시/직접 연결로 폴백."
 	case available == 0:
 		if s.m.traffic != nil && s.m.traffic.StrictEgress() && s.m.traffic.ProxyPoolConfigured() {
-			out["note"] = "池内全部上游当前熔断，且严格出口已阻止直连：目标请求会快速失败（真实 IP 未暴露）。先恢复上游或临时关闭严格出口再继续。"
+			out["note"] = "풀 내 모든 업스트림이 현재 서킷 브레이커 상태이며, 엄격한 이그레스가 직접 연결을 차단했습니다: 대상 요청은 빠르게 실패합니다(실제 IP는 노출되지 않음). 먼저 업스트림을 복구하거나 엄격한 이그레스를 일시적으로 비활성화한 후 계속하세요."
 		} else {
-			out["note"] = "池内全部上游当前熔断：出口已回退直连/全局代理（真实 IP 暴露）。先验证连通性再继续。"
+			out["note"] = "풀 내 모든 업스트림 현재 서킷 브레이커 작동: 출구가 직접 연결/전역 프록시로 폴백됨(실제 IP 노출). 연결성 검증 후 계속하세요."
 		}
 	case !s.m.TrafficEnabled():
-		out["note"] = "代理池已启用（流量捕获关闭）：Agent 的 Bash/WebFetch 直接注入池内出口，每个 worker 固定一个上游，无流量留痕。"
+		out["note"] = "프록시 풀이 활성화됨(트래픽 캡처 꺼짐): Agent의 Bash/WebFetch가 풀 내 출구로 직접 주입되며, 각 worker는 고정된 업스트림 하나를 사용하고 트래픽 흔적을 남기지 않습니다."
 	}
 	return jsonResult(out)
 }
@@ -244,23 +244,23 @@ func (s *Server) proxyReportResult(in json.RawMessage) (actool.Result, error) {
 	_ = json.Unmarshal(in, &a)
 	target := strings.TrimSpace(a.Target)
 	if target == "" {
-		return actool.Errorf("target 为必填"), nil
+		return actool.Errorf("target은 필수입니다"), nil
 	}
 	if s.m == nil || s.m.traffic == nil {
-		return actool.Errorf("代理池未初始化"), nil
+		return actool.Errorf("프록시 풀이 초기화되지 않았습니다"), nil
 	}
 	cooldown := time.Duration(intSetting(s.m.pg, settingProxyHealthCooldown, defaultProxyHealthCooldown)) * time.Minute
 	broken := s.m.traffic.ProxyPoolReportBad(target, cooldown)
 	if broken == "" {
 		return jsonResult(map[string]any{
 			"ok":   false,
-			"note": "该目标没有走代理池（直连或走全局出口代理），没有可切换的出口。",
+			"note": "해당 대상은 프록시 풀을 거치지 않았습니다(직접 연결 또는 전역 출구 프록시 사용). 전환할 수 있는 출구가 없습니다.",
 		})
 	}
 	return jsonResult(map[string]any{
 		"ok":              true,
 		"broken_upstream": broken,
 		"cooldown_min":    int(cooldown / time.Minute),
-		"note":            "已熔断该出口，后续请求会自动换用其它上游；若仍不通说明是目标侧问题。",
+		"note":            "해당 출구를 차단했습니다. 이후 요청은 자동으로 다른 업스트림으로 전환됩니다. 그래도 연결되지 않으면 대상 측 문제입니다.",
 	})
 }

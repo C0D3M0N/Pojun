@@ -1,50 +1,50 @@
-# 07 · web-view / 插件 / Worker / 跨小程序跳转
+# 07 · web-view / 플러그인 / Worker / 미니프로그램 간 이동
 
 ## web-view
 
-- 只能加载后台配置的业务域名；HTTPS、不能 IP/localhost。
-- 风险：
-  - `src` 由用户输入/接口返回控制 → 开放重定向/钓鱼；即使初始域名合法，H5 内部 302 到外部域也可能被微信拦截或放行，需实测。
-  - H5 自身 XSS → 可调用 JSSDK（`wx.miniProgram.navigateTo`、`postMessage`、`getEnv`），影响小程序页面跳转/数据传递。
-  - `postMessage` 数据未校验 → 小程序把 H5 数据当可信输入（`token`、`userId`、`redirect`）。
-  - Cookie/localStorage 共享范围、退出清理。
-- 测试：用自己的 H5/测试域名；构造 `src` 参数；在 H5 中 `console.log` 证明执行；检查 `bindmessage` 处理逻辑。
+- 백엔드에 구성된 비즈니스 도메인만 로드 가능; HTTPS만 가능하며 IP/localhost 불가.
+- 리스크:
+  - `src`가 사용자 입력/API 응답으로 제어됨 → 오픈 리다이렉트/피싱; 초기 도메인이 합법적이더라도 H5 내부에서 외부 도메인으로 302 이동하는 경우 WeChat이 차단하거나 허용할 수 있으므로 실측 필요.
+  - H5 자체 XSS → JSSDK(`wx.miniProgram.navigateTo`, `postMessage`, `getEnv`) 호출 가능, 미니프로그램 페이지 이동/데이터 전달에 영향.
+  - `postMessage` 데이터 미검증 → 미니프로그램이 H5 데이터를 신뢰 입력으로 처리(`token`, `userId`, `redirect`).
+  - Cookie/localStorage 공유 범위, 종료 시 정리.
+- 테스트: 자체 H5/테스트 도메인 사용; `src` 파라미터 구성; H5에서 `console.log`로 실행 증명; `bindmessage` 처리 로직 확인.
 
-## 插件
+## 플러그인
 
-- 插件是第三方小程序，框架保证数据隔离，除非主动传递。
-- 风险：插件提供方被攻破/恶意更新；插件页面收集用户信息；插件调用 API 权限过大；插件版本未锁定；插件功能页（支付/收货地址/发票）参数篡改。
-- 测试：梳理 `plugin.json`、`requirePlugin`、插件 AppID/版本；检查插件页面入参；检查插件是否回传敏感数据；查插件 CVE/公告。
+- 플러그인은 서드파티 미니 프로그램이며, 프레임워크는 능동적으로 전달하지 않는 한 데이터 격리를 보장합니다.
+- 위험: 플러그인 제공자가 침해되었거나 악의적으로 업데이트됨; 플러그인 페이지가 사용자 정보를 수집함; 플러그인이 호출하는 API 권한이 과도함; 플러그인 버전이 고정되지 않음; 플러그인 기능 페이지(결제/배송지/인보이스)의 파라미터 변조.
+- 테스트: `plugin.json`, `requirePlugin`, 플러그인 AppID/버전을 정리; 플러그인 페이지의 입력 파라미터 확인; 플러그인이 민감 데이터를 회신하는지 확인; 플러그인 CVE/공지 확인.
 
 ## Worker
 
-- `wx.createWorker` 独立线程，不能操作 UI；仍在小程序沙箱内；可 `postMessage`。
-- 风险主要是 CPU/内存滥用、密钥/算法放在 worker 中（仍可被逆向）、worker 脚本被篡改（需重打包）。
-- 不是常见漏洞点；测试以稳定性/资源为主。
+- `wx.createWorker`는 독립 스레드로 UI를 조작할 수 없습니다; 여전히 미니 프로그램 샌드박스 안에 있습니다; `postMessage`를 사용할 수 있습니다.
+- 위험은 주로 CPU/메모리 남용, 키/알고리즘을 worker에 두는 것(여전히 리버싱 가능), worker 스크립트 변조(재패키징 필요)입니다.
+- 흔한 취약점 지점은 아니며, 테스트는 주로 안정성/리소스에 중점을 둡니다.
 
-## 跨小程序跳转
+## 미니 프로그램 간 이동
 
-- `wx.navigateToMiniProgram({appId, path, extraData, envVersion})`；`wx.openEmbeddedMiniProgram`；`wx.navigateBackMiniProgram`。
-- 风险：`appId/path` 由用户控制 → 钓鱼/跳转到测试版；目标页信任 `extraData` → 参数注入/越权；`envVersion: 'develop'/'trial'` 打开未发布版本。
-- 测试：改 `appId` 为自建测试小程序；改 `path`；注入 `extraData`；观察目标页行为。
+- `wx.navigateToMiniProgram({appId, path, extraData, envVersion})`; `wx.openEmbeddedMiniProgram`; `wx.navigateBackMiniProgram`.
+- 위험: `appId/path`가 사용자 제어 → 피싱/테스트 버전으로 이동; 대상 페이지가 `extraData`를 신뢰 → 파라미터 주입/권한 상승; `envVersion: 'develop'/'trial'`로 미출시 버전을 엽니다.
+- 테스트: `appId`를 직접 만든 테스트 미니 프로그램으로 변경; `path` 변경; `extraData` 주입; 대상 페이지 동작 관찰.
 
-## CPRF（跨页面/跨小程序请求伪造）
+## CPRF(페이지 간/미니 프로그램 간 요청 위조)
 
-- 原理：页面 `onLoad(options)` 接收参数，结合本地已登录 token/openid 自动发请求；攻击者构造分享路径/小程序码，让受害者在已登录状态下打开，完成一次请求。
-- 测试：
-  1. 用自己两个账号；账号 A 正常登录。
-  2. 构造 `path?action=...&id=...` 的分享路径/小程序码。
-  3. 账号 B 打开后检查账号 A 的状态是否变化（只做只读/可回滚操作）。
-  4. 证据：受害者账号状态变化 + 请求日志；说明利用条件（需打开链接）。
-- 误报：需要用户确认；无状态变更；token 不自动携带。
+- 원리: 페이지 `onLoad(options)`가 매개변수를 받고, 로컬에 이미 로그인된 token/openid와 결합하여 자동으로 요청을 보냄; 공격자는 공유 경로/미니프로그램 코드를 구성하여 피해자가 로그인 상태에서 열도록 하고, 한 번의 요청을 완료하게 함.
+- 테스트:
+  1. 자신의 두 계정 사용; 계정 A 정상 로그인.
+  2. `path?action=...&id=...` 형태의 공유 경로/미니프로그램 코드 구성.
+  3. 계정 B가 연 뒤 계정 A의 상태가 변하는지 확인(읽기 전용/롤백 가능 작업만 수행).
+  4. 증거: 피해자 계정 상태 변화 + 요청 로그; 이용 조건(링크를 열어야 함) 설명.
+- 오탐: 사용자 확인 필요; 상태 변경 없음; token 자동 포함 안 됨.
 
-## 页面路由参数审计
+## 페이지 라우팅 매개변수 감사
 
-- 从 `app-config.json`/`app.json` 提取全部页面。
-- 搜索 `onLoad(options)`、`options.xxx`、`decodeURIComponent`、`navigateTo`、`redirectTo`、`switchTab`。
-- 看参数是否直接进入：
-  - `wx.request` 的 URL/data/header
+- `app-config.json`/`app.json`에서 모든 페이지를 추출.
+- `onLoad(options)`, `options.xxx`, `decodeURIComponent`, `navigateTo`, `redirectTo`, `switchTab` 검색.
+- 매개변수가 다음으로 직접 들어가는지 확인:
+  - `wx.request`의 URL/data/header
   - `web-view src`
-  - `wx.navigateToMiniProgram` 的 appId/path
+  - `wx.navigateToMiniProgram`의 appId/path
   - `wx.setStorage`/`eval`
-- 高价值参数：`redirect`、`url`、`path`、`id`、`userId`、`openid`、`token`、`action`、`type`。
+- 고가치 매개변수: `redirect`, `url`, `path`, `id`, `userId`, `openid`, `token`, `action`, `type`.

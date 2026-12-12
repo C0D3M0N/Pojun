@@ -182,7 +182,7 @@ func ssrfSafeDialContext(ctx context.Context, network, addr string) (net.Conn, e
 		lastErr = derr
 	}
 	if !tried {
-		return nil, fmt.Errorf("订阅地址只解析到回环/私网/保留地址，已拒绝（防止 SSRF）")
+		return nil, fmt.Errorf("구독 주소가 루프백/사설망/예약 주소로만 확인되어 거부했습니다(SSRF 방지)")
 	}
 	return nil, lastErr
 }
@@ -231,7 +231,7 @@ func isInfoNodeName(name string) bool {
 	}
 	// 名字前可能带 emoji/装饰符号（如「🌐︎ 官网: ...」），开头锚点匹配不到；
 	// 这些词在真实节点名里几乎不会出现，用包含判定兜底。
-	for _, kw := range []string{"官网", "剩余流量", "到期时间", "下次重置", "订阅地址"} {
+	for _, kw := range []string{"공식 웹사이트", "잔여 트래픽", "만료 시간", "다음 초기화", "구독 주소"} {
 		if strings.Contains(name, kw) {
 			return true
 		}
@@ -348,22 +348,22 @@ func parseClashSubscription(body string) (subscriptionFetchResult, bool) {
 
 	var notes []string
 	if cfg.MixedPort > 0 {
-		notes = append(notes, fmt.Sprintf("配置自带 mixed-port=%d，可直接作为本机 Clash 端口使用", cfg.MixedPort))
+		notes = append(notes, fmt.Sprintf("설정에 mixed-port=%d가 포함되어 있어 로컬 Clash 포트로 바로 사용할 수 있습니다", cfg.MixedPort))
 	}
 	if res.Ignored > 0 {
-		notes = append(notes, fmt.Sprintf("已忽略 %d 条非节点信息（剩余流量/到期时间/官网等）", res.Ignored))
+		notes = append(notes, fmt.Sprintf("노드가 아닌 정보 %d건을 무시했습니다(잔여 트래픽/만료 시간/공식 사이트 등)", res.Ignored))
 	}
 	if res.Unsupported > 0 {
-		notes = append(notes, fmt.Sprintf("有 %d 个 vmess/ss/trojan/vless 等节点，需要 mihomo 内核启动后才能使用", res.Unsupported))
+		notes = append(notes, fmt.Sprintf("vmess/ss/trojan/vless 등 노드가 %d개 있으므로 mihomo 커널을 시작해야 사용할 수 있습니다", res.Unsupported))
 	}
 	if res.ProxyProviders > 0 {
-		notes = append(notes, fmt.Sprintf("配置含 %d 个 proxy-providers，节点由 mihomo 运行时拉取", res.ProxyProviders))
+		notes = append(notes, fmt.Sprintf("설정에 %d개의 proxy-providers가 포함되어 있으며, 노드는 mihomo 런타임에서 가져옵니다", res.ProxyProviders))
 	}
 	if res.Proxies == 0 && res.ProxyProviders == 0 {
-		notes = append(notes, "Clash 配置里没有 proxies / proxy-providers：订阅可能已过期、需要特定 UA，或返回的是模板；请检查订阅状态")
+		notes = append(notes, "Clash 구성에 proxies / proxy-providers가 없습니다: 구독이 만료되었거나 특정 UA가 필요하거나 템플릿이 반환되었을 수 있습니다. 구독 상태를 확인하세요")
 	}
 	if res.DirectNodes == 0 && res.Unsupported > 0 {
-		notes = append(notes, "本订阅没有可直接作为 HTTP/SOCKS5 上游的节点；请用「mihomo 启动」或「检测本机 Clash」")
+		notes = append(notes, "이 구독에는 HTTP/SOCKS5 업스트림으로 직접 사용할 수 있는 노드가 없습니다. 「mihomo 시작」 또는 「로컬 Clash 감지」를 사용하세요")
 	}
 	res.Note = strings.Join(notes, "；")
 	return res, true
@@ -407,10 +407,10 @@ func parseSubscriptionText(body string) subscriptionFetchResult {
 	res.DirectNodes = len(res.Supported)
 	res.Text = strings.Join(res.Supported, "\n")
 	if res.Ignored > 0 {
-		res.Note = fmt.Sprintf("已忽略 %d 条非节点信息（剩余流量/到期时间/官网等）。", res.Ignored)
+		res.Note = fmt.Sprintf("노드 정보가 아닌 %d개 항목(잔여 트래픽/만료 시간/공식 사이트 등)을 무시했습니다.", res.Ignored)
 	}
 	if res.Unsupported > 0 {
-		note := fmt.Sprintf("有 %d 个节点是 vmess/ss/trojan/vless 等协议，需要本地 mihomo 内核才能使用；可直接导入 http/https/socks5 节点，或用 mihomo 启动整份订阅。", res.Unsupported)
+		note := fmt.Sprintf("%d개의 노드가 vmess/ss/trojan/vless 등의 프로토콜이므로 로컬 mihomo 코어가 필요합니다. http/https/socks5 노드는 직접 가져오거나 mihomo로 전체 구독을 시작하세요.", res.Unsupported)
 		if res.Note != "" {
 			res.Note += " " + note
 		} else {
@@ -422,9 +422,9 @@ func parseSubscriptionText(body string) subscriptionFetchResult {
 	lower := strings.ToLower(raw)
 	switch {
 	case strings.TrimSpace(raw) == "":
-		res.Note = "订阅返回空内容：检查订阅是否过期、是否要求特定 UA，或地址是否被机场风控"
+		res.Note = "구독이 빈 내용을 반환함: 구독 만료 여부, 특정 UA 요구 여부 또는 주소가 제공자 리스크 컨트롤에 걸렸는지 확인하세요"
 	case res.DirectNodes == 0 && res.Unsupported == 0 && (strings.Contains(lower, "<html") || strings.Contains(lower, "<!doctype html")):
-		res.Note = "订阅返回的是网页而不是节点配置（常见于订阅过期、登录页或 UA 风控）；请检查订阅状态或更换 UA"
+		res.Note = "구독이 노드 구성 대신 웹 페이지를 반환합니다(구독 만료, 로그인 페이지 또는 UA 리스크 제어에서 흔함). 구독 상태를 확인하거나 UA를 변경하세요"
 	}
 	return res
 }
@@ -455,10 +455,10 @@ var subscriptionUserAgents = []string{
 func fetchSubscriptionBody(ctx context.Context, rawURL string) ([]byte, string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, "", fmt.Errorf("订阅地址必须是 http(s) 绝对地址")
+		return nil, "", fmt.Errorf("구독 주소는 http(s) 절대 주소여야 합니다.")
 	}
 	if privateHost(u.Hostname()) {
-		return nil, "", fmt.Errorf("订阅地址解析到回环/私网地址，已拒绝（防止 SSRF）")
+		return nil, "", fmt.Errorf("구독 주소가 루프백/사설 네트워크 주소로 확인되어 거부됨(SSRF 방지)")
 	}
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
@@ -474,13 +474,13 @@ func fetchSubscriptionBody(ctx context.Context, rawURL string) ([]byte, string, 
 		Timeout:   20 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
-				return fmt.Errorf("重定向次数过多")
+				return fmt.Errorf("리디렉션이 너무 많음")
 			}
 			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-				return fmt.Errorf("重定向到非 http(s) 地址")
+				return fmt.Errorf("http(s)가 아닌 주소로 리디렉션")
 			}
 			if privateHost(req.URL.Hostname()) {
-				return fmt.Errorf("重定向到回环/私网地址，已拒绝")
+				return fmt.Errorf("루프백/사설망 주소로의 리디렉션이 거부되었습니다")
 			}
 			return nil
 		},
@@ -496,13 +496,13 @@ func fetchSubscriptionBody(ctx context.Context, rawURL string) ([]byte, string, 
 		hr.Header.Set("Accept", "*/*")
 		resp, err := client.Do(hr)
 		if err != nil {
-			lastErr = fmt.Errorf("拉取订阅失败（UA=%s）: %w", uaLabel(ua), err)
+			lastErr = fmt.Errorf("구독 가져오기 실패(UA=%s): %w", uaLabel(ua), err)
 			continue
 		}
 		if resp.StatusCode != http.StatusOK {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
 			_ = resp.Body.Close()
-			lastErr = fmt.Errorf("订阅返回 %d（UA=%s；检查订阅是否过期、是否要求特定 UA，或被机场风控）",
+			lastErr = fmt.Errorf("구독이 %d을(를) 반환했습니다(UA=%s; 구독 만료 여부, 특정 UA 요구 여부 또는 프록시 제공자 리스크 제어 여부를 확인하십시오)",
 				resp.StatusCode, uaLabel(ua))
 			continue
 		}
@@ -510,13 +510,13 @@ func fetchSubscriptionBody(ctx context.Context, rawURL string) ([]byte, string, 
 		contentType := resp.Header.Get("Content-Type")
 		_ = resp.Body.Close()
 		if err != nil {
-			lastErr = fmt.Errorf("读取订阅失败（UA=%s）: %w", uaLabel(ua), err)
+			lastErr = fmt.Errorf("구독 읽기 실패(UA=%s): %w", uaLabel(ua), err)
 			continue
 		}
 		return body, contentType, nil
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("订阅拉取失败：没有可用 UA")
+		lastErr = fmt.Errorf("구독 가져오기 실패: 사용 가능한 UA가 없습니다")
 	}
 	return nil, "", lastErr
 }
@@ -538,7 +538,7 @@ func (s *Server) proxyPoolSubscriptionFetch(w http.ResponseWriter, r *http.Reque
 		IncludeYAML *bool  `json:"include_yaml"`
 	}
 	if err := decode(r, &req); err != nil {
-		writeErr(w, 400, "请求格式错误")
+		writeErr(w, 400, "요청 형식 오류")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -550,7 +550,7 @@ func (s *Server) proxyPoolSubscriptionFetch(w http.ResponseWriter, r *http.Reque
 	}
 	res := parseSubscriptionText(string(body))
 	if res.Note == "" && strings.Contains(strings.ToLower(contentType), "yaml") && res.Format != "clash" {
-		res.Note = "订阅返回 YAML，但未识别出 Clash 结构；已按 URI 列表解析"
+		res.Note = "구독이 YAML을 반환했지만 Clash 구조를 인식하지 못했습니다. URI 목록으로 파싱했습니다"
 	}
 	if req.IncludeYAML != nil && !*req.IncludeYAML {
 		res.ClashYAML = ""

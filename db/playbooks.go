@@ -153,7 +153,7 @@ func (d *DB) CapturePlaybook(taskID int64, findingID int64, validateMarker strin
 	err := d.QueryRow(`SELECT vulnclass, severity, name, summary, evidence, node_id, asset_ids FROM findings WHERE id=$1`, findingID).
 		Scan(&f.VulnClass, &f.Severity, &f.Name, &f.Summary, &f.Evidence, &f.NodeID, &f.AssetIDs)
 	if err != nil {
-		return 0, fmt.Errorf("finding %d 不存在: %w", findingID, err)
+		return 0, fmt.Errorf("finding %d이(가) 존재하지 않습니다: %w", findingID, err)
 	}
 	// 绑定资产：URL 与技术栈（取第一个带 URL 的）
 	var rootDomain, url string

@@ -21,14 +21,14 @@ import (
 func (t *ToolSet) miniappAudit() actool.CoreTool {
 	return readTool(
 		"miniapp_audit",
-		"微信小程序解包产物静态审计（纯本地，不发请求；OSV 依赖查询除外）："+
-			"扫描接口/域名、硬编码密钥（AppSecret/AK/SK/JWT/AES/地图 key）、云开发 env/云函数/集合、"+
-			"签名候选、页面路由、sourceMap 与依赖漏洞。输入解包目录（通常 <taskRoot>/miniapp/<appid>/source）。"+
-			"返回一条命令交给 Bash 执行；输出 report.json / endpoints.txt / secrets.txt（密钥脱敏）。",
+		"WeChat 미니프로그램 언패킹 산출물 정적 감사(완전 로컬, 요청 미전송; OSV 의존성 조회 제외):"+
+			"인터페이스/도메인, 하드코딩된 키(AppSecret/AK/SK/JWT/AES/지도 key), 클라우드 개발 env/클라우드 함수/컬렉션을 스캔하며,"+
+			"서명 후보, 페이지 라우트, sourceMap 및 의존성 취약점. 압축 해제 디렉터리를 입력하세요(보통 <taskRoot>/miniapp/<appid>/source)."+
+			"Bash에 실행할 명령 하나를 반환합니다; report.json / endpoints.txt / secrets.txt를 출력합니다(키 마스킹).",
 		obj(map[string]any{
-			"dir":   str("解包产物目录：相对本次 run 目录，或任务根内的绝对路径（通常 <taskRoot>/miniapp/<appid>/source）"),
-			"appid": str("小程序 AppID（可选，仅用于报告标注；不要传微信账号 wxid）"),
-			"osv":   map[string]any{"type": "boolean", "description": "是否查询 OSV 依赖漏洞（默认 true）"},
+			"dir":   str("압축 해제 산출물 디렉터리: 이번 run 디렉터리 기준 상대 경로 또는 작업 루트 내 절대 경로(일반적으로 <taskRoot>/miniapp/<appid>/source)"),
+			"appid": str("미니 프로그램 AppID(선택 사항, 보고서 표시에만 사용; WeChat 계정 wxid는 전달하지 마세요)"),
+			"osv":   map[string]any{"type": "boolean", "description": "OSV 의존성 취약점 조회 여부(기본 true)"},
 		}, "dir"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -37,14 +37,14 @@ func (t *ToolSet) miniappAudit() actool.CoreTool {
 				OSV   *bool  `json:"osv"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			dir := strings.TrimSpace(a.Dir)
 			if dir == "" {
-				return actool.Errorf("dir 不能为空"), nil
+				return actool.Errorf("dir은 비어 있을 수 없습니다"), nil
 			}
 			if strings.TrimSpace(t.runDir) == "" {
-				return actool.Errorf("miniapp_audit 未启用: 本次 run 没有可用的工作目录"), nil
+				return actool.Errorf("miniapp_audit가 활성화되지 않았습니다: 이번 run에는 사용 가능한 작업 디렉터리가 없습니다"), nil
 			}
 			runDir := t.runDir
 			taskRoot := runDir
@@ -65,18 +65,18 @@ func (t *ToolSet) miniappAudit() actool.CoreTool {
 			}
 			rel, err := filepath.Rel(taskRoot, abs)
 			if err != nil || strings.HasPrefix(rel, "..") {
-				return actool.Errorf(fmt.Sprintf("dir 超出任务目录范围: %s", a.Dir)), nil
+				return actool.Errorf(fmt.Sprintf("dir이 작업 디렉터리 범위를 벗어남: %s", a.Dir)), nil
 			}
 			info, err := os.Stat(abs)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("目录不存在或不可读: %v", err)), nil
+				return actool.Errorf(fmt.Sprintf("디렉터리가 존재하지 않거나 읽을 수 없습니다: %v", err)), nil
 			}
 			if !info.IsDir() {
-				return actool.Errorf(fmt.Sprintf("dir 不是目录: %s", a.Dir)), nil
+				return actool.Errorf(fmt.Sprintf("dir이 디렉터리가 아닙니다: %s", a.Dir)), nil
 			}
 			script := t.ensureJsAuditScript()
 			if script == "" {
-				return actool.Errorf("miniapp_audit 未启用: 脚本落盘失败"), nil
+				return actool.Errorf("miniapp_audit 미활성화: 스크립트 디스크 기록 실패"), nil
 			}
 			out := filepath.Join(runDir, "miniapp-audit")
 			cmd := fmt.Sprintf("python3 %s --dir %s --out %s", script, quoteShell(abs), quoteShell(out))
@@ -90,9 +90,9 @@ func (t *ToolSet) miniappAudit() actool.CoreTool {
 				"run_with_bash": cmd,
 				"dir":           abs,
 				"out":           out,
-				"note": "纯本地扫描；report.json 含 routes/endpoints/secrets/cloud/sign_candidates/summary。" +
-					"密钥先 record_fact 验证有效性，接口批量 insert_assets(type=endpoint)，" +
-					"云环境/函数按 mini-program skill 的 references/04 继续。",
+				"note": "순수 로컬 스캔; report.json에는 routes/endpoints/secrets/cloud/sign_candidates/summary가 포함됩니다." +
+					"키는 먼저 record_fact로 유효성 검증, API에서 일괄 insert_assets(type=endpoint)," +
+					"클라우드 환경/함수는 mini-program skill의 references/04에 따라 계속합니다.",
 			})
 		})
 }

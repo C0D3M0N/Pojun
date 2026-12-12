@@ -69,6 +69,8 @@ func parseModelsDev(body []byte) map[string]MetaEntry {
 
 type httpStatusError struct{ code int }
 
-func (e *httpStatusError) Error() string { return "models.dev 返回 HTTP " + strconv.Itoa(e.code) }
+func (e *httpStatusError) Error() string {
+	return "models.dev가 HTTP를 반환했습니다 " + strconv.Itoa(e.code)
+}
 
 func errHTTPStatus(code int) error { return &httpStatusError{code: code} }

@@ -1,44 +1,44 @@
 ---
 name: apk-reverse
-description: Android APK 逆向。当目标只给了一个 APK/安装包，或需要分析 APP 的接口、签名算法、硬编码密钥、风控/证书校验/root 检测，以及重打包、Frida 动态 Hook、.so 分流时使用。覆盖 jadx/apktool/aapt/adb/frida/objection 的完整静态+动态链路；无真机时给出静态+流量模拟的替代路径。
+description: "Android APK 리버싱. 대상이 APK/설치 패키지만 제공하거나 APP의 인터페이스, 서명 알고리즘, 하드코딩된 키, 리스크 제어/인증서 검증/root 탐지, 재패키징, Frida 동적 Hook, .so 분리를 분석해야 할 때 사용. jadx/apktool/aapt/adb/frida/objection의 전체 정적+동적 체인을 커버하며, 실기기가 없으면 정적+트래픽 시뮬레이션 대체 경로를 제공."
 tags:
   cwe: [CWE-312, CWE-321, CWE-295, CWE-489, CWE-798, CWE-926, CWE-1104]
   attack: [T1409, T1426, T1430, T1516, T1521]
   class: [mobile, android, reverse, forensics]
 ---
 
-# APK 逆向 · 内部版作业规范
+# APK 리버싱 · 내부용 작업 규범
 
-黑灰产分发常只给一个 APK / 安装包。本技能负责把包拆开，拿到底层的东西：
-**接口、签名算法、密钥、风控逻辑**，并把这些作为证据固定下来。
+블랙·그레이 마켓 배포는 흔히 APK / 설치 패키지 하나만 제공합니다. 이 스킬은 패키지를 풀어 하위 계층의 핵심인
+**인터페이스, 서명 알고리즘, 키, 리스크 제어 로직**을 확보하고, 이를 증거로 고정하는 일을 담당합니다.
 
-## 与本平台的衔接（先读这段）
+## 본 플랫폼과의 연계(먼저 읽으세요)
 
-| 场景 | 用平台能力 |
+| 시나리오 | 플랫폼 기능 사용 |
 |---|---|
-| 样本本身是证据 | `save_evidence` 存档原始 APK 并登记 SHA-256（先哈希，再解包） |
-| 接口/密钥/结论 | `record_fact` 落库（类名、方法、算法、密钥位置） |
-| 后端接口测试 | 逆向拿到接口后转 `http_probe` / `auth_request` / `diff_responses` |
-| 流量还原 | 平台流量捕获（默认开）或 mitmproxy；`traffic` 里看请求 |
-| 已知组件 CVE | `search_vulns` / `scan_with_nuclei`（服务端） |
+| 샘플 자체가 증거 | `save_evidence`로 원본 APK를 보관하고 SHA-256을 등록(먼저 해시, 그다음 언패킹) |
+| 인터페이스/키/결론 | `record_fact`로 DB에 기록(클래스명, 메서드, 알고리즘, 키 위치) |
+| 백엔드 인터페이스 테스트 | 리버싱으로 인터페이스를 확보한 후 `http_probe` / `auth_request` / `diff_responses`로 전환 |
+| 트래픽 복원 | 플랫폼 트래픽 캡처(기본 활성화) 또는 mitmproxy; `traffic`에서 요청 확인 |
+| 알려진 컴포넌트 CVE | `search_vulns` / `scan_with_nuclei`(서버 측) |
 
-## 环境事实（服务器形态）
+## 환경 사실(서버 형태)
 
-- 工具链由 `install.sh` / Docker 镜像 / 宿主环境页装好：`java`、`apktool`、`aapt`、
-  `adb`、`jadx`、`frida`、`objection`。
-- **服务器通常没有真机/模拟器**：
-  - 有设备（USB/远程 adb，例如 `adb connect 127.0.0.1:7555`）→ 走真机动态链路；
-  - 无设备 → **静态为主 + 流量模拟**：jadx/apktool 读逻辑，接口用平台流量捕获/代理验证，
-    不做需要真机的 Hook（写清「需要设备后才能完成」）。
-- 不在服务器上装模拟器；需要动态验证时向用户要设备或授权环境。
+- 툴체인은 `install.sh` / Docker 이미지 / 호스트 환경 페이지로 설치됨: `java`, `apktool`, `aapt`,
+  `adb`, `jadx`, `frida`, `objection`.
+- **서버에는 보통 실기기/에뮬레이터가 없음**:
+  - 기기가 있음(USB/원격 adb, 예: `adb connect 127.0.0.1:7555`) → 실기기 동적 경로 사용;
+  - 기기가 없음 → **정적 위주 + 트래픽 시뮬레이션**: jadx/apktool로 로직을 읽고, 인터페이스는 플랫폼 트래픽 캡처/프록시로 검증,
+    실기기가 필요한 Hook은 하지 않음(「기기가 있어야 완료 가능」이라고 명시).
+- 서버에 에뮬레이터를 설치하지 않음; 동적 검증이 필요하면 사용자에게 기기 또는 승인된 환경을 요청.
 
-## 自带脚本（优先用）
+## 내장 스크립트(우선 사용)
 
-| 脚本 | 用途 |
+| 스크립트 | 용도 |
 |---|---|
-| `scripts/decode.sh` | 一次跑 jadx + apktool，输出 package/java_files/smali_dirs/so_files 摘要 |
-| `scripts/frida-run.sh` | 设备/进程列举、spawn/attach 注入，避免 `-f/-n/-U` 混用出错 |
-| `scripts/rebuild-sign-install.sh` | `apktool b` → zipalign → apksigner → 可选 `adb install` |
+| `scripts/decode.sh` | jadx + apktool을 한 번에 실행하고 package/java_files/smali_dirs/so_files 요약 출력 |
+| `scripts/frida-run.sh` | 기기/프로세스 나열, spawn/attach 주입, `-f/-n/-U` 혼용 오류 방지 |
+| `scripts/rebuild-sign-install.sh` | `apktool b` → zipalign → apksigner → 선택적 `adb install` |
 
 ```bash
 bash scripts/decode.sh -ApkPath /data/sample/app.apk -Clean
@@ -46,95 +46,95 @@ bash scripts/frida-run.sh -Usb -ListProcesses
 bash scripts/rebuild-sign-install.sh -ProjectDir apktool_out -Install -Reinstall -DeviceSerial 127.0.0.1:7555
 ```
 
-一行命令直接调用即可，不必封装：`adb devices`、`adb logcat`、`frida-ps -U`、
-`jadx --version`、`apktool --version`。
+한 줄 명령으로 바로 호출하면 되며, 래핑할 필요 없음: `adb devices`, `adb logcat`, `frida-ps -U`,
+`jadx --version`, `apktool --version`.
 
-## 工作流
+## 워크플로
 
-### 1. Triage（先定性，不动手）
+### 1. Triage(먼저 성격을 규정하고, 손대지 않음)
 
-1. 原始包先 `sha256sum app.apk` → `save_evidence`（证据链起点）。
-2. `jadx -d jadx_out app.apk` 出 Java；`apktool d app.apk -o apktool_out` 出 smali+资源。
-3. 先看：`AndroidManifest.xml`（权限/导出组件/主入口/debuggable/allowBackup）、
-   `package`、`application`、`lib/**/*.so` 是否存在、包名与签名（`apksigner verify --print-certs`）。
-4. 威胁形态速查：透明/隐藏图标（`aapt dump badging` 看 label/icon）、
-   Magisk/脚本格机特征、持久化路径（`service.d`/`priv-app`）——**特征与 URL 入证，不执行**。
+1. 원본 패키지는 먼저 `sha256sum app.apk` → `save_evidence`(증거 체인의 시작점).
+2. `jadx -d jadx_out app.apk`로 Java를 추출하고, `apktool d app.apk -o apktool_out`로 smali+리소스를 추출한다.
+3. 먼저 확인: `AndroidManifest.xml`(권한/내보낸 컴포넌트/주 진입점/debuggable/allowBackup),
+   `package`, `application`, `lib/**/*.so` 존재 여부, 패키지명과 서명(`apksigner verify --print-certs`).
+4. 위협 형태 속검: 투명/숨김 아이콘(`aapt dump badging`에서 label/icon 확인),
+   Magisk/스크립트 기기 초기화 특징, 지속성 경로(`service.d`/`priv-app`)——**특징과 URL을 증거로 남기고, 실행하지 않음**.
 
-### 2. Java 逻辑（jadx）
+### 2. Java 로직(jadx)
 
-从 `jadx_out` 读：MainActivity/Application、登录、网络、加密、风控、SDK 初始化。
-关键词：`login` `sign` `encrypt` `cipher` `token` `root` `certificate` `trust`
-`okhttp` `retrofit` `webview` `baseUrl` `api` `secret` `accessKey`。
+`jadx_out`에서 읽기: MainActivity/Application, 로그인, 네트워크, 암호화, 리스크 제어, SDK 초기화.
+키워드: `login` `sign` `encrypt` `cipher` `token` `root` `certificate` `trust`
+`okhttp` `retrofit` `webview` `baseUrl` `api` `secret` `accessKey`.
 
-产出三样东西：**接口清单**（完整 URL/path/参数）、**签名/加密算法**（smali 级还原到可复算）、
-**硬编码凭据**（AK/SK/token/appSecret，全文落 fact，报告里掩码）。
+세 가지를 산출한다: **인터페이스 목록**(전체 URL/path/파라미터), **서명/암호화 알고리즘**(smali 수준에서 재계산 가능하도록 복원),
+**하드코딩된 자격 증명**(AK/SK/token/appSecret, 전문을 fact에 기록하고 보고서에서는 마스킹).
 
-### 3. Smali 与资源层（apktool）
+### 3. Smali 및 리소스 계층(apktool)
 
-jadx 不完整/混淆重/需要 patch 时切 `apktool_out`：`smali*/`、`res/values/strings.xml`、
-`AndroidManifest.xml`。可 patch：`android:exported`、`debuggable`、root 检测返回值、
-登录校验、证书校验分支。
+jadx 결과가 불완전하거나 난독화가 심하거나 patch가 필요할 때 `apktool_out`으로 전환합니다: `smali*/`, `res/values/strings.xml`,
+`AndroidManifest.xml`. patch 가능: `android:exported`, `debuggable`, root 탐지 반환값,
+로그인 검증, 인증서 검증 분기.
 
-### 4. 重打包（仅在需要时）
+### 4. 리패키징(필요할 때만)
 
 ```bash
 apktool b apktool_out -o rebuilt.apk
-# 对齐 + 签名 + 安装（调试 keystore 自动生成并复用）
+# 정렬 + 서명 + 설치(디버그 keystore 자동 생성 및 재사용)
 bash scripts/rebuild-sign-install.sh -ProjectDir apktool_out -Install -Reinstall
 ```
 
-**边界**：重打包只用于授权样本的**分析验证**；改包后的产物不得用于投放/二次分发。
+**경계**: 리패키징은 승인된 샘플의 **분석 검증**에만 사용합니다; 수정된 패키지 산출물은 배포/2차 배포에 사용해서는 안 됩니다.
 
-### 5. 动态 Hook（有设备才做）
+### 5. 동적 Hook(장치가 있을 때만 수행)
 
-先 Java 层，再 native：
-- Hook 登录/签名/加密：`javax.crypto`、`MessageDigest`、`OkHttp`/`Retrofit` 拦截器；
-- 绕过：root 检测、SSL pinning、调试检测（objection 一条命令先试：
-  `objection -g com.example.app explore` → `android sslpinning disable`）；
-- 原则：先打印参数与返回值，再决定是否改返回值。
+먼저 Java 계층, 그다음 native:
+- 로그인/서명/암호화 Hook: `javax.crypto`, `MessageDigest`, `OkHttp`/`Retrofit` 인터셉터;
+- 우회: root 탐지, SSL pinning, 디버깅 탐지(objection 명령 하나로 먼저 시도:
+  `objection -g com.example.app explore` → `android sslpinning disable`);
+- 원칙: 먼저 파라미터와 반환값을 출력한 뒤 반환값을 변경할지 결정합니다.
 
-脚本与可复用脚本模板见 `references/frida-cookbook.md`、`references/frida-bypass-kit.md`。
+스크립트와 재사용 가능한 스크립트 템플릿은 `references/frida-cookbook.md`, `references/frida-bypass-kit.md`를 참고하십시오.
 
-### 6. `.so` 分流
+### 6. `.so` 분기
 
-Java 只是 JNI 包装 / 核心签名在 native / `System.loadLibrary()` 后逻辑消失 / 校验在 `.so`
-→ 立刻切 native：先 `strings`、`readelf -s`、radare2 快速 triage；深入反编译用
-`ida-reverse` 或 Ghidra。APK 内的 `.so` 可 `unzip -j` 取出单独存档。
+Java는 단지 JNI 래퍼 / 핵심 시그니처는 native / `System.loadLibrary()` 후 로직이 사라짐 / 검증은 `.so`
+→ 즉시 native로 전환: 먼저 `strings`, `readelf -s`, radare2로 빠른 triage; 심층 디컴파일은
+`ida-reverse` 또는 Ghidra 사용. APK 내 `.so`는 `unzip -j`로 추출해 별도 보관할 수 있음.
 
-### 7. 后端接口验证（主战场）
+### 7. 백엔드 인터페이스 검증(주요 전장)
 
-逆向只是拿钥匙。拿到接口后用平台工具直接打授权域名：
-未授权/越权（换 id/token）/注入/逻辑；签名算法可复算后自己构造请求。
-按取证口径**可以导出样本与数据**，但要分批控速、登记哈希（save_evidence 自动算 SHA-256）。
+리버싱은 단지 열쇠를 얻는 것일 뿐. 인터페이스를 확보한 뒤 플랫폼 도구로 권한이 부여된 도메인을 직접 공격:
+비인가/권한 초과(id/token 교체)/인젝션/로직; 서명 알고리즘은 재계산한 뒤 직접 요청을 구성할 수 있음.
+포렌식 기준에 따라 **샘플과 데이터를 내보낼 수 있지만**, 배치 단위로 속도를 제어하고 해시를 등록해야 함(`save_evidence`가 SHA-256 자동 계산).
 
-## 输出要求
+## 출력 요구사항
 
-至少说明：包名与签名、入口组件、关键逻辑在 Java/smali/`.so` 哪一层、
-接口清单、签名/加密算法、硬编码凭据（掩码）、已确认的敏感点
-（登录/签名/root/SSL/WebView/JNI）、patch 或 Hook 的具体位置、以及**没做成的事**
-（例如无设备导致动态验证未做）。
+최소한 다음을 명시하세요: 패키지명과 서명, 진입 컴포넌트, 핵심 로직이 Java/smali/`.so` 중 어느 계층에 있는지,
+인터페이스 목록, 서명/암호화 알고리즘, 하드코딩된 자격 증명(마스킹), 확인된 민감 지점
+(로그인/서명/root/SSL/WebView/JNI), patch 또는 Hook의 구체적 위치, 그리고 **하지 못한 일**
+(예: 장치가 없어 동적 검증을 하지 못함).
 
-## 禁止事项
+## 금지 사항
 
-- 不要一上来就改 smali；先看 manifest 与主入口。
-- 不要把 jadx 反编译不完整等同于「逻辑不可分析」（换 smali/换工具再判）。
-- 不要在 `.so` 明显承载核心逻辑时死磕 Java 层。
-- 不逆向/测试授权外的 APP；不绕过付费与版权保护做非测试用途。
-- 不执行样本里的任何命令/脚本（`curl|sh`、格机指令）——只提取特征入证。
+- 처음부터 smali를 수정하지 말 것; 먼저 manifest와 주 진입점을 볼 것.
+- jadx 디컴파일이 불완전한 것을 「로직 분석 불가」와 동일시하지 말 것(smali로 바꾸거나 도구를 바꿔 다시 판단).
+- `.so`가 명백히 핵심 로직을 담당할 때 Java 계층만 고집하지 말 것.
+- 권한 밖 APP를 리버싱/테스트하지 말 것; 비테스트 목적으로 유료 및 저작권 보호를 우회하지 말 것.
+- 샘플 내 어떤 명령/스크립트도 실행하지 말 것(`curl|sh`, 기기 초기화 명령) — 특징만 추출해 증거로 남길 것.
 
-## 参考文件（按需打开，禁止通读）
+## 참고 파일(필요 시 열람, 통독 금지)
 
-| 文件 | 内容 |
+| 파일 | 내용 |
 |---|---|
-| `references/apk-security-checklist.md` | 打包/组件/存储/网络/加密的检查清单 |
-| `references/frida-cookbook.md` | 常用 Hook 脚本（Java/native/网络/加密） |
-| `references/frida-bypass-kit.md` | 反调试/反 root/SSL pinning 绕过合集 |
-| `references/android-advanced.md` | 加固、动态加载、JNI、脱壳等进阶主题 |
+| `references/apk-security-checklist.md` | 패키징/컴포넌트/저장/네트워크/암호화 체크리스트 |
+| `references/frida-cookbook.md` | 자주 쓰는 Hook 스크립트(Java/native/네트워크/암호화) |
+| `references/frida-bypass-kit.md` | 안티디버깅/안티 root/SSL pinning 우회 모음 |
+| `references/android-advanced.md` | 하드닝, 동적 로딩, JNI, 언패킹 등 고급 주제 |
 
-## 完成自检
+## 완료 자체 점검
 
-- [ ] 原始 APK 已哈希并 `save_evidence`
-- [ ] manifest/入口/导出组件已过一遍
-- [ ] 接口清单、签名算法、密钥位置已落 fact
-- [ ] 有设备则完成 Hook 验证；无设备则写明缺设备与替代验证
-- [ ] patch/Hook 的位置与目的写清楚（可复现）
+- [ ] 원본 APK가 해시되었고 `save_evidence` 처리됨
+- [ ] manifest/진입점/내보낸 컴포넌트를 한 번 훑어봄
+- [ ] 인터페이스 목록, 서명 알고리즘, 키 위치가 fact에 기록됨
+- [ ] 기기가 있으면 Hook 검증 완료; 기기가 없으면 기기 부재와 대체 검증을 명시
+- [ ] patch/Hook 위치와 목적을 명확히 기재(재현 가능)

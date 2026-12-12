@@ -39,34 +39,34 @@ import (
 const jsAuditScriptName = "js_audit.py"
 
 const jsAuditScript = `#!/usr/bin/env python3
-"""js_audit: SPA/webpack 前端源码泄露审计。
+"""js_audit: SPA/webpack 프런트엔드 소스코드 유출 감사.
 
-用法: python3 js_audit.py --out <outdir> [--ua <user-agent>] <url1> [url2 ...]
-url 可以是入口 HTML（提取 <script src>）或 .js 文件本体。
-每行输出一个 JSON 事件；最后一行 type=summary。仅标准库；
-http(s)_proxy 环境变量自动生效（流量走记录代理）；证书校验关闭（同 curl -k）。
+사용법: python3 js_audit.py --out <outdir> [--ua <user-agent>] <url1> [url2 ...]
+url은 진입 HTML(<script src> 추출) 또는 .js 파일 본체일 수 있음.
+각 줄마다 JSON 이벤트 출력; 마지막 줄 type=summary. 표준 라이브러리만 사용;
+http(s)_proxy 환경 변수 자동 적용(트래픽은 기록 프록시 경유); 인증서 검증 비활성화(curl -k와 동일).
 """
 import sys, os, json, re, base64, ssl, zlib, urllib.request, urllib.parse
 
 MAX_BYTES = 3_000_000
 MAX_MAP_BYTES = 12_000_000
-# 目标侧身份：UA 与平台 http_request / poc_scaffold 逐字节一致（Windows x64 Chrome/131
-# 完整串），Accept 与 http_request 同为 */*；旧串缺 "(KHTML, like Gecko)"、版本只有两段，
-# 是全网唯一、可被目标侧跨请求关联的指纹。
-# Accept-Language / Accept-Encoding 是浏览器常规头，与 http_request 并不完全同形：
-# http_request 不发 Accept-Language，Accept-Encoding 由 Go transport 自动补成 gzip。
-# 这里按子资源抓取场景补齐 zh-CN 与 gzip/deflate，属于有意取舍（减少"同平台换工具"的
-# 可区分度，而不是与 http_request 头集合逐字节相同）。
-# Accept-Encoding 与 scheme 无关：Chrome 在 http/https 下都声明 br/zstd；stdlib 无法解码，
-# 故只声明 gzip/deflate 并由 _decode 真解压——明文目标上同样存在这处残留差异，与 TLS 无关。
+# 대상 측 신원: UA는 플랫폼 http_request / poc_scaffold와 바이트 단위로 일치(Windows x64 Chrome/131
+# 전체 문자열), Accept는 http_request와 동일하게 */*; 이전 문자열은 '(KHTML, like Gecko)'가 빠지고 버전이 두 자리만 있어,
+# 전 웹에서 유일하며 대상 측에서 요청 간 연관될 수 있는 지문임.
+# Accept-Language / Accept-Encoding은 브라우저 일반 헤더로 http_request와 완전히 같은 형태는 아님:
+# http_request는 Accept-Language를 보내지 않고, Accept-Encoding은 Go transport가 자동으로 gzip을 보충함.
+# 여기서는 하위 리소스 수집 시나리오에 맞춰 zh-CN과 gzip/deflate를 보충하며, 이는 의도적 선택임('같은 플랫폼에서 도구 교체'의
+# 구분 가능성을 줄이기 위함이지, http_request 헤더 집합과 바이트 단위로 같게 하려는 것이 아님).
+# Accept-Encoding은 scheme과 무관: Chrome은 http/https 모두에서 br/zstd를 선언하지만 stdlib는 디코딩할 수 없으므로,
+# gzip/deflate만 선언하고 _decode에서 실제 압축 해제함 — 평문 대상에서도 이 잔여 차이는 존재하며 TLS와 무관함.
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "Accept": "*/*",
       "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
       "Accept-Encoding": "gzip, deflate"}
 
-# --ua 覆盖值：默认空，表示沿用上面的平台默认 UA。
-# 只替换 User-Agent，Accept/Accept-Language/Accept-Encoding 保持原值——
-# 换 UA 不应顺带改掉其余头，否则会制造新的头集不自洽。
+# --ua 덮어쓰기 값: 기본값은 비어 있으며 위 플랫폼 기본 UA를 유지함을 의미.
+# User-Agent만 교체하고 Accept/Accept-Language/Accept-Encoding은 원래 값 유지——
+# UA 교체 시 나머지 헤더까지 바꾸면 새로운 헤더 집합 불일치를 만들 수 있음.
 UA_OVERRIDE = ""
 
 def _headers():
@@ -82,9 +82,9 @@ _ctx.verify_mode = ssl.CERT_NONE
 _opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ctx))
 
 def _gunzip_all(raw, cap):
-    # gzip 响应允许由多个成员拼接：decompressobj 只解第一个成员，其余留在 unused_data 里。
-    # 逐个成员解到耗尽，输出有界（cap+1）；流未正常结束（如服务端只 flush 未 finish）时
-    # 返回已解出的部分，与单次 decompress 的行为一致。
+    # gzip 응답은 여러 멤버가 이어붙은 형태일 수 있음: decompressobj는 첫 멤버만 풀고 나머지는 unused_data에 남김.
+    # 멤버를 하나씩 모두 소진할 때까지 풀되 출력은 제한(cap+1); 스트림이 정상 종료되지 않은 경우(예: 서버가 flush만 하고 finish하지 않음)
+    # 이미 풀린 부분을 반환하며, 단일 decompress 동작과 일치함.
     out, rest = b"", raw
     while True:
         d = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -92,7 +92,7 @@ def _gunzip_all(raw, cap):
             out += d.decompress(rest, cap + 1 - len(out))
         except zlib.error:
             if out:
-                return out      # 后续成员损坏：保留已解出的成员，不影响首个成员
+                return out      # 후속 멤버 손상: 이미 풀린 멤버는 유지, 첫 멤버에는 영향 없음
             raise
         if len(out) > cap:
             return out[:cap + 1]
@@ -101,16 +101,16 @@ def _gunzip_all(raw, cap):
         rest = d.unused_data
 
 def _decode(raw, enc, cap):
-    # 按 Content-Encoding 解压；解压后最多取 cap+1 字节（有界，防解压炸弹）。
-    # 只声明 gzip/deflate：多值（如 "gzip, br"）、未知编码或数据损坏都无法还原，
-    # 显式发 warn 事件再返回原始字节——不能让调用方把乱码当正文静默扫描。
+    # Content-Encoding에 따라 압축 해제; 해제 후 최대 cap+1 바이트만 취함(제한, 압축 폭탄 방지).
+    # gzip/deflate만 선언: 다중 값(예: 'gzip, br'), 알 수 없는 인코딩 또는 데이터 손상은 복원할 수 없으므로,
+    # 명시적으로 warn 이벤트를 보낸 뒤 원본 바이트를 반환 — 호출자가 깨진 데이터를 본문으로 조용히 스캔하게 두면 안 됨.
     enc = (enc or "").strip().lower()
     if enc in ("", "identity"):
         return raw
     if enc in ("gzip", "x-gzip"):
         cands = (16 + zlib.MAX_WBITS,)
     elif enc == "deflate":
-        # zlib 头流与"裸"deflate 流都有服务器在用，依次回落
+        # zlib 헤더 스트림과 'raw' deflate 스트림 모두 서버에서 사용되므로 순차적으로 폴백
         cands = (zlib.MAX_WBITS, -zlib.MAX_WBITS)
     else:
         cands = ()
@@ -124,10 +124,10 @@ def _decode(raw, enc, cap):
             continue
         if len(out) > cap:
             emit({"type": "warn", "where": "decode", "encoding": enc,
-                  "note": "解压后超过读取上限，已截断到 %d 字节，后续扫描结果可能不完整" % cap})
+                  "note": "압축 해제 후 읽기 상한을 초과하여 %d 바이트로 잘렸으며, 이후 스캔 결과가 불완전할 수 있음" % cap})
         return out
     emit({"type": "warn", "where": "decode", "encoding": enc,
-          "note": "响应体无法解压（未声明的编码或数据损坏），后续扫描结果可能无效"})
+          "note": "응답 본문을 압축 해제할 수 없음(선언되지 않은 인코딩 또는 데이터 손상), 이후 스캔 결과가 무효일 수 있음"})
     return raw
 
 def fetch(url, cap=MAX_BYTES):
@@ -155,7 +155,7 @@ SECRET_PATTERNS = [
     ("jwt", re.compile(r'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.')),
     ("ak_sk_kv", re.compile(r'(?:access[_-]?key|secret[_-]?key|api[_-]?key|apikey|app[_-]?secret|client[_-]?secret|private[_-]?key|access[_-]?token)["\']?\s*[:=]\s*["\']([A-Za-z0-9_\-/+=]{10,64})["\']', re.I)),
     ("internal_ip", re.compile(r'(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)')),
-    # v0.4.93 扩充（能力域 #12）：云/第三方服务凭据与高熵赋值
+    # v0.4.93 확장(역량 영역 #12): 클라우드/서드파티 서비스 자격 증명과 고엔트로피 할당
     ("gcp_sa", re.compile(r'"type"\s*:\s*"service_account"|"private_key"\s*:\s*"-----BEGIN')),
     ("google_api_key", re.compile(r'AIza[0-9A-Za-z\-_]{35}')),
     ("stripe_live", re.compile(r'sk_live_[0-9A-Za-z]{16,}|rk_live_[0-9A-Za-z]{16,}')),
@@ -174,7 +174,7 @@ def secret_scan(text, src):
             hits[label] = s
     if hits:
         emit({"type": "secrets", "source": src, "hits": hits,
-              "note": "确认是真实凭据（能调通接口/解密数据）再升级报告，先 record_fact"})
+              "note": "실제 자격 증명인지(인터페이스 호출/데이터 복호화 가능) 확인 후 보고 단계 올리고, 먼저 record_fact"})
     return len(hits)
 
 def endpoint_scan(js, url):
@@ -211,7 +211,7 @@ def chunk_candidates(js, base):
     return out
 
 def safe_name(src, i):
-    # webpack:///./src/views/Login.vue -> src/views/Login.vue；防穿越，限制长度。
+    # webpack:///./src/views/Login.vue -> src/views/Login.vue; 경로 탈출 방지, 길이 제한.
     p = urllib.parse.urlparse(src).path if "://" in src else src
     p = p.lstrip("/")
     p = re.sub(r"(\.\./)+", "_up/", p)
@@ -250,16 +250,16 @@ def write_sources(m, outdir, tag):
             "vue_files": vue, "env_or_config": envf}
 
 def analyze_map(raw, js_url, map_url, outdir, tag):
-    # 返回 (真实命中, 密钥命中数)：SPA fallback 会给 404 页回 200，"可达"≠"命中"。
+    # 반환 (실제 적중, 키 적중 수): SPA fallback은 404 페이지에 200을 반환하므로 '도달 가능'≠'적중'.
     try:
         m = json.loads(raw.decode("utf-8", "replace"))
     except Exception:
         emit({"type": "sourcemap", "found": False, "js": js_url, "map_url": map_url,
-              "note": "map 可达但不是 JSON"})
+              "note": "map에 도달했지만 JSON이 아님"})
         return False, 0
     if not isinstance(m, dict) or "sources" not in m:
         emit({"type": "sourcemap", "found": False, "js": js_url, "map_url": map_url,
-              "note": "JSON 但无 sources 字段"})
+              "note": "JSON이지만 sources 필드 없음"})
         return False, 0
     info = write_sources(m, outdir, tag)
     try:
@@ -269,8 +269,8 @@ def analyze_map(raw, js_url, map_url, outdir, tag):
         pass
     emit({"type": "sourcemap", "found": True, "js": js_url, "map_url": map_url, **info,
           "dir": os.path.join(outdir, tag),
-          "note": "CWE-540 源码泄露：sourcesContent 即原始源码；.vue/.env 计数见上。"
-                  "含真实密钥可报 critical；仅源码结构泄露报 high（L3）"})
+          "note": "CWE-540 소스코드 유출: sourcesContent가 원본 소스코드임; .vue/.env 개수는 위와 같음."
+                  "실제 키 포함 시 critical 보고 가능; 소스 구조만 유출 시 high(L3) 보고"})
     n = secret_scan(raw.decode("utf-8", "replace"), "map:" + map_url)
     return True, n
 
@@ -327,7 +327,7 @@ def audit_js(url, outdir, seen_dirs):
                 found = found or ok
             else:
                 emit({"type": "sourcemap", "found": False, "js": final, "map_url": map_url,
-                      "status": code, "note": "无 sourceMappingURL 提示，兜底探测 <js>.map"})
+                      "status": code, "note": "sourceMappingURL 힌트 없음, <js>.map 대체 탐지"})
         except Exception as e:
             emit({"type": "sourcemap", "found": False, "js": final, "map_url": map_url,
                   "error": str(e)[:120]})
@@ -357,7 +357,7 @@ def _mask(s):
     return s[:4] + "*" * min(24, len(s) - 8) + s[-4:]
 
 def dir_audit(root, appid, outdir, do_osv=True):
-    """目录模式：扫描反编译/解包产物，输出 report.json/endpoints.txt/secrets.txt。"""
+    """디렉터리 모드: 디컴파일/언패킹 산출물을 스캔하고 report.json/endpoints.txt/secrets.txt 출력."""
     endpoints = []
     seen_ep = set()
     secrets = []
@@ -474,8 +474,8 @@ def dir_audit(root, appid, outdir, do_osv=True):
         osv_check(root)
     emit({"type": "summary", "mode": "dir", "out": outdir,
           "routes": len(routes), "endpoints": len(endpoints), "secrets": len(secrets),
-          "next": "report.json/endpoints.txt/secrets.txt 已落盘；密钥先 record_fact 验证有效性，"
-                  "接口批量 insert_assets(type=endpoint)，云环境/函数按 references/04 继续"})
+          "next": "report.json/endpoints.txt/secrets.txt 저장 완료; 키는 먼저 record_fact로 유효성 검증,"
+                  "인터페이스는 일괄 insert_assets(type=endpoint), 클라우드 환경/함수는 references/04에 따라 계속"})
 
 def main():
     global UA_OVERRIDE
@@ -511,12 +511,12 @@ def main():
         i += 1
     if dirpath:
         if not os.path.isdir(dirpath):
-            emit({"type": "summary", "error": "目录不存在: %s" % dirpath})
+            emit({"type": "summary", "error": "디렉터리가 존재하지 않음: %s" % dirpath})
             sys.exit(2)
         dir_audit(dirpath, appid, outdir, do_osv)
         return
     if not urls:
-        emit({"type": "summary", "error": "没有给 URL"})
+        emit({"type": "summary", "error": "URL이 주어지지 않음"})
         return
     os.makedirs(outdir, exist_ok=True)
     queue, fetched, seen_dirs = [], set(), set()
@@ -555,11 +555,11 @@ def main():
     osv_check(outdir)
     emit({"type": "summary", "js_audited": js_n, "sourcemaps_found": maps,
           "secret_signals": secrets_total, "endpoint_signals": ep_total, "dir": outdir,
-          "next": "sourcemap found=true 的站点按 CWE-540 报 high（含真实密钥 critical）；"
-                  "接口/路由清单 record_fact 并按 api-security-testing 继续"})
+          "next": "sourcemap found=true인 사이트는 CWE-540으로 high 보고(실제 키 포함 시 critical);"
+                  "인터페이스/라우트 목록은 record_fact 후 api-security-testing에 따라 계속"})
 
 def osv_check(dirpath):
-    """v0.4.93（能力域 #12）：扫描还原源码里的 package.json，依赖版本批量查 OSV。"""
+    """v0.4.93(역량 영역 #12): 복원된 소스코드의 package.json을 스캔하고 의존성 버전을 일괄 OSV 조회."""
     deps = []
     for root, _, files in os.walk(dirpath):
         for fn in files:
@@ -586,7 +586,7 @@ def osv_check(dirpath):
         r = json.load(urllib.request.urlopen(req, timeout=30))
         results = r.get("results", [])
     except Exception as e:
-        emit({"type": "warn", "message": "OSV 查询失败（不影响主流程）: %s" % e})
+        emit({"type": "warn", "message": "OSV 조회 실패(주 흐름에 영향 없음): %s" % e})
         return
     hits = []
     for d, res in zip(deps, results):
@@ -595,9 +595,9 @@ def osv_check(dirpath):
                          "id": v.get("id"), "summary": (v.get("summary") or v.get("details") or "")[:120]})
     if hits:
         emit({"type": "osv_vulns", "count": len(hits), "hits": hits[:20],
-              "note": "依赖版本命中 OSV 已知漏洞——确认组件确在目标运行时可达后按已知漏洞路径上报；先 record_fact"})
+              "note": "의존성 버전이 OSV 알려진 취약점과 일치 — 컴포넌트가 대상 런타임에서 실제 도달 가능한지 확인한 뒤 알려진 취약점 경로로 보고; 먼저 record_fact"})
     else:
-        emit({"type": "osv_clean", "checked": len(deps), "note": "依赖清单未命中 OSV 已知漏洞"})
+        emit({"type": "osv_clean", "checked": len(deps), "note": "의존성 목록이 OSV 알려진 취약점과 일치하지 않음"})
 
 if __name__ == "__main__":
     main()
@@ -620,19 +620,19 @@ func (t *ToolSet) ensureJsAuditScript() string {
 func (t *ToolSet) jsAudit() actool.CoreTool {
 	return readTool(
 		"js_audit",
-		"SPA/webpack 前端源码泄露审计（Vue/React 单页应用必跑）：给入口 URL（HTML 或 JS），"+
-			"脚本自动提取 <script> 与 chunk、检测 sourceMappingURL 与 <js>.map 兜底探测、"+
-			"还原 sourcesContent 原始源码落盘、扫描密钥（AK/SK/私钥/JWT/内网段）并抽取"+
-			"接口与路由清单。本工具返回一条命令，交给 Bash 执行即可（流量录制/审批照常生效）。\n"+
-			"结论口径：sourcemap 命中=CWE-540 源码泄露 high（L3）；还原出真实凭据=critical；"+
-			"接口/路由清单 record_fact 后按 api-security-testing 继续。",
+		"SPA/webpack 프런트엔드 소스 유출 감사(Vue/React 단일 페이지 앱 필수 실행): 진입 URL(HTML 또는 JS)을 제공하세요,"+
+			"스크립트가 <script>와 chunk를 자동 추출하고 sourceMappingURL과 <js>.map을 검사하며 폴백 탐지,"+
+			"sourcesContent 원본 소스 코드를 복원해 디스크에 저장하고, 키(AK/SK/개인 키/JWT/내부 네트워크 대역)를 스캔해 추출"+
+			"인터페이스 및 라우팅 목록. 이 도구는 하나의 명령을 반환하며, Bash에 전달해 실행하면 됩니다(트래픽 기록/승인은 평소대로 적용됩니다).\n"+
+			"결론 기준: sourcemap 적중=CWE-540 소스 코드 유출 high(L3); 실제 자격 증명 복원=critical;"+
+			"인터페이스/라우트 목록 record_fact 후 api-security-testing에 따라 계속합니다.",
 		obj(map[string]any{
 			"urls": map[string]any{
 				"type":        "array",
 				"items":       map[string]any{"type": "string"},
-				"description": "入口 URL 列表（1-6 个：入口 HTML 或具体 .js 文件）",
+				"description": "진입 URL 목록(1-6개: 진입 HTML 또는 특정 .js 파일)",
 			},
-			"user_agent": str("自定义 User-Agent（可选；省略则沿用平台默认 Chrome/131 Windows。只替换 User-Agent，Accept/Accept-Language/Accept-Encoding 保持原值；仅可打印 ASCII，≤1024 字节）"),
+			"user_agent": str("사용자 정의 User-Agent(선택 사항, 생략하면 플랫폼 기본 Chrome/131 Windows 사용. User-Agent만 교체하며 Accept/Accept-Language/Accept-Encoding은 원래 값 유지; 인쇄 가능한 ASCII만 허용, ≤1024 바이트)"),
 		}, "urls"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -640,7 +640,7 @@ func (t *ToolSet) jsAudit() actool.CoreTool {
 				UserAgent string   `json:"user_agent"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			ua, uaErr := normalizeToolUserAgent(a.UserAgent)
 			if uaErr != nil {
@@ -660,11 +660,11 @@ func (t *ToolSet) jsAudit() actool.CoreTool {
 				}
 			}
 			if len(urls) == 0 {
-				return actool.Errorf("urls 至少要有一个合法的 http(s) 绝对地址"), nil
+				return actool.Errorf("urls에는 유효한 http(s) 절대 주소가 최소 하나 있어야 합니다"), nil
 			}
 			script := t.ensureJsAuditScript()
 			if script == "" {
-				return actool.Errorf("js_audit 未启用: 本次 run 没有可用的工作目录"), nil
+				return actool.Errorf("js_audit 비활성화: 이번 run에 사용 가능한 작업 디렉터리가 없습니다"), nil
 			}
 			quoted := make([]string, len(urls))
 			for i, u := range urls {
@@ -678,9 +678,9 @@ func (t *ToolSet) jsAudit() actool.CoreTool {
 			return jsonResult(map[string]any{
 				"run_with_bash": cmd,
 				"count":         len(urls),
-				"note": "输出每行一个 JSON 事件（html/js/sourcemap/secrets/endpoints/warn/summary）。" +
-					"sourcemap found=true → CWE-540：还原源码落盘在 --out 目录，save_evidence 后报 high；" +
-					"secrets 有真实凭据 → critical；endpoints 照常 record_fact 并按 api-security-testing 继续。",
+				"note": "각 줄에 JSON 이벤트 하나를 출력합니다(html/js/sourcemap/secrets/endpoints/warn/summary)." +
+					"sourcemap found=true → CWE-540: 복원된 소스 코드가 --out 디렉터리에 기록되고, save_evidence 후 high로 보고됨;" +
+					"secrets에 실제 자격 증명이 있음 → critical; endpoints는 평소대로 record_fact하고 api-security-testing에 따라 계속합니다.",
 			})
 		})
 }

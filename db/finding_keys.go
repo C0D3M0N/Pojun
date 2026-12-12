@@ -256,7 +256,7 @@ func resolveFindingMergeRootTx(tx *sql.Tx, id int64) (int64, error) {
 	seen := map[int64]bool{}
 	for id > 0 {
 		if seen[id] {
-			return 0, fmt.Errorf("漏洞合并链存在循环（finding_id=%d）", id)
+			return 0, fmt.Errorf("취약점 병합 체인에 순환이 있습니다(finding_id=%d)", id)
 		}
 		seen[id] = true
 		var merged sql.NullInt64
@@ -288,7 +288,7 @@ func findFindingMergeTargetTx(tx *sql.Tx, in RecordFindingInput, fp string, keys
 			return 0, err
 		}
 		if in.TaskID > 0 && (!taskID.Valid || taskID.Int64 != in.TaskID) {
-			return 0, fmt.Errorf("merge_into_finding_id 必须属于当前任务")
+			return 0, fmt.Errorf("merge_into_finding_id는 현재 작업에 속해야 합니다")
 		}
 		return root, nil
 	}
@@ -385,7 +385,7 @@ func mergeReportIntoTargetTx(ctx context.Context, tx *sql.Tx, targetID int64, in
 	stamp := time.Now().UTC().Format("2006-01-02 15:04")
 	title := strings.TrimSpace(in.SurfaceNote)
 	if title == "" {
-		title = "二次确认"
+		title = "2차 확인"
 	}
 	appendix := fmt.Sprintf("\n\n--- %s(worker=%s, %s UTC) ---\n%s", title, in.Worker, stamp, in.Evidence)
 
@@ -494,7 +494,7 @@ WHERE id=$1`, nodeID, severity, appendix); err != nil {
 // 源记录不物理删除，标记 duplicate + merged_into_id，便于审计与后续拆分。
 func (d *DB) MergeFindings(ctx context.Context, taskID, targetID int64, sourceIDs []int64, reason string) (*DBFinding, error) {
 	if targetID <= 0 || len(sourceIDs) == 0 {
-		return nil, fmt.Errorf("target_id 与 source_ids 不能为空")
+		return nil, fmt.Errorf("target_id와 source_ids는 비어 있을 수 없습니다")
 	}
 	err := d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
 		root, err := resolveFindingMergeRootTx(tx, targetID)
@@ -507,14 +507,14 @@ func (d *DB) MergeFindings(ctx context.Context, taskID, targetID int64, sourceID
 			return err
 		}
 		if taskID > 0 && (!targetTask.Valid || targetTask.Int64 != taskID) {
-			return fmt.Errorf("目标漏洞不属于当前任务")
+			return fmt.Errorf("대상 취약점이 현재 작업에 속하지 않습니다")
 		}
 		if !targetTask.Valid || targetTask.Int64 <= 0 {
-			return fmt.Errorf("目标漏洞没有关联任务，不能合并")
+			return fmt.Errorf("대상 취약점에 연결된 작업이 없어 병합할 수 없습니다")
 		}
 		taskID = targetTask.Int64
 		if targetStatus == FindingDuplicate {
-			return fmt.Errorf("目标漏洞已被合并，不能再作为合并目标")
+			return fmt.Errorf("대상 취약점이 이미 병합되어 더 이상 병합 대상이 될 수 없습니다")
 		}
 		assets := mergeInt64JSON(targetAssets, nil)
 		bumped := false
@@ -534,7 +534,7 @@ func (d *DB) MergeFindings(ctx context.Context, taskID, targetID int64, sourceID
 				return err
 			}
 			if taskID > 0 && (!srcTask.Valid || srcTask.Int64 != taskID) {
-				return fmt.Errorf("漏洞 #%d 不属于当前任务，不能跨任务合并", srcID)
+				return fmt.Errorf("취약점 #%d은 현재 작업에 속하지 않아 작업 간 병합할 수 없습니다", srcID)
 			}
 			if srcStatus == FindingDuplicate {
 				continue
@@ -552,9 +552,9 @@ FROM findings WHERE id=$1`, srcID).Scan(&name, &evidence, &worker, &report, &src
 			stamp := time.Now().UTC().Format("2006-01-02 15:04")
 			header := strings.TrimSpace(reason)
 			if header == "" {
-				header = "人工合并"
+				header = "수동 병합"
 			}
-			appendix := fmt.Sprintf("\n\n--- 合并来源 #%d %s(worker=%s, %s UTC；%s) ---\n%s",
+			appendix := fmt.Sprintf("\n\n--- 병합 출처 #%d %s(worker=%s, %s UTC；%s) ---\n%s",
 				srcID, name, worker, stamp, header, evidence)
 			if _, err := tx.Exec(`UPDATE findings SET evidence = evidence || $2,
   severity = CASE
@@ -569,7 +569,7 @@ FROM findings WHERE id=$1`, srcID).Scan(&name, &evidence, &worker, &report, &src
   report = CASE
     WHEN COALESCE($5,'')='' THEN report
     WHEN COALESCE(report,'')='' THEN $5
-    ELSE report || E'\n\n--- 合并来源 #' || $6::text || ' ---\n' || $5 END,
+    ELSE report || E'\n\n--- 병합 출처 #' || $6::text || ' ---\n' || $5 END,
   merge_count = merge_count + 1,
   last_merged_at = now(),
   evidence_version = evidence_version + 1

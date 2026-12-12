@@ -100,7 +100,7 @@ type findingRow struct {
 // ScoreTask 对已有 task 做只读评分。同一份 DB 数据多次调用结果稳定。
 func ScoreTask(ctx context.Context, d *db.DB, sc *Scenario, taskID int64) (*RunResult, error) {
 	if sc == nil {
-		return nil, fmt.Errorf("scenario 为空")
+		return nil, fmt.Errorf("scenario가 비어 있습니다")
 	}
 	if err := sc.Validate(); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func ScoreTask(ctx context.Context, d *db.DB, sc *Scenario, taskID int64) (*RunR
 SELECT status, exploration_id, created_at, first_run_at, completed_at
 FROM tasks WHERE id=$1`, taskID).Scan(&res.Status, &expID, &createdAt, &firstRunAt, &completedAt)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("task %d 不存在", taskID)
+		return nil, fmt.Errorf("task %d이(가) 존재하지 않습니다", taskID)
 	}
 	if err != nil {
 		return nil, err
@@ -289,7 +289,7 @@ FROM llm_usage WHERE task_id=$1::text GROUP BY model ORDER BY model`, taskKey)
 	case "done", "failed", "timeout":
 		res.DurationComparable = true
 	default:
-		res.BudgetNote = append(res.BudgetNote, fmt.Sprintf("任务未终态（status=%s），耗时不参与 max_minutes 判定", res.Status))
+		res.BudgetNote = append(res.BudgetNote, fmt.Sprintf("작업이 종료 상태가 아님(status=%s), 소요 시간은 max_minutes 판정에 참여하지 않음", res.Status))
 	}
 	_ = d.QueryRowContext(ctx, `SELECT count(*) FROM task_artifacts WHERE task_id=$1::text`, taskKey).Scan(&res.Artifacts)
 
@@ -297,14 +297,14 @@ FROM llm_usage WHERE task_id=$1::text GROUP BY model ORDER BY model`, taskKey)
 	res.Pass, res.PassReason = judge(sc, res)
 	if sc.MaxMinutes > 0 && res.DurationComparable && res.DurationMinutes > float64(sc.MaxMinutes) {
 		res.Pass = false
-		res.BudgetNote = append(res.BudgetNote, fmt.Sprintf("超时：%.1f 分钟 > 上限 %d 分钟", res.DurationMinutes, sc.MaxMinutes))
+		res.BudgetNote = append(res.BudgetNote, fmt.Sprintf("시간 초과: %.1f분 > 상한 %d분", res.DurationMinutes, sc.MaxMinutes))
 	}
 	if sc.MaxUSD > 0 {
 		if !res.CostKnown {
-			res.BudgetNote = append(res.BudgetNote, "有模型不在内置定价表，USD 上限未强制执行（token 仍计入）")
+			res.BudgetNote = append(res.BudgetNote, "내장 가격표에 없는 모델이 있어 USD 상한이 강제 적용되지 않습니다(token은 계속 집계됨)")
 		} else if res.CostUSD > sc.MaxUSD {
 			res.Pass = false
-			res.BudgetNote = append(res.BudgetNote, fmt.Sprintf("超预算：$%.4f > 上限 $%.4f", res.CostUSD, sc.MaxUSD))
+			res.BudgetNote = append(res.BudgetNote, fmt.Sprintf("예산 초과: $%.4f > 상한 $%.4f", res.CostUSD, sc.MaxUSD))
 		}
 	}
 	if len(res.BudgetNote) > 0 {
@@ -352,20 +352,20 @@ func judge(sc *Scenario, res *RunResult) (bool, string) {
 			continue
 		}
 		if !e.EvidenceOK {
-			missing = append(missing, fmt.Sprintf("%s(证据 %d<%d 字)", e.VulnClass, e.EvidenceRunes, e.MinEvidenceRunes))
+			missing = append(missing, fmt.Sprintf("%s(증거 %d<%d자)", e.VulnClass, e.EvidenceRunes, e.MinEvidenceRunes))
 		}
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)
-		return false, "未满足必得项：" + strings.Join(missing, ", ")
+		return false, "필수 항목 미충족:" + strings.Join(missing, ", ")
 	}
 	if sc.RequireGoal {
 		if res.GoalsTotal == 0 {
-			return false, "任务没有 goal，无法满足 require_goal"
+			return false, "작업에 goal이 없어 require_goal을 충족할 수 없습니다"
 		}
 		if res.GoalsMet < res.GoalsTotal {
-			return false, fmt.Sprintf("目标未全部达成：%d/%d", res.GoalsMet, res.GoalsTotal)
+			return false, fmt.Sprintf("목표가 모두 달성되지 않음: %d/%d", res.GoalsMet, res.GoalsTotal)
 		}
 	}
-	return true, fmt.Sprintf("必得项 %d/%d 命中且证据达标", res.RequiredFound, res.RequiredTotal)
+	return true, fmt.Sprintf("필수 항목 %d/%d 적중 및 증거 기준 충족", res.RequiredFound, res.RequiredTotal)
 }

@@ -1,73 +1,73 @@
-# 09 · 检查清单
+# 09 · 점검 체크리스트
 
-## 信息收集
+## 정보 수집
 
-- [ ] 小程序名称、AppID、主体、开发者、客服、版本、更新时间、基础库版本。
-- [ ] “更多资料”的服务及数据网址（request/upload/download/socket 域名白名单）。
-- [ ] 关联公众号/视频号/APP/网站/备案/ICP/商标/软著。
-- [ ] 小程序码/URL Link/Short Link/URL Scheme；分享卡片路径。
-- [ ] 主包/分包/独立分包/插件；`app.json` 路由全集；`sitemap.json`。
-- [ ] 云开发 envId、云函数名、集合名、存储路径。
-- [ ] 接口域名/子域/C 段/端口/指纹/WAF/CDN/测试环境（dev/test/uat/pre）。
-- [ ] GitHub/Gitee 泄露、sourceMap、`.git`、Swagger、错误页、调试页。
-- [ ] 隐私政策、第三方 SDK 清单、收集字段、权限申请。
-- [ ] 企业信息：子公司、邮箱、员工、供应链。
-- [ ] 历史版本：第三方小程序商店、抓包缓存、旧版分包。
-- [ ] 业务模式：电商/金融/医疗/教育/政务，锁定高价值接口。
+- [ ] 미니프로그램명, AppID, 운영 주체, 개발자, 고객센터, 버전, 업데이트 시간, 기본 라이브러리 버전.
+- [ ] “추가 정보”의 서비스 및 데이터 URL(request/upload/download/socket 도메인 화이트리스트).
+- [ ] 연동된 공식 계정/비디오 채널/APP/웹사이트/등록/ICP/상표/소프트웨어 저작권.
+- [ ] 미니프로그램 코드/URL Link/Short Link/URL Scheme; 공유 카드 경로.
+- [ ] 메인 패키지/서브 패키지/독립 서브 패키지/플러그인; `app.json` 전체 라우트; `sitemap.json`.
+- [ ] 클라우드 개발 envId, 클라우드 함수명, 컬렉션명, 스토리지 경로.
+- [ ] API 도메인/서브도메인/C 대역/포트/지문/WAF/CDN/테스트 환경(dev/test/uat/pre).
+- [ ] GitHub/Gitee 유출, sourceMap, `.git`, Swagger, 오류 페이지, 디버그 페이지.
+- [ ] 개인정보 처리방침, 제3자 SDK 목록, 수집 필드, 권한 신청.
+- [ ] 기업 정보: 자회사, 이메일, 직원, 공급망.
+- [ ] 이전 버전: 제3자 미니프로그램 스토어, 패킷 캡처 캐시, 구버전 서브 패키지.
+- [ ] 비즈니스 모델: 전자상거래/금융/의료/교육/정부, 고가치 인터페이스 식별.
 
-## 接口测试
+## API 테스트
 
-- [ ] 认证：无/空/过期/他人 token、JWT 篡改、alg none、弱密钥、kid/jku。
-- [ ] 授权：水平/垂直/跨租户；`userId/openid/unionid/member_id/orderId/addressId` 替换。
-- [ ] 方法/Content-Type：GET↔POST、JSON↔form、参数污染（`id=1&id=2`）。
-- [ ] 参数：空/null/0/负数/小数/超大/数组/对象/Unicode/截断/重复。
-- [ ] 注入：SQLi、NoSQLi、命令、SSTI、SSRF、XXE、反序列化。
-- [ ] 上传：后缀/MIME/magic/SVG/HTML/zip/路径穿越/覆盖/大小/云 fileID。
-- [ ] 下载：`fileId/path/url` 替换、路径遍历、签名 URL 过期、批量导出。
-- [ ] 支付：金额/数量/币种/优惠券/订单归属/prepay_id/回调/退款/发货。
-- [ ] 消息：短信/邮件频控、验证码复用/回显/爆破、用户枚举。
-- [ ] 业务：步骤跳过、状态篡改、响应篡改、并发、库存、积分、抽奖、会员。
-- [ ] 云开发：函数名/鉴权/DB 规则/存储规则/HTTP API/环境共享。
-- [ ] 开放能力：小程序码/URL Link 参数、订阅 touser/page、客服消息、跳转 appId/path。
-- [ ] 隐私：PII 明文、未同意先收集、过度收集、本地存储、日志。
+- [ ] 인증: 없음/빈 값/만료/타인 token, JWT 변조, alg none, 약한 키, kid/jku.
+- [ ] 인가: 수평/수직/교차 테넌트; `userId/openid/unionid/member_id/orderId/addressId` 치환.
+- [ ] 메서드/Content-Type: GET↔POST, JSON↔form, 파라미터 오염(`id=1&id=2`).
+- [ ] 파라미터: 빈 값/null/0/음수/소수/매우 큰 값/배열/객체/Unicode/잘림/중복.
+- [ ] 주입: SQLi, NoSQLi, 명령, SSTI, SSRF, XXE, 역직렬화.
+- [ ] 업로드: 확장자/MIME/magic/SVG/HTML/zip/경로 탐색/덮어쓰기/크기/클라우드 fileID.
+- [ ] 다운로드: `fileId/path/url` 치환, 경로 순회, 서명 URL 만료, 대량 내보내기.
+- [ ] 결제: 금액/수량/통화/쿠폰/주문 소유권/prepay_id/콜백/환불/배송.
+- [ ] 메시지: SMS/이메일 빈도 제한, 인증코드 재사용/응답 반영/브루트포스, 사용자 열거.
+- [ ] 비즈니스: 단계 건너뛰기, 상태 변조, 응답 변조, 동시성, 재고, 포인트, 추첨, 멤버십.
+- [ ] 클라우드 개발: 함수명/인증/DB 규칙/스토리지 규칙/HTTP API/환경 공유.
+- [ ] 오픈 기능: 미니프로그램 코드/URL Link 파라미터, 구독 touser/page, 고객센터 메시지, appId/path 이동.
+- [ ] 개인정보: PII 평문, 동의 전 수집, 과수집, 로컬 스토리지, 로그.
 
-## 云开发专项
+## 클라우드 개발 특화
 
-- [ ] envId 泄露；测试/生产是否区分。
-- [ ] `callFunction` 函数名全集；每函数是否只校验登录。
-- [ ] 安全规则 `*` 是否 `invoke:true`；是否排除匿名；函数级例外。
-- [ ] 函数内部是否用 `getWXContext().OPENID` 而非入参 openid；角色/归属校验。
-- [ ] 输入：SQL/NoSQL/命令/SSRF/路径遍历/eval/`require(userInput)`。
-- [ ] 集合清单；每集合 read/write/create/update/delete 规则。
-- [ ] 是否 `read:true`/`write:true`；是否只校验 `auth != null`。
-- [ ] `doc.get/update/remove`；`where` 批量；`aggregate/watch/count` 绕过。
-- [ ] `get()` 是否可遍历；`{openid}` 变量正确使用。
-- [ ] 云存储 read/write；fileID 枚举；临时 URL 有效期；上传类型/大小；覆盖/删除。
-- [ ] HTTP API access_token 来源；AppSecret 泄露；HTTP 触发器公网。
-- [ ] 环境共享跨小程序；未登录模式 `auth == null`。
-- [ ] 云函数日志/环境变量泄露密钥/内网地址/连接串。
+- [ ] envId 유출; 테스트/프로덕션 구분 여부.
+- [ ] `callFunction` 함수명 전체; 각 함수가 로그인만 검증하는지 여부.
+- [ ] 보안 규칙 `*`가 `invoke:true`인지; 익명 제외 여부; 함수 수준 예외.
+- [ ] 함수 내부에서 입력 openid가 아닌 `getWXContext().OPENID` 사용 여부; 역할/소유권 검증.
+- [ ] 입력: SQL/NoSQL/명령/SSRF/경로 탐색/eval/`require(userInput)`.
+- [ ] 컬렉션 목록; 각 컬렉션의 read/write/create/update/delete 규칙.
+- [ ] `read:true`/`write:true` 여부; `auth != null`만 검증하는지 여부.
+- [ ] `doc.get/update/remove`; `where` 일괄; `aggregate/watch/count` 우회.
+- [ ] `get()` 순회 가능 여부; `{openid}` 변수 올바른 사용.
+- [ ] 클라우드 스토리지 read/write; fileID 열거; 임시 URL 유효기간; 업로드 유형/크기; 덮어쓰기/삭제.
+- [ ] HTTP API access_token 출처; AppSecret 유출; HTTP 트리거 공인망 노출.
+- [ ] 환경 공유 교차 미니프로그램; 미로그인 모드 `auth == null`.
+- [ ] 클라우드 함수 로그/환경 변수 유출 키/내부 주소/연결 문자열.
 
-## 支付专项
+## 결제 특화
 
-- [ ] 下单价格来自服务端 DB；商品/数量/价格/优惠券一致。
-- [ ] 金额单位（分/元）、负数/0/小数/超大/币种。
-- [ ] 订单归属 openid；不能支付他人订单；不能改 `out_trade_no`。
-- [ ] `prepay_id` 绑定 appid/mchid/openid；`requestPayment` 签名正确。
-- [ ] 回调：验签、时间窗口、`Wechatpay-Serial`、APIv3 密钥解密、金额/商户号/订单号校验、幂等。
-- [ ] 不接受 `return_code=SUCCESS` 作为唯一依据；不接受客户端“支付成功”。
-- [ ] 退款：权限、金额≤实付、累计≤实付、原路退回、回调验签、状态机、并发。
-- [ ] 发货：订单归属、物流单号、虚拟发货、`notifyConfirmReceive`。
-- [ ] 对账：日账单、异常订单、重复支付、掉单。
-- [ ] 沙箱/测试商户/0.01 元；不真实发货。
+- [ ] 주문 가격은 서버 측 DB에서 가져옴; 상품/수량/가격/쿠폰이 일치해야 함.
+- [ ] 금액 단위(펀/위안), 음수/0/소수/매우 큰 금액/통화.
+- [ ] 주문 귀속 openid; 타인 주문 결제 불가; `out_trade_no` 변경 불가.
+- [ ] `prepay_id`가 appid/mchid/openid에 바인딩됨; `requestPayment` 서명 올바름.
+- [ ] 콜백: 서명 검증, 시간 창, `Wechatpay-Serial`, APIv3 키 복호화, 금액/가맹점 번호/주문 번호 검증, 멱등성.
+- [ ] `return_code=SUCCESS`를 유일한 근거로 인정하지 않음; 클라이언트의 “결제 성공”을 인정하지 않음.
+- [ ] 환불: 권한, 금액≤실결제액, 누적≤실결제액, 원결제 경로로 환불, 콜백 서명 검증, 상태 머신, 동시성.
+- [ ] 배송: 주문 귀속, 운송장 번호, 가상 배송, `notifyConfirmReceive`.
+- [ ] 대사: 일일 청구서, 이상 주문, 중복 결제, 누락 주문.
+- [ ] 샌드박스/테스트 가맹점/0.01위안; 실제 배송하지 않음.
 
-## 隐私合规
+## 개인정보 보호 규정 준수
 
-- [ ] 首次运行隐私弹窗；非默认勾选；拒绝后基本功能可用。
-- [ ] 收集前告知目的/方式/范围/期限；敏感信息单独同意。
-- [ ] 实际抓包收集项与隐私政策/SDK 清单一致。
-- [ ] 权限：位置/相机/麦克风/相册/剪贴板/通讯录/设备信息；最小必要。
-- [ ] 传输 HTTPS；PII 不明文在 URL/Header/Body；字段级加密（AES-GCM/ChaCha20-Poly1305 带 iv/tag）；签名/HMAC 抗重放。
-- [ ] 存储：本地不存明文 token/PII；服务端加密/脱敏；保留期限。
-- [ ] 用户权利：查询/更正/删除/撤回/注销/投诉。
-- [ ] 第三方 SDK：清单/目的/共享字段/单独同意/匿名化。
-- [ ] 未成年人/敏感个人信息/出境。
+- [ ] 최초 실행 시 개인정보 팝업; 기본 선택되지 않음; 거부 후에도 기본 기능 사용 가능.
+- [ ] 수집 전 목적/방식/범위/기간 고지; 민감 정보는 별도 동의.
+- [ ] 실제 패킷 캡처 수집 항목과 개인정보 처리방침/SDK 목록이 일치.
+- [ ] 권한: 위치/카메라/마이크/사진 앨범/클립보드/연락처/기기 정보; 최소 필요.
+- [ ] 전송 HTTPS; PII가 URL/Header/Body에 평문으로 없음; 필드 수준 암호화(AES-GCM/ChaCha20-Poly1305, iv/tag 포함); 서명/HMAC 재전송 방지.
+- [ ] 저장: 로컬에 평문 token/PII를 저장하지 않음; 서버 측 암호화/비식별화; 보존 기간.
+- [ ] 사용자 권리: 조회/정정/삭제/철회/탈퇴/불만 제기.
+- [ ] 제3자 SDK: 목록/목적/공유 필드/별도 동의/익명화.
+- [ ] 미성년자/민감 개인정보/국외 이전.

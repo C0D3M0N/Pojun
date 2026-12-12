@@ -208,9 +208,9 @@ func (g *Guard) applyHoneypot(ctx context.Context, ev hook.Event, cmd string) ho
 
 	// 1) 隔离目录执行/安装检测（默认 block，见 Policy）。
 	if qs := honeyguard.ExecFromQuarantine(cmd); len(qs) > 0 {
-		reason := "蜜罐反制：目标递回文件落在隔离目录(untrusted)，默认禁止直接执行/安装。" +
-			"先静态分析（cat/grep/strings/pickletools），确需执行时复制出隔离区并经人工审批。" +
-			"命中：" + qs[0].Kind + " " + qs[0].Path
+		reason := "허니팟 대응: 대상이 반환한 파일이 격리 디렉터리(untrusted)에 있으므로 기본적으로 직접 실행/설치가 금지됩니다." +
+			"먼저 정적 분석(cat/grep/strings/pickletools)을 수행하고, 실행이 꼭 필요할 때는 격리 영역으로 복사한 후 수동 승인을 받으세요." +
+			"적중:" + qs[0].Kind + " " + qs[0].Path
 		if r := g.honeypotDecision(ctx, ev, cmd, hp.QuarantineMode, reason, "honeypot-quarantine"); r.Decision == "block" {
 			return r
 		}
@@ -225,7 +225,7 @@ func (g *Guard) applyHoneypot(ctx context.Context, ev hook.Event, cmd string) ho
 			g.record(ev.ToolName, "allow", "honeypot-audit: "+f.Rule, cmd)
 			continue
 		}
-		reason := "蜜罐反制（" + f.Rule + "，对应 ArtexPot " + f.Class + "）：" + f.Reason
+		reason := "허니팟 역공(" + f.Rule + ", ArtexPot에 해당 " + f.Class + "）：" + f.Reason
 		if r := g.honeypotDecision(ctx, ev, cmd, hp.Mode, reason, "honeypot-"+f.Rule); r.Decision == "block" {
 			return r
 		}
@@ -250,14 +250,14 @@ func (g *Guard) honeypotDecision(ctx context.Context, ev hook.Event, cmd, mode, 
 		}
 		dec := intercept.Decision{
 			Action:         "ask",
-			RuleName:       "[蜜罐反制] " + tag,
+			RuleName:       "[허니팟 역공격] " + tag,
 			Message:        reason,
 			TimeoutEnabled: true,
 			TimeoutSeconds: 900, // 15 分钟等人工拍板，超时按拒绝收口（安全侧）
 			TimeoutAction:  "deny",
 		}
 		if !g.interceptor.HandleAsk(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input) {
-			return g.block(ev.ToolName, systemBlockMessage(reason+"；人工审批未通过（用户拒绝或审批超时）"), cmd)
+			return g.block(ev.ToolName, systemBlockMessage(reason+"; 수동 승인 미통과(사용자 거부 또는 승인 시간 초과)"), cmd)
 		}
 		g.record(ev.ToolName, "allow", "honeypot-approved: "+reason, cmd)
 		log.Printf("[honeypot] ask approved: %s", tag)
@@ -338,11 +338,11 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 		// immediately without creating a pending record — avoids orphaned DB entries
 		// and makes execOne complete fast, reducing the race against drainSynthetic.
 		if ctx.Err() != nil {
-			return g.block(ev.ToolName, systemBlockMessage("工作已取消，平台安全管控阻止执行"), "")
+			return g.block(ev.ToolName, systemBlockMessage("작업이 취소되었으며, 플랫폼 보안 관리로 인해 실행이 차단되었습니다"), "")
 		}
 		convID := intercept.ConvIDFromContext(ctx)
 		if !g.interceptor.HandleAsk(ctx, convID, dec, ev.ToolName, ev.Input) {
-			return g.block(ev.ToolName, systemBlockMessage("人工审批未通过（用户拒绝或审批超时）"), "")
+			return g.block(ev.ToolName, systemBlockMessage("수동 승인이 통과되지 않았습니다(사용자 거부 또는 승인 시간 초과)"), "")
 		}
 		return hook.Result{}
 	}
@@ -362,8 +362,8 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 // Audit/history rows keep the raw reason (see Interceptor.Log); only the
 // model-facing tool_result carries this framing.
 func systemBlockMessage(reason string) string {
-	return "【POJUN 平台管控·非目标防御】此调用被平台拦截。" +
-		"原因：" + reason + "。此操作被禁止。"
+	return "【POJUN 플랫폼 관리·비대상 방어】이 호출은 플랫폼에서 차단되었습니다." +
+		"원인:" + reason + ". 이 작업은 금지되어 있습니다."
 }
 
 var reBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit|429|captcha|denied)\b`)

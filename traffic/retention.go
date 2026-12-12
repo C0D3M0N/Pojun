@@ -123,7 +123,7 @@ func (t *Traffic) DeleteUnreferencedBefore(before time.Time, protected map[strin
 		res.Deleted += n
 	}
 	if err := tx.Commit(); err != nil {
-		return res, fmt.Errorf("提交流量保留清理: %w", err)
+		return res, fmt.Errorf("제출 트래픽 보존 정리: %w", err)
 	}
 
 	// Remove legacy host directories only when no surviving exchange still points
@@ -136,7 +136,7 @@ func (t *Traffic) DeleteUnreferencedBefore(before time.Time, protected map[strin
 	}
 	t.reclaim()
 	if err := t.gcBlobs(); err != nil {
-		return res, fmt.Errorf("回收流量 blob: %w", err)
+		return res, fmt.Errorf("트래픽 blob 회수: %w", err)
 	}
 	res.BlobReclaimed = true
 	return res, nil
@@ -152,19 +152,19 @@ func (t *Traffic) removeLegacyPathIfUnused(rel string) bool {
 	}
 	abs := filepath.Join(t.dir, rel)
 	if !pathWithin(t.dir, abs) {
-		log.Printf("[traffic] retention 拒绝删除流量目录外路径: %s", rel)
+		log.Printf("[traffic] retention이 트래픽 디렉터리 외부 경로 삭제를 거부했습니다: %s", rel)
 		return false
 	}
 	var n int
 	if err := t.db.QueryRow(`SELECT COUNT(*) FROM exchanges WHERE path=?`, rel).Scan(&n); err != nil {
-		log.Printf("[traffic] retention 检查旧目录引用失败 path=%s: %v", rel, err)
+		log.Printf("[traffic] retention 검사 중 이전 디렉터리 참조 실패 path=%s: %v", rel, err)
 		return false
 	}
 	if n > 0 {
 		return false
 	}
 	if err := os.RemoveAll(abs); err != nil {
-		log.Printf("[traffic] retention 删除旧目录失败 path=%s: %v", rel, err)
+		log.Printf("[traffic] retention 이전 디렉터리 삭제 실패 path=%s: %v", rel, err)
 		return false
 	}
 	return true

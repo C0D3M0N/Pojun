@@ -8,33 +8,33 @@ import (
 	"github.com/chu0119/pojun/db"
 )
 
-const findingIDGuidance = "\n\n**漏洞编号约定**：finding_id 是独立漏洞记录 ID；finding_node_id 是探索节点 ID。list_findings / list_task_findings / node_detail / get_task_node_detail 的 id 保留为探索节点 ID，应从同一返回的 finding_id 读取独立编号。get_finding_traffic / bind_finding_traffic 用独立 finding_id。旧 update_finding_report 的 finding_id 参数仍传 finding_node_id。不要把 report_finding 第一行的数字用于证据工具，也不要遇到编号错误后猜测其他数字。"
+const findingIDGuidance = "\n\n**취약점 번호 규약**: finding_id는 독립적인 취약점 레코드 ID이고, finding_node_id는 탐색 노드 ID입니다. list_findings / list_task_findings / node_detail / get_task_node_detail의 id는 탐색 노드 ID로 유지하며, 동일한 응답의 finding_id에서 독립 번호를 읽어야 합니다. get_finding_traffic / bind_finding_traffic는 독립적인 finding_id를 사용합니다. 기존 update_finding_report의 finding_id 매개변수는 여전히 finding_node_id를 전달합니다. report_finding 첫 줄의 숫자를 증거 도구에 사용하지 말고, 번호 오류를 만나도 다른 숫자를 추측하지 마십시오."
 
 // evidenceDisciplineGuidance 证据分级与上报门槛（借鉴 Shannon 的 L1–L4 证据
 // 阶梯与"安全机制 vs 外部约束"判定问句，v0.4.5）。放在 tool guidance 里而不是
 // DB prompt：升级即生效，且不覆盖用户自己编辑过的 agent prompt。
 const evidenceDisciplineGuidance = `
 
-**证据分级与上报门槛（report_finding 之前先自查）**：
-- 证据分四级：L1 接口有响应、参数被后端处理；L2 证明输入真实影响了后端逻辑（引号闭合、条件差异、报错差异）；L3 真实影响达成（数据外带、越权读到他人数据、命令执行回显、登录绕过）；L4 关键影响（全量数据、系统接管）。
-- **只有达到 L3 才允许报 critical / high**；L2 最多报 medium，并在 evidence 写明利用条件；L1 不报漏洞，记进 TodoWrite 存疑项。
-- 被挡住时先问一句：**挡住你的是"安全机制"（输入校验、权限判定、框架/ORM 防护、参数化查询），还是"外部运维约束"（网关、WAF、IP 白名单、组件未部署、网络隔离）？** 安全机制挡住 = 不是漏洞（顶多写加固建议），不要上报；外部约束挡住 = 可以上报，但 evidence 必须写明该前置条件，severity 按"绕过该约束后实际能拿到什么"评估并注明。
-- 观察 ≠ 推断：evidence 只写你**亲眼看到的**请求/响应原文与命令输出；从响应里"推断出"的结论写进 summary 或分析，不能当作证据。
-- severity 自查：给 critical / high 之前自问"最终谁受损、攻击者拿到了什么本不该拿的东西？"如果理由里出现"需要管理员配合 / 影响有限 / 本来就能看到"，那就不该评高危——**你的理由不能反驳你的定级**。critical 只留给：无权限或零前置，直接拿到敏感数据或执行命令。`
+**증거 등급과 보고 기준（report_finding 전에 먼저 자체 점검）**：
+- 증거는 네 등급으로 나뉩니다: L1 인터페이스가 응답하고 파라미터가 백엔드에서 처리됨; L2 입력이 실제로 백엔드 로직에 영향을 주었음을 증명함(따옴표 닫힘, 조건 차이, 오류 차이); L3 실제 영향 달성(데이터 외부 유출, 권한을 초과해 타인 데이터를 읽음, 명령 실행 출력 반환, 로그인 우회); L4 핵심 영향(전체 데이터, 시스템 장악).
+- **L3에 도달해야만 critical / high로 보고할 수 있습니다**; L2는 최대 medium으로 보고하고 evidence에 이용 조건을 명시합니다; L1은 취약점으로 보고하지 않고 TodoWrite의 의심 항목에 기록합니다.
+- 막혔을 때는 먼저 자문하세요: **당신을 막고 있는 것은 “보안 메커니즘”(입력 검증, 권한 판정, 프레임워크/ORM 보호, 매개변수화 쿼리)인가, 아니면 “외부 운영 제약”(게이트웨이, WAF, IP 허용 목록, 컴포넌트 미배포, 네트워크 격리)인가?** 보안 메커니즘 때문에 막힘 = 취약점 아님(기껏해야 강화 권고 작성), 보고하지 마세요; 외부 제약 때문에 막힘 = 보고할 수 있지만 evidence에 해당 전제 조건을 반드시 명시하고, severity는 “해당 제약을 우회한 후 실제로 무엇을 얻을 수 있는가”에 따라 평가하고 주석을 달아야 합니다.
+- 관찰 ≠ 추론: evidence에는 당신이 **직접 본** 요청/응답 원문과 명령 출력만 씁니다; 응답에서 “추론한” 결론은 summary 또는 분석에 쓰고 증거로 삼을 수 없습니다.
+- severity 자체 점검: critical / high를 주기 전에 스스로 물으세요: “최종적으로 누가 피해를 입고, 공격자가 본래 가져서는 안 될 무엇을 얻었는가?” 이유에 “관리자 협조 필요 / 영향 제한적 / 원래 볼 수 있음”이 나오면 고위험으로 평가해서는 안 됩니다——**당신의 이유가 당신의 등급 책정을 반박해서는 안 됩니다**. critical은 다음에만 부여하세요: 권한이 없거나 전제 조건이 전혀 없이 민감 데이터를 직접 획득하거나 명령을 실행하는 경우.`
 
 // reporterEvidenceAnnex 报告结构补充（只在 reporter 上注入，v0.4.5 起）。
 const reporterEvidenceAnnex = `
 
-**报告结构补充**：
-- 在「复现步骤」之后加 ` + "`## 前置条件`" + `：复现所需账号/权限/网络位置/特殊配置；确实没有写“无”。
-- 加 ` + "`## 影响证明`" + `：用编号逐条列出“已实际达成的可验证影响”（例：读出 2731 条用户数据含身份证号、接管 admin 会话），每条对应证据出处；这是严重度的依据，不写推测。
-- ` + "`## 证据`" + ` 只放亲眼看到的原文（请求/响应/命令输出）；推断写进 ` + "`## 根因分析`" + `，不得混入证据。
-- 小节标题只写“缺陷是什么、在哪”，**不写后果**，不用“可能存在 / 疑似 / 理论上”等措辞。
-- 某些验证因环境限制未执行（无内网、无账号、组件不可达）时，在报告末尾加 ` + "`## 未验证范围`" + ` 如实说明；无法验证的部分不得写成已确认。
-- 登记的 severity 与你的判断不一致时，在「影响与危害」中写“建议复核为 X 级”并说明理由，**不得擅自改写登记值**。
-- 现场截图：先用 ` + "`list_artifacts`" + ` 查本任务证据附件（reporter 没有任务上下文，调用时**必须带上当前 finding_id**，例如 ` + "`list_artifacts {\"finding_id\": 123}`" + `，工具会反查所属任务）；把与本漏洞相关（finding_id 匹配）的图片用 ` + "`![具体说明](artifact:<id>)`" + ` 插进「证据」小节。图注写清“什么系统的什么页面、证明了什么”；不要引用无关图片，也不要在没有图片时编造。
-- **存储桶 / 文件读取 / 上传类漏洞必须有图**：如果附件里有从 bucket/接口下载的文件样本（尤其照片），「证据」小节必须嵌入（拼图或单图）；图注写明 bucket/路径、样本数量与文件名（拼图以水印为准）。只有文字描述、没有样本图片时，在「未验证范围」里如实说明“未留存文件样本证据”，不得把“能读/能访问”写成“已获取数据”。
-- **SQL 注入必须有「复测命令」小节**：给出本次 worker 实测跑通的完整 sqlmap 命令（代码块，含 --batch --flush-session、真实 URL/参数/--data/--cookie），注明预期输出（Parameter/Type/DBMS）。命令只能取自证据或执行记录，不得编造；worker 未跑 sqlmap 时，如实写“未取得 sqlmap 复测命令”，不得虚构命令。`
+**보고서 구조 보충**:
+- 「재현 단계」 뒤에 추가 ` + "`## 사전 조건`" + `：재현에 필요한 계정/권한/네트워크 위치/특수 구성. 실제로 없으면 “없음”이라고 작성합니다.
+- 추가 ` + "`## 영향 증명`" + `：번호를 붙여 “실제로 달성한 검증 가능한 영향”을 하나씩 나열한다(예: 주민등록번호를 포함한 사용자 데이터 2731건 조회, admin 세션 탈취). 각 항목은 증거 출처와 대응시킨다; 이는 심각도의 근거이며 추측은 쓰지 않는다.
+- ` + "`## 증거`" + ` 직접 확인한 원문(요청/응답/명령 출력)만 넣고, 추론은 ...에 작성 ` + "`## 근본 원인 분석`" + `, 증거를 섞어 넣지 말 것.
+- 소절 제목에는 '결함이 무엇이며 어디에 있는지'만 쓰고, **결과는 쓰지 않으며**, '존재할 수 있음 / 의심됨 / 이론상' 같은 표현을 쓰지 않는다.
+- 일부 검증이 환경 제약으로 실행되지 않았을 때(내부망 없음, 계정 없음, 컴포넌트 접근 불가)에는 보고서 끝에 추가 ` + "`## 미검증 범위`" + ` 사실대로 설명하세요; 검증할 수 없는 부분은 확인된 것으로 작성하면 안 됩니다.
+- 등록된 severity가 귀하의 판단과 일치하지 않을 경우, 「영향 및 위험」에 “X 등급으로 재검토 권장”이라고 작성하고 이유를 설명하세요. **등록값을 임의로 변경하면 안 됩니다**.
+- 현장 스크린샷: 먼저 ` + "`list_artifacts`" + ` 본 작업의 증거 첨부 파일을 조회하세요(reporter에는 작업 컨텍스트가 없으므로 호출 시 **현재 finding_id를 반드시 포함해야 합니다**, 예: ` + "`list_artifacts {\"finding_id\": 123}`" + `, 도구가 소속 작업을 역조회합니다); 이 취약점과 관련된(finding_id 일치) 이미지를 다음으로 ` + "`![구체 설명](artifact:<id>)`" + ` 「증거」 소절에 삽입합니다. 그림 캡션에는 “어떤 시스템의 어떤 페이지가 무엇을 증명했는지”를 명확히 씁니다; 관련 없는 이미지를 인용하지 말고, 이미지가 없을 때 꾸며내지 마세요.
+- **스토리지 버킷 / 파일 읽기 / 업로드 유형 취약점에는 반드시 그림이 있어야 합니다**: 첨부 파일에 bucket/인터페이스에서 다운로드한 파일 샘플(특히 사진)이 있으면 「증거」 소절에 반드시 삽입해야 합니다(콜라주 또는 단일 이미지); 그림 캡션에는 bucket/경로, 샘플 수와 파일명을 명시합니다(콜라주는 워터마크를 기준으로 합니다). 텍스트 설명만 있고 샘플 이미지가 없을 때는 「미검증 범위」에 “파일 샘플 증거를 보관하지 않음”이라고 사실대로 설명하고, “읽을 수 있음/접근할 수 있음”을 “데이터를 획득함”으로 쓰면 안 됩니다.
+- **SQL 인젝션에는 반드시 「재테스트 명령」 소절이 있어야 합니다**: 이번 worker가 실제로 실행해 통과한 전체 sqlmap 명령(코드 블록, --batch --flush-session 포함, 실제 URL/파라미터/--data/--cookie)을 제시하고, 예상 출력(Parameter/Type/DBMS)을 명시합니다. 명령은 증거 또는 실행 기록에서만 가져와야 하며 꾸며내면 안 됩니다; worker가 sqlmap을 실행하지 않았을 때는 “sqlmap 재테스트 명령을 얻지 못함”이라고 사실대로 쓰고, 명령을 허구로 만들면 안 됩니다.`
 
 // The server supplies the persisted setting. A missing setting/host is off.
 // Consulted at assembly and again on writes so an already-running session
@@ -80,9 +80,9 @@ func findingWorkflowTools(agentKey string, tools []actool.CoreTool) ([]actool.Co
 		note := ""
 		switch tool.Name() {
 		case "report_finding":
-			note = "\n默认由报告 Agent 在编写报告前核对并绑定流量。上报者在 evidence 中保留验证命令、关键输出、已有的真实流量 ID 及其用途，供报告 Agent 对照执行记录核实；无需为绑定额外查包。兼容显式即时绑定：traffic_refs 或 evidence_hint_id 可提交已核实的引用，后者读取本任务指定 hint 的结构化引用。引用里的流量 ID 若不存在，本次上报仍会成功（漏洞不会丢），未生效的 ID 会在返回值 skipped_traffic_refs 里列出，请用 traffic_get 核实真实 ID 后用 bind_finding_traffic 补绑。TCP/无包不需要这些可选参数。返回 finding_id 与 finding_node_id 分别表示独立记录和探索节点。"
+			note = "\n기본적으로 보고 Agent가 보고서를 작성하기 전에 트래픽을 확인하고 바인딩한다. 보고자는 evidence에 검증 명령, 핵심 출력, 기존의 실제 트래픽 ID 및 그 용도를 남겨 보고 Agent가 실행 기록과 대조해 확인할 수 있게 한다. 바인딩을 위해 별도로 패킷을 조회할 필요는 없다. 명시적 즉시 바인딩도 호환된다: traffic_refs 또는 evidence_hint_id로 이미 확인된 참조를 제출할 수 있으며, 후자는 본 작업에서 지정한 hint의 구조화된 참조를 읽는다. 참조에 있는 트래픽 ID가 존재하지 않아도 이번 보고는 계속 성공하며(취약점이 유실되지 않음), 적용되지 않은 ID는 반환값 skipped_traffic_refs에 나열되므로 traffic_get으로 실제 ID를 확인한 뒤 bind_finding_traffic으로 다시 바인딩해야 한다. TCP/패킷 없음의 경우 이러한 선택적 매개변수는 필요 없다. 반환되는 finding_id와 finding_node_id는 각각 독립 기록과 탐색 노드를 나타낸다."
 		case "add_hint", "add_task_hint":
-			note = "\n交接已确认漏洞时，在对应提示的 traffic_refs 中保留已核实流量的 ID、用途、说明和顺序（单条放顶层，批量放对应 hints 元素），并在 text 中说明它证明的具体漏洞。调用方不能只交接文字而丢弃已有流量引用。未核实的候选不能作为证据传递。"
+			note = "\n인계에서 취약점이 확인된 경우, 해당 프롬프트의 traffic_refs에 검증된 트래픽의 ID, 용도, 설명 및 순서를 보존하고(단건은 최상위에, 일괄은 해당 hints 요소에), text에서 그것이 증명하는 구체적 취약점을 설명하십시오. 호출자는 텍스트만 인계하고 이미 보유한 트래픽 참조를 버려서는 안 됩니다. 검증되지 않은 후보는 증거로 전달할 수 없습니다."
 		case "get_finding_traffic", "bind_finding_traffic", "list_findings", "list_task_findings", "node_detail", "get_task_node_detail", "update_finding_report":
 			note = findingIDGuidance
 		}
@@ -92,16 +92,16 @@ func findingWorkflowTools(agentKey string, tools []actool.CoreTool) ([]actool.Co
 	}
 	guidance := ""
 	if has["report_finding"] || has["add_task_hint"] || has["add_hint"] {
-		guidance = "\n\n**流量证据交接（可选）**：自动绑定默认由报告 Agent 在漏洞入库后、编写报告前完成。上报者应在 evidence 保留验证命令、关键输出、已有真实流量 ID 及其用途，任务中带 intent_id，便于报告 Agent 追溯；不必为了绑定额外查包。Auto / Planner 代为上报时不要丢弃执行者已有的引用。add_hint / add_task_hint 可用 traffic_refs 交接；显式即时绑定仍兼容 report_finding 的 traffic_refs / evidence_hint_id。TCP 或无包时正常登记，不能猜测 ID，也不能仅为补包重复探测。"
+		guidance = "\n\n**트래픽 증거 인계(선택)**: 자동 바인딩은 기본적으로 보고 Agent가 취약점이 등록된 후, 보고서 작성 전에 완료합니다. 보고자는 evidence에 검증 명령, 핵심 출력, 보유한 실제 트래픽 ID 및 그 용도를 보존해야 하며, 작업에 intent_id를 포함시켜 보고 Agent가 추적할 수 있도록 해야 합니다; 바인딩을 위해 추가로 패킷을 조회할 필요는 없습니다. Auto / Planner가 대신 보고할 때는 실행자가 이미 가진 참조를 버리지 마십시오. add_hint / add_task_hint는 traffic_refs로 인계할 수 있습니다; 명시적 즉시 바인딩은 여전히 report_finding의 traffic_refs / evidence_hint_id와 호환됩니다. TCP 또는 패킷이 없을 때는 정상적으로 등록하되, ID를 추측해서는 안 되며, 단지 패킷을 보충하기 위해 반복 탐지해서도 안 됩니다."
 		if has["add_task_hint"] && !has["add_hint"] {
-			guidance += "\n平台对话没有任务上下文时，不直接调用 report_finding；通过 add_task_hint 向已有对应任务交接，由任务 Agent 登记，并用 list_task_findings 核对结果。"
+			guidance += "\n플랫폼 대화에 작업 컨텍스트가 없을 때는 report_finding을 직접 호출하지 않는다; add_task_hint를 통해 이미 존재하는 해당 작업에 인계하고, 작업 Agent가 등록하도록 하며, list_task_findings로 결과를 확인한다."
 		}
 		if has["prove_goal"] || has["goal_met"] {
-			guidance += "\n判定目标完成前，先完成本次已有证据的上报/交接。不要在证据交接尚未完成时仅因文字漏洞已登记就结束任务、取消 Worker；无包不要求等待或强行抓包。"
+			guidance += "\n목표 완료를 판정하기 전에, 이번에 확보한 증거의 보고/인계를 먼저 완료합니다. 증거 인계가 아직 완료되지 않은 상태에서 단지 텍스트 취약점이 등록되었다는 이유만으로 작업을 종료하거나 Worker를 취소하지 마십시오. 패킷이 없다고 해서 기다리거나 무리하게 캡처할 필요는 없습니다."
 		}
 	}
 	if has["update_finding_report"] && has["bind_finding_traffic"] && has["get_finding_traffic"] {
-		guidance += "\n\n**报告前自动关联流量（已开启）**：你负责为本次触发的漏洞核对并绑定流量，再撰写报告。先从 report_finding 返回 JSON 或 get_task_node_detail / list_task_findings 取得明确的 finding_id 与 finding_node_id。读取漏洞详情、对应意图的执行记录及已有证据清单，优先使用上报者交接的真实 ID。若本次验证为 HTTP 且流量工具可用，用 traffic_search 筛选候选，再用 traffic_get 逐条核实请求/响应确实支持该漏洞；域名和时间只用于筛选，不证明归属。将确认的证据按复现顺序用 bind_finding_traffic(finding_id, traffic_refs) 关联，选择 baseline / proof / verification / supporting 并说明用途。只能操作本次漏洞，不重复创建漏洞或重新探测目标。绑定成功后重新调用 get_finding_traffic 获取最新 version，读取所需正文，再将实际读取的 version 作为 evidence_version 传给 update_finding_report（其 finding_id 参数仍用 finding_node_id）。已有绑定不必重复追加。TCP、未采集、工具不可用或没有确切匹配时，跳过自动绑定，依据文字/命令证据正常写报告并说明原因，不得为凑齐流量而猜测。绑定失败不宣称成功；保留已有证据并在报告说明未绑定原因。"
+		guidance += "\n\n**보고 전 자동 트래픽 연관(활성화됨)**：이번에 트리거된 취약점에 대해 트래픽을 확인하고 바인딩한 뒤 보고서를 작성하는 책임이 있습니다. 먼저 report_finding이 반환한 JSON 또는 get_task_node_detail / list_task_findings에서 명확한 finding_id와 finding_node_id를 얻으십시오. 취약점 상세, 해당 의도의 실행 기록 및 기존 증거 목록을 읽고, 보고자가 인계한 실제 ID를 우선 사용하십시오. 이번 검증이 HTTP이고 트래픽 도구를 사용할 수 있으면 traffic_search로 후보를 필터링한 다음 traffic_get으로 요청/응답이 실제로 해당 취약점을 뒷받침하는지 하나씩 확인하십시오. 도메인과 시간은 필터링에만 사용하며 소속을 증명하지 않습니다. 확인된 증거를 재현 순서대로 bind_finding_traffic(finding_id, traffic_refs)로 연관시키고, baseline / proof / verification / supporting을 선택하여 용도를 설명하십시오. 이번 취약점만 조작할 수 있으며 취약점을 중복 생성하거나 대상을 다시 탐지하지 마십시오. 바인딩에 성공하면 get_finding_traffic을 다시 호출하여 최신 version을 가져오고, 필요한 본문을 읽은 뒤 실제로 읽은 version을 evidence_version으로 update_finding_report에 전달하십시오(그 finding_id 매개변수는 여전히 finding_node_id를 사용). 기존 바인딩은 중복 추가할 필요가 없습니다. TCP, 미수집, 도구 사용 불가 또는 정확한 일치가 없을 때는 자동 바인딩을 건너뛰고 텍스트/명령 증거에 근거하여 정상적으로 보고서를 작성하고 이유를 설명하십시오. 트래픽을 맞추기 위해 추측해서는 안 됩니다. 바인딩 실패를 성공이라고 선언하지 마십시오. 기존 증거를 유지하고 보고서에 바인딩하지 못한 이유를 설명하십시오."
 	}
 	if guidance != "" || has["get_finding_traffic"] || has["update_finding_report"] {
 		guidance += findingIDGuidance
@@ -151,7 +151,7 @@ func stripTrafficParameters(schema map[string]any) {
 
 // HintTrafficSchema is shared by the task-local and cross-task hint tools.
 func HintTrafficSchema() map[string]any {
-	return map[string]any{"type": "array", "description": "可选：已核实且对应本提示中具体漏洞的流量引用，保留顺序；交接后 report_finding 可传 evidence_hint_id 携带这些引用。", "items": obj(map[string]any{"traffic_id": str("真实流量 ID"), "role": str("baseline / proof / verification / supporting"), "note": str("该流量支持什么结论")}, "traffic_id")}
+	return map[string]any{"type": "array", "description": "선택 사항: 이 프롬프트의 특정 취약점에 대응하는 검증된 트래픽 참조(순서 유지). 핸드오프 후 report_finding에서 evidence_hint_id를 전달해 이 참조들을 포함할 수 있습니다.", "items": obj(map[string]any{"traffic_id": str("실제 트래픽 ID"), "role": str("baseline / proof / verification / supporting"), "note": str("이 트래픽이 어떤 결론을 뒷받침하는가")}, "traffic_id")}
 }
 
 func (t *ToolSet) findingRefsFromHint(hintID int64, explicit []db.TrafficRef) ([]db.TrafficRef, error) {
@@ -163,7 +163,7 @@ func (t *ToolSet) findingRefsFromHint(hintID int64, explicit []db.TrafficRef) ([
 		return nil, err
 	}
 	if n == nil || n.Kind != db.KindHint {
-		return nil, fmt.Errorf("evidence_hint_id=%d 必须是本任务的提示节点（继承提示不可直接用于绑定）", hintID)
+		return nil, fmt.Errorf("evidence_hint_id=%d은(는) 이 작업의 힌트 노드여야 합니다(상속된 힌트는 직접 바인딩에 사용할 수 없음)", hintID)
 	}
 	var payload struct {
 		Refs []db.TrafficRef `json:"traffic_refs"`

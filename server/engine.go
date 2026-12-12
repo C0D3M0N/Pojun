@@ -36,7 +36,7 @@ func dropReason(err error) string {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "23503":
-			return "fk_violation(23503,父exploration不存在)"
+			return "fk_violation(23503, 부모 exploration이 존재하지 않음)"
 		case "23505":
 			return "unique_violation(23505)"
 		default:
@@ -328,7 +328,7 @@ func (e *Engine) StopTask(taskID string) {
 	// 删除/停止后作业不应继续打目标（作业进程跨 run 存活，必须显式收掉）。
 	if e.m != nil {
 		if n := agent.KillJobsForTaskDir(filepath.Join(e.m.dir, "tasks", taskID)); n > 0 {
-			log.Printf("[engine] task %s 停止时清理后台作业 %d 个", taskID, n)
+			log.Printf("[engine] task %s 중지 시 백그라운드 작업 %d개 정리", taskID, n)
 		}
 	}
 	e.deleteMu.Lock()
@@ -518,20 +518,20 @@ func (e *Engine) autoAttributeCompany(t *Task) {
 			return
 		}
 		if compTotal <= 3*total+20 {
-			reason := fmt.Sprintf("自动归属：任务范围内 %d 个资产全部属于该公司（公司现有资产 %d，已快照纳入范围；可在任务范围设置中撤销）", total, compTotal)
+			reason := fmt.Sprintf("자동 귀속: 작업 범위 내 %d개 자산이 모두 해당 회사에 속합니다(회사 기존 자산 %d, 스냅샷으로 범위에 포함됨; 작업 범위 설정에서 철회 가능)", total, compTotal)
 			if err := e.m.pg.AddCompanyScopeAuto(tid, cid, reason); err == nil {
-				log.Printf("[task %s] 自动归属公司 #%d（scope 资产 %d，公司资产 %d）", t.ID, cid, total, compTotal)
+				log.Printf("[task %s] 회사 #%d에 자동 귀속(scope 자산 %d, 회사 자산 %d)", t.ID, cid, total, compTotal)
 				e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-					Summary: fmt.Sprintf("任务已自动归属到公司 #%d：范围内 %d 个资产全部属于该公司，其现有 %d 个资产已一并纳入测试范围；如需调整可在任务范围设置中撤销。", cid, total, compTotal)})
+					Summary: fmt.Sprintf("작업이 자동으로 회사 #%d에 귀속되었습니다: 범위 내 %d개 자산이 모두 해당 회사 소유이며, 기존 %d개 자산도 테스트 범위에 함께 포함되었습니다. 조정하려면 작업 범위 설정에서 취소할 수 있습니다.", cid, total, compTotal)})
 				return
 			}
 		}
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-			Summary: fmt.Sprintf("归属建议：范围内 %d 个资产全部属于公司 #%d，但该公司共有 %d 个资产（超出本任务范围较多）——如需一并测试，请在任务范围设置里手动关联该公司。", total, cid, compTotal)})
+			Summary: fmt.Sprintf("소속 제안: 범위 내 %d개 자산이 모두 회사 #%d에 속하지만, 해당 회사에는 총 %d개 자산이 있음(이 작업 범위를 크게 초과) — 함께 테스트하려면 작업 범위 설정에서 해당 회사를 수동으로 연결하세요.", total, cid, compTotal)})
 		return
 	}
 	e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-		Summary: fmt.Sprintf("归属提示：任务范围内资产分属多家公司（主要公司 #%d）。如需按公司组织任务，请在任务范围设置里关联对应企业。", cid)})
+		Summary: fmt.Sprintf("소속 안내: 작업 범위 내 자산이 여러 회사에 속합니다(주요 회사 #%d). 회사별로 작업을 구성하려면 작업 범위 설정에서 해당 기업을 연결하세요.", cid)})
 }
 
 func NewEngine(m *Manager) *Engine {
@@ -583,11 +583,11 @@ func (e *Engine) ControlWork(ctx context.Context, intentID int64, action string)
 	run := e.work[intentID]
 	if run == nil {
 		e.workMu.Unlock()
-		return fmt.Errorf("%w: 意图 %d 当前没有运行中的 work（可能已结束或未被领取）", errWorkControlConflict, intentID)
+		return fmt.Errorf("%w: 의도 %d에 현재 실행 중인 work가 없습니다(이미 종료되었거나 아직 수령되지 않았을 수 있음)", errWorkControlConflict, intentID)
 	}
 	if run.action != "" {
 		e.workMu.Unlock()
-		return fmt.Errorf("%w: 意图 %d 正在执行 %s 操作", errWorkControlConflict, intentID, run.action)
+		return fmt.Errorf("%w: 의도 %d이(가) %s 작업 실행 중", errWorkControlConflict, intentID, run.action)
 	}
 	run.action = action
 	done := run.done
@@ -605,10 +605,10 @@ func (e *Engine) ControlWork(ctx context.Context, intentID int64, action string)
 		return err
 	case <-ctx.Done():
 		e.releaseWorkControl(intentID, run, action)
-		return fmt.Errorf("等待意图 %d %s 收尾: %w", intentID, action, ctx.Err())
+		return fmt.Errorf("의도 %d %s 마무리 대기: %w", intentID, action, ctx.Err())
 	case <-timer.C:
 		e.releaseWorkControl(intentID, run, action)
-		return fmt.Errorf("等待意图 %d %s 收尾: %w", intentID, action, context.DeadlineExceeded)
+		return fmt.Errorf("의도 %d %s 마무리 대기: %w", intentID, action, context.DeadlineExceeded)
 	}
 }
 
@@ -647,7 +647,7 @@ func transitionIntentState(store *db.ExplorationStore, intentID int64, expected,
 			if changed {
 				return nil
 			}
-			return fmt.Errorf("%w: 意图 %d 不再是 %s 状态", db.ErrIntentStateConflict, intentID, expected)
+			return fmt.Errorf("%w: 의도 %d은(는) 더 이상 %s 상태가 아닙니다", db.ErrIntentStateConflict, intentID, expected)
 		}
 		lastErr = err
 		time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)
@@ -667,7 +667,7 @@ func (e *Engine) retryIntentTerminalAsync(store *db.ExplorationStore, intentID i
 				if stopReason != "" {
 					_ = store.SetIntentStopReason(intentID, stopReason)
 				}
-				log.Printf("[worker] 意图 #%d 终态 %s 后台补写成功", intentID, state)
+				log.Printf("[worker] 의도 #%d 최종 상태 %s 백그라운드 추가 쓰기 성공", intentID, state)
 				if onDone != nil {
 					onDone()
 				}
@@ -677,7 +677,7 @@ func (e *Engine) retryIntentTerminalAsync(store *db.ExplorationStore, intentID i
 				return // 已被其他路径改过状态，不再覆盖
 			}
 		}
-		log.Printf("[worker] 意图 #%d 终态 %s 后台补写失败（已重试 12 次）", intentID, state)
+		log.Printf("[worker] 인텐트 #%d 최종 상태 %s 백그라운드 추가 기록 실패(12회 재시도함)", intentID, state)
 	}()
 }
 
@@ -702,13 +702,13 @@ func addWriteCounts(dst, src agent.WriteCounts) agent.WriteCounts {
 // re-plans — no kill. Errors if no work is currently running that intent.
 func (e *Engine) SteerWork(intentID int64, msg string) error {
 	if strings.TrimSpace(msg) == "" {
-		return fmt.Errorf("纠偏消息不能为空")
+		return fmt.Errorf("교정 메시지는 비어 있을 수 없습니다")
 	}
 	e.workMu.Lock()
 	running := e.work[intentID] != nil
 	e.workMu.Unlock()
 	if !running {
-		return fmt.Errorf("意图 %d 当前没有运行中的 work（可能已结束或未被领取）", intentID)
+		return fmt.Errorf("의도 %d에 현재 실행 중인 work가 없습니다(이미 종료되었거나 수령되지 않았을 수 있음)", intentID)
 	}
 	e.steerMu.Lock()
 	e.steerBox[intentID] = append(e.steerBox[intentID], msg)
@@ -777,8 +777,8 @@ const defaultEmptyTurnNudges = 2
 // 的 SEThinkingDelta)，所以 thinking-only 不算空。何况那层是原样重发整个 prompt，
 // 对这种由上下文形状决定的空转，重发只会让模型再想一遍。这里换成追加一条指令，让它
 // 带着已经产出的思考继续，输入变了才有理由给出不同的行为。
-const emptyTurnNudge = "【空转提醒】你上一轮只输出了思考过程，既没有给出正文回复，也没有调用任何工具，" +
-	"这一轮等于没有产出。请直接执行你刚才想好的下一步：要么调用工具，要么给出结论文字。不要重复思考。"
+const emptyTurnNudge = "[공회전 알림] 지난 라운드에서는 사고 과정만 출력했고 본문 답변이나 도구 호출은 없었습니다," +
+	"이번 턴은 결과가 없는 것과 같습니다. 방금 생각한 다음 단계를 바로 실행하세요: 도구를 호출하거나 결론 텍스트를 제시하세요. 반복해서 생각하지 마세요."
 
 // isThinkingOnlyTurn reports whether the latest assistant turn produced neither
 // text nor a tool call — i.e. the model spent the whole round thinking.
@@ -798,18 +798,18 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 	// 指令说话，再查重复。
 	// 预算 hard 模式（v0.4.92）：置位后拦截一切非收尾工具，逼模型立即写回收尾。
 	if h.budgetHard != nil && h.budgetHard.Load() && !agent.IsSettlementAllowedTool(name) {
-		log.Printf("[work %s] 预算 hard 拦截：%s（非收尾工具）", h.label, name)
+		log.Printf("[work %s] 예산 hard 차단: %s(마무리 도구 아님)", h.label, name)
 		return true, budgetHardBlockText(h.budgetLimit, h.budgetMinutes), nil
 	}
 	if h.repeats != nil {
 		if streak, block := h.repeats.observe(name, input); block {
-			log.Printf("[work %s] 重复调用拦截：%s 连续第 %d 次完全相同入参", h.label, name, streak)
+			log.Printf("[work %s] 중복 호출 차단: %s 연속 %d번째 완전히 동일한 인수", h.label, name, streak)
 			return true, repeatBlockText(streak), nil
 		}
 	}
 	if msg, ok := h.drain(); ok {
-		return true, "【规划者实时纠偏】" + msg +
-			"\n（这是规划者对本意图的即时指令；本次工具调用未执行，请据此调整下一步。若与你当前打算冲突，以此为准。）", nil
+		return true, "【기획자 실시간 교정】" + msg +
+			"\n(이것은 기획자가 본 의도에 대한 즉시 지시입니다; 이번 도구 호출은 실행되지 않았으니, 이에 따라 다음 단계를 조정하십시오. 현재 계획과 충돌할 경우, 이를 기준으로 하십시오.)", nil
 	}
 	if h.inner != nil {
 		return h.inner.PreToolUse(ctx, name, input)
@@ -843,10 +843,10 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 	}
 	n := h.nudges.Add(1)
 	if n > int64(h.limit) {
-		log.Printf("[work %s] 空转回合(仅思考、无正文无工具)已达续跑上限 %d，放行收场", h.label, h.limit)
+		log.Printf("[work %s] 공회전 턴(생각만 하고 본문·도구 없음)이 계속 실행 한도 %d에 도달해 종료를 허용합니다", h.label, h.limit)
 		return prevent, blocking, msg
 	}
-	log.Printf("[work %s] 空转回合(仅思考、无正文无工具)，注入续跑指令 (%d/%d)", h.label, n, h.limit)
+	log.Printf("[work %s] 공회전 턴(생각만 하고 본문/도구 없음), 계속 실행 지시 주입 (%d/%d)", h.label, n, h.limit)
 	return false, []string{emptyTurnNudge}, ""
 }
 
@@ -857,7 +857,7 @@ func (e *Engine) KillWork(intentID int64) error {
 	run := e.work[intentID]
 	e.workMu.Unlock()
 	if run == nil {
-		return fmt.Errorf("意图 %d 当前没有运行中的 work（可能已结束或未被领取）", intentID)
+		return fmt.Errorf("의도 %d에 현재 실행 중인 work가 없습니다(이미 종료되었거나 수령되지 않았을 수 있음)", intentID)
 	}
 	run.cancel(agent.AbortKilledByPlanner)
 	return nil
@@ -884,13 +884,13 @@ func (e *Engine) emitActivity(t *Task, r db.Activity) db.Activity {
 		if isFKViolation(err) {
 			storeID := t.Store.ID()
 			if exists, refs, maxID, dErr := e.m.pg.ExplorationDiag(storeID); dErr != nil {
-				diag = fmt.Sprintf(" | FK诊断查询失败(store.expID=%d task.ExpID=%d): %v", storeID, t.ExpID, dErr)
+				diag = fmt.Sprintf(" | FK 진단 쿼리 실패(store.expID=%d task.ExpID=%d): %v", storeID, t.ExpID, dErr)
 			} else {
-				diag = fmt.Sprintf(" | FK诊断: store.expID=%d task.ExpID=%d exploration存在=%v 引用它的task数=%d MAX(exploration.id)=%d",
+				diag = fmt.Sprintf(" | FK 진단: store.expID=%d task.ExpID=%d exploration 존재=%v 이를 참조하는 task 수=%d MAX(exploration.id)=%d",
 					storeID, t.ExpID, exists, refs, maxID)
 			}
 		}
-		log.Printf("[activity] task %s 丢弃活动记录(该任务累计第 %d 条) worker=%s kind=%s tool=%s tuid=%s reason=%s summary=%q: %v%s",
+		log.Printf("[activity] task %s 활동 기록 폐기(해당 작업 누적 %d번째) worker=%s kind=%s tool=%s tuid=%s reason=%s summary=%q: %v%s",
 			t.ID, n, r.Worker, r.Kind, r.Tool, r.ToolUseID, dropReason(err), preview(r.Summary, 80), err, diag)
 		e.touch(t.ID)
 		return r
@@ -915,12 +915,12 @@ func (e *Engine) appendActivity(t *Task, r db.Activity) (int64, error) {
 	for attempt := 1; attempt <= 3; attempt++ {
 		if id, err = t.Store.AppendActivity(r); err == nil {
 			if attempt > 1 {
-				log.Printf("[activity] task %s 写入第 %d 次重试成功 (worker=%s kind=%s tool=%s)",
+				log.Printf("[activity] task %s 쓰기 %d번째 재시도 성공 (worker=%s kind=%s tool=%s)",
 					t.ID, attempt, r.Worker, r.Kind, r.Tool)
 			}
 			return id, nil
 		}
-		log.Printf("[activity] task %s 写入失败 (第 %d/3 次, worker=%s kind=%s tool=%s expID=%d): %v",
+		log.Printf("[activity] task %s 쓰기 실패(%d/3번째, worker=%s kind=%s tool=%s expID=%d): %v",
 			t.ID, attempt, r.Worker, r.Kind, r.Tool, t.Store.ID(), err)
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
 	}
@@ -1176,7 +1176,7 @@ func (e *Engine) warnNarrowScope(t *Task) {
 		return
 	}
 	e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-		Summary: fmt.Sprintf("开局提示：当前范围内仅 %d 个资产——资产面较窄，预期产出有限；可考虑扩大范围或调低该任务的预算/超时", cov.Denominator)})
+		Summary: fmt.Sprintf("시작 안내: 현재 범위 내 자산이 %d개뿐입니다——자산 범위가 좁아 예상 산출이 제한적입니다. 범위를 넓히거나 해당 작업의 예산/타임아웃을 낮추는 것을 고려하세요", cov.Denominator)})
 }
 
 // warnFindingsWithoutReport 在任务落终态前检查「已上报但详细报告为空」的漏洞。
@@ -1198,7 +1198,7 @@ func (e *Engine) warnFindingsWithoutReport(t *Task) {
 		return
 	}
 	e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-		Summary: fmt.Sprintf("收尾检查：%d 条漏洞缺少详细报告（%s…），可在漏洞页补齐后再导出", len(missing), strings.Join(missing, "、"))})
+		Summary: fmt.Sprintf("마무리 점검: %d개의 취약점에 상세 보고서가 없습니다(%s…). 취약점 페이지에서 보완한 후 내보낼 수 있습니다", len(missing), strings.Join(missing, "、"))})
 }
 
 func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
@@ -1219,12 +1219,12 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				// 自主推进：清掉挂起原因后**继续本轮规划**。这里绝不能 return——
 				// 否则原因一直在、每次唤醒都走这个分支，planner 被永久卡死。
 				t.clearSettle()
-				log.Printf("[autopilot] task %s 忽略收尾判据 %s，继续规划", t.ID, reason)
-				_ = e.m.pg.InsertAutopilotEvent(t.ID, "settle_suppressed", "自主推进：忽略 "+reason+" 收尾判据")
+				log.Printf("[autopilot] task %s 종료 판단 기준 %s 무시하고 계획 계속", t.ID, reason)
+				_ = e.m.pg.InsertAutopilotEvent(t.ID, "settle_suppressed", "자율 진행: 무시"+reason+" 마무리 판단 기준")
 			} else if reason != "auto_rounds" && t.hasPendingFreshDirection() {
 				t.clearSettle()
 				if err := e.m.pg.ResetTaskProgress(t.ID); err != nil {
-					log.Printf("[auto-finish] task %s 新目标重置进度失败: %v", t.ID, err)
+					log.Printf("[auto-finish] task %s 새 목표 진행률 재설정 실패: %v", t.ID, err)
 				}
 			} else {
 				e.maybePendingSettle(ctx, t)
@@ -1275,7 +1275,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			// 新增事实），就先续杯加下一层目标、回到 planner——否则会走 goalless 分支直接
 			// 落 done。
 			if t.AutopilotEnabled() && e.maybeExtendAutopilot(t) {
-				log.Printf("[autopilot] task %s 目标全达成但仍有活可干，自动续杯而非收工", t.ID)
+				log.Printf("[autopilot] task %s 목표는 모두 달성했지만 할 일이 남아 있어 자동으로 이어서 수행하고 종료하지 않음", t.ID)
 				return
 			}
 			t.drainTriggers() // 丢弃累积的 done/finding 触发，避免 goalless 长会话里无界增长
@@ -1284,19 +1284,19 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				e.warnFindingsWithoutReport(t)
 				// 这条路径不走 settleTaskWithReason，此前只有 activity、没有进程日志：
 				// 事后无法区分「任务为什么结束」。补一条，与 [settle] 日志对齐。
-				log.Printf("[goalless] task %s 目标全达成且 frontier 已抽干，收尾落 done", t.ID)
+				log.Printf("[goalless] task %s 목표가 모두 달성되었고 frontier가 모두 소진되어 마무리 후 done으로 기록", t.ID)
 				// frontier 抽干且无在跑意图 → 收尾。用 Guarded 版做 CAS，避免踩到并发的
 				// pause/delete/超时收尾的状态转换。
 				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done"); err != nil {
-					log.Printf("[goalless] task %s 收尾落 done 失败: %v", t.ID, err)
+					log.Printf("[goalless] task %s를 done으로 마무리하지 못했습니다: %v", t.ID, err)
 				} else if won {
 					// 落 done 也是终态：后台作业（job_start 起的长扫描）不该在授权窗口
 					// 外继续打目标。goalless 分支不走 settleTaskWithReason，必须单独清理。
 					if n := agent.KillJobsForTaskDir(filepath.Join(e.m.dir, "tasks", t.ID)); n > 0 {
-						log.Printf("[goalless] task %s 落 done 时清理后台作业 %d 个", t.ID, n)
+						log.Printf("[goalless] task %s done 처리 시 백그라운드 작업 %d개 정리", t.ID, n)
 					}
 					e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-						Summary: "目标已全部达成，直投意图已执行完毕，任务结束"})
+						Summary: "모든 목표가 달성되어 직접 투입 의도가 실행 완료되었고, 작업이 종료되었습니다"})
 				}
 			}
 			return // goalless 分支永不进入 planner.Plan
@@ -1331,12 +1331,12 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// 不会像之前那样无限期哑火。
 		roundCtx, roundCancel := context.WithTimeout(ectx, plannerRoundLimit())
 		defer roundCancel()
-		log.Printf("[planner] task %s 规划中…(%s 触发)", t.ID, src)
+		log.Printf("[planner] task %s 계획 중…(%s 트리거)", t.ID, src)
 		// round marker: each Plan() is one planner round; emit a boundary so the
 		// UI can separate rounds in the transcript (kind='round').
 		round := e.nextPlannerRound(t.ID)
 		e.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
-			Summary: fmt.Sprintf("第 %d 轮规划", round)})
+			Summary: fmt.Sprintf("%d번째 라운드 계획", round)})
 		// what fired this round (worker done / finding; may be several — debounce
 		// coalesces a burst; empty for time/heartbeat wakes).
 		triggers := t.drainTriggers()
@@ -1408,9 +1408,9 @@ func (e *Engine) handlePlannerRoundOutcome(t *Task, round int64, triggers []agen
 		// 这一支必须能走到：超时时本轮作废，runRound 正常结束，
 		// planner 恢复响应——下次唤醒再规划一轮。**不能**让它走进下面的
 		// "规划出错"分支后被静默吞掉，否则会退回「永久哑火」的旧症状。
-		log.Printf("[planner] task %s 规划轮超时(%s)，本轮作废，等下次唤醒重试", t.ID, plannerRoundLimit())
+		log.Printf("[planner] task %s 계획 라운드 시간 초과(%s), 이번 라운드 무효, 다음 웨이크업 시 재시도 대기", t.ID, plannerRoundLimit())
 	case res.err != nil && ectx.Err() == nil:
-		log.Printf("[planner] task %s 规划出错: %v", t.ID, res.err)
+		log.Printf("[planner] task %s 계획 오류: %v", t.ID, res.err)
 	case res.met:
 		// 自主推进续杯：目标全部达成时先问一句「还有没有活可干」。有未测资产/
 		// 高危漏洞且波次没用完 → 自动追加下一层目标，本轮不取消 worker、不
@@ -1419,15 +1419,15 @@ func (e *Engine) handlePlannerRoundOutcome(t *Task, round int64, triggers []agen
 			res.met = false
 			break
 		}
-		log.Printf("[planner] task %s 判定目标达成: %s", t.ID, res.reason)
+		log.Printf("[planner] task %s 목표 달성 판정: %s", t.ID, res.reason)
 	default:
-		log.Printf("[planner] task %s 规划完成", t.ID)
+		log.Printf("[planner] task %s 계획 완료", t.ID)
 	}
 	// 自动收尾判定（v0.5.0）：只登记原因，真正 settle 由 plannerLoop 在本轮
 	// inflight 释放后执行（避免 drain 等自己）。
 	if res.err == nil && ectx.Err() == nil && !e.isSettling(t.ID) {
 		if res.met {
-			t.requestSettle("goal_met", "planner 判定目标达成")
+			t.requestSettle("goal_met", "planner가 목표 달성을 판정함")
 		} else {
 			e.recordAndEvaluateAutoFinish(t, round, triggers)
 		}
@@ -1498,7 +1498,7 @@ func (e *Engine) runWorkerStep(ctx context.Context, t *Task, name string, worker
 	if intent == nil {
 		return false
 	}
-	log.Printf("[worker %s] task %s 领取意图 #%d", name, t.ID, intent.ID)
+	log.Printf("[worker %s] task %s 의도 #%d 수령", name, t.ID, intent.ID)
 	return e.runIntent(ctx, t, name, worker, intent, "", "")
 }
 
@@ -1518,7 +1518,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	ectx := e.clockCtx(e.execContextFor(ctx, t.ID), t, false, "") // cancellable by Pause; 带任务 deadline
 	if ectx.Err() != nil || e.IsDeleting(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 领取后回退失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d를 클레임한 뒤 롤백 실패: %v", name, t.ID, intent.ID, err)
 		}
 		return true
 	}
@@ -1563,9 +1563,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 				ledger.Add(a.Detail)
 				if pat := scanInjection(a.Detail); pat != "" && injAlerts.Add(1) <= 3 {
 					if err := e.SteerWork(iid, injectionAlertText(pat)); err != nil {
-						log.Printf("[injection %s] 告警入队失败: %v", label, err)
+						log.Printf("[injection %s] 경고 대기열 등록 실패: %v", label, err)
 					} else {
-						log.Printf("[injection %s] 工具输出命中注入特征 %q，已提醒模型按数据处理", label, pat)
+						log.Printf("[injection %s] 도구 출력이 주입 특징 %q와 일치하여 모델에 데이터로 처리하도록 알림", label, pat)
 					}
 				}
 			}
@@ -1616,7 +1616,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	for attempt := 1; attempt <= maxRetries &&
 		(retryableWorkerModelError(reason, err) || isTransientContextCanceled(err)) &&
 		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
-		log.Printf("[worker %s] task %s 意图 #%d 瞬时故障收场(%v)，%v 后重试 (%d/%d)",
+		log.Printf("[worker %s] task %s 인텐트 #%d 일시적 장애로 종료(%v), %v 후 재시도 (%d/%d)",
 			name, t.ID, intent.ID, preview(fmt.Sprint(err), 80), retryBackoff, attempt, maxRetries)
 		if sleepCtx(workCtx, retryBackoff) {
 			break // 退避期间被取消（终止/暂停）→ 交给下方分支处理
@@ -1656,10 +1656,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if action == "pause" {
 		controlErr = transitionIntentState(t.Store, intent.ID, "running", "paused")
 		if controlErr != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 暂停状态落库失败: %v", name, t.ID, intent.ID, controlErr)
+			log.Printf("[worker %s] task %s 의도 #%d 일시정지 상태 저장 실패: %v", name, t.ID, intent.ID, controlErr)
 			return true
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 已暂停", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d 일시 중지됨", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}
@@ -1669,10 +1669,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		// a later cancel can finish cleanup instead of leaving a phantom running row.
 		controlErr = transitionIntentState(t.Store, intent.ID, "running", "paused")
 		if controlErr != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 取消栅栏落库失败: %v", name, t.ID, intent.ID, controlErr)
+			log.Printf("[worker %s] task %s 의도 #%d 취소 펜스 DB 저장 실패: %v", name, t.ID, intent.ID, controlErr)
 			return true
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 已停止，等待取消清理", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d 중지됨, 취소 정리 대기 중", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}
@@ -1681,7 +1681,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// conversation from its transcript instead of restarting from scratch.
 	if ectx.Err() != nil && taskExecutionPaused(context.Cause(ectx)) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 任务暂停回退失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d 작업 일시중지 롤백 실패: %v", name, t.ID, intent.ID, err)
 		}
 		return true
 	}
@@ -1689,11 +1689,11 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// 不要误标 blocked。此时 worker 通常已在 settlement 阶段把结果写回。
 	if ectx.Err() != nil && e.isSettling(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "exhausted"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 超时收尾状态落库失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d 타임아웃 종료 상태 DB 저장 실패: %v", name, t.ID, intent.ID, err)
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskTimeout)
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 因任务超时收尾结束(exhausted)，写回 %s", name, t.ID, intent.ID, wrote)
+		log.Printf("[worker %s] task %s 의도 #%d가 작업 시간 초과로 종료(exhausted)되어 %s에 기록됩니다", name, t.ID, intent.ID, wrote)
 		e.touch(t.ID)
 		return true
 	}
@@ -1702,7 +1702,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// worker 立刻重领、整段重跑，而挂起的 goal_met 收尾永远等不到 HasActiveIntent=false。
 	if canceledByGoalMet(ectx) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d goal_met 停止落库失败（安排后台重试）: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d goal_met 중지 저장 실패(백그라운드 재시도 예약): %v", name, t.ID, intent.ID, err)
 			// 写回失败的意图会一直停在 running → HasActiveIntent 恒真 → 挂起的
 			// goal_met 收尾永远等不到「frontier 抽干」。复用终态补写，并在补写
 			// 成功后唤醒 planner（收尾判据的消费点）。
@@ -1710,7 +1710,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskDone)
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 因目标达成取消(stopped)", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d: 목표 달성으로 취소됨(stopped)", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		// 边沿唤醒：planner 判定 goal_met 时若还有 worker 在跑，挂起的收尾会被
 		// HasActiveIntent 挡住；最后一个 worker 写回后必须有人叫醒 planner 去消费
@@ -1722,11 +1722,11 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// 标 stopped(不是 blocked),别污染已完成任务的意图状态。
 	if ectx.Err() != nil && isTerminalStatus(e.m.TaskStatus(t.ID)) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 终态停止落库失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d 최종 상태 저장 실패: %v", name, t.ID, intent.ID, err)
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskDone)
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 因任务已完成而取消(stopped)", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d 이(가) 작업 완료로 인해 취소됨(stopped)", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}
@@ -1735,22 +1735,22 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// 否则每次部署重启都会烧掉若干意图（实测 5 个任务累计 29 条 blocked=context canceled）。
 	if ectx.Err() != nil && !e.isSettling(t.ID) && !isTerminalStatus(e.m.TaskStatus(t.ID)) && !killed {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 服务停止回退失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d 서비스 중지 롤백 실패: %v", name, t.ID, intent.ID, err)
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopShutdown)
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 因服务停止回到 open（恢复后重新领取）", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d이(가) 서비스 중지로 open으로 돌아갔습니다(복구 후 다시 가져옵니다)", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}
 	// killed by the planner: mark stopped (don't write back results, don't auto-reclaim).
 	if killed {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "stopped"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d planner 停止落库失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 의도 #%d planner 중지 저장 실패: %v", name, t.ID, intent.ID, err)
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopKilled)
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 被终止(stopped)", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d가 중단되었습니다(stopped)", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		t.Notify()
 		return true
@@ -1771,12 +1771,12 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		// 无增量自动收场（issue #2）：方向探到边界，不是失败也不是完成。
 		state = "exhausted"
 		stopReason = db.IntentStopIdleStop
-		log.Printf("[worker %s] intent %d 无增量自动收场(exhausted/idle_stop)，本次写回 %s", name, intent.ID, wrote)
+		log.Printf("[worker %s] intent %d 증분 없이 자동 종료(exhausted/idle_stop), 이번에 %s에 기록", name, intent.ID, wrote)
 	case reason == harness.ReasonStopHookPrevented:
 		// Stop hook 路径的收场（模型不再调工具后触发）——同样记 idle_stop。
 		state = "exhausted"
 		stopReason = db.IntentStopIdleStop
-		log.Printf("[worker %s] intent %d 无增量自动收场(exhausted/idle_stop，Stop hook)，本次写回 %s", name, intent.ID, wrote)
+		log.Printf("[worker %s] intent %d 증분 없이 자동 종료(exhausted/idle_stop, Stop hook), 이번에 %s 기록", name, intent.ID, wrote)
 	case err != nil:
 		state = "blocked"
 		stopReason = db.IntentStopError
@@ -1787,25 +1787,25 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	case reason == harness.ReasonMaxTurns:
 		state = "exhausted"
 		stopReason = db.IntentStopMaxTurns
-		log.Printf("[worker %s] intent %d 撞步数上限(exhausted)，本次写回 %s", name, intent.ID, wrote)
+		log.Printf("[worker %s] intent %d가 단계 수 상한에 도달(exhausted), 이번에 %s에 기록", name, intent.ID, wrote)
 	case reason == harness.ReasonTimeout:
 		state = "exhausted"
 		stopReason = db.IntentStopTimeout
-		log.Printf("[worker %s] intent %d 运行超时(exhausted)，收尾后写回 %s", name, intent.ID, wrote)
+		log.Printf("[worker %s] intent %d 실행 시간 초과(exhausted), 마무리 후 %s에 기록", name, intent.ID, wrote)
 	}
 	if state == "blocked" && isTaskLLMChainExhausted(err) {
 		_ = t.Store.SetIntentBlockedReason(intent.ID, db.IntentBlockedLLMQuota)
 	} else {
 		if stateErr := transitionIntentState(t.Store, intent.ID, "running", state); stateErr != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 终态 %s 落库失败（安排后台重试）: %v", name, t.ID, intent.ID, state, stateErr)
+			log.Printf("[worker %s] task %s 의도 #%d 최종 상태 %s DB 저장 실패(백그라운드 재시도 예약): %v", name, t.ID, intent.ID, state, stateErr)
 			e.retryIntentTerminalAsync(t.Store, intent.ID, state, stopReason, t.Notify)
 		} else if stopReason != "" {
 			if err := t.Store.SetIntentStopReason(intent.ID, stopReason); err != nil {
-				log.Printf("[worker %s] task %s 意图 #%d 终态原因落库失败: %v", name, t.ID, intent.ID, err)
+				log.Printf("[worker %s] task %s 의도 #%d 최종 상태 사유 저장 실패: %v", name, t.ID, intent.ID, err)
 			}
 		}
 	}
-	log.Printf("[worker %s] task %s 意图 #%d 结束: %s (写回 %s)", name, t.ID, intent.ID, state, wrote)
+	log.Printf("[worker %s] task %s 의도 #%d 종료: %s (%s에 기록)", name, t.ID, intent.ID, state, wrote)
 	// v0.4.100：终态经验确定性落库（不调 LLM）。planner/worker 下一轮直接可见，
 	// 避免重复同一种失败打法；写失败只记日志，不影响终态。
 	e.recordIntentReflection(t, intent, state, stopReason, wrote)
@@ -1815,7 +1815,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		"wall_ms":  time.Since(runStart).Milliseconds(),
 		"terminal": state,
 	}); err != nil {
-		log.Printf("[worker %s] task %s 意图 #%d 墙钟遥测落库失败: %v", name, t.ID, intent.ID, err)
+		log.Printf("[worker %s] task %s 의도 #%d 월클록 텔레메트리 DB 저장 실패: %v", name, t.ID, intent.ID, err)
 	}
 	// B2:exhausted 且零写回 = 「烧了一整轮、没留下任何事实/资产/漏报」。这不是普通
 	// 收场——把该方向的最近几步摘要随 review 触发发给 planner,让他复盘落 fact
@@ -1842,7 +1842,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 			tail = strings.Join(parts, "；")
 		}
 		t.NotifyReview(intent.ID, tail)
-		log.Printf("[worker %s] task %s 意图 #%d exhausted 零写回,已请求复盘 review", name, t.ID, intent.ID)
+		log.Printf("[worker %s] task %s 의도 #%d exhausted 쓰기 반영 없음, 회고 review 요청됨", name, t.ID, intent.ID)
 	}
 	e.touch(t.ID)
 	t.NotifyDone(intent.ID) // results changed the graph -> wake the planner (with the just-finished intent id)
@@ -1873,7 +1873,7 @@ func (e *Engine) runDetachedIntent(ctx context.Context, t *Task, intentID int64,
 	}()
 	_, worker := e.snapshotFor(t)
 	if worker == nil {
-		return fmt.Errorf("worker 尚未就绪")
+		return fmt.Errorf("worker가 아직 준비되지 않았습니다")
 	}
 	node, err := t.Store.GetNode(intentID)
 	if err != nil {
@@ -1887,7 +1887,7 @@ func (e *Engine) runDetachedIntent(ctx context.Context, t *Task, intentID int64,
 		return err
 	}
 	if !changed {
-		return fmt.Errorf("%w: 意图不再是 paused 状态", db.ErrIntentStateConflict)
+		return fmt.Errorf("%w: 의도가 더 이상 paused 상태가 아닙니다", db.ErrIntentStateConflict)
 	}
 	node.State, node.Owner = "running", "chat"
 	// Record the human turn as a visible activity BEFORE the run starts, so it is

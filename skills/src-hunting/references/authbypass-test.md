@@ -1,374 +1,374 @@
 # authbypass-authentication-flaws
 
-打开是登录页 / SSO → 表单壳听 `dig-scope` §4.1.1：找业务面；别按本文件从头跑字典 / 验证码 / 无限试密。  
-发会话、重置、改绑、换票、2FA 按本文件 + `dig-scope` §4.2.2 探针打，不要因为 §4.1.1 整摊跳过。表是每站下限，不是只准打这几枪。  
-中间件裸默认口可一眼。滑块 / 发码 / 没进号的试密 → 转认证链，别停半截。写不写只认 `vuln-report-format.md`。
-英文字典/验证码 20 法/重置矩阵已砍；短表指针用标题搜。Host 毒重置见 `http-host-header-test.md`。扫码登录 CSRF 见 `csrf-test.md` §18。
+열면 로그인 페이지 / SSO → 폼 셸은 `dig-scope` §4.1.1을 따르라: 비즈니스 표면을 찾을 것; 이 문서대로 처음부터 사전 / 인증코드 / 무제한 비밀번호 시도를 돌리지 말 것.  
+세션 발급, 재설정, 재바인딩, 티켓 교환, 2FA는 이 문서 + `dig-scope` §4.2.2 프로브로 공격하고, §4.1.1 때문에 전체를 건너뛰지 말 것. 표는 사이트별 하한이며, 이 몇 발만 쏘라는 뜻이 아니다.  
+미들웨어의 날것 기본 엔드포인트는 한눈에 보인다. 슬라이더 / 코드 발송 / 번호 입력 없이 비밀번호 시도 → 인증 체인으로 전환하고 중간에 멈추지 말 것. 작성 여부는 `vuln-report-format.md`만 따른다.
+영어 사전 / 인증코드 20가지 방법 / 재설정 매트릭스는 이미 잘라냈다; 짧은 표 포인터는 제목으로 검색. Host 포이즈닝 재설정은 `http-host-header-test.md` 참고. QR 코드 로그인 CSRF는 `csrf-test.md` §18 참고.
 
 # Authentication Bypass
 
-### 未登录改密口
+### 미로그인 비밀번호 변경 엔드포인트
 
-认：改密/首次设密/重置最后一步，未登录也能打到。body 常见旧密或验码字段（`old_pwd` / `sms_code` 一类）+ 新密 + 身份 id。官方页写着要短信/旧密，接口仍可能吃空串。
+판별: 비밀번호 변경 / 최초 비밀번호 설정 / 재설정 마지막 단계는 로그인 없이도 요청할 수 있다. body에는 흔히 이전 비밀번호 또는 인증 코드 필드(`old_pwd` / `sms_code` 등) + 새 비밀번호 + 신원 id가 있다. 공식 페이지에는 SMS/이전 비밀번호가 필요하다고 적혀 있어도 인터페이스는 여전히 빈 문자열을 받을 수 있다.
 
-打：不登录。旧密/验码置空或省略，新密过复杂度。对照：填错验码应拦；不存在的身份 id 应查空。同一密再打若报「与历史密码重复」=已经写进库，不是空成功。过了立刻改回；改不回就停，不要再换别人、不要登进去。
+공격: 로그인하지 않는다. 이전 비밀번호/인증 코드는 비우거나 생략하고, 새 비밀번호는 복잡도 검사를 통과시킨다. 대조: 인증 코드를 틀리게 채우면 막혀야 하고; 존재하지 않는 신원 id는 빈 값으로 조회되어야 한다. 같은 비밀번호로 다시 요청해 「기존 비밀번호와 중복」이 나오면 = 이미 DB에 기록된 것이며 빈 성공이 아니다. 통과하면 즉시 원래대로 되돌린다; 되돌릴 수 없으면 멈추고, 다른 사람으로 바꾸지 말고, 로그인하지도 말 것.
 
-出：未登录 Success，改掉别人的密。
+결과: 미로그인 Success, 타인의 비밀번호 변경.
 
-假点：只回 0 没写库；必须真旧密/真短信；Success 但登录走另一套 IdP、密没跟过去。
+가짜 포인트: 0만 반환하고 DB에 쓰지 않음; 반드시 실제 기존 비밀번호/실제 SMS; Success지만 로그인은 다른 IdP로 가고 비밀번호가 넘어가지 않음.
 
-### IDaaS 未占用密保题
+### IDaaS 미사용 보안 질문
 
-认：IDaaS 忘记密码。匿名提交用户名就签发 JWT，且 `scope` 是 `_`（不是 reset）。密保题库 id 可枚举，已绑在该号上的 id 写会 409。常见 IDaaS 皮 的 path 是 `forget_password/v2/sq`，同形态换皮照打。
+확인: IDaaS 비밀번호 찾기. 익명으로 사용자 이름을 제출하면 JWT가 발급되고, `scope`는 `_`(reset 아님). 보안 질문 은행 id는 열거 가능하며, 이미 해당 계정에 바인딩된 id에 쓰면 409. 흔한 IDaaS 스킨의 path는 `forget_password/v2/sq`이며, 같은 형태의 스킨도 그대로 공격.
 
-打：
+공격:
 
-1. 不登录 POST sq，body `{"username":"admin"}`（或存在性口先确认的号）。
-2. 带 token GET question，记下已绑 id。
-3. POST `update_question` 写**未占用** id 的答案（已绑 id 不要硬写）。
-4. `verifyquestions?type=RESET_PASSWORD` 带自写的三道题，换 `self.password.expired.reset`。
-5. `set_password`：过了立刻改回；改不回停在回包，不要把管理员密改掉留下。策略拒且密保没写上 → 半条，不按打穿进表。
+1. 로그인 없이 POST sq, body `{"username":"admin"}`(또는 존재성 확인으로 먼저 확인한 계정).
+2. token을 붙여 GET question, 바인딩된 id 기록.
+3. POST `update_question`로 **미사용** id의 답변 작성(이미 바인딩된 id는 억지로 쓰지 말 것).
+4. `verifyquestions?type=RESET_PASSWORD`에 자기가 쓴 세 문제를 붙여 `self.password.expired.reset`로 교환.
+5. `set_password`: 통과하면 즉시 원복; 원복 못 하면 응답 패킷에서 멈추고, 관리자 비밀번호를 바꿔놓지 말 것. 정책 거부이고 보안 질문도 안 써졌으면 → 반쪽, 뚫린 것으로 표에 넣지 않음.
 
-出：密保答案写到别人号上（改绑），或用该令牌真改掉别人的密。
+결과: 보안 질문 답변을 다른 사람 계정에 작성(재바인딩), 또는 해당 토큰으로 실제 다른 사람 비밀번호 변경.
 
-假点：sq token 直接 set_password 报 `scope is not expected`；只能写已占用题 409；verify 错答；策略拒且密保没写上。单站没中不删短表这行。
+가짜 포인트: sq token으로 set_password를 직접 호출하면 `scope is not expected`가 발생함; 이미 점유된 문제에만 409를 쓸 수 있음; verify 오답; 정책이 거부되고 보안 질문이 기록되지 않음. 단일 사이트가 맞지 않으면 짧은 표의 이 행을 삭제하지 않음.
 
 
-### 未登录培训绑定口（短表有指针）
+### 미로그인 교육 바인딩 엔드포인트(짧은 표에 포인터 있음)
 
-认：培训 / 学院 H5 网关把账号绑定、查询 RPC 放进未登录的 client 前缀（`/spapi/v2/client/` 一类）。body 吃 C 端 uid（`mtUserId`）+ 商家号（`bAccountId`），不要 Cookie。
+확인: 교육 / 아카데미 H5 게이트웨이가 계정 바인딩, 조회 RPC를 미로그인 client 접두사(`/spapi/v2/client/` 류)에 넣음. body는 C측 uid(`mtUserId`) + 판매자 번호(`bAccountId`)를 받고, Cookie는 필요 없음.
 
-打（不登录）：
+공격(비로그인):
 
-1. POST bind：uid 换成别人、商家号换成自编  
-2. POST querybind：只带 uid 或只带商家号  
+1. POST bind: uid를 다른 사람 것으로 바꾸고, 판매자 번호를 직접 만든 값으로 바꿈  
+2. POST querybind: uid만 또는 판매자 번호만 함께 보냄  
 
-算成：出对方手机，或绑定成功改绑。
+성공으로 간주: 상대방 휴대폰 번호가 노출되거나, 바인딩에 성공해 재바인딩됨.
 
-假点：只回未登录/参数异常；uid 一律未绑手机且写不进。单站没中不删短表这行。密钥实值、某次手机号不进库。
+가짜 포인트: 로그인하지 않음/파라미터 이상만 반환; uid는 일률적으로 휴대폰 미연동이며 써넣을 수 없음. 단일 사이트에서 안 맞아도 짧은 표의 이 행은 삭제하지 않음. 키 실제 값, 특정 휴대폰 번호는 DB에 들어가지 않음.
 
-### 联合登录只吃 uin（短表有指针）
+### 연합 로그인은 uin만 받음(짧은 표에 포인터 있음)
 
-认：云活动 / 黑客松 / 伙伴门户的签发口 body 只有 `provider` + 云账号 `uin`（或同类 uid），不验 OAuth `code` / `ticket` / `id_token`。公开列表或 by-code 能问出别人的 UIN。
+인정: 클라우드 이벤트 / 해커톤 / 파트너 포털의 발급 엔드포인트 body에는 `provider` + 클라우드 계정 `uin`(또는 동종 uid)만 있고, OAuth `code` / `ticket` / `id_token`은 검증하지 않음. 공개 목록 또는 by-code로 다른 사람의 UIN을 알아낼 수 있음.
 
-打（不登录）：
+공격(비로그인):
 
-1. 从公开伙伴/用户列表抄 `uin` 或先打 by-code  
-2. `POST` 签发口，只带 `provider` + 对方 `uin`  
-3. 拿 JWT 打 `me` / 用户信息  
+1. 공개 파트너/사용자 목록에서 `uin`을 베끼거나 먼저 by-code를 호출  
+2. 발급 엔드포인트에 `POST`, `provider` + 상대방 `uin`만 포함  
+3. JWT로 `me` / 사용자 정보 호출  
 
-算成：me 是**对方** UIN，能当这个号用。只出游客空号 → 没成。
+성공으로 침: me가 **상대방** UIN이고, 이 계정으로 사용할 수 있음. 게스트 빈 계정만 나옴 → 실패.
 
-假点：必须真 OAuth code；uin 未注册直接拒；票发了但 me 仍是自己。单站没中不删短表这行。密钥实值、某次 JWT 不进库。
+가짜 포인트: 반드시 진짜 OAuth code여야 함; uin이 미등록이면 바로 거부; 티켓은 발급됐지만 me는 여전히 자기 자신. 단일 사이트에서 안 맞아도 짧은 표의 이 행은 삭제하지 않음. 키 실제 값, 특정 JWT는 DB에 들어가지 않음.
 
-### 活动实验室 login 不校验互联票（短表有指针）
+### 활동 랩 login은 연동 티켓을 검증하지 않음(짧은 표에 포인터 있음)
 
-认：活动页 login 吃互联 `openid`+`acctype`+`access_token`，服务端**不去互联校验**这张票。对照闸：同一套参数 `acctype=wx` 或 `access_token` 留空会登陆失败；`acctype=qq`/`qc`/`pt` 加假 token 仍发票。不是空密/omit 通用枪，也不是云活动只吃 uin 那条。前端 `fx_act_helper.js` / Milo 登录助手是常见皮，没有这名仍打。
+확인: 활동 페이지 login은 연동 `openid`+`acctype`+`access_token`을 받고, 서버는 이 티켓을 **연동 쪽에서 검증하지 않는다**. 대조 조건: 같은 파라미터 세트에서 `acctype=wx`이거나 `access_token`을 비우면 로그인에 실패한다; `acctype=qq`/`qc`/`pt`에 가짜 token을 넣어도 여전히 티켓을 발급한다. 빈 비밀번호/omit 범용 공격이 아니고, 클라우드 활동이 uin만 받는 그 케이스도 아니다. 프런트엔드 `fx_act_helper.js` / Milo 로그인 도우미는 흔한 겉포장이며, 이 이름이 없어도 여전히 공격된다.
 
-打（不登录）：
+공격(비로그인):
 
-1. POST `/api/login`（活动前缀跟页面，不要只认某一条 path），`access_token` 填假值、`acctype` 填 qq（qc/pt 再各一枪），`openid` 填可枚举号  
-2. 拿 JWT 打 getRoles（按区服）/ bindRole 一类角色口。对照：不带头应要登录；wx/空票应失败  
-3. 角色列表空别当没洞，换区服、换邻号；绑口跟到能绑上再停。过了能改回的改回  
+1. POST `/api/login`(활동 prefix는 페이지를 따라가며, 특정 path 하나만 고집하지 말 것), `access_token`에는 가짜 값을, `acctype`에는 qq를 채운다(qc/pt도 각각 한 번씩). `openid`에는 열거 가능한 번호를 채운다  
+2. JWT로 getRoles(구역 서버별) / bindRole 같은 캐릭터 엔드포인트를 친다. 대조: 헤더를 안 붙이면 로그인을 요구해야 하고; wx/빈 티켓은 실패해야 한다  
+3. 캐릭터 목록이 비었다고 구멍이 없다고 여기지 말고, 구역 서버를 바꾸고 이웃 번호를 바꿔라; 바인딩 엔드포인트는 붙을 수 있을 때까지 따라가고 멈춰라. 통과했으면 되돌릴 수 있는 것은 되돌려라  
 
-算成：票里是对方 openid，角色列表出现他名下角色名/`charac_no`，或能绑上。
+성공으로 계산: 티켓 안의 openid가 상대방 것이고, 캐릭터 목록에 그의 명의 캐릭터 이름/`charac_no`가 나타나거나, 바인딩할 수 있으면.
 
-假点：只签发空号且角色列表全空、绑不上游戏角色；必须真互联票。密钥实值、某次 JWT 不进库。单站没中不删短表这行。
+가짜 포인트: 빈 번호만 발급되고 캐릭터 목록이 전부 비어 있으며 게임 캐릭터에 바인딩할 수 없음; 반드시 진짜 연동 티켓이어야 한다. 키 실값, 특정 JWT는 DB에 들어가지 않는다. 한 사이트에서 안 맞았다고 짧은 표의 이 행을 지우지 않는다.
 
-### 运营配置深链里的会话票（短表有指针）
+### 운영 설정 딥링크 안의 세션 티켓(짧은 표에 포인터 있음)
 
-认：未登录就能打的首页/运营配置 JSON，banner 跳转 URL（skipPath / jumpUrl / schema）query 里带着 `token` / `apptoken` / `access_token` 这类能当会话的串。对照闸：不带这串打 me 应登录过期。
+확인: 로그인 없이 칠 수 있는 홈페이지/운영 설정 JSON, banner 점프 URL(skipPath / jumpUrl / schema) query에 `token` / `apptoken` / `access_token` 같은 세션으로 쓸 수 있는 문자열이 들어 있음. 대조 게이트: 이 문자열 없이 me를 치면 로그인 만료여야 함.
 
-打（不登录）：
+공격(비로그인):
 
-1. 抄配置里整段跳转 URL，把 query 里的票放到 Token / Authorization 头  
-2. 打 me / user info / 钱包  
-3. 对照：同一口不带这串应过期  
+1. 설정에서 점프 URL 전체를 복사하고, query의 티켓을 Token / Authorization 헤더에 넣기  
+2. me / user info / 지갑 치기  
+3. 대조: 같은 곳에 이 문자열 없이 하면 만료여야 함  
 
-算成：me 是别人的手机/角色，会话能当这个号用。
+계산됨: me가 남의 휴대폰/역할이고, 세션이 이 계정으로 쓸 수 있음.
 
-假点：票过期或占位串登不进去；配置只出运营文案没有票。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 티켓이 만료됐거나 placeholder 문자열이면 로그인 못 함; 설정에 운영 문구만 있고 티켓 없음. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 안 맞아도 짧은 표의 이 줄은 지우지 않음.
 
-### 验签失败 302 回显算出的签（短表有指针）
+### 서명 검증 실패 302에 계산된 서명이 에코됨(짧은 표에 포인터 있음)
 
-认：支付/开放网关信封有 `sign_data`/`sign` + 商户号。假签时 **GET / DELETE / OPTIONS / HEAD 都可能 302**，Location 或 `msg` 里带服务端刚算的合法签（`calculateSign is:` 一类）。有的网关 GET 只 HTML/ILLEGAL_SIGN，换 METHOD 才漏；有的网关 **GET 自己就会 302 漏签**，不要只认 DELETE/OPTIONS。
+확인: 결제/오픈 게이트웨이 envelope에 `sign_data`/`sign` + 가맹점 번호가 있음. 가짜 서명 시 **GET / DELETE / OPTIONS / HEAD 모두 302가 날 수 있음**, Location 또는 `msg`에 서버가 방금 계산한 합법 서명(`calculateSign is:` 같은 것)이 들어 있음. 어떤 게이트웨이는 GET이 HTML/ILLEGAL_SIGN만 주고 METHOD를 바꿔야 누출됨; 어떤 게이트웨이는 **GET 자체가 302로 서명을 누출**하니 DELETE/OPTIONS만 볼 게 아님.
 
-打（不登录）：
+공격(비로그인):
 
-1. 假签打签约/下单口，**GET 先看 Location** 有没有 `calculateSign`  
-2. GET 没带签再换 DELETE/OPTIONS/HEAD，从 Location URL 解码抄签  
-3. 填回 `sign_data` 打查询/订单。对照：假签仍失败，真签出他商户单  
+1. 가짜 서명으로 계약/주문 엔드포인트를 호출하고, **GET으로 먼저 Location을 확인**해 `calculateSign`이 있는지 본다  
+2. GET에 서명이 없으면 DELETE/OPTIONS/HEAD로 바꿔, Location URL에서 디코딩해 서명을 복사한다  
+3. `sign_data`에 다시 채워 넣고 조회/주문을 호출한다. 대조: 가짜 서명은 여전히 실패하고, 진짜 서명은 타 가맹점 주문을 출력한다  
 
-算成：过签查出**他商户**未公开订单/账户正文（金额、关单原因、卡种）。
+계산 성공: 서명 통과로 **타 가맹점**의 비공개 주문/계정 본문(금액, 주문 취소 사유, 카드 종류)을 조회한다.
 
-假点：所有 METHOD 都只报验签失败、没有算出的签；抄回去仍拒签。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 모든 METHOD가 서명 검증 실패만 보고하고 계산된 서명은 없음; 복사해 넣어도 여전히 서명 거부. 키 실값은 DB에 들어가지 않음. 단일 사이트에서 적중하지 않아도 단축 표의 이 행을 삭제하지 않음.
 
-### 身份供应商代调报错回显 token（短表有指针）
+### 신원 공급자 대리 호출 오류로 token이 에코됨(단축 표에 포인터 있음)
 
-认：业务口帮前端调身份供应商。常见三皮：① 小程序码/跳转码口，`path`/`page`/`pagepath` 你能填，非法页时 message **原样带回** `access_token=`；② QQ/OAuth 换票口把 `client_secret` 拼进上游 URL，`redirect_uri` 改外域让下游 HTTP 5xx，报错 URL 把 `client_secret=` 吐给前端；③ 未登录业务口 `GET /api/business/access-token`（或同类领票 path）直接 200 出票，不必等报错回显。假码打本域回调往往只回业务错码、不带钥，**别停**。清单里有领票口，别只打签发码口。
+확인: 업무 엔드포인트가 프런트엔드를 대신해 신원 공급자를 호출한다. 흔한 세 가지 표면: ① 미니프로그램 코드/리다이렉트 코드 엔드포인트, `path`/`page`/`pagepath`를 채울 수 있고, 비정상 페이지일 때 message가 `access_token=`을 **그대로 반환**; ② QQ/OAuth 티켓 교환 엔드포인트가 `client_secret`을 업스트림 URL에 붙이고, `redirect_uri`를 외부 도메인으로 바꿔 다운스트림이 HTTP 5xx를 내게 하면, 오류 URL이 `client_secret=`을 프런트엔드에 토해냄; ③ 로그인하지 않은 업무 엔드포인트 `GET /api/business/access-token`(또는 같은 유형의 티켓 발급 path)가 바로 200으로 티켓을 발급하므로 오류 에코를 기다릴 필요 없음. 가짜 코드로 자사 도메인 콜백을 호출하면 대개 업무 오류 코드만 반환하고 키를 담지 않으니, **멈추지 마라**. 목록에 티켓 발급 엔드포인트가 있으면, 코드 발급 엔드포인트만 호출하지 말라.
 
-打（不登录）：
+공격(비로그인):
 
-1. 清单有领票口先 GET，200 且 `data` 是 `access_token` 就当已经抄到，不必再走非法 pagepath  
-2. 没有领票口：path 填外站或明显非法页；换票口先假码+本域 `redirect_uri` 对照  
-3. 换票口再把 `redirect_uri` 改外域，从报错 URL/message 抄 `access_token=` 或 `client_secret=`  
-4. 身份票打 `身份供应商 API/cgi-bin/account/getaccountbasicinfo`，再 `/wxa/generatescheme`；QQ AppSecret 拿授权码换该应用 access_token / 打本站换票  
+1. 목록에 티켓 발급 엔드포인트가 있으면 먼저 GET, 200이고 `data`가 `access_token`이면 이미 복사한 것으로 간주하고 더 이상 비정상 pagepath를 거칠 필요 없다  
+2. 티켓 발급 엔드포인트가 없으면: path에 외부 사이트 또는 명백히 비정상인 페이지를 넣는다; 티켓 교환 엔드포인트는 먼저 가짜 코드+자사 도메인 `redirect_uri`로 대조한다  
+3. 티켓 교환 엔드포인트에서 다시 `redirect_uri`를 외부 도메인으로 바꾸고, 오류 URL/message에서 `access_token=` 또는 `client_secret=`을 복사한다  
+4. 신원 티켓으로 `신원 공급자 API/cgi-bin/account/getaccountbasicinfo`를 호출하고, 이어서 `/wxa/generatescheme`를 호출한다; QQ AppSecret은 인가 코드로 해당 앱 access_token을 교환 / 자사 사이트를 호출해 티켓 교환  
 
-算成：能问出官方号主体/appid，或签发官方正式跳转码；或完整 AppSecret 能换成该应用 access_token。
+성공 판정: 공식 계정 주체/appid를 알아내거나, 공식 정식 리디렉션 코드를 발급받거나; 또는 전체 AppSecret으로 해당 앱의 access_token으로 교환할 수 있음.
 
-假点：报错只有 ErrCode 没有 token/secret；假码本域回调不带钥；token 调身份接口无效；secret 换不了票。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 오류에는 ErrCode만 있고 token/secret은 없음; 가짜 코드의 자체 도메인 콜백에는 키가 없음; token으로 신원 API를 호출해도 무효; secret으로 티켓을 교환할 수 없음. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 적중하지 않아도 단축 테이블의 이 행은 삭제하지 않음.
 
-### 开通页 RPC 下发 signKey（短表有指针）
+### 개통 페이지 RPC로 signKey 전달(단축 테이블에 포인터 있음)
 
-认：支付 UISDK/开通页。未登录打配置或 thrift 口，body 只有可枚举 `appId`。死应用 `APP_NOT_FOUND` 且无钥，活应用回完整 `signKey`/`signMethod`。不是文档/webpack 写死（那枪见下一节）。
+확인: 결제 UISDK/개통 페이지. 로그인하지 않은 상태로 설정 또는 thrift 엔드포인트를 호출하면 body에는 열거 가능한 `appId`만 있음. 죽은 앱은 `APP_NOT_FOUND`이고 키가 없으며, 살아 있는 앱은 전체 `signKey`/`signMethod`를 반환함. 문서/webpack에 하드코딩된 것이 아님(그 공격은 다음 절 참조).
 
-打（不登录）：
+공격(비로그인):
 
-1. 换 `appId`。对照死号应无钥  
-2. 抄活号 `signKey`，按回的 `signMethod`（常见 MD5，参按字典序拼 `&key=`）现签  
-3. 打支付查询。对照假钥 `SIGN_ERROR`，真钥过签  
-4. 过签别停在查询。打改结算卡 `change/card`：支行号差分出 `changeId`，原值报未变更才算写上。SUCCESS 但 `changeId=null` / 费率没变不算。过了立刻改回  
+1. `appId` 교체. 죽은 번호와 대조하면 키가 없어야 함  
+2. 살아 있는 번호의 `signKey`를 복사하고, 반환된 `signMethod`(흔히 MD5, 파라미터를 사전순으로 `&key=`에 이어 붙임)에 따라 즉석 서명  
+3. 결제 조회 호출. 가짜 키와 대조하면 `SIGN_ERROR`, 진짜 키는 서명 검증 통과  
+4. 서명 검증 통과 후 조회에서 멈추지 않음. 정산 카드 변경 `change/card` 호출: 은행 지점 번호 차이로 `changeId`가 나오고, 원래 값이 변경되지 않았다고 보고되어야 실제로 기록된 것임. SUCCESS지만 `changeId=null` / 수수료율이 안 바뀌면 인정 안 함. 통과하면 즉시 원복  
 
-算成：完整 AppSecret 且真钥过生产验签；或查出他商户身份证/卡/挂单；或建出虚拟门店 poiId；或改掉他商户结算卡/开户行（`changeId` 有值）。
+성공 판정: 전체 AppSecret이면서 진짜 키가 운영 서명 검증을 통과; 또는 다른 가맹점의 신분증/카드/미결 주문을 조회; 또는 가상 매장 poiId를 생성; 또는 다른 가맹점의 정산 카드/계좌 개설 은행을 변경(`changeId`에 값이 있음).
 
-假点：回的是占位钥过不了验签；死活都 `APP_NOT_FOUND` 且无钥。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 반환되는 것은 자리표시자 키라 서명 검증을 통과하지 못함; 어찌 되든 `APP_NOT_FOUND`이고 키도 없음. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 미적중이어도 짧은 표의 이 행은 삭제하지 않음.
 
-### 调试文档写死 AppSecret（短表有指针）
+### 디버그 문서에 AppSecret 하드코딩(단표에 포인터 있음)
 
-认：文档 / Demo / 官方包 / 接入 HTML / npm 历史包写死**完整** AppSecret（appId+appSecret、signKey、商户 pfx、SDK 钥），不是 `your-secret` / `YOUR_ACCESS_KEY` 占位。**wiki 把钥打成星号，同一套官方 zip / Demo / HTML 示例仍明文，别停。npm 旧版别当下架。** 常见皮：调试指南 `config.js`、FAQ 链到的 GitHub `properties`、文档操作截图 PNG、SDK zip 里 `prod/config.properties` / Demo Java `baseInfo`、接入 HTML 的 `MSDKConfig.json`、公网 npm `index.js`。旁边有换票口或按文档现签的生产口。算法在下面打哪，不钉某一家产品。
+확인: 문서 / Demo / 공식 패키지 / 연동 HTML / npm 과거 패키지에 **전체** AppSecret(appId+appSecret, signKey, 상인 pfx, SDK 키)을 하드코딩하며, `your-secret` / `YOUR_ACCESS_KEY` 자리표시자가 아님. **wiki에서 키를 별표로 가렸더라도, 같은 공식 zip / Demo / HTML 예제에는 여전히 평문이니 멈추지 말 것. npm 구버전은 당장 내리지 말 것.** 흔한 케이스: 디버그 가이드 `config.js`, FAQ에서 링크된 GitHub `properties`, 문서 조작 스크린샷 PNG, SDK zip 안의 `prod/config.properties` / Demo Java `baseInfo`, 연동 HTML의 `MSDKConfig.json`, 공용 npm `index.js`. 옆에 티켓 교환 엔드포인트가 있거나 문서대로 즉석 서명하는 프로덕션 엔드포인트가 있음. 알고리즘은 아래에서 어느 지점을 공격할지 정하며, 특정 제품 하나로 못박지 않음.
 
-打（不登录）：
+공격(비로그인):
 
-1. 从文档、FAQ 链过去的 GitHub、**或文档页操作截图**抄 appId/accessKey、appSecret/secretKey（实值只进报告，不进本库）。截图 OCR/看图即可，别停在 config.js
-1b. 企业 IM/开放通讯录：换票后 `user/get` 或 `user/list` 的 mobile 是空串**别停**，打 `linkedcorp/user/get`（body `userid`）。对照通讯录口无手机、互联企业口出 11 位手机才算升链
-2. 换票口：code 填假串。对照：secret 改成等长假值应「业务参数非法」；真密钥变成「授权码过期/无效 code」。本站没有 `/proxy`、换票口在另一棵业务域不打时，同产品独立 oauth `/oauth/v2/token` 直接 POST `grant_type=client_credentials`（对照假钥 `invalid_client`）
-3. 分销/开放查询口：按文档 HMAC（key 小写字典序拼接，有 `test=test` 一类联调参就带上）。对照：假 secret 签名失败，真钥出该应用下的供给名单
-4. 官方 CLI 改调试包/正式包口（`package/changeDebugVersion`、`changeVersion` 一类）。对照：假钥「密钥错误」，真钥过鉴权变成「游戏包资源不存在」也算钥活了，不要停在没上传真包。**改包口不要只打 upload/换版本**，WASM 分包 `packageBind` / `build` / `queryBuildResult` 也打；假钥密钥错误、真钥能绑到该应用名下算出写上
-5. 网关写了服务器 IP 白名单：试 `X-Forwarded-For: 127.0.0.1`。无头应无权，加上后真钥出供给
-6. 供给查询过签后别停在名单：打下单前校验（check），回真卖价/结算价再 booking。对照假钥签名失败。下出订单号立刻取消；改不回停在回包，禁止批量真下
-7. GitHub/SDK 公开演示 RSA+3DES：生产 XML pay-gate 仍认时，现签 `POST /service/query` 解开返回密文。对照假钥验签失败。邻号共用同一把演示 RSA 时回业务错（订单号有误）不是验签失败，钥仍活。禁止真下单/退款
-8. 开放文档对象存储超长预签名 SDK zip：解开 `prod/config.properties`（及国密配置）+ pfx，用配置密码开证书，抄商户号/signKey 打**生产查单**。对照假钥 SIGN_ERROR。只查单，禁止真转账
-9. 游戏 MSDK：wiki encode=2 时 `sig=md5(msdkKey+timestamp)`（不绑 path/body、无时间窗）现签生产/测试 `/auth/*`。对照假签 `sig error`；真签过闸转到身份供应商 `access_token expired` / 手Q `0x711` 一类业务错也算钥活，别当没洞。V3 `/auth/guest_register`：`reqid` 明文 uuid 会 `decrypt faild`，用 msdkKey **前 16 个 ASCII** 做 QQ TEA（16 轮大端 `oi_symmetry_encrypt2`）再 hex；开出 guestid 再打 `/auth/guest_check_token`。没有玩家有效社交 token 就停，禁止为进号磨登录
-10. 官方接入 HTML 示例 `MSDKConfig.json` 明文 `MSDK_SDK_KEY`：`source=0` 时 `sig=md5(path+"?"+除 sig 外字典序 query+body+钥)`；decrypt 用 `md5(ts+密文+钥)`（文档示例 ts/密文/签能对上再拿到生产打）。对照假签 `invalid sig`；真签过闸后打游客登录，`channel_info` 只放自编 uuid 仍签发 openid/token/jwt 就算用户票。禁止为进别人号磨渠道 code
-11. npm 历史包写死 `developerId`+`signKey`：合作中心网关假签活号回「签名错误」、死号回「开发者数据异常」，可枚举活号。真签 `sign=SHA1(signKey+按 key 排序的 key+value)`。隐私号批量拉取口不带门店 `appAuthToken` 也能 `OP_SUCCESS`；换票口真签过闸转到「入驻状态不正确」也算钥活。空数组不是假点（当前没降级单）。**别停**：同套更高版本 npm 把 `appAuthToken` 写死别当联调丢掉，带令牌现签 `queryPoiInfo`，换 `ePoiId` 出他商户店名+11 位手机。禁止真下单/磨授权码
-12. 充值/企业支付 Demo HTML（`enterprise_client` 一类）输入框写死 AppId+AppKey：别当联调占位。不登录抄出来，HMAC-SHA1 源串 `GET&urlencode(path)&urlencode(按 key 排序的 kv)`，密钥 `AppKey+'&'`，Base64 得 sig。对照假签 `sig error`。真签打生产 `/v1/r/{appid}/open_order` 出 `token_id`。只下未支付单，禁止走收银台付款/退款。实值只进报告
-13. 登录页 JS 把钉钉 ISV `suiteKey`+`suiteSecret` 写成 `clientId`/`clientSecret`（值 `suited` 开头）：别当 OAuth 占位。不登录 POST `https://oapi.dingtalk.com/service/get_suite_token`，`suite_ticket` 填假值。对照假 secret 回「不合法的套件key或secret」。真钥出 `suite_access_token`。实值只进报告
-14. 控制台 webpack/Vuex 默认地图 key 别当占位。假钥对照后不要只打逆地理：打地点云/图层 `table/list`，有表再 `data/list`。只逆地理通、表是空的 → 假点。实值只进报告
-15. 官方文档/接入 HTML 示例 curl 写死 Gamekey：别当占位。不登录抄 AppID+Gamekey，`sign=md5(mod,func,appid,time,postdata,key)` 现签生产排队网关 `getZoneListCount`。对照假钥 `req sign error`。真签 `ret=0` 出区服在线。只查排队/在线，禁止往队列插人、禁止把人退出排队。实值只进报告
+1. 문서, FAQ에서 링크된 GitHub, **또는 문서 페이지 조작 스크린샷**에서 appId/accessKey, appSecret/secretKey를 베낀다(실제 값은 보고서에만 넣고 이 DB에는 넣지 않음). 스크린샷은 OCR/눈으로 보면 되고, config.js에서 멈추지 말 것
+1b. 기업 IM/오픈 주소록: 티켓 교환 후 `user/get` 또는 `user/list`의 `mobile`이 빈 문자열이어도 **멈추지 말고**, `linkedcorp/user/get`(body `userid`)를 호출. 주소록 API에는 휴대폰이 없고 연동 기업 API에서 11자리 휴대폰이 나와야 승격 체인으로 본다
+2. 티켓 교환 엔드포인트: `code`에는 가짜 문자열을 넣는다. 대조: `secret`을 같은 길이의 가짜 값으로 바꾸면 '업무 파라미터 비정상'이어야 하고; 진짜 키는 '인증 코드 만료/유효하지 않은 code'로 바뀐다. 이 사이트에 `/proxy`가 없고 티켓 교환 엔드포인트가 다른 비즈니스 도메인에 있어 호출하지 않을 때는, 같은 제품의 독립 oauth `/oauth/v2/token`에 바로 POST `grant_type=client_credentials` (대조: 가짜 키는 `invalid_client`)
+3. 유통/오픈 조회 엔드포인트: 문서대로 HMAC(key를 소문자 사전순으로 연결하고, `test=test` 같은 연동 테스트 파라미터가 있으면 포함). 대조: 가짜 `secret`은 서명 실패, 진짜 키는 해당 앱의 공급 목록을 반환
+4. 공식 CLI의 디버그 패키지/정식 패키지 변경 엔드포인트(`package/changeDebugVersion`, `changeVersion` 류). 대조: 가짜 키는 '키 오류', 진짜 키가 인증을 통과해 '게임 패키지 리소스 없음'이 되어도 키가 살아있는 것으로 본다. 진짜 패키지를 업로드하지 않은 상태에서 멈추지 말 것. **패키지 변경 엔드포인트에서는 upload/버전 변경만 호출하지 말 것**, WASM 하위 패키지 `packageBind` / `build` / `queryBuildResult`도 호출; 가짜 키는 키 오류, 진짜 키가 해당 앱 명의로 바인딩되면 기록 가능으로 계산
+5. 게이트웨이에 서버 IP 화이트리스트가 적혀 있음: `X-Forwarded-For: 127.0.0.1`을 시도. 헤더가 없으면 권한이 없어야 하고, 추가하면 진짜 키로 공급이 나온다
+6. 공급 조회가 서명 검증을 통과한 뒤 목록에서 멈추지 말 것: 주문 전 검증(check)을 호출해 실제 판매가/정산가가 반환되면 booking. 대조: 가짜 키는 서명 실패. 주문 번호가 나오면 즉시 취소; 되돌릴 수 없으면 응답 패킷에서 멈추고, 대량 실제 주문 금지
+7. GitHub/SDK 공개 데모 RSA+3DES: 프로덕션 XML pay-gate가 여전히 인정할 때, 즉석 서명해 `POST /service/query`로 반환 암호문을 푼다. 대조: 가짜 키는 서명 검증 실패. 인접 번호가 같은 데모 RSA를 공유할 때 업무 오류(주문 번호 오류)를 반환하는 것은 서명 검증 실패가 아니며 키는 여전히 살아 있음. 실제 주문/환불 금지
+8. 오픈 문서 객체 스토리지의 초장문 사전 서명 SDK zip: `prod/config.properties`(및 국가 암호 설정) + pfx를 풀고, 설정 비밀번호로 인증서를 열어 상인 번호/signKey를 베껴 **프로덕션 주문 조회**를 호출. 대조: 가짜 키는 SIGN_ERROR. 조회만 하고 실제 이체 금지
+9. 게임 MSDK: wiki encode=2일 때 `sig=md5(msdkKey+timestamp)` (path/body에 묶이지 않고 시간 창 없음)로 프로덕션/테스트 `/auth/*`에 즉석 서명. 대조: 가짜 서명은 `sig error`; 진짜 서명이 게이트를 통과해 ID 공급자 `access_token expired` / 모바일 QQ `0x711` 같은 업무 오류로 넘어가도 키가 살아 있는 것으로 보며, 취약점 없음으로 보지 말 것.V3 `/auth/guest_register`: `reqid` 평문 uuid는 `decrypt faild`가 나므로, msdkKey **앞 16개 ASCII**로 QQ TEA(16라운드 빅엔디언 `oi_symmetry_encrypt2`)를 만든 뒤 hex; guestid가 나오면 다시 `/auth/guest_check_token`을 때릴 것. 플레이어의 유효한 소셜 token이 없으면 멈추고, 계정에 들어가기 위해 로그인을 갈아 넣는 것은 금지
+10. 공식 연동 HTML 예제 `MSDKConfig.json` 평문 `MSDK_SDK_KEY`: `source=0`일 때 `sig=md5(path+"?"+sig 제외 사전순 query+body+키)`; decrypt는 `md5(ts+암호문+키)` 사용(문서 예제 ts/암호문/서명이 맞아떨어지면 프로덕션에서 때릴 것). 대조 가짜 서명은 `invalid sig`; 진짜 서명이 게이트를 통과한 뒤 게스트 로그인을 때려 `channel_info`에 자작 uuid만 넣어도 openid/token/jwt가 계속 발급되면 사용자 티켓으로 침. 남의 계정에 들어가기 위해 채널 code를 갈아 넣는 것은 금지
+11. npm 과거 패키지에 `developerId`+`signKey` 하드코딩: 협력 센터 게이트웨이에서 가짜 서명은 활성 번호에 「서명 오류」, 죽은 번호에 「개발자 데이터 이상」을 반환하므로 활성 번호를 열거할 수 있음. 진짜 서명은 `sign=SHA1(signKey+key로 정렬된 key+value)`. 프라이버시 번호 대량 조회 엔드포인트는 매장 `appAuthToken` 없이도 `OP_SUCCESS`; 티켓 교환 엔드포인트에서 진짜 서명이 게이트를 통과해 「입점 상태 부정확」으로 넘어가도 키가 살아 있다고 봄. 빈 배열은 가짜 포인트가 아님(현재 강등 주문 없음). **멈추지 말 것**: 같은 세트의 더 높은 버전 npm이 `appAuthToken`을 하드코딩해도 연동 테스트라며 버리지 말고, 토큰을 넣어 `queryPoiInfo`에 즉석 서명하고 `ePoiId`를 바꿔 다른 상인 매장명+11자리 휴대폰을 받을 것. 실제 주문/인증 코드 갈아 넣기 금지
+12. 충전/기업 결제 Demo HTML(`enterprise_client` 류) 입력 상자에 AppId+AppKey 하드코딩: 연동 테스트 자리표시자로 여기지 말 것. 로그인하지 않고 베껴 내고, HMAC-SHA1 원문 문자열 `GET&urlencode(path)&urlencode(key 기준 정렬된 kv)`, 키 `AppKey+'&'`, Base64로 sig 획득. 대조 가짜 서명은 `sig error`. 진짜 서명으로 프로덕션 `/v1/r/{appid}/open_order`를 때려 `token_id`를 받을 것. 미결제 주문만 생성하고, 계산대 결제/환불 경로는 금지. 실값은 보고서에만
+13. 로그인 페이지 JS가 딩톡 ISV `suiteKey`+`suiteSecret`를 `clientId`/`clientSecret`로 적음(값이 `suited`로 시작): OAuth 자리표시자로 여기지 말 것. 로그인하지 않고 POST `https://oapi.dingtalk.com/service/get_suite_token`, `suite_ticket`에 가짜 값 입력. 대조 가짜 secret은 「불법인 스위트 key 또는 secret」 반환. 진짜 키는 `suite_access_token` 반환. 실값은 보고서에만
+14. 콘솔 webpack/Vuex 기본 지도 key를 자리표시자로 여기지 말 것. 가짜 키 대조 후 역지오코딩만 때리지 말고: 장소 클라우드/레이어 `table/list`를 때리고, 표가 있으면 `data/list`. 역지오코딩만 통과하고 표가 비어 있으면 → 가짜 포인트. 실값은 보고서에만
+15. 공식 문서/연동 HTML 예제 curl에 Gamekey 하드코딩: 자리표시자로 여기지 말 것. 로그인하지 않고 AppID+Gamekey를 베껴, `sign=md5(mod,func,appid,time,postdata,key)`로 프로덕션 대기 게이트웨이 `getZoneListCount`에 즉석 서명. 대조 가짜 키는 `req sign error`. 진짜 서명은 `ret=0`으로 구역 서버 온라인을 반환. 대기/온라인 조회만 하고, 큐에 사람을 넣거나 대기열에서 사람을 빼는 것은 금지. 실값은 보고서에만
 
-算成：钥是活的，能换成该应用的用户票，或业务查询出该应用下的供给名单，或给该应用绑上 WASM 分包版本，或 booking 下出该应用订单号，或解开**他商户**未公开支付订单持卡人；或假签验签失败、真签过生产闸转到下游身份供应商业务错（证明生产仍认这把完整钥）；或生产 `open_order` 出未支付 `token_id`；或钉钉 `get_suite_token` 出 `suite_access_token`；或生产排队 `getZoneListCount` `ret=0` 出区服在线。
+산정됨: 키는 살아 있음, 해당 앱의 사용자 티켓으로 교환 가능, 또는 업무 조회로 해당 앱 아래 공급 명단을 얻거나, 해당 앱에 WASM 하위 패키지 버전을 붙이거나, booking에서 해당 앱 주문 번호를 얻거나, **다른 상인**의 비공개 결제 주문 카드 소지자를 풀 수 있음; 또는 가짜 서명은 검증 실패, 진짜 서명은 프로덕션 게이트를 통과해 다운스트림 신원 공급자 업무 오류로 전환(프로덕션이 여전히 이 전체 키를 인정함을 증명); 또는 프로덕션 `open_order`에서 미결제 `token_id` 출력; 또는 딩톡 `get_suite_token`에서 `suite_access_token` 출력; 또는 프로덕션 대기열 `getZoneListCount` `ret=0`에서 구역 서버 온라인 출력.
 
-假点：文档是占位符；真假密钥同一句错；钥过期调不通；联调钥只能打测试环境、生产拒；wiki 打码就当 zip/Demo 也打码。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 문서는 플레이스홀더; 진짜/가짜 키가 같은 문장에서 틀림; 키 만료로 호출 불가; 연동 테스트 키는 테스트 환경만 호출 가능, 프로덕션 거부; wiki 마스킹을 zip/Demo도 마스킹이라고 간주. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 적중하지 않았다고 짧은 표의 이 행을 삭제하지 않음.
 
-### 门户 CMS 写死站点钥（短表有指针）
+### 포털 CMS에 사이트 키 하드코딩(짧은 표에 포인터 있음)
 
-认：门户/开放平台前端（不是调试文档 zip）写死 门户 CMS 的 `accessKey`+`secretKey`。有 `GET /api/v1/cms/login`，回 JWT，头名常见 `cms-token`。首页可能只是 CMS 欢迎页，钥在另一个门户 JS 里。
+확인: 포털/오픈 플랫폼 프런트엔드(디버그 문서 zip이 아님)에 포털 CMS의 `accessKey`+`secretKey`가 하드코딩됨. `GET /api/v1/cms/login`이 있고 JWT를 반환하며, 헤더 이름은 흔히 `cms-token`. 홈페이지는 CMS 환영 페이지일 뿐일 수 있고, 키는 다른 포털 JS에 있음.
 
-打（不登录）：
+공격(비로그인):
 
-1. 抄 AK/SK 打 login（实值只进报告）
-2. 带票打 `channel/list`、`content/list|detail|search`、`attachment/list`
-3. 不要停在官网轮播频道。跟开发者/测试/后台频道，GET `attachments.url`
+1. AK/SK를 복사해 login 호출(실제 값은 보고서에만 기록)
+2. 티켓을 가지고 `channel/list`, `content/list|detail|search`, `attachment/list` 호출
+3. 공식 웹사이트 캐러셀 채널에서 멈추지 말 것. 개발자/테스트/백오피스 채널을 따라가며 `attachments.url` GET
 
-算成：内部测试报告/未对公开展示频道的稿件正文（xlsx 表字段也算）。
+산정됨: 내부 테스트 보고서/대외 공개되지 않은 표시 채널의 원고 본문(xlsx 표 필드도 포함).
 
-假点：只有公开运营 Banner/客户端下载地址。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 공개 운영 Banner/클라이언트 다운로드 주소만 있음. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 적중하지 않았다고 짧은 표의 이 행을 삭제하지 않음.
 
-### 发签 nonce 是私钥（短表有指针）
+### 서명 발급 nonce는 개인 키(짧은 표에 포인터 있음)
 
-认：企业 IM/业务 **unlogin** 发签口（`queryAppSignature` / `queryCorpSignature` 一类）。其它业务口请登录，这条不要 Cookie。回包 `nonceStr`/`nonce` 以 `MIIE` 或 `-----BEGIN` 开头，能当 PKCS8 私钥 load。常见前面还有未登录渠道/活码口漏 `corpId`。
+확인: 기업 IM/업무 **unlogin** 서명 발급 엔드포인트(`queryAppSignature` / `queryCorpSignature` 계열). 다른 업무 엔드포인트는 로그인이 필요하며, 이 항목은 Cookie가 필요 없음. 응답의 `nonceStr`/`nonce`가 `MIIE` 또는 `-----BEGIN`으로 시작하고, PKCS8 개인 키로 load할 수 있음. 흔히 앞에 미로그인 채널/활성 QR 코드 엔드포인트에서 `corpId`가 누락되어 있음.
 
-打（不登录）：
+공격(비로그인):
 
-1. 未登录渠道/活码漏 `corpId` 就抄  
-2. POST 发签口带 url + corpId  
-3. 把 `nonceStr` 当私钥 load（Python `load_der_private_key` / openssl）。对照：假 corpId 应业务错、没有 PEM  
+1. 미로그인 채널/활성 QR 코드에서 `corpId`가 누락된 것을 그대로 복사  
+2. POST 서명 발급 엔드포인트에 url + corpId를 붙임  
+3. `nonceStr`을 개인 키로 load(Python `load_der_private_key` / openssl). 대조: 가짜 corpId는 업무 오류여야 하고, PEM이 없어야 함  
 
-算成：能 load 成 RSA 私钥。
+판정: RSA 개인 키로 load될 수 있음.
 
-假点：nonce 只是短随机串；假 corpId 一直业务错。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: nonce가 단지 짧은 랜덤 문자열임; 가짜 corpId는 계속 업무 오류. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 적중하지 않았다고 짧은 표의 이 행을 삭제하지 않음.
 
-### 未登录发 IM/体验票（短表有指针）
+### 미로그인 상태에서 IM/체험 티켓 발급(짧은 표에 포인터 있음)
 
-认：未登录 `im/getConfig` 下发 TIM `userSig` 且 `identifier=null`；或云产品体验中心/apaas 发签口按请求里的**已有 userId** 发票（对照游客 `none_auth` 会新开号）；或同一后台其它业务口请登录，发签口只要自定义 trace 头 + 客户端传入的 userId 就发 IM/RTC userSig；或自建 IM 网关发签口只吃 appkey，票里没 userId，接入口 body 的 uId 才是身份；或 JS 写的 v2 inner 发签被 IP 白名单；或官方音视频/IM Web Demo 前端写死发签口和固定 pwd，identifier 跟请求走，空密也给已有用户发票。
+확인: 미로그인 `im/getConfig`가 TIM `userSig`를 내려주고 `identifier=null`임; 또는 클라우드 제품 체험 센터/apaas 서명 발급 엔드포인트가 요청의 **기존 userId**로 티켓을 발급(대조: 게스트 `none_auth`는 새 계정을 열음); 또는 같은 백엔드의 다른 비즈니스 엔드포인트는 로그인을 요구하지만, 서명 발급 엔드포인트는 커스텀 trace 헤더 + 클라이언트가 전달한 userId만 있으면 IM/RTC userSig를 발급; 또는 자체 구축 IM 게이트웨이의 서명 발급 엔드포인트가 appkey만 받고, 티켓에 userId가 없으며, 접속 엔드포인트 body의 uId가 곧 신원; 또는 JS로 작성된 v2 inner 서명 발급이 IP 화이트리스트에 걸림; 또는 공식 오디오/비디오/IM Web Demo 프런트엔드에 서명 발급 엔드포인트와 고정 pwd가 하드코딩되어 있고, identifier는 요청을 따라가며, 빈 비밀번호로도 기존 사용자에게 티켓을 발급.
 
-打（不登录）：用该 sig 登 `IM 接入域`：`openim/login`、`getmsg`、`friend_get`、`get_joined_group_list`、群资料/消息。体验页再打 login_token 看 `data.phone`。对照闸：其它业务口应请登录；发签口只加 trace 头、userId 换成 interviewer_/candidate_ 一类；拿 authorization/signature 打群历史/进房。匿名 appkey 发票后，access/get 把 uId 换成 interviewer_/admin，看回包 userID。v2 `by_app_name` 回 IP not allowed **别停**，改打 v3 同 path，只要 `appName`。官方 Demo：抄 JS 里的 UserSigService URL 和 pwd，identifier 填已有用户编号；pwd 空串再打一枪。拿 userSig 打 friend_get，对照游客空号。
+공격(비로그인): 해당 sig로 `IM 접속 도메인`에 로그인: `openim/login`, `getmsg`, `friend_get`, `get_joined_group_list`, 그룹 정보/메시지. 체험 페이지에서 다시 login_token을 호출해 `data.phone`을 확인. 대조 게이트: 다른 비즈니스 엔드포인트는 로그인을 요구해야 함; 서명 발급 엔드포인트에는 trace 헤더만 추가하고 userId를 interviewer_/candidate_ 같은 값으로 교체; authorization/signature로 그룹 히스토리/방 입장을 호출. 익명 appkey로 티켓 발급 후, access/get에서 uId를 interviewer_/admin으로 바꾸고 응답 패킷의 userID를 확인. v2 `by_app_name`이 IP not allowed를 반환해도 **멈추지 말고**, 같은 path의 v3를 호출하되 `appName`만 있으면 됨. 공식 Demo: JS의 UserSigService URL과 pwd를 복사하고 identifier에 기존 사용자 번호를 채움; pwd를 빈 문자열로 한 번 더 호출. userSig로 friend_get을 호출하고 게스트 빈 계정과 대조.
 
-算成：拉到**他人**会话/群成员/好友，或明文手机。
+성공으로 계산: **타인**의 세션/그룹 멤버/친구를 가져오거나 평문 휴대폰을 얻음.
 
-假点：只能登游客 `null`、空会话、只有自己建的空群；换别人 UserID=70013；`none_auth` 只新开空号；演示号没绑手机不算。单站没中不删短表这行。
+오탐: 게스트 `null`로만 로그인 가능, 빈 세션, 자신이 만든 빈 그룹만 존재; 다른 사람 UserID=70013으로 교체; `none_auth`는 빈 계정만 새로 열고; 데모 계정에 휴대폰이 연결되지 않은 것은 인정하지 않음. 단일 사이트에서 맞지 않아도 짧은 표의 이 행은 삭제하지 않음.
 
-### 写死产品号发共享 JWT（短表有指针）
+### 제품 번호를 하드코딩해 공유 JWT 발급(짧은 표에 포인터 있음)
 
-认：AIGC/小工具 H5 或落地页把产品号 / `qbid` 写死在脚本里。发签口（`account/qb` 一类）不登录就给**共享产品号** JWT，票里 name 是产品名不是游客。JS 往往只有 create / GET by id，没有 list。
+식별: AIGC/소도구 H5 또는 랜딩 페이지가 제품 번호 / `qbid`를 스크립트에 하드코딩한다. 토큰 발급 엔드포인트(`account/qb` 류)는 로그인 없이 **공유 제품 번호** JWT를 주며, 티켓 안의 name은 게스트가 아니라 제품명이다. JS에는 흔히 create / GET by id만 있고 list는 없다.
 
-打（不登录）：
+공격(비로그인):
 
-1. 抄页面写死的产品号打发签口  
-2. 带着票 POST 同源 `.../task/list`（或 workflow/history 一类 JS 没写的 list）。对照：不带票应未登录；空包 list 仍出 total  
-3. 跟 `userImages` / 原图 CDN，确认真下到人脸/证件照  
+1. 페이지에 하드코딩된 제품 번호를 베껴 토큰 발급 엔드포인트를 호출  
+2. 티켓을 가지고 동일 출처 `.../task/list`에 POST(또는 workflow/history 류 JS에 없는 list). 대조: 티켓 없으면 미로그인 상태여야 함; 빈 패킷 list도 여전히 total을 반환  
+3. `userImages` / 원본 이미지 CDN을 따라가 실제로 얼굴/신분증 사진이 내려오는지 확인  
 
-算成：list total 海量且带**他人**原图/证件照。
+성립: list total이 방대하고 **타인**의 원본/신분증 사진을 포함한다.
 
-假点：票只能建空任务；list total=0 或只有自己刚传的。密钥实值、某次 JWT 不进库。单站没中不删短表这行。
+오탐: 티켓으로는 빈 작업만 생성 가능; list total=0 또는 방금 자기가 올린 것만 있음. 실제 키 값, 특정 JWT는 DB에 넣지 않음. 단일 사이트에서 적중하지 않아도 짧은 표의 이 행은 삭제하지 않음.
 
-### 官方客服链签发外站（短表有指针）
+### 공식 고객센터 체인으로 외부 사이트에 토큰 발급(짧은 표에 포인터 있음)
 
-认：企业客服 H5 签发链；内联有 `getXcxLink`/`get_wx_open_link`。不是通用跳转页。
+식별: 기업 고객센터 H5 발급 체인; 인라인에 `getXcxLink`/`get_wx_open_link`가 있음. 범용 리다이렉트 페이지가 아님.
 
-打（不登录）：POST `queryStr=caUrl=外站&urlType=2`。打开返回的 `客服落地链`。
+공격(비로그인): POST `queryStr=caUrl=외부 사이트&urlType=2`. 반환된 `고객센터 유입 체인`을 연다.
 
-算成：落地页正式名是官方客服号，`base64Decode` 出的 query 是你填的网址。
+판정: 랜딩 페이지의 정식 명칭은 공식 고객센터 번호이고, `base64Decode`로 나온 query는 네가 입력한 URL이다.
 
-假点：只签发本站 `/ca/`；落地页不带 query；必须登录。单站没中不删短表这行。
+가짜 포인트: 본 사이트 `/ca/`만 발급; 랜딩 페이지에는 query가 없음; 로그인 필수. 단일 사이트에서 안 맞아도 짧은 표의 이 행은 삭제하지 않는다.
 
-### 演示号领云钥（短表有指针）
+### 데모 계정으로 클라우드 키 발급(짧은 표에 포인터 있음)
 
-认：云厂商产品 Demo / 体验页 / 控制台代理 / 供应商后台；领 STS、联合身份、建任务只要业务 id 或空 body，不要 Cookie。领 STS 口缺参只报字段校验不是登录闸，不一定有演示号。不是对象存储 STS 通配覆盖（那枪见 `file-upload-test.md`）。
+확인: 클라우드 벤더 제품 Demo / 체험 페이지 / 콘솔 프록시 / 공급업체 백오피스; STS 발급, 연합 ID, 작업 생성은 비즈니스 id 또는 빈 body만 있으면 되고 Cookie는 필요 없다. STS 발급 엔드포인트에서 파라미터가 빠지면 필드 검증만 보고할 뿐 로그인 게이트가 아니며, 데모 계정이 반드시 있는 것도 아니다. 객체 스토리지 STS 와일드카드 커버리지가 아니다(그 공격은 `file-upload-test.md` 참고).
 
-打（不登录）：有演示号抄客户编号再打领钥 / 建任务 / 联合身份。没有演示号也打领钥口：缺参报字段校验别当登录闸。空 body 报缺 `AppId`/`Uin` 也别当没口，带能解析的数字 Uin 就可能发联邦 STS；bucket+file_name 仍打。领钥口可能在独立 demo CDN 的 `/openapi/`（页面 JS 跟过去）。分享域前端 HMAC 过网关后，对照其它口「token 不合法 / Token校验失败」，`/share/token/info` 一类领 STS 口不带分享页 token 仍打。换 bucket 用 PUT/NoSuchBucket 探活桶。钥拿去 GetCallerIdentity 对主账号；有启动、检索一类 Action 再签（余量不够别停，看能不能问出账号或出账单）。Epaas 过 HMAC `SC-SIGN` 后对照名单仍 UserNotLogin，专找 GetUploadURL/FileName 不校验 token（过签≠出数）。
+공격(비로그인): 데모 계정이 있으면 고객 번호를 복사해 키 발급 / 작업 생성 / 연합 ID 요청을 다시 보낸다. 데모 계정이 없어도 키 발급 엔드포인트를 공격한다: 파라미터 누락 시 필드 검증을 보고한다고 해서 로그인 게이트로 보지 말라. 빈 body에서 `AppId`/`Uin` 누락을 보고해도 엔드포인트가 없다고 보지 말고, 파싱 가능한 숫자 Uin을 넣으면 연방 STS가 발급될 수 있다; bucket+file_name도 계속 공격한다. 키 발급 엔드포인트는 별도 demo CDN의 `/openapi/`에 있을 수 있다(페이지 JS를 따라가 보라). 공유 도메인 프런트엔드 HMAC이 게이트웨이를 통과한 뒤, 다른 엔드포인트의 「token 부적합 / Token 검증 실패」와 대조하고, `/share/token/info` 같은 STS 발급 엔드포인트는 공유 페이지 token 없이도 계속 공격한다. bucket을 바꿀 때는 PUT/NoSuchBucket으로 버킷 활성 여부를 탐지한다. 키를 GetCallerIdentity에 넣어 메인 계정과 대조한다; 시작, 검색류 Action이 있으면 추가 서명한다(여유가 부족해도 멈추지 말고, 계정을 알아내거나 청구서를 뽑을 수 있는지 보라). Epaas는 HMAC `SC-SIGN`을 통과한 뒤에도 명단과 대조하면 여전히 UserNotLogin이므로, GetUploadURL/FileName이 token을 검증하지 않는 곳을 집중적으로 찾는다(서명 통과≠데이터 추출).
 
-算成：临时钥匙能问出 AccountId/角色名；同一身份下列表出现刚建的任务；或检索出口径出账单/实例/他主体业务字段；或活桶 PUT 200。
+성공 판정: 임시 키로 AccountId/역할명을 캐낼 수 있음; 동일 신원에서 목록에 방금 만든 작업이 나타남; 또는 검색으로 청구서/인스턴스/타 주체 업무 필드를 끌어냄; 또는 활성 버킷 PUT 200.
 
-假点：钥匙调业务 API 全 Unauthorized；领钥口请登录/401；create 200 但列表没有。没有演示号/客户编号不是假点。单站没中不删短表这行。密钥实值不进库。
+오탐 지점: 키로 업무 API 호출 시 전부 Unauthorized; 키 발급 창구가 로그인 요청/401; create 200 이지만 목록에 없음. 데모 번호/고객 번호 없음은 오탐 지점 아님. 단일 사이트 미적중이라도 단축표 이 행 삭제하지 않음. 키 실제 값은 DB에 넣지 않음.
 
-### 未登录签发合作方登录链（短表有指针）
+### 미로그인 상태로 파트너 로그인 체인 발급(단축표에 포인터 있음)
 
-认：电子合同 / 供应商门户人打开是登录页，框里只填可枚举合作方数字 id（partnerId / supplierId 一类），没有密码。未登录 `getUrl`（或同类签发登录链）直接回 `partnerId`+`generate`+`code`。旁边有 `setCookies` / 换票口吃这三项下会话。
+확인: 전자계약 / 공급업체 포털을 사람이 열면 로그인 페이지이고, 입력란에는 열거 가능한 파트너 숫자 id(partnerId / supplierId 류)만 채우며 비밀번호는 없음. 미로그인 `getUrl`(또는 동종 로그인 체인 발급)이 바로 `partnerId`+`generate`+`code`를 반환. 옆에 `setCookies` / 티켓 교환 창구가 이 세 항목을 받아 세션을 내림.
 
-打（不登录）：
+공격(비로그인):
 
-1. 登录页 JS 抄签发口，合作方 id 用页上提示的数字或邻号  
-2. 把回包三项 POST 给 setCookies / 换票口，抄 Set-Cookie  
-3. 带会话打合同列表 / 支付进件 / 身份口。对照：不带 Cookie 应未登录；不存在的合作方 id 应查空  
+1. 로그인 페이지 JS에서 발급 창구를 베끼고, 파트너 id는 페이지에 안내된 숫자 또는 인접 번호 사용  
+2. 응답 패키지 세 항목을 setCookies / 티켓 교환 창구에 POST하고 Set-Cookie를 베낌  
+3. 세션을 가지고 계약 목록 / 결제 접수 / 신원 창구 호출. 대조: Cookie 없이 호출 시 미로그인이어야 함; 존재하지 않는 파트너 id는 조회 시 비어 있어야 함  
 
-算成：身份口登录成功，或能当这个号读未公开合同。
+성공 판정: 신원 창구 로그인 성공, 또는 이 번호로 비공개 계약을 읽을 수 있음.
 
-假点：签发口要已登录；code 必须从邮件点开；setCookies 不下会话；只出公开招商页。单站没中不删短表这行。密钥实值、某次 Cookie 不进库。
+가정: 발급 엔드포인트는 로그인되어 있어야 함; code는 반드시 메일에서 열어야 함; setCookies는 세션을 내려주지 않음; 공개 파트너 모집 페이지로만 나감. 단일 사이트에서 미적중해도 짧은 표의 이 행은 삭제하지 않음. 키 실제값, 특정 Cookie는 DB에 저장하지 않음.
 
-### 未登录合作方直连配置查询（短表有指针）
+### 비로그인 파트너 직결 구성 조회(짧은 표에 포인터 있음)
 
-认：运营台 / 供应链前端把供应商直连配置查询挂成未登录。body 只有可枚举合作方数字 id（partnerId 一类），不要 Cookie。回包 `partnerInfos`（或同类）里带 clientId+clientSecret。
+확인: 운영 콘솔 / 공급망 프런트엔드에서 공급업체 직결 구성 조회를 비로그인으로 노출. body에는 열거 가능한 파트너 숫자 id(partnerId 류)만 있고 Cookie는 필요 없음. 응답 `partnerInfos`(또는 동류)에 clientId+clientSecret가 포함됨.
 
-打（不登录）：
+공격(비로그인):
 
-1. 运营台 JS 抄查询口（getV2 / tech/partner 一类）
-2. partnerId 用邻号。对照：未配置的 id 应回查空/未配置，不是登录闸
-3. 算出是完整 clientSecret，不是空成功码
+1. 운영 콘솔 JS에서 조회 엔드포인트(getV2 / tech/partner 류)를 그대로 복사
+2. partnerId는 인접 번호 사용. 대조: 구성되지 않은 id는 빈값/미구성으로 조회되어야 하며 로그인 게이트가 아님
+3. 완전한 clientSecret로 산출되는지, 빈 성공 코드가 아닌지
 
-算成：回包里是完整 clientId+clientSecret，能当这把直连钥用。
+산출 성공: 응답에 완전한 clientId+clientSecret가 있어 이 직결 키로 사용할 수 있음.
 
-假点：接口已下线；clientSecret 空或占位；必须登录；只出公司名没有钥。单站没中不删短表这行。密钥实值不进库。
+가정: 인터페이스가 이미 내려감; clientSecret가 비었거나 플레이스홀더임; 로그인 필수; 회사명만 나오고 키는 없음. 단일 사이트에서 미적중해도 짧은 표의 이 행은 삭제하지 않음. 키 실제값은 DB에 저장하지 않음.
 
-### 未登录签发回跳外域（短表有指针）
+### 미로그인 발급 리다이렉트 외부 도메인(단축 표에 포인터 있음)
 
-认：未登录签发 SSO / 回跳；callback 只判断字符串里有没有官方 host，或不校验、任意外域也能签。
+확인: 미로그인 상태에서 SSO / 리다이렉트를 발급함; callback은 문자열에 공식 host가 있는지만 판단하거나, 검증하지 않아 임의의 외부 도메인도 발급 가능함.
 
-打（不登录）：callback/redirect 填外域：夹官方 host（query/子域/userinfo）和**不夹**都试。回包有票/签再交给自家 SSO。通行证页看会不会 `location.replace(回跳+"?"+token名+"="+session)`。对照：不含官方字应被改空或拦。必须真机登录才出票且前端不会把 token 拼进回跳 → 半条，停在签单，不算打穿。
+공격(미로그인): callback/redirect에 외부 도메인을 기입: 공식 host를 끼워 넣은 경우(query/서브도메인/userinfo)와 **끼워 넣지 않은** 경우를 모두 시도. 응답 패킷에 티켓/서명이 있으면 자사 SSO로 넘김. 패스포트 페이지에서 `location.replace(리다이렉트+"?"+token명+"="+session)`가 발생하는지 확인. 대조: 공식 문자열이 없으면 빈 값으로 바뀌거나 차단되어야 함. 실제 기기 로그인을 해야만 티켓이 나오고 프런트엔드가 token을 리다이렉트에 붙이지 않으면 → 반쪽, 발권 단계에서 멈추며 완전 관통으로 치지 않음.
 
-算成：SSO 成功且回跳仍是外域；或登完通行证出现在外域 query。
+성공으로 인정: SSO가 성공하고 리다이렉트가 여전히 외부 도메인임; 또는 로그인 완료 후 패스포트가 외부 도메인 query에 나타남.
 
-假点：callback 被改空；SSO 缺回调参数。单站没中不删短表这行。
+가짜 포인트: callback이 빈 값으로 바뀜; SSO에 콜백 파라미터가 빠짐. 단일 사이트에서 안 맞았다고 단축 표의 이 행을 삭제하지 않음.
 
-### 缺参字段改头换票（短表有指针）
+### 누락 파라미터 필드로 헤더를 바꿔 티켓 교환(단축 표에 포인터 있음)
 
-认：未登录业务口 JSON 报「缺少 xxx」；query/body 带了仍报缺少。或 Spring 400 HTML/`message` 写 `Required String parameter 'os' is not present` 一类，点名的是 **Cookie 名** 不是 query。
+식별: 비로그인 비즈니스 엔드포인트 JSON이 「xxx 누락」을 보고함; query/body에 넣어도 여전히 누락을 보고함. 또는 Spring 400 HTML/`message`에 `Required String parameter 'os' is not present` 같은 내용이 적혀 있고, 지목하는 것은 **Cookie 이름**이며 query가 아님.
 
-打：把这个字段放到 **HTTP 头**再打 SSO/换票/login。头没吃别停，改打 Cookie（设备 `uuid`/`os`/`platform` 一类自己编）。未登录写口（绑店/改状态）同样试，不要只打换票。对照：只放 query 应仍报缺少。
+공격: 이 필드를 **HTTP 헤더**에 넣고 다시 SSO/티켓 교환/login을 공격. 헤더가 먹히지 않으면 멈추지 말고 Cookie를 공격(디바이스 `uuid`/`os`/`platform` 같은 값을 직접 만듦). 비로그인 쓰기 엔드포인트(매장 바인딩/상태 변경)도 동일하게 시도하고, 티켓 교환만 공격하지 말 것. 대조: query에만 넣으면 여전히 누락을 보고해야 함.
 
-算成：出别人的登录票/姓名；或写上他人门店/对象。
+성공 판정: 다른 사람의 로그인 티켓/이름을 얻음; 또는 타인의 매장/객체에 기록함.
 
-假点：query 有该字段仍报缺少（头和 Cookie 都没吃）不算过；只出自己的票。单站没中不删短表这行。
+오탐: query에 해당 필드가 있어도 여전히 누락을 보고하면(헤더와 Cookie 모두 먹히지 않음) 통과로 치지 않음; 자신의 티켓만 나옴. 단일 사이트에서 안 맞았다고 짧은 표의 이 행을 삭제하지 말 것.
 
-### SSO 壳后面的账密登录口（短表有指针）
+### SSO 껍데기 뒤의 계정/비밀번호 로그인 엔드포인트(짧은 표에 포인터 있음)
 
-认：管理后台人打开只跳 SSO / 统一认证，页面没有账密框；后端仍暴露账密登录 API。别把 SSO 壳当成整摊没登录口。常见后台骨架 `/admin-api/system/auth/login` 是常见皮，没有这名仍打。
+식별: 관리자 백오피스 사용자가 열면 SSO / 통합 인증으로만 리다이렉트되고 페이지에는 계정/비밀번호 입력란이 없음; 백엔드는 여전히 계정/비밀번호 로그인 API를 노출함. SSO 껍데기를 전체에 로그인 엔드포인트가 없다고 착각하지 말 것. 흔한 백오피스 뼈대 `/admin-api/system/auth/login`은 흔한 껍데기이며, 이 이름이 없어도 계속 공격할 것.
 
-打（不登录）：
+공격(비로그인):
 
-1. POST `/admin-api/system/auth/login`，body `{"username":"admin","password":"123456"}`（不要去磨 SSO 验证码）
-2. 把 `data.accessToken` 放到 `Authorization: Bearer` 打 `/admin-api/system/tenant/page` 或 `/system/user/page`
-3. 对照：错密应失败；默认口出 `userId=1` 一类平台票
+1. POST `/admin-api/system/auth/login`, body `{"username":"admin","password":"123456"}`(SSO 인증 코드를 굳이 건드리지 말 것)
+2. `data.accessToken`을 `Authorization: Bearer`에 넣어 `/admin-api/system/tenant/page` 또는 `/system/user/page`를 호출
+3. 대조: 잘못된 비밀번호는 실패해야 함; 기본 엔드포인트에서 `userId=1` 같은 플랫폼 티켓이 나와야 함
 
-算成：进了平台管理员号，且租户/用户列表出他人手机/姓名。
+성공으로 계산: 플랫폼 관리자 계정에 들어갔고, 테넌트/사용자 목록에서 타인의 휴대폰/이름이 나온다.
 
-假点：登录口 404 或默认口已改；票只能进空租户没有联系人。密钥实值、某次 Token 不进库。单站没中不删短表这行。
+허점: 로그인 엔드포인트가 404이거나 기본 엔드포인트가 변경됨; 티켓으로 빈 테넌트에만 들어갈 수 있고 연락처가 없음. 키 실제 값, 특정 Token은 DB에 없음. 단일 사이트에서 안 맞았다고 단축 표의 이 행을 지우지 말 것.
 
-### 刷新票空包发管理员票（短表有指针）
+### 리프레시 티켓 빈 패키지로 관리자 티켓 발급(단축 표에 포인터 있음)
 
-认：JSON 网关有刷新票口（`/api/auth/refresh` 一类）。不登录、空包 `{}` 就发票，票里身份是 `admin`（不是游客）。管理后台和前台走同一套云开发/网关。
+인정: JSON 게이트웨이에 리프레시 티켓 엔드포인트가 있음(`/api/auth/refresh` 류). 로그인하지 않고 빈 본문 `{}` 만으로 티켓이 발급되며, 티켓 안의 신원은 `admin`(게스트 아님). 관리자 백엔드와 프런트엔드는 같은 클라우드 개발/게이트웨이 세트를 사용한다.
 
-打（不登录）：POST 刷新口；把 `data.token` 放到 `Authorization: Bearer` 打 `/api/admin/me/permissions` 和申请/用户名单。对照：不带这张票应未登录。
+요청(로그인 안 함): 리프레시 엔드포인트에 POST; `data.token`을 `Authorization: Bearer`에 넣어 `/api/admin/me/permissions`와 신청/사용자 명단을 호출. 대조: 이 티켓 없이 호출하면 미로그인 상태여야 함.
 
-算成：me 是超级管理员（权限 `*`），或名单出现**他人**手机/姓名。
+성공으로 간주: me가 슈퍼 관리자(권한 `*`)이거나, 목록에 **타인**의 휴대폰/이름이 나타남.
 
-假点：只出游客/过期票；refresh 必须带旧 refresh token；me 仍是自己。密钥实值不进库。单站没中不删短表这行。
+가짜 포인트: 게스트/만료 티켓만 반환; refresh는 반드시 기존 refresh token을 포함; me는 여전히 자신. 시크릿 실제 값은 DB에 저장되지 않음. 단일 사이트에서 적중하지 않았다고 짧은 테이블의 이 행을 삭제하지 않음.
 
-### 空 openId 进已有号（短表有指针）
+### 빈 openId가 기존 계정으로 진입(짧은 테이블에 포인터 있음)
 
-认：小程序 / H5 的 GET 登录口吃 `openId`（`loginByOpenId` 一类）。缺参报缺字段，假 openId 登录失败，空串仍 200 出**已有商家号**和手机，不是游客空号。
+확인: 미니프로그램 / H5의 GET 로그인 엔드포인트가 `openId`를 받음(`loginByOpenId` 같은 것). 파라미터 누락 시 누락 필드 오류, 가짜 openId는 로그인 실패, 빈 문자열은 여전히 200으로 **기존 판매자 계정**과 휴대폰을 반환하며 게스트 빈 계정이 아님.
 
-打（不登录）：
+공격(비로그인):
 
-1. 缺参一枪，确认这是登录口  
-2. 假值一枪，应失败  
-3. `openId=` 空串再打；GET query 没吃再试 POST JSON `{"openId":""}`  
-4. 对照：空串出的店名/登录手机，和假值失败、缺参报缺，不是同一套游客号  
+1. 파라미터 누락으로 한 번 요청해 이것이 로그인 엔드포인트인지 확인  
+2. 가짜 값으로 한 번 요청, 실패해야 함  
+3. `openId=` 빈 문자열로 다시 요청; GET query가 받지 않으면 POST JSON `{"openId":""}` 시도  
+4. 대조: 빈 문자열로 나온 상점명/로그인 휴대폰은 가짜 값 실패, 파라미터 누락 오류와 같은 게스트 계정 세트가 아님  
 
-算成：进已有商家号且出手机（能当这个号用）。
+성공으로 간주: 기존 판매자 계정으로 진입하고 휴대폰을 반환(이 계정으로 사용 가능).
 
-假点：空串只出游客空号。密钥实值、某次 Cookie 不进库。单站没中不删短表这行。
+가점: 빈 문자열은 게스트 빈 번호만 출력한다. 키 실값, 특정 Cookie는 DB에 들어가지 않는다. 단일 사이트에서 안 걸렸다고 짧은 표의 이 행을 삭제하지 않는다.
 
 
-## PHP 后台 Proxy 层无鉴权（短表有指针）
+## PHP 백엔드 Proxy 계층 무인증 (짧은 표에 포인터 있음)
 
-认：自研 PHP（`action.php?c=X&a=Y` 路由）管理后台：管理页匿名直开不跳登录；数据走 `XxxProxy&a=get*List`；框架无全局会话中间件，Proxy 层裸奔。
+인지: 자체 개발 PHP(`action.php?c=X&a=Y` 라우팅) 관리 백엔드: 관리 페이지 익명 직개방, 로그인으로 리다이렉트 안 함; 데이터는 `XxxProxy&a=get*List`로 처리; 프레임워크에 전역 세션 미들웨어 없음, Proxy 계층 무방비.
 
-打（不登录）：
-1. 直开 `?c=User`、`?c=Score`、`?c=Role` 类管理页，能渲染出表格壳即页面层裸。
-2. 页内联 JS 抽 `XxxProxy&a=get*List`（GET，`pageNumber/pageSize`，pageSize 放大翻页）→ 整表 PII。
-3. 写口（add/update/delete）带**不存在的对象 id** 打对照：回业务校验文案（「学校id不能为空」类）= 写口无鉴权；回登录跳转/「请登录」= 写口有闸。**别动真实数据**；自建测试对象走「先加→删自己那条」。
+공격(비로그인):
+1. `?c=User`, `?c=Score`, `?c=Role` 같은 관리 페이지를 직접 열어, 테이블 껍데기가 렌더링되면 페이지 계층이 노출된 것이다.
+2. 페이지 인라인 JS에서 `XxxProxy&a=get*List`(GET, `pageNumber/pageSize`, pageSize를 키워 페이징)를 추출 → 전체 테이블 PII.
+3. 쓰기 엔드포인트(add/update/delete)에 **존재하지 않는 객체 id**를 붙여 대조 테스트: 비즈니스 검증 문구(「학교 id는 비워 둘 수 없습니다」류)가 반환되면 = 쓰기 엔드포인트에 인증 없음; 로그인 리다이렉트/「로그인하세요」가 반환되면 = 쓰기 엔드포인트에 관문 있음. **실제 데이터는 건드리지 말 것**; 자체 생성 테스트 객체는 「먼저 추가→자기 것 삭제」로 진행.
 
-算成：整表姓名+手机（或成绩/角色）直接出；写口回业务错不回登录错。
-假点：列表/写口回登录跳转；页面能开但 Proxy 口要会话；只有公开运营数据。
+판정: 전체 표 이름+휴대폰(또는 성적/역할)이 바로 나옴; 쓰기 포인트가 비즈니스 오류 반환, 로그인 오류 반환 안 함.
+가점: 목록/쓰기 포인트가 로그인 리다이렉트 반환; 페이지는 열리지만 Proxy 포인트에 세션 필요; 공개 운영 데이터만 있음.
 
-## 空凭证直发超管会话（短表有指针）
+## 빈 자격 증명으로 슈퍼관리자 세션 직발송 (짧은 표에 포인터 있음)
 
-认：Java 后台登录接口不校验凭证明细：空 body / 任意 loginName+password → `stateCode` 602「登录成功」+ **完整用户对象（含密码哈希）** + Set-Cookie；同接口另有 `vlogin` 会话验证口。
+확인: Java 백엔드 로그인 인터페이스가 자격 증명 세부를 검증하지 않음: 빈 body / 임의의 loginName+password → `stateCode` 602 「로그인 성공」+ **전체 사용자 객체(비밀번호 해시 포함)** + Set-Cookie; 같은 인터페이스에 별도의 `vlogin` 세션 검증 엔드포인트가 있음.
 
-打：
-1. POST 登录口（参数名以前端 login js 为准，常见 `loginName/password`），空密/假密各打一枪对照——都 602 即凭证零校验。
-2. 回包 Cookie 打 `vlogin`：602 = 真会话（前端 602 就跳 main）。
-3. 按前端 controller 抽 `*/list`（**GET**；405=已过鉴权只是方法错）读账号表/员工通讯录/短信日志/审计日志；审计里出现自己这次登录 = 会话实锤。
-4. 写口（save/resetPwd/delete）会话下可达即写进危害，**不真改**线上数据。
+공격:
+1. POST 로그인 엔드포인트(파라미터명은 프런트 login js 기준, 흔히 `loginName/password`), 빈 비밀번호/가짜 비밀번호 각각 한 번씩 대조 — 모두 602면 자격 증명 검증이 전무함.
+2. 응답 Cookie로 `vlogin` 호출: 602 = 실제 세션(프런트는 602면 main으로 이동).
+3. 프런트 controller 기준으로 `*/list` 추출(**GET**; 405=이미 인증 통과, 단지 메서드 오류)하여 계정 테이블/직원 연락처/문자 로그/감사 로그 읽기; 감사 로그에 이번 로그인이 나타나면 세션 확정.
+4. 쓰기 엔드포인트(save/resetPwd/delete)가 세션에서 도달 가능하면 침해로 기록, **실제로는 수정하지 않음** 온라인 데이터.
 
-算成：vlogin 602 + 至少一张 list 出数（账号哈希/手机邮箱/短信日志任一）+审计对照。
-假点：vlogin 回未登录；list 回登录码；只有用户对象回包但会话不被 vlogin 认（半条链不写）。
+성립: vlogin 602 + 최소 한 개의 list에서 데이터 출력(계정 해시/휴대폰·이메일/문자 로그 중 하나) + 감사 대조.
+가짜 포인트: vlogin이 미로그인 반환; list가 로그인 코드 반환; 사용자 객체 응답만 있고 세션이 vlogin에서 인정되지 않음(반쪽 체인은 기록하지 않음).
 
-## 拦截器白名单漏前台业务写口（短表有指针）
+## 인터셉터 화이트리스트가 프런트 비즈니스 쓰기 엔드포인트를 누락(짧은 표에 포인터 있음)
 
-**形态**：Spring 单体前后台同 context，有一张全局 302→登录页的拦截器，但它是**白名单式**（放行前台页面用的口）。前台白名单里混着真正的业务写口：申领提交、退款、临时上传、支付查询。视图口全部 302 会让人以为整站都有闸。
+**형태**: Spring 단일 애플리케이션에서 프런트/백엔드가 같은 context를 사용하고, 전역 302→로그인 페이지 인터셉터가 하나 있지만 **화이트리스트 방식**(프런트 페이지용 엔드포인트 통과)임. 프런트 화이트리스트에 실제 비즈니스 쓰기 엔드포인트가 섞여 있음: 신청 제출, 환불, 임시 업로드, 결제 조회. 뷰 엔드포인트가 전부 302면 사이트 전체에 게이트가 있다고 착각하게 됨.
 
-**打法**：
-1. 从前端 config/urlSet JS 抽全量端点（注意 `httpName+"xxx/yyy"` 这种不带前导斜杠的写法）。
-2. 全端点 GET+POST 空参双探，按回包分类：`302`=拦截器罩住；`405`=方法不匹配但**已过拦截器**（映射期抛出，不证明有闸）；`500` 带堆栈=匿名直达业务层（堆栈即执行证明，还白送类名/包名/行号）。
-3. 对 500 的 POST 口，按前端 JS 的表单字段拼全参（敏感字段可能是前端 AES，密钥/IV 就在页面隐藏域里，静态硬编码）。
-4. create 口成功后带返回单号重放=改写口；同唯一键二次提交被查重拒绝的报错本身也是"可占位阻断真实用户"的影响证据。
-5. 反例要记：有的写口深层校验真实外键（personId 必须真实存在），空参 NPE 递进假值仍 500 → 停，如实记"需真实外键"。
+**공격 방법**:
+1. 프런트 config/urlSet JS에서 전체 엔드포인트 추출(`httpName+"xxx/yyy"`처럼 선행 슬래시가 없는 표기 주의).
+2. 전체 엔드포인트 GET+POST 빈 파라미터 이중 탐색, 응답별 분류: `302`=인터셉터가 감쌈; `405`=메서드 불일치이나 **인터셉터는 통과**(매핑 단계에서 발생, 게이트 존재 증명 아님); 스택 포함 `500`=익명으로 비즈니스 계층 직접 도달(스택이 곧 실행 증명이며 클래스명/패키지명/행 번호까지 제공).
+3. 500인 POST 엔드포인트는 프런트 JS의 폼 필드대로 전체 파라미터 구성(민감 필드는 프런트 AES일 수 있고, 키/IV는 페이지 hidden 필드에 정적 하드코딩되어 있음).
+4. create 엔드포인트 성공 후 반환 번호를 붙여 재전송=쓰기 엔드포인트; 동일 유니크 키로 두 번째 제출 시 중복 검사 거부 오류 자체도 “자리를 차지해 실제 사용자를 차단할 수 있음”의 영향 증거.
+5. 반례는 기록: 일부 쓰기 엔드포인트는 심층에서 실제 외래 키 검증(personId가 실제 존재해야 함), 빈 파라미터 NPE에 가짜 값을 넣어도 여전히 500 → 중지, “실제 외래 키 필요”로 사실대로 기록.
 
-**过门槛**：匿名落库拿到业务单号，且带单号重放可改写他人可见数据结构。
-**不过**：写口回登录码/短信码；参数全齐仍 411；只读不写。
+**통과 기준**: 익명으로 DB에 저장되어 업무 번호를 받고, 해당 번호를 포함해 재전송하면 타인에게 보이는 데이터 구조를 변경할 수 있음.
+**미통과**: 쓰기 엔드포인트가 로그인 코드/문자 코드를 반환; 파라미터가 모두 갖춰져도 여전히 411; 읽기만 하고 쓰지 않음.
 
-## 验证码明文回读链（短表有指针）
+## 인증번호 평문 재조회 체인(짧은 테이블에 포인터 있음)
 
-**形态**：短信验证码体系里存在「查询验证码状态」接口，回包除了 expire 还带 yzm 明文；或发码接口直接回传验证码。配合无图形码的发码口，验证码闸整体失效。
+**형태**: SMS 인증번호 체계에 「인증번호 상태 조회」 인터페이스가 존재하며, 응답에 expire 외에 yzm 평문도 포함됨; 또는 발송 인터페이스가 인증번호를 직접 반환함. 그래픽 코드가 없는 발송 엔드포인트와 결합되면 인증번호 게이트가 전체적으로 무효화됨.
 
-**打法**：
-1. 发码口只传 phone 试发（本人号码），看有无图形码/频控前置。
-2. 打 queryYzm 类口：未发码时 expire=-2，发码后 expire>0 且 yzm=明文 → 中。
-3. 用码打全部 *ByPhone 闸口（queryByPhone/newQueryByPhone/scorebyphone/certuser…），参数名靠 Spring 缺参报错点名（Required String parameter 'bmrsjhyzm'），body 形态照前端 axios 包装判（有 json header 走 JSON，否则 qs form）。
-4. 拿返回实体 id 打 *ById 口（常无码无鉴权）闭环取证。
-5. 负向对照必做：错码/无码应被拒——证明校验存在、缺陷在明文回读，报告定性才稳。
+**공격 방법**:
+1. 발송 엔드포인트에 phone만 전달해 시험 발송(본인 번호)하고, 그래픽 코드/빈도 제한 선행 여부를 확인.
+2. queryYzm 계열 엔드포인트 호출: 발송 전에는 expire=-2, 발송 후에는 expire>0이고 yzm=평문 → 적중.
+3. 코드를 사용해 모든 *ByPhone 게이트(queryByPhone/newQueryByPhone/scorebyphone/certuser…)를 공격하고, 파라미터 이름은 Spring의 누락 파라미터 오류 메시지로 특정하며(Required String parameter 'bmrsjhyzm'), body 형태는 프런트엔드 axios 래핑에 따라 판단(json header가 있으면 JSON, 아니면 qs form).
+4. 반환된 엔티티 id로 *ById 엔드포인트를 공격(흔히 코드 없음/인증 없음)해 증거를 폐쇄 루프로 확보.
+5. 부정 대조는 필수: 잘못된 코드/코드 없음은 거부되어야 함 — 검증이 존재하고 결함이 평문 재조회에 있음을 입증해야 보고서의 성격 규정이 안정적임.
 
-**过门槛**：回读明文码 + 带码拉出本人完整报名实体（证件号/手机明文）或成绩。
-**不过**：查询口只回 expire；带码口全拒；ByPhone 需登录态。
+**통과 기준**: 평문 코드를 재조회 + 코드를 포함해 본인의 전체 신청 엔티티(증명서 번호/휴대폰 평문) 또는 성적을 끌어냄.
+**미통과**: 조회 엔드포인트가 expire만 반환; 코드 포함 엔드포인트가 모두 거부; ByPhone은 로그인 상태 필요.

@@ -26,11 +26,11 @@ func SetPayloadLabStore(s PayloadLabStore) { payloadLab = s }
 
 func (t *ToolSet) payloadList() actool.CoreTool {
 	return readTool("payload_list",
-		"列出 Payload Lab 的可用模板与最近构建历史（模板 id/语言/参数；历史含 sha256/路径/自检摘要）。",
-		obj(map[string]any{"history_limit": intp("历史条数，默认 20")}),
+		"Payload Lab의 사용 가능한 템플릿과 최근 빌드 기록을 나열합니다(템플릿 id/언어/매개변수; 기록에는 sha256/경로/자체 검사 요약 포함).",
+		obj(map[string]any{"history_limit": intp("이력 개수, 기본값 20")}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if payloadLab == nil {
-				return actool.Errorf("Payload Lab 未启用"), nil
+				return actool.Errorf("Payload Lab이 활성화되지 않았습니다"), nil
 			}
 			var a struct {
 				Limit int `json:"history_limit"`
@@ -53,16 +53,16 @@ func (t *ToolSet) payloadList() actool.CoreTool {
 
 func (t *ToolSet) payloadGenerate() actool.CoreTool {
 	return writeTool("payload_generate",
-		"按模板生成一个经编码/哈希/静态自检的载荷文件（不执行、不投递）。模板/参数先用 payload_list 查；自检不通过会拒绝落盘。",
+		"템플릿에 따라 인코딩/해시/정적 자체 검사를 거친 페이로드 파일을 생성합니다(실행·전송 안 함). 템플릿/매개변수는 먼저 payload_list로 조회하세요. 자체 검사를 통과하지 못하면 디스크 쓰기를 거부합니다.",
 		obj(map[string]any{
-			"template": str("模板 id，如 php-eval / ps1-iex"),
-			"params":   map[string]any{"type": "object", "description": "模板参数，如 {\"param\":\"c\"} 或 {\"url\":\"https://...\"}"},
-			"encoders": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "可选单层编码：base64 / hex / xor:<key>"},
-			"task_id":  idp("可选：绑定任务（默认当前任务）"),
+			"template": str("템플릿 id, 예: php-eval / ps1-iex"),
+			"params":   map[string]any{"type": "object", "description": "템플릿 매개변수, 예: {\"param\":\"c\"} 또는 {\"url\":\"https://...\"}"},
+			"encoders": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "선택 사항: 단일 계층 인코딩: base64 / hex / xor:<key>"},
+			"task_id":  idp("선택 사항: 작업 바인딩(기본값: 현재 작업)"),
 		}, "template"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if payloadLab == nil {
-				return actool.Errorf("Payload Lab 未启用"), nil
+				return actool.Errorf("Payload Lab이 활성화되지 않았습니다"), nil
 			}
 			var a struct {
 				Template string            `json:"template"`
@@ -87,10 +87,10 @@ func (t *ToolSet) payloadGenerate() actool.CoreTool {
 
 func (t *ToolSet) payloadScan() actool.CoreTool {
 	return readTool("payload_scan",
-		"对一个载荷文件（任务目录内相对路径）或直接给出的源码做本地静态自检：平台标识/私钥/硬编码凭据/执行面。不是 AV 结论。",
+		"하나의 페이로드 파일(작업 디렉터리 내 상대 경로) 또는 직접 제공된 소스 코드에 대해 로컬 정적 자체 점검을 수행합니다: 플랫폼 식별자/개인 키/하드코딩된 자격 증명/실행 표면. AV 판정이 아닙니다.",
 		obj(map[string]any{
-			"path":   str("任务目录内相对路径（与 source 二选一）"),
-			"source": str("直接给源码文本（与 path 二选一）"),
+			"path":   str("작업 디렉터리 내 상대 경로(source와 둘 중 하나 선택)"),
+			"source": str("소스 텍스트 직접 제공(path와 택일)"),
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -106,15 +106,15 @@ func (t *ToolSet) payloadScan() actool.CoreTool {
 				}
 				raw, err := os.ReadFile(p)
 				if err != nil {
-					return actool.Errorf("读取文件失败: " + err.Error()), nil
+					return actool.Errorf("파일 읽기 실패: " + err.Error()), nil
 				}
 				if len(raw) > 2<<20 {
-					return actool.Errorf("文件超过 2MB，拒绝静态扫描"), nil
+					return actool.Errorf("파일이 2MB를 초과하여 정적 스캔을 거부합니다"), nil
 				}
 				src = string(raw)
 			}
 			if strings.TrimSpace(src) == "" {
-				return actool.Errorf("path 与 source 至少给一个"), nil
+				return actool.Errorf("path와 source 중 최소 하나를 제공해야 합니다"), nil
 			}
 			return jsonResult(payload.Scan(src))
 		})

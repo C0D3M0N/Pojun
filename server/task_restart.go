@@ -26,20 +26,20 @@ import (
 // timeoutBudgetLabel renders the task's wall-clock budget for humans.
 func timeoutBudgetLabel(seconds int) string {
 	if seconds > 0 {
-		return fmt.Sprintf("%d 秒", seconds)
+		return fmt.Sprintf("%d초", seconds)
 	}
-	return "不限时"
+	return "시간 제한 없음"
 }
 
 // buildRestartNote 生成写入任务描述与探索图 fact 的重启说明。包含旧预算、
 // 结束时刻、已完成规划轮数与图谱产出规模，planner 据此判断「延续而非新任务」。
 func buildRestartNote(t *Task, completedUnix int64, rounds int64, facts, findings int64) string {
-	finishedAt := "未知时刻"
+	finishedAt := "알 수 없는 시각"
 	if completedUnix > 0 {
 		finishedAt = time.Unix(completedUnix, 0).Format("2006-01-02 15:04:05")
 	}
 	return fmt.Sprintf(
-		"\n【超时重启】本任务曾于 %s 因到达超时上限结束（旧预算 timeout_seconds=%s，结束前已完成 %d 轮规划，图谱已有 fact %d 条、finding %d 条）。用户已手动重启任务继续探索：这是同一任务的延续而非新任务，请复用既有图谱与发现，不要重复已完成的工作。",
+		"\n【시간 초과 재시작】이 작업은 %s에 시간 초과 상한에 도달하여 종료되었습니다(기존 예산 timeout_seconds=%s, 종료 전까지 %d회 계획 완료, 그래프에 fact %d개, finding %d개 존재). 사용자가 탐색을 계속하기 위해 작업을 수동으로 재시작했습니다: 이는 동일 작업의 연속이며 새 작업이 아니므로 기존 그래프와 발견을 재사용하고 이미 완료된 작업을 반복하지 마십시오.",
 		finishedAt, timeoutBudgetLabel(t.TimeoutSeconds), rounds, facts, findings)
 }
 
@@ -54,14 +54,14 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除，无法重新启动")
+		writeErr(w, 409, "작업이 삭제 중이어서 다시 시작할 수 없습니다")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
 
 	lifecycle := t.lifecycleSnapshot()
 	if lifecycle.Status != "timeout" {
-		writeErr(w, 409, fmt.Sprintf("仅超时（timeout）状态的任务可以重新启动，当前状态为 %s", lifecycle.Status))
+		writeErr(w, 409, fmt.Sprintf("timeout 상태인 작업만 다시 시작할 수 있으며, 현재 상태는 %s입니다", lifecycle.Status))
 		return
 	}
 
@@ -84,7 +84,7 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if !won {
 		// 并发重复点击（或状态已被其它路径改变）：任务已不是 timeout。
-		writeErr(w, 409, "任务不是超时状态，无需重复重启")
+		writeErr(w, 409, "작업이 시간 초과 상태가 아니므로 다시 재시작할 필요가 없습니다")
 		return
 	}
 
@@ -93,7 +93,7 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 		"summary": note, "event": "task_restart",
 	}, 0, "confirmed", "system", nil)
 	if factErr != nil {
-		log.Printf("[restart] task %s 写入重启 fact 失败（描述已记录，继续重启）: %v", t.ID, factErr)
+		log.Printf("[restart] task %s 재시작 fact 쓰기 실패(설명은 기록됨, 재시작 계속): %v", t.ID, factErr)
 	} else if of, _ := t.Store.OriginFactID(); of > 0 && factID > 0 {
 		_ = t.Store.Link(of, db.RelSpawns, factID)
 	}
@@ -101,21 +101,21 @@ func (s *Server) restartTask(w http.ResponseWriter, r *http.Request) {
 	// 残留 running 意图复位为 open（服务重启/收尾中断的遗留物），worker 重新认领。
 	resetIntents, err := t.Store.ResetRunningIntents()
 	if err != nil {
-		log.Printf("[restart] task %s 重置残留 running 意图失败: %v", t.ID, err)
+		log.Printf("[restart] task %s의 잔여 running 의도 초기화 실패: %v", t.ID, err)
 	}
 	// 终态复活的配套复位：清 Engine per-run 闸门（settling/deadline/stamped/
 	// coordStarted/plannerRound）、上一轮挂起的收尾请求与 idle 计数。
 	s.engine.resetTerminalRevival(t.ID)
 	t.clearSettle()
 	if err := s.m.pg.ResetTaskProgress(t.ID); err != nil {
-		log.Printf("[restart] task %s 重置进度失败: %v", t.ID, err)
+		log.Printf("[restart] task %s 진행도 재설정 실패: %v", t.ID, err)
 	}
 
 	// 审计事件（activity）：重启动作 + 幂等重置的意图数留痕。
 	s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-		Summary: fmt.Sprintf("任务已从超时状态重新启动：旧预算 %s、此前完成 %d 轮规划；残留 running 意图已重置 %d 条为待领，探索图谱与发现全部保留",
+		Summary: fmt.Sprintf("작업이 시간 초과 상태에서 다시 시작되었습니다: 이전 예산 %s, 이전에 완료된 계획 %d회; 잔여 running 의도 %d개를 미할당으로 재설정했으며, 탐색 그래프와 발견 사항은 모두 유지됩니다",
 			timeoutBudgetLabel(t.TimeoutSeconds), rounds, resetIntents)})
-	log.Printf("[restart] task %s 从 timeout 重启（旧预算 %ds，已完成 %d 轮，重置 %d 条残留意图）",
+	log.Printf("[restart] task %s timeout에서 재시작(이전 예산 %ds, %d회 완료, 잔여 의도 %d개 초기화)",
 		t.ID, t.TimeoutSeconds, rounds, resetIntents)
 
 	// 引擎启动：与 startAdmittedTask 的 resume 分支同款 —— Run（已启动则只唤醒）、

@@ -73,16 +73,16 @@ func normalizeIdentifier(id string) string {
 // validateACME checks identifiers, email, challenge and ports.
 func validateACME(c ACMEConfig) error {
 	if len(c.Identifiers) == 0 {
-		return errors.New("至少需要一个 IP 或域名")
+		return errors.New("IP 또는 도메인이 하나 이상 필요합니다")
 	}
 	if len(c.Identifiers) > 25 {
-		return errors.New("标识最多 25 个")
+		return errors.New("식별자 최대 25개")
 	}
 	ipCount, domainCount := 0, 0
 	for _, id := range c.Identifiers {
 		id = strings.TrimSpace(id)
 		if id == "" {
-			return errors.New("标识不能为空")
+			return errors.New("식별자는 비워 둘 수 없습니다")
 		}
 		if net.ParseIP(id) != nil {
 			ipCount++
@@ -91,33 +91,33 @@ func validateACME(c ACMEConfig) error {
 		}
 		if net.ParseIP(id) == nil {
 			if numericDotted(id) {
-				return fmt.Errorf("无效的 IP 地址: %s", id)
+				return fmt.Errorf("잘못된 IP 주소: %s", id)
 			}
 			if strings.HasPrefix(id, "*.") {
-				return fmt.Errorf("不支持通配符（HTTP-01/TLS-ALPN-01 无法验证）: %s", id)
+				return fmt.Errorf("와일드카드는 지원되지 않습니다(HTTP-01/TLS-ALPN-01 검증 불가): %s", id)
 			}
 			if strings.Contains(id, ":") {
-				return fmt.Errorf("标识不要带端口: %s", id)
+				return fmt.Errorf("식별자에 포트를 포함하지 마세요: %s", id)
 			}
 			if strings.Contains(id, "_") {
-				return fmt.Errorf("标识不能含下划线: %s", id)
+				return fmt.Errorf("식별자에는 밑줄을 포함할 수 없습니다: %s", id)
 			}
 			if !validDNSName(id) {
-				return fmt.Errorf("无效的 IP/域名: %s", id)
+				return fmt.Errorf("유효하지 않은 IP/도메인: %s", id)
 			}
 		}
 	}
 	// LE 的 IP 证书走 shortlived profile，与域名证书是两条签发路径；混填会让
 	// 整单按 IP 证书处理，域名部分被拒（用户在页面上看到的是"填了合法标识却整单失败"）。
 	if ipCount > 0 && domainCount > 0 {
-		return errors.New("IP 与域名不能混在同一次申请：请分开申请（IP 证书使用 shortlived，有效期约 6 天）")
+		return errors.New("IP와 도메인은 같은 신청에 혼합할 수 없습니다: 분리하여 신청하세요(IP 인증서는 shortlived 사용, 유효 기간 약 6일)")
 	}
 	email := strings.TrimSpace(c.Email)
 	if email == "" {
-		return errors.New("ACME 需要有效邮箱")
+		return errors.New("ACME에는 유효한 이메일이 필요합니다")
 	}
 	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
-		return fmt.Errorf("ACME 邮箱无效: %s", email)
+		return fmt.Errorf("ACME 이메일이 유효하지 않습니다: %s", email)
 	}
 	switch c.Challenge {
 	case "", "http-01":
@@ -125,31 +125,31 @@ func validateACME(c ACMEConfig) error {
 			c.HTTPAddr = ":80"
 		}
 		if h, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
-			return fmt.Errorf("HTTP-01 监听地址无效（需 host:port，如 :80）: %w", err)
+			return fmt.Errorf("HTTP-01 수신 주소가 유효하지 않습니다(host:port 필요, 예: :80): %w", err)
 		} else if h == "localhost" {
-			return errors.New("HTTP-01 不能绑定 localhost/回环地址（Let's Encrypt 从公网回源）")
+			return errors.New("HTTP-01은 localhost/루프백 주소에 바인딩할 수 없습니다(Let's Encrypt가 공인 인터넷에서 원본에 접속).")
 		} else if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
-			return errors.New("HTTP-01 不能绑定回环地址（Let's Encrypt 从公网回源）")
+			return errors.New("HTTP-01은 루프백 주소에 바인딩할 수 없습니다(Let's Encrypt가 공인망에서 원본으로 접속).")
 		}
 		if p := acmePort(c.HTTPAddr, 80); p != 80 {
-			return fmt.Errorf("HTTP-01 只能监听 80 端口（Let's Encrypt 固定从 80 回源），当前 %d", p)
+			return fmt.Errorf("HTTP-01은 80 포트만 수신할 수 있습니다(Let's Encrypt는 항상 80에서 원본으로 접속), 현재 %d", p)
 		}
 	case "tls-alpn-01":
 		if c.TLSAddr == "" {
 			c.TLSAddr = ":443"
 		}
 		if h, _, err := net.SplitHostPort(c.TLSAddr); err != nil {
-			return fmt.Errorf("TLS-ALPN-01 监听地址无效（需 host:port，如 :443）: %w", err)
+			return fmt.Errorf("TLS-ALPN-01 리스닝 주소가 유효하지 않습니다(host:port 필요, 예: :443): %w", err)
 		} else if h == "localhost" {
-			return errors.New("TLS-ALPN-01 不能绑定 localhost/回环地址（Let's Encrypt 从公网回源）")
+			return errors.New("TLS-ALPN-01은 localhost/루프백 주소에 바인딩할 수 없습니다(Let's Encrypt는 공인 인터넷에서 원본으로 접속)")
 		} else if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
-			return errors.New("TLS-ALPN-01 不能绑定回环地址（Let's Encrypt 从公网回源）")
+			return errors.New("TLS-ALPN-01은 루프백 주소에 바인딩할 수 없습니다 (Let's Encrypt가 공용 네트워크에서 원본으로 접속)")
 		}
 		if p := acmePort(c.TLSAddr, 443); p != 443 {
-			return fmt.Errorf("TLS-ALPN-01 只能监听 443 端口，当前 %d", p)
+			return fmt.Errorf("TLS-ALPN-01은 443 포트만 수신할 수 있습니다. 현재 %d", p)
 		}
 	default:
-		return fmt.Errorf("不支持的挑战方式: %s", c.Challenge)
+		return fmt.Errorf("지원되지 않는 챌린지 방식: %s", c.Challenge)
 	}
 	return nil
 }
@@ -219,8 +219,8 @@ func (m *Manager) obtainACME(ctx context.Context, cfg ACMEConfig) (CertInfo, err
 	}
 	res, err := client.Certificate.Obtain(ctx, acmeObtainRequest(cfg))
 	if err != nil {
-		m.setLastErr("ACME 申请失败: " + err.Error())
-		return CertInfo{}, fmt.Errorf("ACME 申请失败: %w", err)
+		m.setLastErr("ACME 신청 실패: " + err.Error())
+		return CertInfo{}, fmt.Errorf("ACME 신청 실패: %w", err)
 	}
 	info, err := m.installPair(res.Certificate, res.PrivateKey, "acme")
 	if err != nil {
@@ -298,8 +298,8 @@ func (m *Manager) RenewACME(ctx context.Context, cfg ACMEConfig) (CertInfo, erro
 		Domains: cfg.Identifiers, PrivateKey: keyPEM, Certificate: certPEM,
 	}, &certificate.RenewOptions{Profile: acmeProfile(cfg.Identifiers), Bundle: true})
 	if err != nil {
-		m.setLastErr("ACME 续期失败: " + err.Error())
-		return CertInfo{}, fmt.Errorf("ACME 续期失败: %w", err)
+		m.setLastErr("ACME 갱신 실패: " + err.Error())
+		return CertInfo{}, fmt.Errorf("ACME 갱신 실패: %w", err)
 	}
 	info, err := m.installPair(res.Certificate, res.PrivateKey, "acme")
 	if err != nil {
@@ -335,7 +335,7 @@ func (m *Manager) startChallenge(ctx context.Context, cfg ACMEConfig, provider *
 		}
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {
-			return nil, fmt.Errorf("无法监听 ACME HTTP-01 端口 %s: %w（请检查端口占用/权限/防火墙）", addr, err)
+			return nil, fmt.Errorf("ACME HTTP-01 포트 %s를 수신 대기할 수 없습니다: %w (포트 사용/권한/방화벽을 확인하세요)", addr, err)
 		}
 		srv := &http.Server{Handler: provider, ReadHeaderTimeout: 10 * time.Second}
 		go func() { _ = srv.Serve(ln) }()
@@ -350,7 +350,7 @@ func (m *Manager) startChallenge(ctx context.Context, cfg ACMEConfig, provider *
 		lease, changed, err := m.firewall.Open(ctx, port, 15*time.Minute)
 		if err != nil {
 			closeAll()
-			return nil, fmt.Errorf("临时放行防火墙端口 %d 失败: %w", port, err)
+			return nil, fmt.Errorf("방화벽 포트 %d 임시 허용 실패: %w", port, err)
 		}
 		if changed && lease != "" {
 			closers = append(closers, func() {
@@ -390,7 +390,7 @@ func (m *Manager) acmeClient(ctx context.Context, cfg ACMEConfig) (*lego.Client,
 	}
 	reg, err := client.Registration.Register(ctx, registration.RegisterOptions{TermsOfServiceAgreed: true})
 	if err != nil {
-		return nil, fmt.Errorf("ACME 账户注册失败: %w", err)
+		return nil, fmt.Errorf("ACME 계정 등록 실패: %w", err)
 	}
 	user.Reg = reg
 	return client, nil

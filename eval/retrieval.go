@@ -276,17 +276,17 @@ func percentile(values []float64, p float64) float64 {
 // 完全一致（大小写/空白归一后比较）；包未导入时对应查询会记入无结果率。
 func BuiltinGoldenQueries() []GoldenQuery {
 	return []GoldenQuery{
-		{ID: "web-jwt", Query: "JWT alg none kid 注入 弱密钥", ExpectedTitles: []string{"JWT 测试：alg/none、kid 注入与弱密钥"}},
-		{ID: "web-idor", Query: "越权 IDOR 双身份 A/B 矩阵", ExpectedTitles: []string{"IDOR/越权的 A/B 双身份矩阵"}},
-		{ID: "web-graphql", Query: "GraphQL introspection 批量查询", ExpectedTitles: []string{"GraphQL introspection 与批量查询滥用"}},
-		{ID: "web-race", Query: "优惠券 并发 竞态 库存", ExpectedTitles: []string{"竞态条件：优惠券/提现/库存"}},
-		{ID: "web-ssrf", Query: "SSRF 云元数据 169.254.169.254 凭据", ExpectedTitles: []string{"SSRF 云元数据验证（AWS/GCP/阿里云）"}},
-		{ID: "java-shiro", Query: "Shiro rememberMe 反序列化 deleteMe", ExpectedTitles: []string{"Shiro rememberMe 反序列化：识别与边界"}},
-		{ID: "java-log4j", Query: "Log4j2 JNDI OOB User-Agent", ExpectedTitles: []string{"Log4j2 JNDI：入口枚举与 OOB"}},
-		{ID: "java-nacos", Query: "Nacos 未授权 默认 token 密钥", ExpectedTitles: []string{"Nacos 未授权/默认 token 密钥"}},
-		{ID: "java-actuator", Query: "Spring Boot Actuator heapdump 取证", ExpectedTitles: []string{"Spring Boot Actuator：env/heapdump 取证"}},
-		{ID: "cloud-imds", Query: "AWS IMDS 凭据链 角色 STS", ExpectedTitles: []string{"AWS IMDS 凭据链验证"}},
-		{ID: "cloud-s3", Query: "S3 桶 匿名 列出 对象", ExpectedTitles: []string{"AWS S3 桶配置错误验证"}},
-		{ID: "cloud-k8s", Query: "K8s API Server 匿名 RBAC 探测", ExpectedTitles: []string{"K8s API Server 匿名/RBAC 探测"}},
+		{ID: "web-jwt", Query: "JWT alg none kid 주입 약한 키", ExpectedTitles: []string{"JWT 테스트: alg/none, kid 주입 및 약한 키"}},
+		{ID: "web-idor", Query: "권한 우회 IDOR 이중 신원 A/B 매트릭스", ExpectedTitles: []string{"IDOR/권한 초과 A/B 이중 신원 매트릭스"}},
+		{ID: "web-graphql", Query: "GraphQL introspection 일괄 쿼리", ExpectedTitles: []string{"GraphQL introspection 및 배치 쿼리 남용"}},
+		{ID: "web-race", Query: "쿠폰 동시성 경쟁 상태 재고", ExpectedTitles: []string{"경쟁 조건: 쿠폰/출금/재고"}},
+		{ID: "web-ssrf", Query: "SSRF 클라우드 메타데이터 169.254.169.254 자격 증명", ExpectedTitles: []string{"SSRF 클라우드 메타데이터 검증(AWS/GCP/알리바바 클라우드)"}},
+		{ID: "java-shiro", Query: "Shiro rememberMe 역직렬화 deleteMe", ExpectedTitles: []string{"Shiro rememberMe 역직렬화: 식별과 경계"}},
+		{ID: "java-log4j", Query: "Log4j2 JNDI OOB User-Agent", ExpectedTitles: []string{"Log4j2 JNDI: 진입점 열거 및 OOB"}},
+		{ID: "java-nacos", Query: "Nacos 미인증 기본 token 키", ExpectedTitles: []string{"Nacos 무인증/기본 token 키"}},
+		{ID: "java-actuator", Query: "Spring Boot Actuator heapdump 포렌식", ExpectedTitles: []string{"Spring Boot Actuator: env/heapdump 포렌식"}},
+		{ID: "cloud-imds", Query: "AWS IMDS 자격 증명 체인 역할 STS", ExpectedTitles: []string{"AWS IMDS 자격 증명 체인 검증"}},
+		{ID: "cloud-s3", Query: "S3 버킷 익명 객체 나열", ExpectedTitles: []string{"AWS S3 버킷 구성 오류 검증"}},
+		{ID: "cloud-k8s", Query: "K8s API Server 익명 RBAC 탐지", ExpectedTitles: []string{"K8s API Server 익명/RBAC 프로빙"}},
 	}
 }

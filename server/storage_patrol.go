@@ -43,15 +43,15 @@ func (s *Server) pruneOrphanStorage(ctx context.Context, dryRun bool) (orphanPru
 	}
 	tasks, err := int64Set(ctx, s.m.pg, `SELECT id FROM tasks`)
 	if err != nil {
-		return stats, fmt.Errorf("读取任务列表: %w", err)
+		return stats, fmt.Errorf("작업 목록 읽기: %w", err)
 	}
 	explorations, err := int64Set(ctx, s.m.pg, `SELECT id FROM explorations`)
 	if err != nil {
-		return stats, fmt.Errorf("读取探索列表: %w", err)
+		return stats, fmt.Errorf("탐색 목록 읽기: %w", err)
 	}
 	conversations, err := int64Set(ctx, s.m.pg, `SELECT id FROM conversations`)
 	if err != nil {
-		return stats, fmt.Errorf("读取会话列表: %w", err)
+		return stats, fmt.Errorf("세션 목록 읽기: %w", err)
 	}
 	cutoff := time.Now().Add(-orphanGrace)
 
@@ -61,7 +61,7 @@ func (s *Server) pruneOrphanStorage(ctx context.Context, dryRun bool) (orphanPru
 		if !dryRun {
 			if err := os.RemoveAll(path); err != nil {
 				if firstErr == nil {
-					firstErr = fmt.Errorf("删除孤儿 %s: %w", filepath.Base(path), err)
+					firstErr = fmt.Errorf("고아 %s 삭제: %w", filepath.Base(path), err)
 				}
 				return
 			}
@@ -134,7 +134,7 @@ func (s *Server) pruneOrphanStorage(ctx context.Context, dryRun bool) (orphanPru
 	}
 	if !dryRun {
 		if _, err := s.m.pg.DeleteOrphanLLMRecords(ctx, 1000); err != nil {
-			return stats, fmt.Errorf("清理孤儿 LLM 审计: %w", err)
+			return stats, fmt.Errorf("고아 LLM 감사 정리: %w", err)
 		}
 	}
 	return stats, firstErr

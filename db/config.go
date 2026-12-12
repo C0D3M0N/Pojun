@@ -916,7 +916,7 @@ func (d *DB) SeedPromptIfEmpty(agentID int64, tmpl string) error {
 	if cur.Valid {
 		return nil // already seeded or user-edited → leave it
 	}
-	_, err := d.SavePrompt(agentID, tmpl, "内置默认", "system")
+	_, err := d.SavePrompt(agentID, tmpl, "내장 기본값", "system")
 	return err
 }
 
@@ -935,7 +935,7 @@ func (d *DB) SeedPromptVersioned(agentID int64, tmpl string) (bool, error) {
 		return false, err
 	}
 	if !cur.Valid {
-		_, err := d.SavePrompt(agentID, tmpl, "内置默认", "system")
+		_, err := d.SavePrompt(agentID, tmpl, "내장 기본값", "system")
 		return true, err
 	}
 	var text string
@@ -951,7 +951,7 @@ func (d *DB) SeedPromptVersioned(agentID int64, tmpl string) (bool, error) {
 	if text == tmpl {
 		return false, nil
 	}
-	if _, err := d.SavePrompt(agentID, tmpl, "内置默认（随版本更新）", "system"); err != nil {
+	if _, err := d.SavePrompt(agentID, tmpl, "내장 기본값(버전 업데이트에 따라 변경)", "system"); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -960,7 +960,7 @@ func (d *DB) SeedPromptVersioned(agentID int64, tmpl string) (bool, error) {
 // ResetPromptToDefault appends the code-default template as a new version and
 // points current at it — the explicit "恢复为内置默认" action.
 func (d *DB) ResetPromptToDefault(agentID int64, tmpl string) (int, error) {
-	return d.SavePrompt(agentID, tmpl, "恢复为内置默认", "system")
+	return d.SavePrompt(agentID, tmpl, "내장 기본값으로 복원", "system")
 }
 
 // SavePrompt appends a new version and points current_prompt_id at it.

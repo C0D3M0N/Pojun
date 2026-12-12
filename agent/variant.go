@@ -107,18 +107,18 @@ func DispatchVariantIntents(ts *ToolSet, vulnClass, severity, evidence string, f
 			label = cand.Domain
 		}
 		if label == "" {
-			label = "资产 #" + strconv.FormatInt(cand.ID, 10)
+			label = "자산 #" + strconv.FormatInt(cand.ID, 10)
 		}
 		var summary, hypothesis, criteria string
 		switch kind {
 		case "tech_stack":
-			summary = "变体验证：在 " + label + " 复现 " + vulnClass + " 同模式（同技术栈资产）"
-			hypothesis = "同技术栈（" + strings.Join(techs, "/") + "）的资产常复用同一框架/实现，存在同漏洞变体"
-			criteria = "validate_finding 在该资产输出 pass 标记（同漏洞类同探针），或确认其实现不同/已修复并写回 fact"
+			summary = "변형 검증: ...에서 " + label + " 재현 " + vulnClass + " 동일 패턴(동일 기술 스택 자산)"
+			hypothesis = "동일 기술 스택(" + strings.Join(techs, "/") + "）의 자산은 동일한 프레임워크/구현을 자주 재사용하므로 동일 취약점 변형이 존재합니다"
+			criteria = "validate_finding은 해당 자산에 pass 표시를 출력(동일 취약점 유형 동일 프로브), 또는 구현이 다름/이미 수정됨을 확인하고 fact에 다시 기록"
 		default:
-			summary = "变体验证：在 " + label + " 复现 " + vulnClass + " 同模式（同簇端点，SimHash 汉明距离 ≤6）"
-			hypothesis = "同 root_domain 下结构同模式的端点大概率复用同一实现，存在同漏洞变体"
-			criteria = "validate_finding 在该端点输出 pass 标记（同漏洞类同探针），或确认该端点实现不同/已修复并写回 fact"
+			summary = "변형 검증: ...에서 " + label + " 재현 " + vulnClass + " 동일 모드(동일 클러스터 엔드포인트, SimHash 해밍 거리 ≤6)"
+			hypothesis = "같은 root_domain 아래 동일 패턴 구조의 엔드포인트는 동일 구현을 재사용할 가능성이 높아 같은 취약점 변형이 존재합니다."
+			criteria = "validate_finding이 해당 엔드포인트에서 pass 표시를 출력하거나(동일 취약점 클래스·동일 프로브), 해당 엔드포인트 구현이 다르거나 수정되었음을 확인해 fact에 기록"
 		}
 		item := intentItem{
 			Summary:         summary,
@@ -134,11 +134,11 @@ func DispatchVariantIntents(ts *ToolSet, vulnClass, severity, evidence string, f
 			if ts.ts != nil {
 				_ = ts.ts.Link(findingNodeID, "variant_of", nid)
 			}
-			notes += " 变体意图 #" + strconv.FormatInt(nid, 10) + " → " + label + "（" + kind + "）。"
+			notes += " 변형 의도 #" + strconv.FormatInt(nid, 10) + " → " + label + "（" + kind + "）。"
 		}
 	}
 	if dispatched > 0 {
-		notes = "已自动派发 " + itoaVariant(dispatched) + " 条同模式变体验证意图（SimHash 同簇 / 同技术栈）。" + notes
+		notes = "자동 디스패치됨 " + itoaVariant(dispatched) + " 동일 패턴 변형 검증 의도 항목 (SimHash 동일 클러스터 / 동일 기술 스택)." + notes
 	}
 	return dispatched, notes
 }
@@ -166,18 +166,18 @@ func renderPlaybookPriorities(taskID int64) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【历史成功先例（playbook 武器库：同类目标已验证成功的攻击链，可直接参考复用）】：\n")
+	b.WriteString("\n\n【과거 성공 선례(playbook 무기고: 동일 유형 대상에서 이미 검증된 성공 공격 체인, 직접 참고하여 재사용 가능)】:\n")
 	for _, p := range pbs {
-		fmt.Fprintf(&b, "- %s（%s/%s，同域=%v，复用 %d 次）：", p.Name, p.VulnClass, p.Severity, p.RootDomain == rootDomain, p.UsedCount)
+		fmt.Fprintf(&b, "- %s(%s/%s, 동일 도메인=%v, 재사용 %d회):", p.Name, p.VulnClass, p.Severity, p.RootDomain == rootDomain, p.UsedCount)
 		if len(p.Steps) > 0 {
 			fmt.Fprintf(&b, "%s", clipStrVariant(p.Steps[0].Intent, 160))
 		}
 		if p.URLPattern != "" {
-			fmt.Fprintf(&b, " · 路径模式 /%s", p.URLPattern)
+			fmt.Fprintf(&b, " · 경로 패턴 /%s", p.URLPattern)
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("（若当前资产结构与之同构，优先复用该打法；参考过的先例不必重复确认——直接按它派验证意图。）\n")
+	b.WriteString("（현재 자산 구조가 이와 동형이면 해당 전술을 우선 재사용하십시오; 참고한 선례는 다시 확인할 필요 없이 그것에 따라 검증 의도를 배포하십시오.）\n")
 	return b.String()
 }
 

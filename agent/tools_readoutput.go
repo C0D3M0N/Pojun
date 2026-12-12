@@ -21,13 +21,13 @@ import (
 func (t *ToolSet) readOutput() actool.CoreTool {
 	return readTool(
 		"read_output",
-		"按行窗口回读「工具超长输出落盘文件」（工具回显头部指出的 cmd-output/ 下路径）。"+
-			"大文件先看总行数与头部摘要，再用 offset/lines 翻页定位关键段；比用 Bash cat 省 token。"+
-			"文件名只需给 cmd-output/ 下的文件名（自动限定目录，防越界）。",
+		"「도구의 과도하게 긴 출력 저장 파일」을 행 창 단위로 다시 읽습니다(도구 에코 헤더에 표시된 cmd-output/ 아래 경로)."+
+			"대용량 파일은 먼저 총 줄 수와 앞부분 요약을 확인한 뒤 offset/lines로 페이지를 넘겨 핵심 구간을 찾으세요. Bash cat보다 token을 아낍니다."+
+			"파일명은 cmd-output/ 아래의 파일명만 지정하면 됩니다(디렉터리 자동 제한, 경로 이탈 방지).",
 		obj(map[string]any{
-			"file":   str("落盘文件名（如 output-1730000000-1.txt；也接受回显头部给的完整路径）"),
-			"offset": intp("起始行号（1 基），默认 1"),
-			"lines":  intp("返回行数，默认 100，最大 500"),
+			"file":   str("저장 파일명(예: output-1730000000-1.txt; 응답 헤더에서 제공된 전체 경로도 허용)"),
+			"offset": intp("시작 행 번호(1 기반), 기본 1"),
+			"lines":  intp("반환 행 수, 기본 100, 최대 500"),
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -36,20 +36,20 @@ func (t *ToolSet) readOutput() actool.CoreTool {
 				Lines  int    `json:"lines"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf(fmt.Sprintf("参数解析失败: %v", err)), nil
+				return actool.Errorf(fmt.Sprintf("매개변수 파싱 실패: %v", err)), nil
 			}
 			if strings.TrimSpace(a.File) == "" {
-				return actool.Errorf("file 必填（回显头部指出的落盘文件路径或文件名）"), nil
+				return actool.Errorf("file은 필수입니다(에코 헤더가 가리키는 저장 파일 경로 또는 파일명)"), nil
 			}
 			// 路径夹逼：只允许 basename，落到本 run 的 cmd-output 目录内。
 			name := filepath.Base(strings.TrimSpace(a.File))
 			if t.runDir == "" {
-				return actool.Errorf("当前 run 没有工作目录（read_output 仅在配置了 ToolOutputDir 的 agent 可用）"), nil
+				return actool.Errorf("현재 run에 작업 디렉터리가 없습니다(read_output은 ToolOutputDir가 구성된 agent에서만 사용 가능)"), nil
 			}
 			path := filepath.Join(cmdOutDir(t.runDir), name)
 			f, err := os.Open(path)
 			if err != nil {
-				return actool.Errorf(fmt.Sprintf("文件不存在或不可读（%s）：%v。注意：只回读本 run 的 cmd-output 落盘文件", name, err)), nil
+				return actool.Errorf(fmt.Sprintf("파일이 존재하지 않거나 읽을 수 없습니다(%s): %v. 참고: 이번 run의 cmd-output 저장 파일만 다시 읽습니다", name, err)), nil
 			}
 			defer f.Close()
 
@@ -75,20 +75,20 @@ func (t *ToolSet) readOutput() actool.CoreTool {
 				bytes += int64(len(sc.Bytes())) + 1
 			}
 			if err := sc.Err(); err != nil {
-				return actool.Errorf(fmt.Sprintf("读取失败: %v", err)), nil
+				return actool.Errorf(fmt.Sprintf("읽기 실패: %v", err)), nil
 			}
 			total := len(all)
 			if offset > total {
-				return actool.Text(fmt.Sprintf("offset %d 超出总行数 %d（文件 %d 字节）；用 offset=%d 读尾部。", offset, total, bytes, max(total-limit+1, 1))), nil
+				return actool.Text(fmt.Sprintf("offset %d이(가) 총 줄 수 %d을(를) 초과합니다(파일 %d바이트). offset=%d로 끝부분을 읽으세요.", offset, total, bytes, max(total-limit+1, 1))), nil
 			}
 			end := min(offset+limit-1, total)
 			var b strings.Builder
-			fmt.Fprintf(&b, "文件 %s：共 %d 行，%d 字节；显示第 %d–%d 行。\n", name, total, bytes, offset, end)
+			fmt.Fprintf(&b, "파일 %s: 총 %d행, %d바이트; %d–%d행을 표시합니다.\n", name, total, bytes, offset, end)
 			for i := offset; i <= end; i++ {
 				fmt.Fprintf(&b, "%d: %s\n", i, all[i-1])
 			}
 			if end < total {
-				fmt.Fprintf(&b, "（还有 %d 行未显示；用 offset=%d 翻下一页）", total-end, end+1)
+				fmt.Fprintf(&b, "(%d개 행 더 있음; offset=%d로 다음 페이지)", total-end, end+1)
 			}
 			return actool.Text(b.String()), nil
 		})

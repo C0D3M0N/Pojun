@@ -51,14 +51,14 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 	format = normalizeFormat(format)
 	u, err := url.Parse(in)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		out.Note = "地址不是合法的 http(s) URL"
+		out.Note = "주소가 올바른 http(s) URL이 아닙니다"
 		return out
 	}
 	var notes []string
 	// query/fragment 对 SDK 拼路径没有意义（常见于从网页复制带 ? 的地址）。
 	if u.RawQuery != "" || u.Fragment != "" {
 		u.RawQuery, u.Fragment = "", ""
-		notes = append(notes, "已去掉查询参数/片段")
+		notes = append(notes, "쿼리 매개변수/프래그먼트 제거됨")
 	}
 	path := strings.TrimRight(u.Path, "/")
 	originalPath := path
@@ -77,7 +77,7 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 		}
 	}
 	if path != originalPath {
-		notes = append(notes, "已去掉完整端点后缀")
+		notes = append(notes, "전체 엔드포인트 접미사 제거됨")
 		out.Confident = true // 完整端点 URL 去掉后缀是无歧义的
 	}
 
@@ -88,32 +88,32 @@ func NormalizeBaseURL(format, raw string) URLNormalization {
 		case path == "":
 			if known := knownOpenAIPath(u.Hostname()); known != "" {
 				path = known
-				notes = append(notes, "已按常见网关补全 "+known)
+				notes = append(notes, "일반 게이트웨이 기준으로 보완됨 "+known)
 			} else {
 				path = "/v1"
-				notes = append(notes, "已补全 /v1")
+				notes = append(notes, "/v1 보완 완료")
 			}
 			out.Confident = true
 		case strings.HasSuffix(lower, "/compatible-mode"):
 			path += "/v1"
-			notes = append(notes, "已补全 /v1")
+			notes = append(notes, "/v1 보완 완료")
 			out.Confident = true
 		case strings.HasSuffix(lower, "/openai") && !versionedPath(path):
 			path += "/v1"
-			notes = append(notes, "已补全 /v1")
+			notes = append(notes, "/v1 보완 완료")
 			out.Confident = true
 		case versionedPath(path):
 			// 形如 /v1、/v1beta、/api/v1、/api/paas/v4：保持
 		default:
 			// 非标准路径不猜：只提示常见写法，由探测接口验证。
-			out.Note = "该地址可能缺少版本后缀（常见为 <base>/v1）；点「测试连接」可自动探测"
+			out.Note = "이 주소에는 버전 접미사가 없을 수 있습니다(보통 <base>/v1). 「연결 테스트」를 클릭하면 자동으로 감지합니다"
 			return out
 		}
 	default: // anthropic
 		if strings.HasSuffix(strings.ToLower(path), "/v1") {
 			path = strings.TrimSuffix(path, "/v1")
 			path = strings.TrimRight(path, "/")
-			notes = append(notes, "已去掉多余的 /v1（Anthropic 客户端会自行拼接 /v1/messages）")
+			notes = append(notes, "불필요한 /v1을 제거했습니다(Anthropic 클라이언트가 /v1/messages를 직접 붙입니다)")
 			out.Confident = true
 		}
 	}
@@ -172,21 +172,21 @@ func ProtocolHint(format, baseURL, model string) (suggested, reason string) {
 	}
 	switch {
 	case strings.Contains(path, "/compatible-mode") && format != FormatOpenAI:
-		return FormatOpenAI, "该地址是 OpenAI 兼容模式端点"
+		return FormatOpenAI, "이 주소는 OpenAI 호환 모드 엔드포인트입니다"
 	case strings.HasSuffix(path, "/anthropic") && format != FormatAnthropic:
-		return FormatAnthropic, "该地址以 /anthropic 结尾，通常走 Anthropic 协议"
+		return FormatAnthropic, "이 주소는 /anthropic로 끝나며, 일반적으로 Anthropic 프로토콜을 사용합니다"
 	case host == "api.anthropic.com" && format != FormatAnthropic:
-		return FormatAnthropic, "这是 Anthropic 官方地址"
+		return FormatAnthropic, "Anthropic 공식 주소입니다"
 	case strings.Contains(host, "dashscope.aliyuncs.com") && format != FormatOpenAI:
-		return FormatOpenAI, "百炼兼容模式走 OpenAI 协议"
+		return FormatOpenAI, "바이롄 호환 모드는 OpenAI 프로토콜을 사용합니다"
 	}
 	m := strings.ToLower(strings.TrimSpace(model))
 	switch {
 	case strings.HasPrefix(m, "claude") && format != FormatAnthropic:
-		return FormatAnthropic, "模型名以 claude 开头"
+		return FormatAnthropic, "모델 이름이 claude로 시작함"
 	case (strings.HasPrefix(m, "gpt-") || strings.HasPrefix(m, "o1") ||
 		strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4")) && format == FormatAnthropic:
-		return FormatOpenAI, "该模型通常走 OpenAI 协议"
+		return FormatOpenAI, "이 모델은 보통 OpenAI 프로토콜을 사용합니다"
 	}
 	return "", ""
 }

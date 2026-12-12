@@ -23,21 +23,21 @@ import (
 func normalizeToolInput(raw json.RawMessage, wrappers ...string) (json.RawMessage, error) {
 	v, err := decodeJSONValue(raw)
 	if err != nil {
-		return nil, fmt.Errorf("入参不是合法 JSON：%v；请传一个 JSON 对象，如 {\"vulnclass\":\"...\",\"severity\":\"high\",\"summary\":\"...\"}", err)
+		return nil, fmt.Errorf("입력이 유효한 JSON이 아닙니다: %v; JSON 객체를 전달하세요. 예: {\"vulnclass\":\"...\",\"severity\":\"high\",\"summary\":\"...\"}", err)
 	}
 	if s, ok := v.(string); ok {
 		// raw was a quoted JSON string; parse its contents.
 		v, err = decodeJSONValue(json.RawMessage(s))
 		if err != nil {
-			return nil, fmt.Errorf("入参是字符串但内容不是 JSON 对象：%v", err)
+			return nil, fmt.Errorf("입력 인자는 문자열이지만 내용이 JSON 객체가 아닙니다: %v", err)
 		}
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("入参必须是 JSON 对象，实际是 %T", v)
+		return nil, fmt.Errorf("입력 인자는 JSON 객체여야 하며, 실제는 %T입니다.", v)
 	}
 	if len(m) == 0 {
-		return nil, fmt.Errorf("入参是空对象")
+		return nil, fmt.Errorf("입력 파라미터가 빈 객체입니다")
 	}
 	normalizeMapFields(m, wrappers...)
 	b, err := json.Marshal(m)
@@ -169,13 +169,13 @@ func coerceText(v any) string {
 func normalizeSeverityText(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
-	case "critical", "严重", "危急", "p0":
+	case "critical", "심각", "严重", "危急", "p0":
 		return "critical"
-	case "high", "高", "高危", "p1":
+	case "high", "높음", "고위험", "高危", "p1":
 		return "high"
-	case "medium", "中", "中危", "moderate", "p2":
+	case "medium", "중", "중간 위험", "中危", "moderate", "p2":
 		return "medium"
-	case "low", "低", "低危", "info", "informational", "p3":
+	case "low", "낮음", "저위험", "低危", "info", "informational", "p3":
 		return "low"
 	}
 	return s
@@ -248,30 +248,30 @@ func coerceIDList(v any) []any {
 func deriveVulnClass(text string) string {
 	low := strings.ToLower(text)
 	switch {
-	case strings.Contains(low, "sql") && (strings.Contains(low, "注入") || strings.Contains(low, "inject")):
-		return "注入"
-	case strings.Contains(low, "xss") || strings.Contains(low, "跨站脚本"):
+	case strings.Contains(low, "sql") && (strings.Contains(low, "주입") || strings.Contains(low, "注入") || strings.Contains(low, "inject")):
+		return "주입"
+	case strings.Contains(low, "xss") || strings.Contains(low, "크로스 사이트 스크립팅") || strings.Contains(low, "跨站脚本") || strings.Contains(low, "xss"):
 		return "XSS"
-	case strings.Contains(low, "ssrf") || strings.Contains(low, "服务端请求伪造"):
+	case strings.Contains(low, "ssrf") || strings.Contains(low, "서버 측 요청 위조") || strings.Contains(low, "服务端请求伪造"):
 		return "SSRF"
-	case strings.Contains(low, "idor") || strings.Contains(low, "越权") || strings.Contains(low, "未授权"):
-		return "未授权访问"
-	case strings.Contains(low, "rce") || strings.Contains(low, "命令执行") || strings.Contains(low, "代码执行"):
+	case strings.Contains(low, "idor") || strings.Contains(low, "권한 초과") || strings.Contains(low, "권한 없음") || strings.Contains(low, "越权") || strings.Contains(low, "未授权"):
+		return "권한 없는 접근"
+	case strings.Contains(low, "rce") || strings.Contains(low, "명령 실행") || strings.Contains(low, "코드 실행") || strings.Contains(low, "命令执行") || strings.Contains(low, "代码执行"):
 		return "RCE"
-	case strings.Contains(low, "上传") || strings.Contains(low, "upload"):
-		return "任意文件上传"
-	case strings.Contains(low, "文件读取") || strings.Contains(low, "路径穿越") || strings.Contains(low, "lfi"):
-		return "任意文件读取"
-	case strings.Contains(low, "信息泄露") || strings.Contains(low, "info leak"):
-		return "信息泄露"
-	case strings.Contains(low, "弱口令") || strings.Contains(low, "weak password"):
-		return "弱口令"
-	case strings.Contains(low, "认证绕过") || strings.Contains(low, "auth bypass"):
-		return "认证绕过"
-	case strings.Contains(low, "反序列化"):
-		return "反序列化"
+	case strings.Contains(low, "업로드") || strings.Contains(low, "upload") || strings.Contains(low, "文件上传"):
+		return "임의 파일 업로드"
+	case strings.Contains(low, "파일 읽기") || strings.Contains(low, "경로 순회") || strings.Contains(low, "文件读取") || strings.Contains(low, "路径穿越") || strings.Contains(low, "lfi"):
+		return "임의 파일 읽기"
+	case strings.Contains(low, "정보 유출") || strings.Contains(low, "info leak") || strings.Contains(low, "信息泄露"):
+		return "정보 유출"
+	case strings.Contains(low, "약한 비밀번호") || strings.Contains(low, "weak password") || strings.Contains(low, "弱口令"):
+		return "약한 비밀번호"
+	case strings.Contains(low, "인증 우회") || strings.Contains(low, "auth bypass") || strings.Contains(low, "认证绕过"):
+		return "인증 우회"
+	case strings.Contains(low, "역직렬화") || strings.Contains(low, "反序列化"):
+		return "역직렬화"
 	case strings.Contains(low, "csrf"):
-		return "其他"
+		return "기타"
 	}
 	return ""
 }

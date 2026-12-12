@@ -41,17 +41,17 @@ type upstreamChain struct {
 func newUpstreamChain(rawURL string, timeout time.Duration) (*upstreamChain, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
-		return nil, errors.New("透明代理上游为空：请配置 egress.transparent.upstream（socks5://127.0.0.1:<mihomo mixed-port> 或外部 socks5）")
+		return nil, errors.New("투명 프록시 업스트림이 비어 있습니다: egress.transparent.upstream을 구성하세요(socks5://127.0.0.1:<mihomo mixed-port> 또는 외부 socks5)")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("上游地址解析失败: %w", err)
+		return nil, fmt.Errorf("업스트림 주소 파싱 실패: %w", err)
 	}
 	if u.Scheme != "socks5" && u.Scheme != "socks5h" {
-		return nil, fmt.Errorf("上游只支持 socks5:// 与 socks5h:// 两种写法（当前 scheme=%q）", u.Scheme)
+		return nil, fmt.Errorf("업스트림은 socks5://와 socks5h:// 두 가지 표기만 지원합니다(현재 scheme=%q)", u.Scheme)
 	}
 	if u.Hostname() == "" || u.Port() == "" {
-		return nil, fmt.Errorf("上游缺少 host 或 port")
+		return nil, fmt.Errorf("업스트림에 host 또는 port가 없습니다")
 	}
 	c := &upstreamChain{addr: net.JoinHostPort(u.Hostname(), u.Port())}
 	if u.User != nil {
@@ -70,7 +70,7 @@ func (c *upstreamChain) upstreamHostPort() string { return c.addr }
 func (c *upstreamChain) dial(ctx context.Context, target string) (net.Conn, error) {
 	conn, err := c.dialer.DialContext(ctx, "tcp", c.addr)
 	if err != nil {
-		return nil, fmt.Errorf("连接上游失败: %w", err)
+		return nil, fmt.Errorf("업스트림 연결 실패: %w", err)
 	}
 	fail := func(format string, args ...any) (net.Conn, error) {
 		_ = conn.Close()
@@ -82,38 +82,38 @@ func (c *upstreamChain) dial(ctx context.Context, target string) (net.Conn, erro
 		methods = []byte{socks5AuthNone, socks5AuthUserPass}
 	}
 	if _, err := conn.Write(append([]byte{socks5Version, byte(len(methods))}, methods...)); err != nil {
-		return fail("上游 SOCKS5 greeting 写入失败: %w", err)
+		return fail("업스트림 SOCKS5 greeting 쓰기 실패: %w", err)
 	}
 	var hdr [2]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-		return fail("上游 SOCKS5 方法选择读取失败: %w", err)
+		return fail("업스트림 SOCKS5 메서드 선택 읽기 실패: %w", err)
 	}
 	if hdr[0] != socks5Version {
-		return fail("上游 SOCKS5 版本异常: 0x%02x", hdr[0])
+		return fail("업스트림 SOCKS5 버전 이상: 0x%02x", hdr[0])
 	}
 	switch hdr[1] {
 	case socks5AuthNone:
 	case socks5AuthUserPass:
 		if err := writeUserPassAuth(conn, c.user, c.pass); err != nil {
-			return fail("上游 SOCKS5 认证失败: %w", err)
+			return fail("업스트림 SOCKS5 인증 실패: %w", err)
 		}
 	default:
-		return fail("上游 SOCKS5 无可用的认证方法: 0x%02x", hdr[1])
+		return fail("업스트림 SOCKS5 사용 가능한 인증 방법 없음: 0x%02x", hdr[1])
 	}
 	// 2. CONNECT：域名原样交给上游。
 	req, err := buildConnectRequest(target)
 	if err != nil {
-		return fail("目标地址非法: %w", err)
+		return fail("대상 주소가 유효하지 않습니다: %w", err)
 	}
 	if _, err := conn.Write(req); err != nil {
-		return fail("上游 SOCKS5 CONNECT 写入失败: %w", err)
+		return fail("업스트림 SOCKS5 CONNECT 쓰기 실패: %w", err)
 	}
 	rep, err := readConnectReply(conn)
 	if err != nil {
-		return fail("上游 SOCKS5 应答读取失败: %w", err)
+		return fail("업스트림 SOCKS5 응답 읽기 실패: %w", err)
 	}
 	if rep != socks5RepSuccess {
-		return fail("上游 SOCKS5 拒绝连接 %s: %s", target, socks5ReplyText(rep))
+		return fail("업스트림 SOCKS5 연결 거부 %s: %s", target, socks5ReplyText(rep))
 	}
 	return conn, nil
 }
@@ -132,7 +132,7 @@ func writeUserPassAuth(conn net.Conn, user, pass string) error {
 		return err
 	}
 	if resp[0] != socks5UserPassVer || resp[1] != 0x00 {
-		return fmt.Errorf("上游拒绝凭据（status=0x%02x）", resp[1])
+		return fmt.Errorf("업스트림이 자격 증명을 거부함(status=0x%02x)", resp[1])
 	}
 	return nil
 }
@@ -142,11 +142,11 @@ func writeUserPassAuth(conn net.Conn, user, pass string) error {
 func buildConnectRequest(target string) ([]byte, error) {
 	host, portStr, err := net.SplitHostPort(target)
 	if err != nil {
-		return nil, fmt.Errorf("目标不是 host:port: %w", err)
+		return nil, fmt.Errorf("대상이 host:port가 아님: %w", err)
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port <= 0 || port > 65535 {
-		return nil, fmt.Errorf("目标端口非法: %q", portStr)
+		return nil, fmt.Errorf("대상 포트가 유효하지 않음: %q", portStr)
 	}
 	var out []byte
 	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
@@ -159,7 +159,7 @@ func buildConnectRequest(target string) ([]byte, error) {
 		}
 	} else {
 		if len(host) == 0 || len(host) > 255 {
-			return nil, fmt.Errorf("域名长度非法")
+			return nil, fmt.Errorf("도메인 길이가 유효하지 않습니다")
 		}
 		out = []byte{socks5Version, socks5CmdConnect, 0x00, socks5AtypDomain, byte(len(host))}
 		out = append(out, host...)
@@ -176,7 +176,7 @@ func readConnectReply(conn net.Conn) (byte, error) {
 		return 0, err
 	}
 	if hdr[0] != socks5Version {
-		return 0, fmt.Errorf("应答版本异常: 0x%02x", hdr[0])
+		return 0, fmt.Errorf("응답 버전 비정상: 0x%02x", hdr[0])
 	}
 	switch hdr[3] {
 	case socks5AtypIPv4:
@@ -202,7 +202,7 @@ func readConnectReply(conn net.Conn) (byte, error) {
 			return 0, err
 		}
 	default:
-		return 0, fmt.Errorf("上游应答 ATYP 未知: 0x%02x", hdr[3])
+		return 0, fmt.Errorf("업스트림 응답 ATYP 알 수 없음: 0x%02x", hdr[3])
 	}
 	return hdr[1], nil
 }
@@ -211,24 +211,24 @@ func readConnectReply(conn net.Conn) (byte, error) {
 func socks5ReplyText(rep byte) string {
 	switch rep {
 	case socks5RepSuccess:
-		return "成功"
+		return "성공"
 	case socks5RepGeneralFailure:
-		return "一般失败"
+		return "일반 실패"
 	case socks5RepNotAllowed:
-		return "规则不允许"
+		return "규칙에서 허용하지 않음"
 	case socks5RepNetworkUnreachable:
-		return "网络不可达"
+		return "네트워크에 연결할 수 없음"
 	case socks5RepHostUnreachable:
-		return "主机不可达"
+		return "호스트에 연결할 수 없음"
 	case socks5RepConnectionRefused:
-		return "连接被拒绝"
+		return "연결이 거부되었습니다"
 	case socks5RepTTLExpired:
-		return "TTL 超时"
+		return "TTL 시간 초과"
 	case socks5RepCmdNotSupported:
-		return "命令不支持"
+		return "명령이 지원되지 않습니다"
 	case socks5RepAtypNotSupported:
-		return "地址类型不支持"
+		return "주소 유형이 지원되지 않습니다"
 	default:
-		return fmt.Sprintf("未知应答 0x%02x", rep)
+		return fmt.Sprintf("알 수 없는 응답 0x%02x", rep)
 	}
 }

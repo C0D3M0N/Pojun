@@ -46,7 +46,7 @@ func (s *Server) listenerStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.listeners == nil {
-		writeErr(w, 503, "回连接收器未初始化")
+		writeErr(w, 503, "콜백 수신기가 초기화되지 않았습니다")
 		return
 	}
 	l, err := s.listeners.Start(strings.TrimSpace(req.Name), req.Port)
@@ -59,7 +59,7 @@ func (s *Server) listenerStart(w http.ResponseWriter, r *http.Request) {
 	cb := s.ResolveConnectBack(l.Port)
 	if s.c2RelayConfig().Mode == "ssh" {
 		if terr := s.startRelayTunnel(l.Name, l.Port); terr != nil {
-			cb.Via = "中继隧道建立失败: " + terr.Error()
+			cb.Via = "릴레이 터널 생성 실패: " + terr.Error()
 		}
 	}
 	writeJSON(w, 200, map[string]any{
@@ -73,7 +73,7 @@ func (s *Server) listenerSessions(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	sessions, ok := s.listeners.Get(name)
 	if !ok {
-		writeErr(w, 404, "监听器不存在: "+name)
+		writeErr(w, 404, "리스너가 존재하지 않습니다: "+name)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"name": name, "sessions": sessions})

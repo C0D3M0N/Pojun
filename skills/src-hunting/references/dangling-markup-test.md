@@ -1,3 +1,3 @@
-# dangling-markup-test（几乎不交）
+# dangling-markup-test（거의 제출하지 않음）
 
-> 悬空标记抽 CSRF/token 半条链默认不写。现场 XSS 回显仍走 `xss-test.md`。
+> dangling markup으로 CSRF/token 반쪽 체인을 추출해도 기본적으로 기록하지 않음. 현장 XSS 반사는 여전히 `xss-test.md`에서 다룸.

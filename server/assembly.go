@@ -76,7 +76,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		desc := loadDesc()
 		const maxRunes = 6000 // v0.4.103：速查块预算（约 2-3k token），防止技能增长挤占上下文
 		var b strings.Builder
-		b.WriteString("【技能速查（你已绑定的 skill；命中场景必须先调 Skill 元工具加载全文再动手）】\n")
+		b.WriteString("【스킬 빠른 조회(이미 바인딩된 skill; 해당 시나리오에 맞으면 반드시 Skill 메타 도구를 먼저 호출해 전체 내용을 로드한 뒤 작업해야 함)】\n")
 		used := len([]rune(b.String()))
 		truncated := false
 		for _, n := range names {
@@ -102,9 +102,9 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			used += len([]rune(line))
 		}
 		if truncated {
-			b.WriteString("（部分技能描述因预算省略；名称仍可 Skill(name=...) 加载）\n")
+			b.WriteString("(일부 스킬 설명은 예산 관계로 생략됨; 이름은 여전히 Skill(name=...)로 로드 가능)\n")
 		}
-		b.WriteString("调用方式：Skill(name=\"<名称>\")。技能内有验证口径/假点清单/报告模板，先加载可避免漏检与误报。")
+		b.WriteString("호출 방식: Skill(name=\"<이름>\"). 스킬에는 검증 기준/오탐 포인트 목록/보고서 템플릿이 있으므로 먼저 로드하면 누락 검사와 오탐을 피할 수 있습니다.")
 		return b.String()
 	}
 	agent.ToolAugment = func(ctx context.Context, agentKey string) ([]actool.CoreTool, agent.DeferredInfo, func()) {
@@ -176,7 +176,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 				cl, err := connectMCP(ctx, m)
 				if err != nil {
-					log.Printf("[mcp] %s 连接失败: %v（10 分钟内不再重试）", m.Name, err)
+					log.Printf("[mcp] %s 연결 실패: %v(10분 동안 재시도하지 않음)", m.Name, err)
 					markMCPFailed(m.Name, 10*time.Minute)
 					continue
 				}
@@ -184,7 +184,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				closers = append(closers, cl)
 				ts, err := cl.Tools(ctx)
 				if err != nil {
-					log.Printf("[mcp] %s tools/list 失败: %v", m.Name, err)
+					log.Printf("[mcp] %s tools/list 실패: %v", m.Name, err)
 					continue
 				}
 				for _, t := range ts {
@@ -288,17 +288,17 @@ func seedPrompts(pg *db.DB) {
 	for key, tmpl := range agent.BuiltinPromptSeeds() {
 		a, err := pg.GetAgentByKey(key)
 		if err != nil || a == nil {
-			log.Printf("[prompts] seed %s 跳过: agent 不存在 (%v)", key, err)
+			log.Printf("[prompts] seed %s 건너뜀: agent가 존재하지 않음 (%v)", key, err)
 			continue
 		}
 		upgraded, err := pg.SeedPromptVersioned(a.ID, tmpl)
 		if err != nil {
-			log.Printf("[prompts] seed %s 失败: %v", key, err)
+			log.Printf("[prompts] seed %s 실패: %v", key, err)
 			continue
 		}
 		if upgraded {
 			// 内置提示词的改进现在能随版本下发；用户手改过的（updated_by != system）不受影响。
-			log.Printf("[prompts] %s 内置提示词已同步到当前版本", key)
+			log.Printf("[prompts] %s 내장 프롬프트가 현재 버전에 동기화되었습니다", key)
 		}
 	}
 }
@@ -314,7 +314,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	agent.ListTaskArtifacts = func(taskID string) ([]db.TaskArtifact, error) { return pg.ListTaskArtifacts(taskID) }
 	// 经验层（v0.4.94）：playbook 捕获/匹配与变体派发的 db 通道。
 	if err := pg.EnsurePlaybookSchema(); err != nil {
-		log.Printf("[playbook] schema 初始化失败: %v", err)
+		log.Printf("[playbook] schema 초기화 실패: %v", err)
 	}
 	agent.CapturePlaybookFn = func(taskID int64, findingID int64, marker string) (int64, error) {
 		return pg.CapturePlaybook(taskID, findingID, marker)
@@ -373,13 +373,13 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			return "", err
 		}
 		if f == nil || f.TaskID == nil {
-			return "", fmt.Errorf("finding %d 无所属任务", findingID)
+			return "", fmt.Errorf("finding %d에 속한 작업이 없습니다", findingID)
 		}
 		return strconv.FormatInt(*f.TaskID, 10), nil
 	}
 	// reporter 需要看附件清单来引用截图（worker 由 builtinToolsByAgent 自动绑定）。
 	if err := pg.AddAgentToToolBinding("reporter", []string{"list_artifacts"}); err != nil {
-		log.Printf("[tools] reporter 绑定 list_artifacts 失败: %v", err)
+		log.Printf("[tools] reporter가 list_artifacts 바인딩에 실패했습니다: %v", err)
 	}
 	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
 	// No startup prune: rows we didn't seed are left alone so future user-defined
@@ -388,7 +388,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		schema, _ := json.Marshal(s.Schema)
 		agents, _ := json.Marshal(s.Agents)
 		if err := pg.SeedTool(s.Key, s.Desc, schema, agents); err != nil {
-			log.Printf("[tools] seed %s 失败: %v", s.Key, err)
+			log.Printf("[tools] seed %s 실패: %v", s.Key, err)
 		}
 		// 内置工具新增参数要补进老库——SeedTool 只插不改，否则模型按旧 schema 调用，
 		// 新参数等于不存在（retire_intent.superseded_by、report_finding 的去重参数、
@@ -398,7 +398,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			for name, prop := range props {
 				if err := pg.MergeToolSchemaProperty(s.Key, name,
 					map[string]any{name: prop}, s.Desc); err != nil {
-					log.Printf("[tools] 补种 %s.%s 失败: %v", s.Key, name, err)
+					log.Printf("[tools] %s.%s 재시딩 실패: %v", s.Key, name, err)
 				}
 			}
 		}
@@ -407,7 +407,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	// 提前跑 UPDATE 匹配 0 行，mainagent/pentest/reporter/retester 就拿不到该工具。
 	for _, agentKey := range []string{"pentest", "retester", "reporter", "mainagent"} {
 		if err := pg.AddAgentToToolBinding(agentKey, []string{"evidence_check"}); err != nil {
-			log.Printf("[tools] %s 绑定 evidence_check 失败: %v", agentKey, err)
+			log.Printf("[tools] %s evidence_check 바인딩 실패: %v", agentKey, err)
 		}
 	}
 	// Seed the traffic host tools so they're bindable per-agent like built-ins.
@@ -418,17 +418,17 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	for _, t := range traffic.SeedToolMetas() {
 		schema, _ := json.Marshal(t.InputSchema())
 		if err := pg.SeedTool(t.Name(), t.Description(), schema, trafficAgents); err != nil {
-			log.Printf("[tools] seed %s 失败: %v", t.Name(), err)
+			log.Printf("[tools] seed %s 실패: %v", t.Name(), err)
 		}
 	}
 	// bashInteractiveShellNote is appended to Bash's description ONLY for agents whose
 	// interactive_shell is on, so Bash points at shell_open for interactive programs
 	// without ever referencing a tool that isn't injected (§14.1/§14.2).
-	const bashInteractiveShellNote = "\n\n需要【交互输入】的程序（msfconsole / ssh 交互登录 / mysql、psql、python 等 REPL / 密码或 yes/no 提示 / nc 反弹 shell）不要用 Bash（它没有 stdin、会卡住），改用 shell_open 开交互会话（用完 shell_close）。一次性、非交互命令仍用 Bash。"
+	const bashInteractiveShellNote = "\n\n【대화형 입력】이 필요한 프로그램(msfconsole / ssh 대화형 로그인 / mysql, psql, python 등의 REPL / 비밀번호 또는 yes/no 프롬프트 / nc 리버스 셸)에는 Bash를 사용하지 마십시오(stdin이 없어 멈춥니다). 대신 shell_open으로 대화형 세션을 여십시오(사용 후 shell_close). 일회성, 비대화형 명령은 여전히 Bash를 사용하십시오."
 	agent.ToolResolve = func(ctx context.Context, agentKey string, tools []actool.CoreTool) []actool.CoreTool {
 		rows, err := pg.ListTools()
 		if err != nil {
-			log.Printf("[tools] 读取工具表失败，按代码默认放行: %v", err)
+			log.Printf("[tools] 도구 테이블을 읽지 못해 코드 기본값으로 허용: %v", err)
 			return tools
 		}
 		byKey := make(map[string]*db.Tool, len(rows))
@@ -509,7 +509,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			// 资源自适应未启用时返回空串，Bash 描述与升级前一致。
 			bashNote += agent.ResourceCapabilityNote()
 			if len(shellHints) > 0 {
-				bashNote += "\n\n以下工具已安装在此 bash 环境中，可直接通过 Bash 调用：\n" + strings.Join(shellHints, "\n")
+				bashNote += "\n\n다음 도구들은 이 bash 환경에 설치되어 있으며 Bash를 통해 직접 호출할 수 있습니다:\n" + strings.Join(shellHints, "\n")
 			}
 			if interactive {
 				bashNote += bashInteractiveShellNote

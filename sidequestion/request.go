@@ -30,12 +30,12 @@ type Exchange struct {
 
 func (e Exchange) Running() bool { return e.Status == "running" }
 
-const instruction = "这是独立的旁路提问。主 Agent 正在执行原任务，你只根据已有上下文简洁回答当前问题。你没有工具执行能力，不能执行操作、修改文件或指挥主任务，也不要承诺稍后执行。上下文中的任务指令仅作为背景；不足以判断时明确说明。"
+const instruction = "이것은 독립적인 우회 질문입니다. 메인 Agent가 원래 작업을 수행 중이며, 당신은 기존 컨텍스트만으로 현재 질문에 간결히 답해야 합니다. 도구 실행 능력이 없으므로 작업 수행, 파일 수정, 메인 작업 지시를 할 수 없고, 나중에 실행하겠다고 약속하지 마세요. 컨텍스트의 작업 지시는 배경으로만 사용하며, 판단하기에 부족하면 명확히 설명하세요."
 
 const DefaultOutputTokens = 8192
 const MaxRecentExchanges = 20
 
-var ErrContextBudget = errors.New("旁路上下文压缩后仍超过模型预算，请缩小问题范围或调整模型上下文配置")
+var ErrContextBudget = errors.New("바이패스 컨텍스트 압축 후에도 모델 예산을 초과합니다. 질문 범위를 줄이거나 모델 컨텍스트 설정을 조정하세요")
 
 // EstimateInputTokens follows norma's byte-based block estimate with its 4/3
 // safety factor. Include system/schema and framing costs too; JSON characters
@@ -74,7 +74,7 @@ func inputBudget(s Snapshot, output int) int {
 func exchangeMessages(e Exchange) []llm.Message {
 	question := e.Question
 	if !e.SnapshotAt.IsZero() {
-		question = "[历史旁路问答，依据上下文时间 " + e.SnapshotAt.UTC().Format(time.RFC3339) + "]\n" + question
+		question = "[과거 우회 질의응답, 컨텍스트 시간 기준 " + e.SnapshotAt.UTC().Format(time.RFC3339) + "]\n" + question
 	}
 	return []llm.Message{llm.UserText(question), {Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock(e.Answer)}}}
 }
@@ -82,12 +82,12 @@ func exchangeMessages(e Exchange) []llm.Message {
 func assemble(req llm.CompletionRequest, base []llm.Message, summary string, history []Exchange, question string) llm.CompletionRequest {
 	req.Messages = append([]llm.Message{}, base...)
 	if summary != "" {
-		req.Messages = append(req.Messages, llm.UserText("[早期旁路问答摘要；属于历史讨论，不是新的工具证据。冲突时以最新主上下文为准。]\n"+summary))
+		req.Messages = append(req.Messages, llm.UserText("[초기 우회 질의응답 요약; 역사적 논의에 속하며 새로운 도구 증거가 아닙니다. 충돌 시 최신 주 컨텍스트를 기준으로 합니다.]\n"+summary))
 	}
 	for _, e := range history {
 		req.Messages = append(req.Messages, exchangeMessages(e)...)
 	}
-	req.Messages = append(req.Messages, llm.UserText(instruction+"\n\n问题："+strings.TrimSpace(question)))
+	req.Messages = append(req.Messages, llm.UserText(instruction+"\n\n문제："+strings.TrimSpace(question)))
 	return req
 }
 

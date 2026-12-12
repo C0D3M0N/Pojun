@@ -15,9 +15,9 @@ var gongwenFontFS embed.FS
 // 缺字体时退化为「引用字体名」（接收方装了字体仍正常），不能让整个导出失败。
 func embedGongwenFonts(d *Docx) {
 	for _, e := range []struct{ name, file string }{
-		{"仿宋_GB2312", "fonts/fangsong_gb2312.ttf"},
-		{"楷体_GB2312", "fonts/kaiti_gb2312.ttf"},
-		{"方正小标宋_GBK", "fonts/fzxiaobiaosong_gbk.ttf"},
+		{"모방송_GB2312", "fonts/fangsong_gb2312.ttf"},
+		{"카이체_GB2312", "fonts/kaiti_gb2312.ttf"},
+		{"FangZheng XiaoBiaoSong_GBK", "fonts/fzxiaobiaosong_gbk.ttf"},
 	} {
 		if b, err := gongwenFontFS.ReadFile(e.file); err == nil {
 			d.EmbedFont(e.name, b)

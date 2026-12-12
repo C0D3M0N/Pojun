@@ -41,7 +41,7 @@ type BrowserExecResult struct {
 // 总预算 15s；弹窗触发即应答（HandleJavaScriptDialog）避免阻塞页面。
 func ProbeBrowserExec(ctx context.Context, probeURL, proxyURL string) BrowserExecResult {
 	if !ChromeAvailable() {
-		return BrowserExecResult{Skipped: true, Detail: "本机无 chromium/chrome，执行断言跳过（反射证据维持 warn）"}
+		return BrowserExecResult{Skipped: true, Detail: "로컬에 chromium/chrome이 없어 어설션 실행을 건너뜀 (리플렉션 증거는 warn 유지)"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -86,15 +86,15 @@ func ProbeBrowserExec(ctx context.Context, probeURL, proxyURL string) BrowserExe
 	))
 	if evErr != nil {
 		if executed.Load() {
-			return BrowserExecResult{Executed: true, Detail: "页面加载因弹窗中断，但 alert() 弹窗已真实触发"}
+			return BrowserExecResult{Executed: true, Detail: "페이지 로드가 팝업으로 중단되었지만 alert() 팝업은 실제로 트리거됨"}
 		}
-		return BrowserExecResult{Skipped: true, Detail: "浏览器加载失败：" + trimErr(evErr) + "（执行断言跳过）"}
+		return BrowserExecResult{Skipped: true, Detail: "브라우저 로드 실패:" + trimErr(evErr) + "(실행 어서션 건너뜀)"}
 	}
 	return BrowserExecResult{
 		Executed: executed.Load(),
 		Detail: verdictText(executed.Load(),
-			"无头浏览器加载探针页面，alert() 弹窗真实触发——XSS 执行级证据",
-			"页面已加载但未触发弹窗（payload 可能被 DOM 结构/CSP 拦截）",
+			"헤드리스 브라우저가 프로브 페이지를 로드하고 alert() 팝업이 실제로 발생 — XSS 실행 수준 증거",
+			"페이지는 로드되었지만 팝업이 트리거되지 않았습니다(payload가 DOM 구조/CSP에 의해 차단되었을 수 있음)",
 		),
 	}
 }

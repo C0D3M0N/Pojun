@@ -65,7 +65,7 @@ func EnsureTemplates(ctx context.Context, dir, proxy string) error {
 			// 只有目录里一个 yaml 都没有时才视为损坏并清理。
 			if CountTemplates(dir) == 0 {
 				os.RemoveAll(dir)
-				return fmt.Errorf("nuclei templates pull 失败且目录无模板（已清理残留，等下轮重 clone）: %v: %s",
+				return fmt.Errorf("nuclei templates pull 실패 및 디렉터리에 템플릿 없음(잔여물 정리 완료, 다음 라운드에 재clone 대기): %v: %s",
 					err, strings.TrimSpace(string(out)))
 			}
 			return fmt.Errorf("nuclei templates pull: %v: %s", err, strings.TrimSpace(string(out)))
@@ -85,7 +85,7 @@ func EnsureTemplates(ctx context.Context, dir, proxy string) error {
 		// clone 失败必留半成品（.git 或部分工作树）——不清理的话下一轮看到 .git
 		// 就走 pull 分支，对着残缺仓库 pull，永远修不好（Kali 实测挂了 14 小时）。
 		os.RemoveAll(dir)
-		return fmt.Errorf("nuclei templates clone（残留已清理，等下轮重试）: %v: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("nuclei templates clone(잔여물 정리 완료, 다음 라운드 재시도): %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return verifyTemplates(dir)
 }
@@ -95,7 +95,7 @@ func EnsureTemplates(ctx context.Context, dir, proxy string) error {
 func verifyTemplates(dir string) error {
 	if n := CountTemplates(dir); n == 0 {
 		os.RemoveAll(dir)
-		return fmt.Errorf("nuclei templates 校验失败：目录无 yaml 模板（已清理残留，等下轮重试）")
+		return fmt.Errorf("nuclei templates 검증 실패: 디렉터리에 yaml 템플릿 없음(잔여물 정리 완료, 다음 라운드에 재시도)")
 	}
 	return nil
 }
@@ -162,25 +162,25 @@ func normalizeNucleiProxy(raw string) (string, error) {
 		return "", nil
 	}
 	if strings.Contains(p, ",") {
-		return "", fmt.Errorf("代理地址含逗号(%q):nuclei 会把 -proxy 当多代理列表拆开,请改用不含逗号的地址", p)
+		return "", fmt.Errorf("프록시 주소에 쉼표가 포함됨(%q): nuclei는 -proxy를 다중 프록시 목록으로 분리하므로 쉼표가 없는 주소를 사용하세요", p)
 	}
 	if !strings.Contains(p, "://") {
 		p = "http://" + p
 	}
 	u, err := url.Parse(p)
 	if err != nil {
-		return "", fmt.Errorf("代理地址无法解析(%q): %v", p, err)
+		return "", fmt.Errorf("프록시 주소를 해석할 수 없음(%q): %v", p, err)
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https", "socks5":
 	default:
-		return "", fmt.Errorf("不支持的代理协议(%q):只接受 http/https/socks5", u.Scheme)
+		return "", fmt.Errorf("지원하지 않는 프록시 프로토콜(%q): http/https/socks5만 허용됩니다", u.Scheme)
 	}
 	if u.Host == "" {
-		return "", fmt.Errorf("代理地址缺少主机(%q)", p)
+		return "", fmt.Errorf("프록시 주소에 호스트가 없습니다(%q)", p)
 	}
 	if u.Port() == "" {
-		return "", fmt.Errorf("代理地址缺少端口(%q):nuclei 启动时按 host:port 探活,缺端口会直接退出", p)
+		return "", fmt.Errorf("프록시 주소에 포트가 없음(%q): nuclei는 시작 시 host:port로 활성 확인하므로 포트가 없으면 바로 종료됩니다", p)
 	}
 	return p, nil
 }
@@ -192,10 +192,10 @@ func normalizeNucleiProxy(raw string) (string, error) {
 // called by the caller after the run (it bounds the whole-run ceiling).
 func BuildNucleiCmd(ctx context.Context, templatesDir string, a ScanArgs) (*exec.Cmd, context.CancelFunc, error) {
 	if strings.TrimSpace(a.Target) == "" {
-		return nil, nil, fmt.Errorf("target 不能为空")
+		return nil, nil, fmt.Errorf("target은 비어 있을 수 없습니다")
 	}
 	if _, err := os.Stat(filepath.Join(templatesDir, ".git")); err != nil {
-		return nil, nil, fmt.Errorf("模板树不可用(%s):先等同步器完成初始化", templatesDir)
+		return nil, nil, fmt.Errorf("템플릿 트리 사용 불가(%s): 먼저 동기화기가 초기화를 완료할 때까지 기다리세요", templatesDir)
 	}
 	timeout := EffectiveTimeout(a.TimeoutTotal)
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -221,7 +221,7 @@ func BuildNucleiCmd(ctx context.Context, templatesDir string, a ScanArgs) (*exec
 		templates := FindNucleiTemplates(templatesDir, cve)
 		if len(templates) == 0 {
 			cancel()
-			return nil, nil, fmt.Errorf("模板树中没有命中 %s 的模板(树可能过期,等下轮同步)", cve)
+			return nil, nil, fmt.Errorf("템플릿 트리에 %s와 일치하는 템플릿이 없습니다(트리가 만료되었을 수 있으며 다음 동기화를 기다립니다)", cve)
 		}
 		for _, rel := range templates {
 			args = append(args, "-t", filepath.Join(templatesDir, filepath.FromSlash(rel)))

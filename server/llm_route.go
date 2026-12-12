@@ -168,7 +168,7 @@ type agentLLMRoute struct {
 
 // lastUsedNote is the human-readable boundary of the last_used projection. It
 // must not claim more than the ledger proves: three lanes, no effort dimension.
-const lastUsedNote = "最近一次实际使用的配置来自 llm_usage 记账，仅覆盖该任务的 planner/worker/mainagent 三条泳道；同一配置不同 effort 不会体现在 profile_name 上，因此 effort 无法从该表恢复。"
+const lastUsedNote = "최근 실제 사용된 구성은 llm_usage 기록에서 가져오며, 해당 작업의 planner/worker/mainagent 세 레인만 포함합니다. 동일 구성의 effort가 다르면 profile_name에 반영되지 않으므로 해당 테이블에서 effort를 복원할 수 없습니다."
 
 func (s *Server) pgAgentLLMRoute(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
@@ -179,7 +179,7 @@ func (s *Server) pgAgentLLMRoute(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
-			writeErr(w, 400, "limit 必须为正整数")
+			writeErr(w, 400, "limit은 양의 정수여야 합니다")
 			return
 		}
 		if n > 200 {
@@ -191,7 +191,7 @@ func (s *Server) pgAgentLLMRoute(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.URL.Query().Get("before")); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 0 {
-			writeErr(w, 400, "before 必须为非负整数")
+			writeErr(w, 400, "before는 음수가 아닌 정수여야 합니다")
 			return
 		}
 		before = n
@@ -201,14 +201,14 @@ func (s *Server) pgAgentLLMRoute(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.URL.Query().Get("task_id")); raw != "" {
 		id, err := parseTaskID(raw)
 		if err != nil {
-			writeErr(w, 400, "task_id 必须为正整数")
+			writeErr(w, 400, "task_id는 양의 정수여야 합니다")
 			return
 		}
 		t, found := s.m.Task(strconv.FormatInt(id, 10))
 		if !found || t == nil {
 			// Archived tasks are removed from the manager, so their activity and
 			// cursor are gone; 404 is the honest answer rather than an empty view.
-			writeErr(w, 404, "任务不存在或已归档")
+			writeErr(w, 404, "작업이 존재하지 않거나 보관되었습니다")
 			return
 		}
 		task = t
@@ -230,7 +230,7 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 	}
 	presence, err := pg.ProfileKeyPresence()
 	if err != nil {
-		warnings = append(warnings, "读取 LLM 配置的密钥状态失败，可用性可能不准确")
+		warnings = append(warnings, "LLM 구성의 키 상태를 읽지 못해 가용성이 부정확할 수 있습니다")
 		presence = map[int64]bool{}
 	}
 	byID := make(map[int64]*db.LLMProfile, len(profiles))
@@ -244,7 +244,7 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 	}
 	overrides, err := pg.EffortOverrides(a.Key)
 	if err != nil {
-		warnings = append(warnings, "读取该 Agent 的 effort 覆盖失败，展示的是配置自身强度")
+		warnings = append(warnings, "해당 Agent의 effort 오버라이드를 읽지 못해 설정 자체의 강도를 표시합니다")
 		overrides = map[int64]db.AgentProfileEffort{}
 	}
 	overrideVals := make(map[int64]string, len(overrides))
@@ -276,7 +276,7 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 		legacy, active, _, rows, err := pg.TaskLLMContext(taskNum)
 		_ = legacy
 		if err != nil {
-			warnings = append(warnings, "读取任务 LLM 配置链失败")
+			warnings = append(warnings, "작업 LLM 설정 체인 읽기 실패")
 		}
 		activeID = active
 		for _, row := range rows {
@@ -320,7 +320,7 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 		if usageErr != nil {
 			// Do not swallow: silently reporting "no calls" is a different fact
 			// from "the read failed".
-			warnings = append(warnings, "读取最近一次实际使用记录失败")
+			warnings = append(warnings, "최근 실제 사용 기록을 불러오지 못했습니다")
 			lastUsed = nil
 		} else {
 			var pick *db.TaskUsageProfile
@@ -368,20 +368,20 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 		pp := byID[pin]
 		precedence = append(precedence, llmRouteLayer{
 			Layer: "pin", AppliesTo: "compactor", Hit: hitOf(pp), Profile: profileView("", pp),
-			Reason: "仅钉住上下文压缩器；不影响该 Agent 的主调用，effort 按配置自身值",
+			Reason: "컨텍스트 압축기만 고정합니다. 해당 Agent의 주 호출에는 영향을 주지 않으며, effort는 설정 자체 값을 따릅니다",
 		})
 	} else {
-		precedence = append(precedence, llmRouteLayer{Layer: "pin", AppliesTo: "compactor", Hit: false, Reason: "未设置压缩器专用配置"})
+		precedence = append(precedence, llmRouteLayer{Layer: "pin", AppliesTo: "compactor", Hit: false, Reason: "압축기 전용 설정이 설정되지 않았습니다"})
 	}
 	if a.LLMProfileID != nil {
 		pp := byID[*a.LLMProfileID]
 		reason := ""
 		if !hitOf(pp) {
-			reason = "绑定的配置当前不可用，运行时会回退到任务链/全局"
+			reason = "바인딩된 설정은 현재 사용할 수 없어 런타임에 작업 체인/전역으로 폴백됩니다"
 		}
 		precedence = append(precedence, llmRouteLayer{Layer: "agent_binding", Hit: hitOf(pp), Profile: profileView(a.Key, pp), Reason: reason})
 	} else {
-		precedence = append(precedence, llmRouteLayer{Layer: "agent_binding", Hit: false, Reason: "该 Agent 未绑定 LLM 配置"})
+		precedence = append(precedence, llmRouteLayer{Layer: "agent_binding", Hit: false, Reason: "이 Agent에는 LLM 구성이 연결되어 있지 않습니다"})
 	}
 	if task != nil && len(chain) > 0 {
 		pp := byID[ptrValue(activeID)]
@@ -389,32 +389,32 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 		reason := ""
 		if !hit {
 			if activeID == nil {
-				reason = "任务配置链已耗尽（游标为空）"
+				reason = "작업 구성 체인이 소진되었습니다(커서가 비어 있음)"
 			} else {
-				reason = "游标指向的配置当前不可用"
+				reason = "커서가 가리키는 구성은 현재 사용할 수 없습니다"
 			}
 		}
 		precedence = append(precedence, llmRouteLayer{Layer: "task_chain", Hit: hit, Profile: profileView(a.Key, pp), Reason: reason})
 	} else {
-		precedence = append(precedence, llmRouteLayer{Layer: "task_chain", Hit: false, Reason: "任务未设置配置链"})
+		precedence = append(precedence, llmRouteLayer{Layer: "task_chain", Hit: false, Reason: "작업에 구성 체인이 설정되지 않음"})
 	}
 	if globalID != nil {
 		pp := byID[*globalID]
 		reason := ""
 		if !hitOf(pp) {
-			reason = "激活配置当前不可用"
+			reason = "활성화 구성은 현재 사용할 수 없습니다"
 		}
 		precedence = append(precedence, llmRouteLayer{Layer: "global_profile", Hit: hitOf(pp), Profile: profileView(a.Key, pp), Reason: reason})
 	} else {
-		precedence = append(precedence, llmRouteLayer{Layer: "global_profile", Hit: false, Reason: "没有已激活的 LLM 配置"})
+		precedence = append(precedence, llmRouteLayer{Layer: "global_profile", Hit: false, Reason: "활성화된 LLM 구성이 없습니다"})
 	}
 	envHit := globalID == nil && s.llmOn
-	envReason := "存在已激活配置时不会用到"
+	envReason := "활성화된 구성이 있으면 사용되지 않습니다"
 	switch {
 	case envHit:
-		envReason = "使用环境变量/内置配置"
+		envReason = "환경 변수/내장 구성 사용"
 	case globalID == nil:
-		envReason = "没有已激活配置，且未配置环境变量 LLM"
+		envReason = "활성 구성이 없고 환경 변수 LLM이 설정되지 않았습니다"
 	}
 	precedence = append(precedence, llmRouteLayer{Layer: "environment", Hit: envHit, Reason: envReason})
 
@@ -438,11 +438,11 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 		FailoverState: failoverState, FailoverReason: failoverReason,
 		Pool: s.routePool(),
 		Policy: llmRoutePolicy{
-			Trigger:           "仅“额度耗尽”（provider 明确返回额度不足）推进任务配置链",
-			DoesNotTrigger:    "429/401/403、网络错误、5xx 都不会推进任务链（同一条链上按重试策略处理）",
-			AdvanceRule:       "推进到 position 更大且 status=ready 的最小 position；没有候选时清空游标并标记链耗尽",
-			SameProviderRetry: "同 provider 重试与 thinking 降级只写日志，不写审计事件",
-			PoolSelection:     "provider 池独立选路：激活配置优先，其后 priority DESC / id ASC；熔断冷却中的成员跳过。任务链不经过该池",
+			Trigger:           "'할당량 소진'(provider가 할당량 부족을 명확히 반환)인 경우에만 작업 구성 체인을 진행",
+			DoesNotTrigger:    "429/401/403, 네트워크 오류, 5xx는 작업 체인을 진행시키지 않습니다(같은 체인에서는 재시도 정책에 따라 처리).",
+			AdvanceRule:       "position이 더 크고 status=ready인 최소 position으로 전진; 후보가 없으면 커서를 비우고 체인 소진으로 표시",
+			SameProviderRetry: "동일 provider 재시도 및 thinking 다운그레이드는 로그만 기록하고 감사 이벤트는 기록하지 않음",
+			PoolSelection:     "provider 풀은 별도로 경로를 선택합니다: 활성 설정이 우선이며, 그다음 priority DESC / id ASC; 서킷 브레이커 쿨다운 중인 멤버는 건너뜁니다. 작업 체인은 이 풀을 통과하지 않습니다",
 		},
 		Tasks:      s.routeTaskRefs(20),
 		ObservedAt: time.Now().UTC().Format(time.RFC3339),
@@ -466,12 +466,12 @@ func (s *Server) buildAgentLLMRoute(pg *db.DB, a *db.Agent, task *Task, limit in
 				mismatch = route.ActiveProfile == nil || last.Next.ID != *route.ActiveProfile
 			}
 			if mismatch {
-				route.Warnings = append(route.Warnings, "游标与最后一条转跳记录不一致：可能有并发修改，或随后编辑过任务配置链")
+				route.Warnings = append(route.Warnings, "커서가 마지막 리다이렉트 기록과 불일치: 동시 수정이 있거나 이후 태스크 구성 체인을 편집했을 수 있음")
 			}
 		}
 	}
 	if route.History.State == "error" {
-		route.Warnings = append(route.Warnings, "读取选路审计失败；静态层仍有效，运行时历史不可用")
+		route.Warnings = append(route.Warnings, "라우팅 감사 읽기 실패; 정적 계층은 여전히 유효하지만 런타임 이력은 사용할 수 없습니다")
 	}
 	return route, nil
 }
@@ -483,7 +483,7 @@ func (s *Server) staticRoleRoute(pg *db.DB, role string, chainLen int, activeID 
 		out.Source, p = "agent_binding", byID[*a.LLMProfileID]
 	} else if chainLen > 0 {
 		if activeID == nil {
-			out.Source, out.Available, out.Reason = "task_chain", false, "任务配置链已耗尽"
+			out.Source, out.Available, out.Reason = "task_chain", false, "작업 구성 체인이 소진되었습니다"
 			return out
 		}
 		out.Source, p = "task_chain", byID[*activeID]
@@ -492,12 +492,12 @@ func (s *Server) staticRoleRoute(pg *db.DB, role string, chainLen int, activeID 
 	} else {
 		out.Source, out.Available = "environment", s.llmOn
 		if !s.llmOn {
-			out.Reason = "未配置可用的全局 LLM"
+			out.Reason = "사용 가능한 전역 LLM이 구성되지 않았습니다"
 		}
 		return out
 	}
 	if p == nil {
-		out.Reason = "解析到的 LLM 配置不存在"
+		out.Reason = "파싱된 LLM 설정이 존재하지 않습니다"
 		return out
 	}
 	avail, reason := staticProfileAvailability(p, presence[p.ID])
@@ -511,25 +511,25 @@ func (s *Server) staticRoleRoute(pg *db.DB, role string, chainLen int, activeID 
 
 func staticProfileAvailability(p *db.LLMProfile, hasKey bool) (string, string) {
 	if p == nil {
-		return "invalid_config", "配置不存在"
+		return "invalid_config", "설정이 존재하지 않습니다"
 	}
 	if !hasKey {
-		return "missing_key", "未设置 API Key，运行时无法使用"
+		return "missing_key", "API Key가 설정되지 않아 런타임에서 사용할 수 없습니다"
 	}
 	if strings.TrimSpace(p.Model) == "" {
-		return "invalid_config", "未填写模型"
+		return "invalid_config", "모델 미입력"
 	}
 	switch p.Format {
 	case "openai", "anthropic", "openai-responses":
 	default:
-		return "invalid_config", "未知的接口格式"
+		return "invalid_config", "알 수 없는 인터페이스 형식"
 	}
 	if p.BaseURL != "" {
 		if u, err := url.Parse(p.BaseURL); err != nil || u.Scheme == "" || u.Host == "" {
-			return "invalid_config", "Base URL 无法解析"
+			return "invalid_config", "Base URL을 파싱할 수 없음"
 		}
 	}
-	return "ok", "配置完整（未验证连通性）"
+	return "ok", "구성 완료(연결성 미검증)"
 }
 
 func (s *Server) routePool() llmRoutePool {
@@ -545,9 +545,9 @@ func (s *Server) routePool() llmRoutePool {
 	}
 	return llmRoutePool{
 		Enabled: enabled, BindFallback: bindFallback,
-		Order: "激活配置优先，其后 priority DESC / id ASC；熔断冷却中的成员跳过",
+		Order: "활성 구성 우선, 이후 priority DESC / id ASC; 서킷 브레이커 쿨다운 중인 멤버는 건너뜁니다",
 		Wraps: wraps, Members: members,
-		Note: "pool 只服务全局激活路径（bind_fallback 开启时也服务绑定路径）；任务配置链不经过它，priority/pool_exclude 不影响任务链顺序",
+		Note: "pool은 전역 활성화 경로에만 사용됩니다(bind_fallback 활성화 시 바인딩 경로도 지원). 작업 구성 체인은 이를 거치지 않으며 priority/pool_exclude는 작업 체인 순서에 영향을 주지 않습니다",
 	}
 }
 
@@ -583,7 +583,7 @@ func taskRef(t *Task) *llmRouteTaskRef {
 }
 
 func (s *Server) routeHistory(task *Task, limit int, before int64) llmRouteHistory {
-	const note = "只记录额度耗尽导致的自动转跳、手动切换与链耗尽；同 provider 重试、thinking 降级、池内转移不写审计。没有记录不等于从未转跳。"
+	const note = "할당량 소진으로 인한 자동 전환, 수동 전환 및 체인 소진만 기록합니다. 동일 provider 재시도, thinking 다운그레이드, 풀 내 이동은 감사에 기록하지 않습니다. 기록이 없다고 전환한 적이 없다는 뜻은 아닙니다."
 	if task != nil {
 		return s.historyForTask(task, limit, before, note)
 	}
@@ -593,7 +593,7 @@ func (s *Server) routeHistory(task *Task, limit int, before int64) llmRouteHisto
 func (s *Server) historyForTask(t *Task, limit int, before int64, note string) llmRouteHistory {
 	out := llmRouteHistory{Scope: "task", State: "no_records", Items: []llmRouteTransition{}, RetentionNote: note}
 	if t.Store == nil {
-		out.State, out.Error = "error", "任务没有可用的探索存储"
+		out.State, out.Error = "error", "작업에 사용 가능한 탐색 스토리지가 없습니다"
 		return out
 	}
 	maxID, err := t.Store.ActivityMaxID()
@@ -661,7 +661,7 @@ func (s *Server) recentHistory(limit int, before int64, note string) llmRouteHis
 	// Cross-task merging is approximate: each task contributes its own newest
 	// page. has_more=true there means "some task has older rows", not "the exact
 	// next page is one click away".
-	out.RetentionNote = note + " 跨任务合并为近似视图：每个任务只取自己的最近一页；“加载更早”会以当前最旧事件为游标重新取一轮，不保证严格连续。"
+	out.RetentionNote = note + " 작업 간 병합은 근사 뷰로 처리: 각 작업은 자신의 최근 페이지 하나만 가져옴; “더 이전 로드”는 현재 가장 오래된 이벤트를 커서로 하여 한 번 더 가져오며, 엄격한 연속성은 보장하지 않음."
 	if len(all) > 0 {
 		out.EarliestCursor = all[len(all)-1].ID
 		out.State = "ok"

@@ -56,13 +56,13 @@ func (e *Engine) nudgeDepthGaps(t *Task) {
 		}
 	}
 	_ = e.m.pg.SetSetting(key, strconv.FormatInt(time.Now().Unix(), 10))
-	msg := fmt.Sprintf("纵深缺口：本任务已登记 %d 个资产，但 high/critical 漏洞仍为 0，目标里的控制/拖数据/拿权限都还没有 L3 证据。"+
-		"本轮**停止铺新面**（新方向最多留 1 条），从已有的未授权访问、配置泄露、弱口令、对象存储、调试/管理接口线索里选 1–2 条打穿："+
-		"拿到取数样本 / 后台登录成功 / 命令回显 / 可访问上传文件之一，写成 finding（附请求-响应或命令输出证据）；"+
-		"只有已确认线索都确实打不动时，才允许继续扩面，并先派 fact 说明每条为什么打不动。", assets)
+	msg := fmt.Sprintf("심층 격차: 이 작업에는 %d개의 자산이 등록되었지만 high/critical 취약점은 여전히 0개이며, 대상의 제어/데이터 탈취/권한 획득 모두 아직 L3 증거가 없습니다."+
+		"이번 라운드에서는 **새 영역 확장을 중단**하고(새 방향은 최대 1개만 유지), 기존의 무단 접근, 설정 유출, 취약한 비밀번호, 오브젝트 스토리지, 디버그/관리 인터페이스 단서 중 1–2개를 골라 끝까지 공략하세요:"+
+		"데이터 샘플 확보 / 백엔드 로그인 성공 / 명령 출력 확인 / 업로드 파일 접근 가능 중 하나를 얻으면 finding으로 작성하세요(요청-응답 또는 명령 출력 증거 포함);"+
+		"확인된 단서가 모두 실제로 더 진전될 수 없을 때에만 범위 확장이 허용되며, 먼저 fact를 보내 각 항목이 왜 진전될 수 없는지 설명해야 합니다.", assets)
 	t.trigMu.Lock()
 	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "depth_gap", Detail: msg})
 	t.trigMu.Unlock()
-	log.Printf("[depth] task %s 纵深缺口提醒：资产 %d、高危 0，要求收敛打穿", tid, assets)
+	log.Printf("[depth] task %s 심층 격차 알림: 자산 %d, 고위험 0, 수렴 관통 요구", tid, assets)
 	t.Notify()
 }

@@ -47,7 +47,7 @@ var (
 // （内容损坏，续传无意义）才由调用方删除。
 func downloadResilient(ctx context.Context, c *http.Client, urls []string, dst string, size int64, prog Progress, name string) (string, error) {
 	if len(urls) == 0 {
-		return "", fmt.Errorf("没有可用的下载地址")
+		return "", fmt.Errorf("사용 가능한 다운로드 주소가 없습니다")
 	}
 	var lastErr error
 	for attempt := 1; attempt <= downloadAttempts; attempt++ {
@@ -64,7 +64,7 @@ func downloadResilient(ctx context.Context, c *http.Client, urls []string, dst s
 		}
 		if attempt < downloadAttempts {
 			delay := backoffDelay(attempt)
-			prog(PhaseDownload, -1, fmt.Sprintf("下载中断（%v），%s 后第 %d 次重试，已续传部分保留…",
+			prog(PhaseDownload, -1, fmt.Sprintf("다운로드 중단(%v), %s 후 %d번째 재시도, 이어받은 부분 유지…",
 				err, delay.Truncate(time.Second), attempt+1))
 			select {
 			case <-time.After(delay):
@@ -73,7 +73,7 @@ func downloadResilient(ctx context.Context, c *http.Client, urls []string, dst s
 			}
 		}
 	}
-	return "", fmt.Errorf("下载 %s 失败（已重试 %d 次）: %w", name, downloadAttempts, lastErr)
+	return "", fmt.Errorf("%s 다운로드 실패(%d회 재시도됨): %w", name, downloadAttempts, lastErr)
 }
 
 // downloadOnce 执行一次下载尝试。done=true 表示 dst 已经完整（新下载完、续传补完，
@@ -124,7 +124,7 @@ func downloadOnce(ctx context.Context, c *http.Client, rawURL, dst string, size 
 			}
 			resp.Body.Close()
 			if hop > 0 || os.Remove(dst) != nil {
-				return "", false, nonRetryable(fmt.Errorf("服务器对续传范围返回 416，且本地断点无法重置"))
+				return "", false, nonRetryable(fmt.Errorf("서버가 이어받기 범위에 416을 반환했고, 로컬 중단점을 재설정할 수 없습니다"))
 			}
 			have = 0
 			continue // 本地断点已清，下一跳全量重下
@@ -141,7 +141,7 @@ func downloadOnce(ctx context.Context, c *http.Client, rawURL, dst string, size 
 			}
 			return "", false, fmt.Errorf("HTTP %d", resp.StatusCode)
 		default:
-			return "", false, nonRetryable(fmt.Errorf("下载 %s: HTTP %d", name, resp.StatusCode))
+			return "", false, nonRetryable(fmt.Errorf("%s 다운로드: HTTP %d", name, resp.StatusCode))
 		}
 
 		flags := os.O_WRONLY
@@ -152,7 +152,7 @@ func downloadOnce(ctx context.Context, c *http.Client, rawURL, dst string, size 
 		}
 		f, err := os.OpenFile(dst, flags, 0o644)
 		if err != nil {
-			return "", false, fmt.Errorf("打开临时文件: %w", err)
+			return "", false, fmt.Errorf("임시 파일 열기: %w", err)
 		}
 		defer f.Close()
 
@@ -162,23 +162,23 @@ func downloadOnce(ctx context.Context, c *http.Client, rawURL, dst string, size 
 		if _, err := io.Copy(io.MultiWriter(f, w), body); err != nil {
 			// 空闲看门狗与网络中断都落在这一类：保留 .part，可续传。
 			if ctx.Err() == nil {
-				return "", false, fmt.Errorf("下载中断（已收 %s）: %w", humanSize(w.written), err)
+				return "", false, fmt.Errorf("다운로드 중단(수신 %s): %w", humanSize(w.written), err)
 			}
 			return "", false, ctx.Err()
 		}
 		if err := f.Sync(); err != nil {
-			return "", false, fmt.Errorf("落盘失败: %w", err)
+			return "", false, fmt.Errorf("디스크 저장 실패: %w", err)
 		}
 		written := resumed + w.written
 		if size > 0 && written != size {
-			return "", false, fmt.Errorf("下载不完整：期望 %d 字节，实际 %d 字节", size, written)
+			return "", false, fmt.Errorf("다운로드 불완전: 예상 %d 바이트, 실제 %d 바이트", size, written)
 		}
 		if size == 0 && w.written == 0 && resumed == 0 {
-			return "", false, nonRetryable(fmt.Errorf("下载 %s 得到空响应", name))
+			return "", false, nonRetryable(fmt.Errorf("%s 다운로드 시 빈 응답", name))
 		}
 		sum, err := fileSHA256(dst)
 		if err != nil {
-			return "", false, fmt.Errorf("计算校验和: %w", err)
+			return "", false, fmt.Errorf("체크섬 계산: %w", err)
 		}
 		return sum, true, nil
 	}
@@ -217,7 +217,7 @@ func getWithRetry(ctx context.Context, c *http.Client, rawURL string) (io.ReadCl
 		}
 		lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return nil, fmt.Errorf("重试 %d 次后仍失败: %w", smallAttempts, lastErr)
+	return nil, fmt.Errorf("%d회 재시도 후에도 계속 실패: %w", smallAttempts, lastErr)
 }
 
 // retryableStatus 判断 HTTP 状态码是否值得重试：限流与服务器侧错误重试，
@@ -289,7 +289,7 @@ func (ir *idleReader) Read(p []byte) (int, error) {
 	idle := time.Since(ir.last)
 	ir.mu.Unlock()
 	if idle > ir.timeout {
-		return 0, fmt.Errorf("连接空闲超过 %s，判定为断流", ir.timeout.Truncate(time.Second))
+		return 0, fmt.Errorf("연결 유휴가 %s를 초과하여 끊김으로 판정", ir.timeout.Truncate(time.Second))
 	}
 	n, err := ir.r.Read(p)
 	if n > 0 {
@@ -327,14 +327,14 @@ func (w *progressWriter) Write(b []byte) (int, error) {
 	if w.attempt > 1 || w.resumed > 0 {
 		parts := make([]string, 0, 2)
 		if w.attempt > 1 {
-			parts = append(parts, fmt.Sprintf("第 %d 次尝试", w.attempt))
+			parts = append(parts, fmt.Sprintf("%d번째 시도", w.attempt))
 		}
 		if w.resumed > 0 {
-			parts = append(parts, fmt.Sprintf("已续传 %s", humanSize(w.resumed)))
+			parts = append(parts, fmt.Sprintf("이어서 전송됨: %s", humanSize(w.resumed)))
 		}
 		prefix = "（" + strings.Join(parts, " · ") + "）"
 	}
-	w.prog(PhaseDownload, pct, fmt.Sprintf("%s下载中 %s / %s", prefix,
+	w.prog(PhaseDownload, pct, fmt.Sprintf("%s 다운로드 중 %s / %s", prefix,
 		humanSize(total), humanSize(w.total)))
 	return len(b), nil
 }

@@ -163,7 +163,7 @@ func Load() Config {
 	if err := json.Unmarshal(b, &c); err != nil {
 		// 静默回退默认值会让操作员完全无感；记一次日志，仍返回零值。
 		configErrOnce.Do(func() {
-			log.Printf("[config] 配置文件 %s 解析失败，已回退到默认值：%v", Path(), err)
+			log.Printf("[config] 구성 파일 %s 파싱에 실패하여 기본값으로 되돌렸습니다: %v", Path(), err)
 		})
 		return Config{}
 	}
@@ -198,16 +198,16 @@ func SkillDir() string {
 // DSN came from (for startup logging).
 func PostgresDSN() (dsn, source string, err error) {
 	if v := strings.TrimSpace(os.Getenv("POJUN_PG_DSN")); v != "" {
-		return v, "环境变量 POJUN_PG_DSN", nil
+		return v, "환경 변수 POJUN_PG_DSN", nil
 	}
 	db := Load().Database
 	if d := strings.TrimSpace(db.DSN); d != "" {
-		return d, "配置文件 " + Path() + " (database.dsn)", nil
+		return d, "구성 파일 " + Path() + " (database.dsn)", nil
 	}
 	if db.Host != "" || db.DBName != "" || db.User != "" {
-		return db.buildDSN(), "配置文件 " + Path() + " (database 字段)", nil
+		return db.buildDSN(), "구성 파일 " + Path() + " (database 필드)", nil
 	}
-	return "", "", fmt.Errorf("未找到数据库配置：环境变量 POJUN_PG_DSN 未设置，且配置文件 %s 未提供 database（dsn 或 host/user/dbname）。请创建该配置文件或设置环境变量后重试", Path())
+	return "", "", fmt.Errorf("데이터베이스 구성을 찾을 수 없습니다: 환경 변수 POJUN_PG_DSN이 설정되지 않았고, 구성 파일 %s에 database(dsn 또는 host/user/dbname)가 제공되지 않았습니다. 해당 구성 파일을 생성하거나 환경 변수를 설정한 후 다시 시도하세요", Path())
 }
 
 func (d Database) buildDSN() string {

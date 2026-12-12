@@ -194,7 +194,7 @@ const (
 func All() []Preset {
 	var out []Preset
 	if err := json.Unmarshal(presetsJSON, &out); err != nil {
-		log.Printf("[llmpresets] 内置预设解析失败（编译产物异常）: %v", err)
+		log.Printf("[llmpresets] 내장 프리셋 파싱 실패(빌드 산출물 이상): %v", err)
 		return nil
 	}
 	return out
@@ -359,7 +359,7 @@ func embeddedMeta() map[string]MetaEntry {
 		Models map[string]MetaEntry `json:"models"`
 	}
 	if err := json.Unmarshal(metaJSON, &snap); err != nil {
-		log.Printf("[llmpresets] 内嵌元数据解析失败（编译产物异常）: %v", err)
+		log.Printf("[llmpresets] 내장 메타데이터 파싱 실패(컴파일 산출물 이상): %v", err)
 		return nil
 	}
 	return snap.Models

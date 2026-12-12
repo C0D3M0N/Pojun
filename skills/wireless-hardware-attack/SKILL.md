@@ -1,36 +1,36 @@
 ---
 name: wireless-hardware-attack
-description: 目标含 WiFi/蓝牙/无线设备、IoT 或物理硬件时调用——无线侦察、WPA 攻击路径、蓝牙/BLE、固件提取与硬件接口测试的基本路径。
+description: "대상에 WiFi/블루투스/무선 장치, IoT 또는 물리 하드웨어가 포함된 경우 호출 — 무선 정찰, WPA 공격 경로, 블루투스/BLE, 펌웨어 추출 및 하드웨어 인터페이스 테스트의 기본 경로."
 tags:
   cwe: [CWE-321, CWE-798, CWE-1188]
   attack: [T1465, T1557]
   class: [wireless, hardware, iot, firmware]
 ---
 
-# 无线与硬件速查
+# 무선 및 하드웨어 빠른 참조
 
 ## WiFi
 
-- 侦察：`iw dev`、`airodump-ng <iface>`（看 AP/客户端/加密类型）；
-- WPA/WPA2：抓 4 次握手 → `aircrack-ng -w rockyou.txt cap`；WPS：`reaver`（先授权！）；
-- 企业级 (802.1X)：EAP 降级/evil twin 属高风险测试，仅演练授权时做；
-- 结论：能拿到明文口令/接入内网才算 L3。
+- 정찰: `iw dev`, `airodump-ng <iface>`(AP/클라이언트/암호화 유형 확인);
+- WPA/WPA2: 4-way handshake 캡처 → `aircrack-ng -w rockyou.txt cap`; WPS: `reaver`(먼저 인가!);
+- 엔터프라이즈급 (802.1X): EAP 다운그레이드/evil twin은 고위험 테스트이며, 모의훈련 인가 시에만 수행;
+- 결론: 평문 패스워드를 얻거나 내부망에 접속할 수 있어야 L3.
 
-## 蓝牙 / BLE
+## 블루투스 / BLE
 
-- `bluetoothctl scan on`、`hcitool lescan`；
-- BLE 特征读写：`gatttool -b <mac> --char-read`，未授权可写特征 → 设备控制；
-- 配对模式/默认 PIN（0000/1234）验证。
+- `bluetoothctl scan on`, `hcitool lescan`;
+- BLE 특성 읽기/쓰기: `gatttool -b <mac> --char-read`, 권한 없는 쓰기 가능 특성 → 기기 제어;
+- 페어링 모드/기본 PIN(0000/1234) 검증.
 
-## IoT / 固件
+## IoT / 펌웨어
 
-- 固件提取：官网下载 / 升级接口抓包 / Flash 读取（`binwalk -e firmware.bin`）；
-- 解包后找：`/etc/shadow`、硬编码密钥、调试接口（telnet/uart）、`squashfs-root/www`；
-- 模拟：`firmadyne`/`qemu` 起固件（慎用，隔离网络）；
-- 硬件：UART/JTAG 引脚识别（`picocom -b 115200 /dev/ttyUSB0`），先只读。
+- 펌웨어 추출: 공식 사이트 다운로드 / 업그레이드 인터페이스 패킷 캡처 / Flash 읽기(`binwalk -e firmware.bin`);
+- 언패킹 후 찾기: `/etc/shadow`, 하드코딩된 키, 디버그 인터페이스(telnet/uart), `squashfs-root/www`;
+- 에뮬레이션: `firmadyne`/`qemu`로 펌웨어 기동(주의, 격리 네트워크);
+- 하드웨어: UART/JTAG 핀 식별(`picocom -b 115200 /dev/ttyUSB0`), 먼저 읽기 전용으로.
 
-## 边界
+## 경계
 
-- 无线攻击会干扰他人，仅在明确授权的演练/测试窗口做；
-- 不干扰生产无线、不做 deauth 泛洪；
-- 固件/硬件测试在隔离环境，不接生产网络。
+- 무선 공격은 타인에게 간섭을 줄 수 있으므로 명확히 승인된 훈련/테스트 시간에만 수행;
+- 운영 무선에 간섭하지 않고 deauth 플러딩을 하지 않음;
+- 펌웨어/하드웨어 테스트는 격리 환경에서 수행하고 운영 네트워크에 연결하지 않음.

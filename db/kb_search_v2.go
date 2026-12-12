@@ -274,7 +274,7 @@ func (s *KBStore) logRetrieval(q KBSearchQuery, query string, candidates int, hi
 		candidates, len(hits), string(rawIDs), string(rawScores), latencyMS, mode); err != nil {
 		// 检索本身已经返回；日志写失败只影响归因，不能反过来让搜索失败。
 		// 但静默吞掉会让统计“看起来正常、实际全空”，所以至少留一条服务端日志。
-		log.Printf("[kb] 检索日志写入失败 actor=%q task=%d: %v", actor, q.TaskID, err)
+		log.Printf("[kb] 검색 로그 쓰기 실패 actor=%q task=%d: %v", actor, q.TaskID, err)
 	}
 }
 

@@ -46,8 +46,8 @@ const (
 // 而硬禁那条是新名字——它需要被**插入**（不是改名，否则就少了硬禁那条）。
 // 所以这里用「旧名 → 新名」表示改名，用 renameTargets 标记哪些需要改名。
 var oldRuleNames = map[string]string{
-	"[内置] SQL DROP DATABASE / SCHEMA":    "[内置] SQL DROP DATABASE / TABLE / SCHEMA",
-	"[内置] SQL DROP TABLE / INDEX / VIEW": "[内置] SQL DROP DATABASE / TABLE / SCHEMA",
+	"[내장] SQL DROP DATABASE / SCHEMA":    "[내장] SQL DROP DATABASE / TABLE / SCHEMA",
+	"[내장] SQL DROP TABLE / INDEX / VIEW": "[내장] SQL DROP DATABASE / TABLE / SCHEMA",
 }
 
 // oldRulePatterns 记录部分规则在旧库里的 pattern。
@@ -59,8 +59,8 @@ var oldRuleNames = map[string]string{
 //  1. 作为「用户没动过 pattern」的判据——用户改过 pattern 的规则不能被覆盖；
 //  2. 迁移时把旧 pattern 换成新的（数据外泄规则换 pattern 是本次整改的一部分）。
 var oldRulePatterns = map[string]string{
-	"[内置] SQL DROP DATABASE / TABLE / SCHEMA": `(?i)\bDROP\s+(?:DATABASE|TABLE|SCHEMA|INDEX|VIEW|TABLESPACE|USER|ROLE)\b`,
-	"[内置] 数据外泄管道":                             `(?i)(curl|wget|nc|ncat)\b[^|]*\b(\|\s*(curl|wget|nc))`,
+	"[내장] SQL DROP DATABASE / TABLE / SCHEMA": `(?i)\bDROP\s+(?:DATABASE|TABLE|SCHEMA|INDEX|VIEW|TABLESPACE|USER|ROLE)\b`,
+	"[내장] 데이터 유출 파이프라인":                       `(?i)(curl|wget|nc|ncat)\b[^|]*\b(\|\s*(curl|wget|nc))`,
 }
 
 // migrationSQL 是 migrateBuiltinRuleActions 实际执行的两条 UPDATE 的形状。
@@ -80,8 +80,8 @@ func buildMigrationSQL() []migrationSQL {
 	var out []migrationSQL
 
 	// 1) 改名：旧的合并 DROP 规则 → 研判那条的新名。
-	oldDropName := "[内置] SQL DROP DATABASE / TABLE / SCHEMA"
-	newDropJudgeName := "[内置] SQL DROP TABLE / INDEX / VIEW"
+	oldDropName := "[내장] SQL DROP DATABASE / TABLE / SCHEMA"
+	newDropJudgeName := "[내장] SQL DROP TABLE / INDEX / VIEW"
 	out = append(out, migrationSQL{
 		stage: "rename-drop",
 		sql: `

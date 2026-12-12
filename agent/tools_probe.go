@@ -34,8 +34,8 @@ import (
 const probeScriptName = "probe.sh"
 
 const httpProbeScript = `#!/usr/bin/env bash
-# probe: 对每个 URL 输出一行紧凑 JSON（url/status/bytes/time_ms/title/server/content_type/redirect）
-# 可选 --ua <value>：只覆盖 User-Agent，其余行为不变。
+# probe: 각 URL마다 한 줄의 압축 JSON 출력 (url/status/bytes/time_ms/title/server/content_type/redirect)
+# 선택적 --ua <value>: User-Agent만 덮어쓰고 나머지 동작은 그대로.
 ua_args=()
 if [ "$1" = "--ua" ] && [ $# -ge 2 ]; then
   ua_args=(-A "$2")
@@ -97,19 +97,19 @@ func (t *ToolSet) ensureProbeScript() string {
 func (t *ToolSet) httpProbe() actool.CoreTool {
 	return readTool(
 		"http_probe",
-		"批量 HTTP 探活（推荐替代逐条手写 curl）：一次探测一批 URL，每个 URL 输出一行紧凑 JSON"+
+		"일괄 HTTP 활성 탐지(curl을 하나씩 직접 작성하는 대신 권장): 한 번에 여러 URL을 탐지하고 각 URL마다 한 줄의 간결한 JSON을 출력"+
 			"（status/bytes/time_ms/title/server/content_type/redirect）。\n"+
-			"本工具返回一条 run_with_bash 命令，交给 Bash 执行即可（流量录制/审批照常生效）。"+
-			"适合：批量确认未测 endpoint 存活、快速指纹（server/title/content_type）、"+
-			"对照探测（同一路径多 host）。需要完整响应体做深入分析时仍用 curl 手工取，"+
-			"本工具只给概要。",
+			"이 도구는 run_with_bash 명령 하나를 반환하므로 Bash로 실행하면 됩니다(트래픽 녹화/승인은 평소대로 적용됩니다)."+
+			"적합: 미검사 endpoint의 생존 여부 일괄 확인, 빠른 핑거프린트(server/title/content_type),"+
+			"대조 탐지(동일 경로 다중 host). 전체 응답 본문으로 심층 분석이 필요할 때는 여전히 curl로 수동 추출,"+
+			"이 도구는 요약만 제공합니다.",
 		obj(map[string]any{
 			"urls": map[string]any{
 				"type":        "array",
 				"items":       map[string]any{"type": "string"},
-				"description": "要探测的 URL 列表（1-40 个，绝对地址）",
+				"description": "탐색할 URL 목록(1-40개, 절대 주소)",
 			},
-			"user_agent": str("自定义 User-Agent（可选；省略则沿用 curl 默认 UA，行为不变。只覆盖 User-Agent 头，不改 Accept/Accept-Language/Accept-Encoding 等其它头；一次注入对整个重定向链生效；仅可打印 ASCII，≤1024 字节）"),
+			"user_agent": str("사용자 정의 User-Agent(선택 사항; 생략하면 curl 기본 UA를 그대로 사용하며 동작은 변경되지 않음. User-Agent 헤더만 덮어쓰고 Accept/Accept-Language/Accept-Encoding 등 다른 헤더는 변경하지 않음; 한 번 주입하면 전체 리디렉션 체인에 적용됨; 인쇄 가능한 ASCII만 가능, ≤1024 바이트)"),
 		}, "urls"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -117,7 +117,7 @@ func (t *ToolSet) httpProbe() actool.CoreTool {
 				UserAgent string   `json:"user_agent"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			ua, uaErr := normalizeToolUserAgent(a.UserAgent)
 			if uaErr != nil {
@@ -137,11 +137,11 @@ func (t *ToolSet) httpProbe() actool.CoreTool {
 				}
 			}
 			if len(urls) == 0 {
-				return actool.Errorf("urls 至少要有一个合法的 http(s) 绝对地址"), nil
+				return actool.Errorf("urls에는 유효한 http(s) 절대 주소가 최소 하나 있어야 합니다"), nil
 			}
 			script := t.ensureProbeScript()
 			if script == "" {
-				return actool.Errorf("http_probe 未启用: 本次 run 没有可用的工作目录"), nil
+				return actool.Errorf("http_probe 비활성화됨: 이번 run에 사용 가능한 작업 디렉터리가 없습니다"), nil
 			}
 			quoted := make([]string, len(urls))
 			for i, u := range urls {
@@ -154,7 +154,7 @@ func (t *ToolSet) httpProbe() actool.CoreTool {
 			return jsonResult(map[string]any{
 				"run_with_bash": cmd,
 				"count":         len(urls),
-				"note":          "输出每行一个 JSON：url/status/bytes/time_ms/title/server/content_type/redirect。结论照常 record_fact（会自动锚定命中资产）。",
+				"note":          "각 줄마다 JSON 하나 출력: url/status/bytes/time_ms/title/server/content_type/redirect. 결론은 평소대로 record_fact(적중 자산에 자동으로 앵커링됨).",
 			})
 		})
 }

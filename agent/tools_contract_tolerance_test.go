@@ -85,12 +85,12 @@ func TestNormalizeToolInputRejectsEmpty(t *testing.T) {
 
 func TestDeriveVulnClass(t *testing.T) {
 	cases := map[string]string{
-		"union-based SQL 注入":      "注入",
+		"union-based SQL 注入":      "주입",
 		"reflected XSS in search": "XSS",
-		"IDOR 读他人订单":              "未授权访问",
+		"IDOR 读他人订单":              "권한 없는 접근",
 		"命令执行回显":                  "RCE",
-		"文件上传绕过":                  "任意文件上传",
-		"路径穿越读取/etc/passwd":       "任意文件读取",
+		"文件上传绕过":                  "임의 파일 업로드",
+		"路径穿越读取/etc/passwd":       "임의 파일 읽기",
 	}
 	for in, want := range cases {
 		if got := deriveVulnClass(in); got != want {

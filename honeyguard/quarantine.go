@@ -42,7 +42,7 @@ func QuarantineDir(base string) string { return filepath.Join(base, QuarantineSe
 func EnsureQuarantine(base string) (string, error) {
 	dir := QuarantineDir(base)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("创建隔离目录失败: %w", err)
+		return "", fmt.Errorf("격리 디렉터리 생성 실패: %w", err)
 	}
 	return dir, nil
 }

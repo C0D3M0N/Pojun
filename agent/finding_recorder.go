@@ -17,11 +17,11 @@ func validateFindingEvidence(severity, evidence string) string {
 	switch strings.ToLower(strings.TrimSpace(severity)) {
 	case "critical":
 		if n < 200 {
-			return "证据不足以支撑 critical 级别：evidence 至少需要 200 字的可核验原始证据（请求/响应原文、命令输出、回显片段）。请补全证据后重新调用 report_finding；若实际只达到 L2（证明输入影响了后端逻辑但未拿到真实影响），请把 severity 降为 medium 并写明利用条件。"
+			return "증거가 critical 등급을 뒷받침하기에 충분하지 않습니다: evidence에는 최소 200자 분량의 검증 가능한 원본 증거(요청/응답 원문, 명령 출력, 에코 출력 조각)가 필요합니다. 증거를 보완한 뒤 report_finding을 다시 호출하세요. 실제로 L2(입력이 백엔드 로직에 영향을 주었으나 실제 영향은 확보하지 못함)에만 도달했다면 severity를 medium으로 낮추고 악용 조건을 명시하세요."
 		}
 	case "high":
 		if n < 120 {
-			return "证据不足以支撑 high 级别：evidence 至少需要 120 字的可核验原始证据（请求/响应原文、命令输出或回显片段）。请补全后重新调用 report_finding；若只是间接推断，请把 severity 降为 medium 并注明。"
+			return "증거가 high 등급을 뒷받침하기에 불충분합니다: evidence에는 최소 120자 분량의 검증 가능한 원시 증거(요청/응답 원문, 명령 출력 또는 에코 조각)가 필요합니다. 보완한 뒤 report_finding을 다시 호출하세요; 단지 간접 추론이라면 severity를 medium으로 낮추고 명시하세요."
 		}
 	}
 	return ""
@@ -105,13 +105,13 @@ func validateMechanicalEvidence(severity, evidence string) string {
 		return "" // 有机械验证凭据，通过
 	}
 	if hasVersionOnlyEvidence(evidence) {
-		return "证据只有版本/banner 匹配，没有行为级验证——发行版 backport 补丁不改版本号，版本匹配 ≠ 漏洞。" +
-			"请用 http_probe 或 curl 对目标实际发送请求，把 HTTP 状态码/响应特征/命令输出写进 evidence。" +
-			"如果只是版本匹配没有验证，请降为 medium 并注明「版本匹配，行为未验证」。"
+		return "증거는 버전/banner 매칭뿐이고 동작 수준 검증은 없습니다——배포판 backport 패치는 버전 번호를 변경하지 않으므로 버전 매칭 ≠ 취약점." +
+			"http_probe 또는 curl로 대상에 실제 요청을 보내고, HTTP 상태 코드/응답 특징/명령 출력을 evidence에 작성하세요." +
+			"버전 일치만 있고 검증이 없다면 medium으로 낮추고 「버전 일치, 동작 미검증」이라고 명시하세요."
 	}
-	return "critical/high 证据缺少可机械复现的验证凭据（HTTP 状态码/curl 命令输出/工具命中结果）。" +
-		"请用工具实际触发目标，把返回的状态码/响应头/关键字段写入 evidence——" +
-		"「可能存在」不是 finding，「实际拿到」才是。或者降级为 medium。"
+	return "critical/high 증거에 기계적으로 재현 가능한 검증 증빙(HTTP 상태 코드/curl 명령 출력/도구 적중 결과)이 없습니다." +
+		"도구로 대상을 실제 트리거하여 반환된 상태 코드/응답 헤더/핵심 필드를 evidence에 기록하세요——" +
+		"「존재할 수 있음」은 finding이 아니고, 「실제로 획득함」이어야 합니다. 또는 medium으로 낮춥니다."
 }
 
 // FindingRecorder is injected by the host; agents never synthesize or copy
@@ -120,7 +120,7 @@ type FindingRecorder interface {
 	Record(context.Context, db.RecordFindingInput, []db.TrafficRef) (*db.RecordedFinding, error)
 }
 
-const findingTrafficGuidance = "\n\n**漏洞流量证据（可选）**：调用 report_finding 上报漏洞时，如有已查看并确认支持漏洞结论的 HTTP 请求/响应，可用 traffic_refs 按复现顺序绑定真实 ID；域名和时间只作候选筛选，不推定关联。TCP 等非 HTTP 漏洞、未采集或无确切匹配时省略或传 []，在 evidence 保留命令输出、日志等其他可验证证据，建议说明未绑定原因。不要猜测 ID，也不要仅为补包重复探测。"
+const findingTrafficGuidance = "\n\n**취약점 트래픽 증거(선택 사항)**: report_finding을 호출해 취약점을 보고할 때, 확인했고 취약점 결론을 뒷받침함을 확인한 HTTP 요청/응답이 있으면 traffic_refs를 사용해 재현 순서대로 실제 ID를 바인딩할 수 있습니다. 도메인과 시간은 후보 필터링에만 사용하며 연관성을 추정하지 않습니다. TCP 등 비HTTP 취약점, 수집되지 않았거나 정확히 일치하는 항목이 없을 때는 생략하거나 []를 전달하고, evidence에 명령 출력, 로그 등 다른 검증 가능한 증거를 보존하며 바인딩하지 않은 이유를 설명하는 것을 권장합니다. ID를 추측하지 말고, 단지 패킷을 보충하기 위해 반복 탐색하지 마세요."
 
 func (t *ToolSet) SetFindingRecorder(r FindingRecorder)   { t.findingRecorder = r }
 func (w *Worker) SetFindingRecorder(r FindingRecorder)    { w.findingRecorder = r }

@@ -57,7 +57,7 @@ func (s *Server) pgUsageCost(w http.ResponseWriter, r *http.Request) {
 			"task":            total,
 			"cost_usd":        round4(cost),
 			"unpriced_models": keysOf(unpriced),
-			"pricing_note":    "按内置参考价估算（USD/百万 token），仅用于相对对比，不承诺账单精度；不含已归档任务。",
+			"pricing_note":    "내장 참고가로 추정(USD/백만 token), 상대 비교에만 사용되며 청구 정확성은 보장하지 않음; 보관된 작업은 포함하지 않음.",
 		})
 		return
 	}
@@ -103,7 +103,7 @@ func (s *Server) pgUsageCost(w http.ResponseWriter, r *http.Request) {
 		},
 		"by_profile":      out,
 		"unpriced_models": keysOf(unpriced),
-		"pricing_note":    "按内置参考价估算（USD/百万 token），仅用于相对对比，不承诺账单精度；不含已归档任务。",
+		"pricing_note":    "내장 참고가로 추정(USD/백만 token), 상대 비교에만 사용되며 청구 정확성은 보장하지 않음; 보관된 작업은 포함하지 않음.",
 	})
 }
 

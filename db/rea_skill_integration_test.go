@@ -19,13 +19,13 @@ var reaSkills = map[string]struct {
 	descKeywords []string // description 里的触发线索（模型靠它决定要不要点开）
 }{
 	"rea-binary-reversing": {
-		descKeywords: []string{"二进制", "ELF", "逆向"},
+		descKeywords: []string{"바이너리", "ELF", "리버싱"},
 	},
 	"rea-app-behavior-analysis": {
-		descKeywords: []string{"运行时行为", "Hook", "插桩"},
+		descKeywords: []string{"런타임", "Hook", "계측"},
 	},
 	"rea-vuln-verification": {
-		descKeywords: []string{"验证", "复算", "PoC"},
+		descKeywords: []string{"검증", "재계산", "PoC"},
 	},
 }
 

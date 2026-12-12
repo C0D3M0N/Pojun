@@ -96,24 +96,24 @@ func (s *Server) pgSaveAgentEffortOverride(w http.ResponseWriter, r *http.Reques
 	}
 	id, err := parsePositivePathID(r, "profile_id")
 	if err != nil {
-		writeErr(w, 400, "profile_id 必须为正整数")
+		writeErr(w, 400, "profile_id는 양의 정수여야 합니다")
 		return
 	}
 	var req struct {
 		ReasoningEffort *string `json:"reasoning_effort"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, "请求体不是合法 JSON")
+		writeErr(w, 400, "요청 본문이 유효한 JSON이 아닙니다")
 		return
 	}
 	if req.ReasoningEffort == nil {
-		writeErr(w, 400, "缺少 reasoning_effort（空字符串表示清除覆盖）")
+		writeErr(w, 400, "reasoning_effort 누락(빈 문자열은 오버라이드 지우기를 의미)")
 		return
 	}
 	effort := strings.TrimSpace(*req.ReasoningEffort)
 	if effort == "" {
 		if p, err := pg.ProfileByID(id); err != nil || p == nil {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		if _, err := pg.DeleteEffortOverride(a.Key, id); err != nil {
@@ -129,11 +129,11 @@ func (s *Server) pgSaveAgentEffortOverride(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !db.ValidReasoningEffort(effort) {
-		writeErr(w, 400, "reasoning_effort 只能是 low / medium / high / xhigh / max（空值表示清除覆盖）")
+		writeErr(w, 400, "reasoning_effort는 low / medium / high / xhigh / max만 가능합니다(빈 값은 오버라이드 해제)")
 		return
 	}
 	if p, err := pg.ProfileByID(id); err != nil || p == nil {
-		writeErr(w, 404, "LLM 配置不存在")
+		writeErr(w, 404, "LLM 구성이 존재하지 않음")
 		return
 	}
 	if err := pg.SetEffortOverride(a.Key, id, effort); err != nil {
@@ -142,7 +142,7 @@ func (s *Server) pgSaveAgentEffortOverride(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if errors.Is(err, db.ErrLLMProfileNotFound) {
-			writeErr(w, 404, "LLM 配置不存在")
+			writeErr(w, 404, "LLM 구성이 존재하지 않음")
 			return
 		}
 		writeErr(w, 500, err.Error())
@@ -159,11 +159,11 @@ func (s *Server) pgDeleteAgentEffortOverride(w http.ResponseWriter, r *http.Requ
 	}
 	id, err := parsePositivePathID(r, "profile_id")
 	if err != nil {
-		writeErr(w, 400, "profile_id 必须为正整数")
+		writeErr(w, 400, "profile_id는 양의 정수여야 합니다")
 		return
 	}
 	if p, err := pg.ProfileByID(id); err != nil || p == nil {
-		writeErr(w, 404, "LLM 配置不存在")
+		writeErr(w, 404, "LLM 구성이 존재하지 않음")
 		return
 	}
 	if _, err := pg.DeleteEffortOverride(a.Key, id); err != nil {

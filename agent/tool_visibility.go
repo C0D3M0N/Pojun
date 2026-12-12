@@ -189,11 +189,11 @@ func buildToolSearchTool(tools []actool.CoreTool, deferred map[string]bool) acto
 	idx := buildToolBM25(tools)
 	return actool.Build(actool.Spec{
 		Name: "search_tools",
-		Description: "BM25 搜索工具（包括当前被延迟、schema 未加载的工具）。" +
-			"返回 name/description/input_schema 与是否 deferred；延迟工具用 ExecuteExtraTool 调用。",
+		Description: "BM25 검색 도구(현재 지연 중이고 schema가 로드되지 않은 도구 포함)." +
+			"name/description/input_schema 및 deferred 여부를 반환하며, 지연 도구는 ExecuteExtraTool로 호출합니다.",
 		Schema: obj(map[string]any{
-			"query": str("自然语言或关键词，例如「越权 未授权 接口」「nuclei 模板扫描」"),
-			"limit": intp("返回条数，默认 8，最大 20"),
+			"query": str("자연어 또는 키워드, 예: 「권한 초과 미승인 인터페이스」「nuclei 템플릿 스캔」"),
+			"limit": intp("반환 개수, 기본값 8, 최대 20"),
 		}, "query"),
 		ReadOnly: func(json.RawMessage) bool { return true },
 		Run: func(_ context.Context, in json.RawMessage, _ *actool.ToolContext) (actool.Result, error) {
@@ -202,10 +202,10 @@ func buildToolSearchTool(tools []actool.CoreTool, deferred map[string]bool) acto
 				Limit int    `json:"limit"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
-				return actool.Errorf("参数解析失败: " + err.Error()), nil
+				return actool.Errorf("파라미터 파싱 실패: " + err.Error()), nil
 			}
 			if strings.TrimSpace(a.Query) == "" {
-				return actool.Errorf("query 必填"), nil
+				return actool.Errorf("query는 필수입니다"), nil
 			}
 			limit := a.Limit
 			if limit <= 0 {

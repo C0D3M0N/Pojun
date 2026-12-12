@@ -1,4 +1,4 @@
-> 短表「Nginx alias 缺斜杠」在 §22 下，用标题搜即可。站上已有 `/static` `/assets` `/img` 就可以打 `/static../`，不必先看见配置缺斜杠。没有这类前缀，走普通 `file=` 穿越，不要为了勾表空打。
+> 짧은 표의 「Nginx alias 슬래시 누락」은 §22 아래에 있으니 제목으로 검색하면 된다. 사이트에 이미 `/static` `/assets` `/img`가 있으면 `/static../`를 공격할 수 있으므로, 먼저 설정에서 슬래시 누락을 볼 필요는 없다. 이런 접두사가 없으면 일반 `file=` traversal로 가고, 표를 체크하기 위해 빈 공격을 하지 말 것.
 
 # path-traversal-lfi
 
@@ -665,19 +665,19 @@ GET /%252e%252e/%252e%252e/etc/passwd
 
 ## 22. NGINX ALIAS MISCONFIGURATION
 
-### Nginx alias 缺斜杠（短表有指针）
+### Nginx alias 슬래시 누락 (짧은 표에 포인터 있음)
 
-认：站上已有 `/static`、`/assets`、`/img`、`/files` 这类前缀（黑盒看不见 nginx 配置，有前缀就打）；或 Caddy 模板吃用户输入。
+확인: 사이트에 `/static`, `/assets`, `/img`, `/files` 같은 접두사가 이미 있음(블랙박스에서는 nginx 설정을 볼 수 없으므로 접두사가 있으면 공격); 또는 Caddy 템플릿이 사용자 입력을 소비함.
 
-打：
+공격:
 
-1. `GET /static../etc/passwd`、`GET /static../etc/nginx/nginx.conf`、`GET /assets..%2f..%2fetc%2fpasswd`。
-2. 对照：`/static/../etc/passwd` 常被规范化挡掉，**缺斜杠那一枪**才是 alias 替换前缀。
-3. Caddy 模板面：输入里试 `{{readFile "/etc/passwd"}}`、`{{.Req.Host}}`。读到文件才算，只反射 Host 不算本条。
+1. `GET /static../etc/passwd`, `GET /static../etc/nginx/nginx.conf`, `GET /assets..%2f..%2fetc%2fpasswd`.
+2. 대조: `/static/../etc/passwd`는 흔히 정규화에 의해 걸러지며, **슬래시가 빠진 그 한 방**이야말로 alias 접두사 치환이다.
+3. Caddy 템플릿 표면: 입력에서 `{{readFile "/etc/passwd"}}`, `{{.Req.Host}}`를 시도한다. 파일을 읽어야 인정되며, Host만 반사하는 것은 이 항목으로 치지 않는다.
 
-算成：读到 web 根以外的配置 / 密钥 / `nginx.conf`。只能列静态目录里本来就有的 css/图 → 没成。
+성공으로 계산: 웹 루트 밖의 설정 / 키 / `nginx.conf`를 읽음. 정적 디렉터리에 원래 있던 css/이미지만 나열할 수 있으면 → 실패.
 
-假点：404；alias 两边都有斜杠，规范化后出不去；Caddy 模板不执行用户输入。单站没中不删短表这行。有静态前缀就打，不必先看见 nginx 配置。普通 `file=` 穿越仍走上面通用段，两枪不互相替代。
+가짜 포인트: 404; alias 양쪽에 슬래시가 모두 있어 정규화 후 빠져나갈 수 없음; Caddy 템플릿이 사용자 입력을 실행하지 않음. 단일 사이트에서 맞지 않아도 짧은 표의 이 행을 지우지 않는다. 정적 프리픽스가 있으면 공격하고, 먼저 nginx 설정을 볼 필요는 없다. 일반 `file=` 트래버설은 여전히 위의 공통 구간을 타며, 두 방은 서로를 대체하지 않는다.
 
 ### The trailing-slash trap
 
@@ -756,35 +756,35 @@ const parsed = new URL(userInput, 'http://localhost');
 
 Apps mixing `url.parse()` and `path.join()` may allow traversal that `new URL()` would have normalized.
 
-### 仓库根当静态（koa-static / express.static 指到 cwd）
+### 저장소 루트를 정적 경로로 사용 (koa-static / express.static이 cwd를 가리킴)
 
-认：页面或 `/package.json` 能直接 GET 到 Node 工程文件（`package.json`、`routes/`、`index.js`），说明静态中间件指的是仓库根，不是 `public/`。
+인정: 페이지 또는 `/package.json`에서 Node 프로젝트 파일(`package.json`, `routes/`, `index.js`)을 직접 GET할 수 있으면, 정적 미들웨어가 `public/`이 아니라 저장소 루트를 가리킨다는 뜻이다.
 
-打：不登录。顺着 node-config 环境名打 `/config/online.yml` `/config/default.yml` `/config/production.yml` `/config/pre.yml` `/config/dev.yml`，以及 `.env`。不必先打 `../`。
+공격: 로그인하지 않는다. node-config 환경 이름에 따라 `/config/online.yml` `/config/default.yml` `/config/production.yml` `/config/pre.yml` `/config/dev.yml` 및 `.env`를 공격한다. 먼저 `../`를 공격할 필요는 없다.
 
-算成：yml/json 里是**完整库账密或云密钥实值**。只有 README / 无钥源码 / 只有端口的空模板 → 没成（信息级不报）。
+산정: yml/json 안에 **완전한 DB 계정 정보 또는 클라우드 키 실값**이 있는 경우. README만 있거나 / 키 없는 소스 / 포트만 있는 빈 템플릿 → 미성립(정보 수준은 보고하지 않음).
 
-假点：静态根只出 `public`；`package.json` 200 但 config 404；yml 没有账密。单站没中不删这套认法。
+가짜 포인트: 정적 루트에서 `public`만 노출; `package.json`은 200이지만 config는 404; yml에 계정 정보 없음. 단일 사이트에서 안 맞았다고 이 판별법을 삭제하지는 않음.
 
-### 静态桶上的 .NET 发布物（aspx 还能 GET）
+### 정적 버킷 위의 .NET 배포물 (aspx도 아직 GET 가능)
 
-认：对象存储 / 静态桶（MSS `product-fe-*` 一类）上挂着旧 .NET 发布物。aspx 源码还能 GET，不是编译后才吐。同目录 `web.config` 常被 WAF 拦。不是 Node 仓库根（那枪见上一节）。
+인식: 객체 스토리지 / 정적 버킷(MSS `product-fe-*` 류)에 오래된 .NET 배포물이 걸려 있음. aspx 소스도 아직 GET 가능하며, 컴파일 후에야 나오는 것이 아님. 같은 디렉터리의 `web.config`는 흔히 WAF에 막힘. Node 저장소 루트가 아님(그 건은 이전 절 참조).
 
-打：不登录。`web.config` 456 别停，打同目录 `App.config`、`Web.Release.config`、`*.exe.config`、`bin/*.dll.config`。有 bin 再扫 `*.pdb` 看有没有连配置。
+공략: 로그인하지 않음. `web.config` 456이어도 멈추지 말고 같은 디렉터리의 `App.config`, `Web.Release.config`, `*.exe.config`, `bin/*.dll.config`를 공격. bin이 있으면 `*.pdb`도 스캔해 연결 설정이 있는지 확인.
 
-算成：完整账密或 DeveloperToken，不是 `ENTER_YOUR_*` 占位。
+산정: 완전한 계정 정보 또는 DeveloperToken이며, `ENTER_YOUR_*` 자리표시자가 아님.
 
-假点：aspx 200 但 config 404；只有源码没有钥；占位符口令。密钥实值不进库。单站没中不删这套认法。
+오탐 지점: aspx는 200이지만 config는 404; 소스만 있고 키는 없음; 플레이스홀더 비밀번호. 키 실제 값은 DB에 넣지 않음. 단일 사이트에서 안 걸렸다고 이 인증 방식을 삭제하지 않음.
 
-### 公网 VS Code 系读进程环境
+### 공인망 VS Code 계열의 프로세스 환경 읽기
 
-认：公网 code-server；打开 `/login` 直接进编辑器（无登录墙）。
+확인: 공인망 code-server; `/login`을 열면 바로 편집기로 진입(로그인 벽 없음).
 
-打：不登录 `GET /remote-resource?path=/proc/self/status` 看 Uid，再 `path=/proc/self/environ`。公网 VS Code 系、页面/`_static` 里 `AuthType.None` 是常见皮，没有这个字仍打。不要停在 README。environ 里若有 SSH 私钥（常是 Base64 PEM）：**解开后假钥对照** 连环境里的 Git 主机，真钥 Hello 用户名、假钥 Permission denied。只抄到字符串不算认钥。
+공격: 로그인 없이 `GET /remote-resource?path=/proc/self/status`로 Uid를 확인하고, 이어서 `path=/proc/self/environ`을 본다. 공인망 VS Code 계열, 페이지/`_static`의 `AuthType.None`은 흔한 껍데기이며, 이 문구가 없어도 계속 공격한다. README에서 멈추지 말 것. environ에 SSH 개인키(흔히 Base64 PEM)가 있으면: **복호화 후 가짜 키로 대조**하여 환경의 Git 호스트에 연결하고, 진짜 키는 Hello 사용자명, 가짜 키는 Permission denied여야 한다. 문자열만 베껴 오는 것은 키를 확인한 것으로 치지 않는다.
 
-算成：environ 里是**他人**邮箱和完整 SSH 私钥，且真钥能问出 Git 用户名。只有安装脚本 / 公开模板 → 没成。
+성공으로 계산: environ에 **타인**의 이메일과 전체 SSH 개인키가 있고, 진짜 키로 Git 사용자명을 물어낼 수 있음. 설치 스크립트 / 공개 템플릿만 있으면 → 미성공.
 
-假点：path 要登录；只读到 README；真假钥同一句 Permission denied。认证枚举名不是 None 不算假点。单站没中不删短表这行。密钥实值不进库。
+오탐 지점: path에 로그인이 필요함; README만 읽힘; 진짜/가짜 키가 같은 Permission denied 문구. 인증 열거 이름이 None이 아닌 것은 오탐으로 치지 않음. 단일 사이트에서 안 걸렸다고 짧은 표의 이 행을 삭제하지 않음. 키 실제 값은 DB에 넣지 않음.
 
 ---
 

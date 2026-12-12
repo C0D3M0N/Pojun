@@ -121,7 +121,7 @@ func startSOCKS5(cfg SOCKS5Config) (*socks5Server, error) {
 	cfg = cfg.withDefaults()
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
-		return nil, fmt.Errorf("SOCKS5 监听 %s 失败: %w", cfg.Addr, err)
+		return nil, fmt.Errorf("SOCKS5 %s 수신 대기 실패: %w", cfg.Addr, err)
 	}
 	s := &socks5Server{
 		cfg:    cfg,
@@ -135,7 +135,7 @@ func startSOCKS5(cfg SOCKS5Config) (*socks5Server, error) {
 		ip := net.ParseIP(strings.Trim(host, "[]"))
 		if ip == nil || !ip.IsLoopback() {
 			s.allowRemote = true
-			log.Printf("[egress] SOCKS5 监听非回环地址 %s：接受任意来源连接（开放代理风险，仅 netns/veth 场景使用）", cfg.Addr)
+			log.Printf("[egress] SOCKS5가 비루프백 주소 %s에서 수신 대기: 모든 출처 연결 허용(오픈 프록시 위험, netns/veth 시나리오에서만 사용)", cfg.Addr)
 		}
 	}
 	s.wg.Add(1)
@@ -206,7 +206,7 @@ func (s *socks5Server) serve() {
 			if errors.As(err, &ne) && ne.Timeout() {
 				continue
 			}
-			log.Printf("[egress] SOCKS5 accept 失败: %v", err)
+			log.Printf("[egress] SOCKS5 accept 실패: %v", err)
 			return
 		}
 		if !s.track(conn) {

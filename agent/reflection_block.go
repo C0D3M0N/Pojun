@@ -80,10 +80,10 @@ func recentLessonsBlock(ts *db.ExplorationStore, intent *db.Node, limit int) str
 		picked = picked[:limit]
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【同方向历史经验（引擎在终态自动沉淀；先看再动手，避免重复失败打法）】")
+	b.WriteString("\n\n【동일 방향의 과거 경험(엔진이 최종 상태에서 자동 축적; 먼저 확인한 뒤 착수하여 실패한 전술 반복 방지)】")
 	for _, s := range picked {
 		r := s.r
-		fmt.Fprintf(&b, "\n- #%d [%s %s/%s] 写回 %d（事实/资产/漏洞合计），工具 %d 次/错误 %d 次：%s",
+		fmt.Fprintf(&b, "\n- #%d [%s %s/%s] %d개를 기록했습니다(사실/자산/취약점 합계), 도구 %d회/오류 %d회: %s",
 			r.IntentID, DimensionLabel(r.Dimension), r.TerminalState,
 			shortReason(r.TerminalReason), r.WroteBack, r.ToolCalls, r.ToolErrors, firstLine(r.Lesson, 220))
 	}

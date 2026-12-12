@@ -58,7 +58,7 @@ func TestVulnHuntingSkillIsLoadable(t *testing.T) {
 		t.Fatal("vuln-hunting skill 未被加载——frontmatter 解析失败或目录名不对")
 	}
 	// 描述必须包含「什么时候用」的触发线索，否则模型不会想到用它。
-	for _, want := range []string{"挖掘", "漏洞"} {
+	for _, want := range []string{"탐색", "취약점"} {
 		if !strings.Contains(found.Description, want) {
 			t.Errorf("vuln-hunting 的描述缺少 %q: %s", want, found.Description)
 		}
@@ -209,7 +209,7 @@ func TestSrcHuntingSkillShipsKnowledgeBase(t *testing.T) {
 		t.Fatalf("规则文件数 %d，少于预期 10+", len(rules))
 	}
 	// 入口必读文件
-	for _, f := range []string{"打穿短表.md", "recon-methodology.md"} {
+	for _, f := range []string{"breakthrough-shortlist.md", "recon-methodology.md"} {
 		if _, err := os.Stat(filepath.Join(base, "references", f)); err != nil {
 			t.Errorf("缺少入口文件 references/%s", f)
 		}

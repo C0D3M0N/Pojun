@@ -67,7 +67,7 @@ func (d *Docx) Image(data []byte, caption string) bool {
 	fmt.Fprintf(&d.buf,
 		`<w:p><w:pPr><w:spacing w:before="120" w:after="60" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr>`+
 			`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">`+
-			`<wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="图%d" descr="%s"/>`+
+			`<wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="그림%d" descr="%s"/>`+
 			`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`+
 			`<pic:pic><pic:nvPicPr><pic:cNvPr id="%d" name="%s"/><pic:cNvPicPr/></pic:nvPicPr>`+
 			`<pic:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`+
@@ -79,7 +79,7 @@ func (d *Docx) Image(data []byte, caption string) bool {
 		// 图注：居中、10.5pt（五号）、28 磅行距。
 		fmt.Fprintf(&d.buf,
 			`<w:p><w:pPr><w:spacing w:before="0" w:after="120" w:line="560" w:lineRule="exact"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr>`+
-				`<w:r><w:rPr><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr><w:t xml:space="preserve">图 %d：%s</w:t></w:r></w:p>`,
+				`<w:r><w:rPr><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr><w:t xml:space="preserve">그림 %d: %s</w:t></w:r></w:p>`,
 			n, esc(caption))
 	}
 	return true

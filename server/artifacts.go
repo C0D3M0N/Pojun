@@ -115,14 +115,14 @@ func (s *Server) taskArtifactsDir(taskID string) string {
 // 但最终必须仍落在 taskRoot 内。两边都做 symlink 解析后再比较，避免用链接绕出任务目录。
 func resolveArtifactPath(taskRoot, runDir, relPath string) (string, error) {
 	if strings.TrimSpace(relPath) == "" {
-		return "", fmt.Errorf("path 不能为空")
+		return "", fmt.Errorf("path는 비어 있을 수 없습니다")
 	}
 	if strings.TrimSpace(runDir) == "" {
-		return "", fmt.Errorf("runDir 不能为空")
+		return "", fmt.Errorf("runDir은 비어 있을 수 없습니다")
 	}
 	clean := filepath.Clean(relPath)
 	if filepath.IsAbs(clean) {
-		return "", fmt.Errorf("path 必须是相对路径（相对 runDir 或任务根）")
+		return "", fmt.Errorf("path는 상대 경로여야 합니다(runDir 또는 작업 루트 기준)")
 	}
 	abs := filepath.Join(runDir, clean)
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
@@ -134,7 +134,7 @@ func resolveArtifactPath(taskRoot, runDir, relPath string) (string, error) {
 	}
 	rel, err := filepath.Rel(root, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("path 超出任务目录范围")
+		return "", fmt.Errorf("path가 작업 디렉터리 범위를 벗어남")
 	}
 	return abs, nil
 }
@@ -145,7 +145,7 @@ func resolveArtifactPath(taskRoot, runDir, relPath string) (string, error) {
 func (s *Server) RecordArtifact(taskID, findingID int64, runDir, relPath, name, kind, sourceURL, note string) (*db.TaskArtifact, error) {
 	pg := s.m.PG()
 	if pg == nil {
-		return nil, fmt.Errorf("PG 不可用")
+		return nil, fmt.Errorf("PG 사용 불가")
 	}
 	taskKey := strconv.FormatInt(taskID, 10)
 	taskRoot := filepath.Join(s.m.dir, "tasks", taskKey)
@@ -155,16 +155,16 @@ func (s *Server) RecordArtifact(taskID, findingID int64, runDir, relPath, name, 
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
-		return nil, fmt.Errorf("文件不存在或不可读：%w", err)
+		return nil, fmt.Errorf("파일이 존재하지 않거나 읽을 수 없습니다: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("只支持普通文件")
+		return nil, fmt.Errorf("일반 파일만 지원")
 	}
 	if info.Size() <= 0 {
-		return nil, fmt.Errorf("文件为空")
+		return nil, fmt.Errorf("파일이 비어 있음")
 	}
 	if info.Size() > maxArtifactFileBytes {
-		return nil, fmt.Errorf("文件超过单附件上限（20MB）：%d 字节", info.Size())
+		return nil, fmt.Errorf("파일이 단일 첨부 파일 상한(20MB)을 초과합니다: %d바이트", info.Size())
 	}
 	// 配额与去重必须在同一事务内（见 db.InsertTaskArtifactWithinQuota）；
 	// 这里只做文件级校验，避免 COUNT 与 INSERT 之间的并发窗口。
@@ -176,7 +176,7 @@ func (s *Server) listTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	list, err := pg.ListTaskArtifacts(taskID)
@@ -205,17 +205,17 @@ func (s *Server) deleteTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	aid, err := strconv.ParseInt(r.PathValue("aid"), 10, 64)
 	if err != nil || aid <= 0 {
-		writeErr(w, 400, "非法附件 ID")
+		writeErr(w, 400, "잘못된 첨부 ID")
 		return
 	}
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	path, size, err := pg.DeleteTaskArtifact(taskID, aid)
 	if err != nil {
-		writeErr(w, 404, "附件不存在或不属于该任务")
+		writeErr(w, 404, "첨부 파일이 없거나 해당 작업에 속하지 않습니다")
 		return
 	}
 	s.removeTaskArtifactFiles(taskID, aid, path)
@@ -234,16 +234,16 @@ func (s *Server) removeTaskArtifactFiles(taskID string, aid int64, storage strin
 	root := filepath.Clean(s.m.dir)
 	clean := filepath.Clean(base)
 	if root != "" && !strings.HasPrefix(clean, root+string(os.PathSeparator)) {
-		log.Printf("[artifacts] 拒绝删除 data 目录外文件（DB 已删）storage=%s", storage)
+		log.Printf("[artifacts] data 디렉터리 밖 파일 삭제 거부(DB는 이미 삭제됨) storage=%s", storage)
 		return
 	}
 	for _, path := range []string{clean, clean + ".thumb.jpg"} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			log.Printf("[artifacts] 附件文件删除失败（DB 已删）path=%s: %v", path, err)
+			log.Printf("[artifacts] 첨부 파일 삭제 실패(DB는 이미 삭제됨) path=%s: %v", path, err)
 		}
 	}
 	if err := os.RemoveAll(s.previewDir(taskID, aid)); err != nil {
-		log.Printf("[artifacts] 附件预览目录删除失败（DB 已删）task=%s id=%d: %v", taskID, aid, err)
+		log.Printf("[artifacts] 첨부 미리보기 디렉터리 삭제 실패(DB 삭제됨) task=%s id=%d: %v", taskID, aid, err)
 	}
 }
 
@@ -258,7 +258,7 @@ func (s *Server) patchTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	a, err := pg.GetTaskArtifact(aid)
@@ -274,13 +274,13 @@ func (s *Server) patchTaskArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.FindingID < 0 {
-		writeErr(w, 400, "finding_id 不能为负")
+		writeErr(w, 400, "finding_id는 음수일 수 없습니다")
 		return
 	}
 	if req.FindingID > 0 {
 		f, err := pg.GetFinding(req.FindingID)
 		if err != nil || f == nil || f.TaskID == nil || strconv.FormatInt(*f.TaskID, 10) != taskID {
-			writeErr(w, 400, "finding 不属于该任务")
+			writeErr(w, 400, "finding이 해당 작업에 속하지 않습니다")
 			return
 		}
 	}
@@ -300,7 +300,7 @@ func (s *Server) patchTaskArtifact(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("aid"), 10, 64)
@@ -473,7 +473,7 @@ func (s *Server) exportTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	list, err := pg.ListTaskArtifacts(taskID)
@@ -482,7 +482,7 @@ func (s *Server) exportTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(list) == 0 {
-		writeErr(w, 404, "该任务没有证据附件")
+		writeErr(w, 404, "이 작업에는 증거 첨부 파일이 없습니다")
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
@@ -518,7 +518,7 @@ func (s *Server) exportTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	mf, _ := json.MarshalIndent(map[string]any{
 		"task_id":     taskID,
 		"exported_at": time.Now().UTC().Format(time.RFC3339),
-		"policy":      "证据政策（v0.4.34）：第一方递交官方，附件一律明文保真、不打码不脱敏；大数据集可整份保存（上限 300 件/500MB），超限优先保留关键样本与清单。",
+		"policy":      "증거 정책(v0.4.34): 1차 제출은 공식으로 하고, 첨부는 일괄 평문 원본으로 보존하며 마스킹/비식별화하지 않음; 대용량 데이터셋은 전체 저장 가능(최대 300건/500MB), 초과 시 핵심 샘플과 목록 우선 보존.",
 		"artifacts":   manifest,
 	}, "", "  ")
 	if fw, err := zw.Create("manifest.json"); err == nil {
@@ -554,11 +554,11 @@ func artifactListJSON(list []db.TaskArtifact) []map[string]any {
 func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, kind, sourceURL, note string, size int64) (*db.TaskArtifact, error) {
 	pg := s.m.PG()
 	if pg == nil {
-		return nil, fmt.Errorf("PG 不可用")
+		return nil, fmt.Errorf("PG 사용 불가")
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		return nil, fmt.Errorf("读取文件失败：%w", err)
+		return nil, fmt.Errorf("파일 읽기 실패: %w", err)
 	}
 	sum := sha256.Sum256(data)
 	sha := hex.EncodeToString(sum[:])
@@ -579,7 +579,7 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 	}
 	existing, err := pg.FindTaskArtifactBySHA(context.Background(), taskKey, sha, size)
 	if err != nil {
-		return nil, fmt.Errorf("检查附件去重失败：%w", err)
+		return nil, fmt.Errorf("첨부 파일 중복 제거 확인 실패: %w", err)
 	}
 	if existing != nil {
 		return reuse(existing), nil
@@ -596,13 +596,13 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 	}
 	dir := s.taskArtifactsDir(taskKey)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("创建附件目录失败：%w", err)
+		return nil, fmt.Errorf("첨부 파일 디렉터리 생성 실패: %w", err)
 	}
 	storage := filepath.Join("tasks", taskKey, "artifacts",
 		fmt.Sprintf("%d-%s", time.Now().UnixNano(), name))
 	dst := filepath.Join(s.m.dir, storage)
 	if err := os.WriteFile(dst, data, 0o600); err != nil {
-		return nil, fmt.Errorf("写入附件失败：%w", err)
+		return nil, fmt.Errorf("첨부 파일 쓰기 실패: %w", err)
 	}
 	a := &db.TaskArtifact{
 		TaskID: taskKey, FindingID: findingID, Name: name, Kind: kind, Mime: autoMime,
@@ -616,7 +616,7 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 	saved, duplicate, err := pg.InsertTaskArtifactWithinQuota(context.Background(), a, maxCount, maxBytes)
 	if err != nil {
 		_ = os.Remove(dst)
-		return nil, fmt.Errorf("登记附件失败：%w", err)
+		return nil, fmt.Errorf("첨부 등록 실패: %w", err)
 	}
 	if duplicate {
 		// 并发登记同一文件：自己的副本没有落库，删掉并复用已有记录。
@@ -634,7 +634,7 @@ func (s *Server) recordArtifactAbs(abs, taskKey string, findingID int64, name, k
 func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated int, err error) {
 	pg := s.m.PG()
 	if pg == nil {
-		return 0, 0, 0, fmt.Errorf("PG 不可用")
+		return 0, 0, 0, fmt.Errorf("PG 사용 불가")
 	}
 	root := filepath.Join(s.m.dir, "tasks", taskID)
 	artifactsDir := s.taskArtifactsDir(taskID)
@@ -697,7 +697,7 @@ func (s *Server) scanTaskArtifactDir(taskID string) (added, skipped, truncated i
 			base = decoded
 		}
 		rel, _ := filepath.Rel(root, path)
-		_, e = s.recordArtifactAbs(path, taskID, 0, base, "auto", "", "工作目录历史文件："+rel, info.Size())
+		_, e = s.recordArtifactAbs(path, taskID, 0, base, "auto", "", "작업 디렉터리의 이전 파일:"+rel, info.Size())
 		if e != nil {
 			// 配额触顶时停止补登记并把这个错误交给接口；其他单文件错误继续扫描。
 			if errors.Is(e, db.ErrArtifactQuotaExceeded) {
@@ -723,6 +723,6 @@ func (s *Server) scanTaskArtifacts(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"added": added, "skipped": skipped, "truncated": truncated,
-		"note": "已把任务工作目录里的图片与文档（Word/Excel/PPT/PDF）补登记为证据附件（单次最多 60 个）；建议在任务结束后执行，避免把临时文件也收进来。",
+		"note": "작업 디렉터리의 이미지와 문서(Word/Excel/PPT/PDF)를 증거 첨부로 추가 등록했습니다(1회 최대 60개). 임시 파일까지 포함되지 않도록 작업 종료 후 실행하는 것을 권장합니다.",
 	})
 }

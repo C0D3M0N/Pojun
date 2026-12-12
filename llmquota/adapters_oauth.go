@@ -10,13 +10,13 @@ import (
 
 func init() {
 	register(&Template{
-		Meta: Meta{ID: "claude_oauth", Label: "Claude 订阅（OAuth）", NeedsCredential: true,
-			CredentialLabel: "OAuth 访问令牌", CredentialRequired: true},
+		Meta: Meta{ID: "claude_oauth", Label: "Claude 구독(OAuth)", NeedsCredential: true,
+			CredentialLabel: "OAuth 액세스 토큰", CredentialRequired: true},
 		Query: queryClaudeOAuth,
 	})
 	register(&Template{
-		Meta: Meta{ID: "codex_oauth", Label: "ChatGPT Codex 订阅（OAuth）", NeedsCredential: true,
-			CredentialLabel: "OAuth 访问令牌", NeedsAccountID: true, AccountIDLabel: "ChatGPT 账号 ID",
+		Meta: Meta{ID: "codex_oauth", Label: "ChatGPT Codex 구독(OAuth)", NeedsCredential: true,
+			CredentialLabel: "OAuth 액세스 토큰", NeedsAccountID: true, AccountIDLabel: "ChatGPT 계정 ID",
 			CredentialRequired: true},
 		Query: queryCodexOAuth,
 	})
@@ -24,17 +24,17 @@ func init() {
 
 // claude 的已知窗口顺序即展示顺序；未知窗口按返回顺序排在后面。
 var claudeTiers = []struct{ key, label string }{
-	{"five_hour", "5 小时"},
-	{"seven_day", "每周"},
-	{"seven_day_opus", "每周 Opus"},
-	{"seven_day_sonnet", "每周 Sonnet"},
-	{"seven_day_fable", "每周 Fable"},
+	{"five_hour", "5시간"},
+	{"seven_day", "매주"},
+	{"seven_day_opus", "매주 Opus"},
+	{"seven_day_sonnet", "매주 Sonnet"},
+	{"seven_day_fable", "매주 Fable"},
 }
 
 func queryClaudeOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, error) {
 	token := strings.TrimSpace(c.Token)
 	if token == "" {
-		return Snapshot{}, errOf("config", "Claude 订阅额度需要 OAuth 访问令牌")
+		return Snapshot{}, errOf("config", "Claude 구독 할당량에는 OAuth 액세스 토큰이 필요합니다")
 	}
 	status, body, err := getJSON(ctx, "https://api.anthropic.com/api/oauth/usage", map[string]string{
 		"Authorization":  "Bearer " + token,
@@ -45,7 +45,7 @@ func queryClaudeOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 		return Snapshot{}, err
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return Snapshot{}, errOf("auth", "Claude OAuth 令牌已过期或无效")
+		return Snapshot{}, errOf("auth", "Claude OAuth 토큰이 만료되었거나 유효하지 않습니다")
 	}
 	if status != 0 {
 		return Snapshot{}, statusError(status)
@@ -116,7 +116,7 @@ func queryClaudeOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 		windows = append(windows, byKey[key])
 	}
 	if len(windows) == 0 {
-		return Snapshot{}, errOf("shape", "Claude 额度响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Claude 할당량 응답 형식을 인식할 수 없습니다")
 	}
 	return Snapshot{Windows: windows}, nil
 }
@@ -124,7 +124,7 @@ func queryClaudeOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, 
 func queryCodexOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, error) {
 	token := strings.TrimSpace(c.Token)
 	if token == "" {
-		return Snapshot{}, errOf("config", "Codex 订阅额度需要 OAuth 访问令牌")
+		return Snapshot{}, errOf("config", "Codex 구독 할당량에는 OAuth 액세스 토큰이 필요합니다")
 	}
 	headers := map[string]string{
 		"Authorization": "Bearer " + token,
@@ -139,14 +139,14 @@ func queryCodexOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, e
 		return Snapshot{}, err
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return Snapshot{}, errOf("auth", "Codex OAuth 令牌已过期或无效")
+		return Snapshot{}, errOf("auth", "Codex OAuth 토큰이 만료되었거나 유효하지 않습니다")
 	}
 	if status != 0 {
 		return Snapshot{}, statusError(status)
 	}
 	rate := obj(body["rate_limit"])
 	if rate == nil {
-		return Snapshot{}, errOf("shape", "Codex 额度响应形态无法识别")
+		return Snapshot{}, errOf("shape", "Codex 할당량 응답 형식을 인식할 수 없습니다")
 	}
 	windows := []Window{}
 	for _, key := range []string{"primary_window", "secondary_window"} {
@@ -169,7 +169,7 @@ func queryCodexOAuth(ctx context.Context, p Profile, c Credentials) (Snapshot, e
 		windows = append(windows, w)
 	}
 	if len(windows) == 0 {
-		return Snapshot{}, errOf("shape", "Codex 额度响应没有可展示的窗口")
+		return Snapshot{}, errOf("shape", "Codex 할당량 응답에 표시할 수 있는 창이 없습니다")
 	}
 	return Snapshot{Windows: windows}, nil
 }

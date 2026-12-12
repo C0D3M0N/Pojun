@@ -33,10 +33,10 @@ const (
 // 说明三层读取契约，避免模型把"摘要窗口"误当成"全量事实"。
 const blackboardPlannerGuidance = `
 
-**上下文分层读取契约（v0.4.105）**：每轮注入的态势分三层，按需取用——
-- **Index（每轮必读，≤3KB）**：目标缺口、前沿计数、hints、终态经验、失败/零产方向。hints 与失败经验**永不折叠**，忽略它们会导致重复踩坑。
-- **Summary（默认随 Index 注入）**：最新 8 条事实/漏洞、open/running 窗口、覆盖缺口。**这是窗口、不是全量**。
-- **Raw（按需）**：node_detail(id) 看完整证据；list_facts / list_findings 翻更早的记录；expand_digest(id) 展开冷区。摘要里没看到的旧事实不代表不存在——做"是否已覆盖/是否已试过"判断前先翻页确认。`
+**컨텍스트 계층별 읽기 계약(v0.4.105)**: 매 라운드 주입되는 상황 정보는 세 계층으로 나뉘며, 필요에 따라 취득——
+- **Index(매 라운드 필독, ≤3KB)**: 목표 갭, 프런티어 카운트, hints, 종료 상태 경험, 실패/무산 방향. hints와 실패 경험은 **절대 접히지 않으며**, 이를 무시하면 같은 함정을 반복하게 된다.
+- **Summary(기본적으로 Index와 함께 주입)**: 최신 8개 사실/취약점, open/running 창, 커버리지 갭. **이것은 창일 뿐 전체가 아니다**.
+- **Raw(필요 시)**: node_detail(id)로 전체 증거 확인; list_facts / list_findings로 더 이전 기록 열람; expand_digest(id)로 콜드 영역 펼치기. 요약에서 보지 못한 오래된 사실이 존재하지 않는다는 뜻은 아니다——'이미 커버되었는지/이미 시도했는지' 판단 전에 먼저 페이지를 넘겨 확인하라.`
 
 // BlackboardView 是态势渲染层级。
 type BlackboardView int
@@ -80,7 +80,7 @@ func renderBlackboard(data map[string]any, view BlackboardView) string {
 		if err != nil {
 			return ""
 		}
-		return "\n\n【完整态势（graph_overview view=full）】：\n" + string(b)
+		return "\n\n【전체 상황（graph_overview view=full）】：\n" + string(b)
 	default:
 		return renderGraphOverview(data)
 	}
@@ -113,12 +113,12 @@ func renderBlackboardIndex(data map[string]any) string {
 
 func buildBlackboardIndex(data map[string]any, textCap int, optional bool) string {
 	var b strings.Builder
-	b.WriteString("【态势索引】")
+	b.WriteString("[상황 인덱스]")
 	if task := mapValue(data["task"]); task != nil {
 		if g := textValue(task["goal"]); g != "" {
-			b.WriteString("目标 " + clipText(g, 80))
+			b.WriteString("목표 " + clipText(g, 80))
 		} else if d := textValue(task["description"]); d != "" {
-			b.WriteString("任务 " + clipText(d, 80))
+			b.WriteString("작업 " + clipText(d, 80))
 		}
 	}
 	b.WriteString("\n")
@@ -137,14 +137,14 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 		if len(goalLines) < 6 {
 			line := fmt.Sprintf("#%v[%s] %s", g["id"], state, clipText(textValue(g["text"]), indexCap(textCap, 64)))
 			if c := textValue(g["criteria"]); c != "" {
-				line += " | 验收: " + clipText(c, indexCap(textCap, 48))
+				line += " | 검수: " + clipText(c, indexCap(textCap, 48))
 			}
 			goalLines = append(goalLines, line)
 		}
 	}
-	b.WriteString(fmt.Sprintf("目标: %d/%d 未达成", unmet, len(goals)))
+	b.WriteString(fmt.Sprintf("목표: %d/%d 미달성", unmet, len(goals)))
 	if met > 0 {
-		b.WriteString(fmt.Sprintf("（已达成 %d）", met))
+		b.WriteString(fmt.Sprintf("(달성됨 %d)", met))
 	}
 	if len(goalLines) > 0 {
 		b.WriteString(": " + strings.Join(goalLines, "; "))
@@ -154,11 +154,11 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	// 计数：一行看完规模，避免模型自己数列表。planner 有前沿/终态计数；
 	// worker 的瘦身态势没有这些字段，就只报事实/漏洞数，不伪造 0。
 	if _, ok := data["frontier_open"]; ok {
-		b.WriteString(fmt.Sprintf("规模: open=%v running=%v done=%v facts=%v findings=%v",
+		b.WriteString(fmt.Sprintf("규모: open=%v running=%v done=%v facts=%v findings=%v",
 			valueOrZero(data["frontier_open"]), len(sliceMaps(data["running_intents"])),
 			valueOrZero(data["done_intents_total"]), valueOrZero(data["facts"]), valueOrZero(data["findings_total"])))
 	} else {
-		b.WriteString(fmt.Sprintf("规模: facts=%v findings=%v",
+		b.WriteString(fmt.Sprintf("규모: facts=%v findings=%v",
 			valueOrZero(data["facts"]), valueOrZero(data["findings_total"])))
 	}
 	if cov := mapValue(data["coverage"]); cov != nil {
@@ -172,29 +172,29 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	// hints：战略提示，不折叠。最多展示 10 条正文，其余只列 id（仍然可见）。
 	hints := sliceMaps(data["hints"])
 	if len(hints) > 0 {
-		b.WriteString("HINTS(必读,不折叠):\n")
+		b.WriteString("HINTS(필독, 접지 않음):\n")
 		for i, h := range hints {
 			if i >= 10 {
 				var ids []string
 				for _, rest := range hints[i:] {
 					ids = append(ids, fmt.Sprintf("#%v", rest["id"]))
 				}
-				b.WriteString(" +其余 " + strings.Join(ids, ",") + "\n")
+				b.WriteString(" +나머지 " + strings.Join(ids, ",") + "\n")
 				break
 			}
 			b.WriteString(fmt.Sprintf("- #%v[%s] %s\n", h["id"], textValue(h["state"]), clipText(textValue(h["text"]), indexCap(textCap, 72))))
 		}
 	} else {
-		b.WriteString("HINTS: 无\n")
+		b.WriteString("HINTS: 없음\n")
 	}
 
 	// 终态经验：引擎确定性写入的 lesson，不折叠。
 	lessons := sliceMaps(data["recent_lessons"])
 	if len(lessons) > 0 {
-		b.WriteString("经验(不折叠):\n")
+		b.WriteString("경험(접지 않음):\n")
 		for i, r := range lessons {
 			if i >= 8 {
-				b.WriteString(fmt.Sprintf("- +%d 条见 graph_overview(view=summary)\n", len(lessons)-i))
+				b.WriteString(fmt.Sprintf("- +%d 건은 graph_overview(view=summary) 참조\n", len(lessons)-i))
 				break
 			}
 			lesson := textValue(r["lesson"])
@@ -208,7 +208,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 	// 失败/零产方向：这些是 planner 最容易重复踩的坑，永远进索引。
 	failed := failedIntents(data, 8)
 	if len(failed) > 0 {
-		b.WriteString("失败/零产(不折叠):\n")
+		b.WriteString("실패/산출 없음(접지 않음):\n")
 		for _, it := range failed {
 			b.WriteString(fmt.Sprintf("- #%v %s yields=%d %s | %s\n",
 				it["id"], textValue(it["state"]), len(anySlice(it["yields"])),
@@ -225,19 +225,19 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 				if i >= 3 {
 					break
 				}
-				gaps = append(gaps, fmt.Sprintf("%s×%s 未测%d", textValue(g["dimension"]), textValue(g["asset_type"]), intValue(g["untested"])))
+				gaps = append(gaps, fmt.Sprintf("%s×%s 미측정%d", textValue(g["dimension"]), textValue(g["asset_type"]), intValue(g["untested"])))
 			}
 		}
 	}
 	if optional {
 		if len(gaps) > 0 {
-			b.WriteString("缺口: " + strings.Join(gaps, "; ") + "\n")
+			b.WriteString("누락: " + strings.Join(gaps, "; ") + "\n")
 		}
 
 		// 最新事实/漏洞：只给 id + 一行摘要，正文/证据走 Raw 层。
 		facts := sliceMaps(data["recent_facts"])
 		if len(facts) > 0 {
-			b.WriteString("最新事实: ")
+			b.WriteString("최신 사실: ")
 			for i, f := range facts {
 				if i >= 3 {
 					break
@@ -251,7 +251,7 @@ func buildBlackboardIndex(data map[string]any, textCap int, optional bool) strin
 		}
 		findings := sliceMaps(data["finding_list"])
 		if len(findings) > 0 {
-			b.WriteString("最新漏洞: ")
+			b.WriteString("최신 취약점: ")
 			for i, f := range findings {
 				if i >= 3 {
 					break
@@ -277,7 +277,7 @@ func failedIntents(data map[string]any, limit int) []map[string]any {
 		reason := textValue(it["stop_reason"])
 		zeroYield := len(anySlice(it["yields"])) == 0
 		isFailed := state == "exhausted" || state == "blocked" || zeroYield ||
-			strings.Contains(reason, "无增量") || strings.Contains(reason, "产出率") || strings.Contains(reason, "无写回")
+			strings.Contains(reason, "증분 없음") || strings.Contains(reason, "산출률") || strings.Contains(reason, "쓰기 백 없음")
 		if !isFailed {
 			continue
 		}
@@ -297,7 +297,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 		out[k] = v
 	}
 	out["view"] = "summary"
-	out["note"] = "这是态势摘要：最新事实/漏洞只给窗口，原始证据用 node_detail(id)；更早的用 list_facts/list_findings 翻页；完整快照 graph_overview(view=full)。"
+	out["note"] = "이것은 상황 요약입니다: 최신 사실/취약점은 창만 제공하고, 원본 증거는 node_detail(id)로 확인하세요. 더 이전 것은 list_facts/list_findings로 페이지를 넘기세요. 전체 스냅샷은 graph_overview(view=full)입니다."
 
 	if task := mapValue(data["task"]); task != nil {
 		out["task"] = map[string]any{
@@ -358,7 +358,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 		if ms := anySlice(tools["missing"]); len(ms) > 0 {
 			m["missing_count"] = len(ms)
 		}
-		m["hint"] = "available 只列命令名；不熟悉的工具先用 --help 确认真实能力，完整用途清单用 graph_overview(view=full)。"
+		m["hint"] = "available은 명령 이름만 나열합니다. 익숙하지 않은 도구는 먼저 --help로 실제 기능을 확인하고, 전체 용도 목록은 graph_overview(view=full)을 사용하세요."
 		out["tools"] = m
 	}
 
@@ -390,7 +390,7 @@ func blackboardSummaryData(data map[string]any) map[string]any {
 		if list := sliceMaps(rt["tasks"]); len(list) > 0 {
 			out["related_tasks"] = map[string]any{
 				"tasks": capSliceMaps(list, 2),
-				"note":  "摘要仅展示前 2 个来源任务；完整内容 graph_overview(view=full)。",
+				"note":  "요약은 처음 2개의 소스 작업만 표시합니다. 전체 내용은 graph_overview(view=full)를 확인하세요.",
 			}
 		}
 	}

@@ -306,11 +306,11 @@ func (r *taskLLMRuntime) withoutThinking() (llm.Provider, error) {
 	// 才能重建。故按同样的优先级再解析一次配置。
 	cfg, ok := r.s.configForSelection(r.agentKey, sel)
 	if !ok {
-		return nil, fmt.Errorf("无法解析 LLM 配置以降级重试（profile %d）", sel.profileID)
+		return nil, fmt.Errorf("LLM 구성을 해석할 수 없어 다운그레이드 재시도합니다(profile %d)", sel.profileID)
 	}
 	if cfg.ThinkingType == "" {
 		// 本来就没发 thinking.type ——降级没有意义，让调用方按原错误冒泡。
-		return nil, fmt.Errorf("当前配置未发送 thinking 参数，无法降级")
+		return nil, fmt.Errorf("현재 구성에서 thinking 매개변수를 전송하지 않아 다운그레이드할 수 없습니다")
 	}
 	cfg.SuppressThinking = true
 	prov, err := cfg.NewProvider()
@@ -373,15 +373,15 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 					thinkingDowngraded = true
 					downgradedProv = alt
 					downgradedFor = selection.profileID
-					log.Printf("[task-llm] task %s 模型拒收 thinking 参数,改用不带 thinking 的 provider 重试: %v", taskID, callErr)
+					log.Printf("[task-llm] task %s 모델이 thinking 매개변수를 거부하여 thinking 없이 provider로 재시도합니다: %v", taskID, callErr)
 					continue
 				}
-				log.Printf("[task-llm] task %s 模型拒收 thinking 参数,但无法降级(%v),按原错误处理", taskID, altErr)
+				log.Printf("[task-llm] task %s 모델이 thinking 파라미터를 거부했지만 다운그레이드할 수 없습니다(%v). 원래 오류로 처리합니다", taskID, altErr)
 			}
 			if callErr != nil && ctx.Err() == nil &&
 				attempt < retries && isRetryableStreamError(callErr) {
 				backoff := retryBackoffFor(callErr, attempt, backoffOf)
-				log.Printf("[task-llm] task %s 非流式调用失败,%v 后同 provider 重试 (%d/%d): %v",
+				log.Printf("[task-llm] task %s 비스트리밍 호출 실패, %v 후 동일 provider로 재시도 (%d/%d): %v",
 					taskID, backoff, attempt+1, retries, callErr)
 				if sleepCtx(ctx, backoff) {
 					break // 退避期间 ctx 取消 → 停止重试
@@ -485,15 +485,15 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						thinkingDowngraded = true
 						downgradedProv = alt
 						downgradedFor = selection.profileID
-						log.Printf("[task-llm] task %s 模型拒收 thinking 参数,改用不带 thinking 的 provider 重试: %v", taskID, streamErr)
+						log.Printf("[task-llm] task %s 모델이 thinking 매개변수를 거부하여 thinking 없이 provider로 재시도합니다: %v", taskID, streamErr)
 						continue
 					}
-					log.Printf("[task-llm] task %s 模型拒收 thinking 参数,但无法降级(%v),按原错误处理", taskID, altErr)
+					log.Printf("[task-llm] task %s 모델이 thinking 파라미터를 거부했지만 다운그레이드할 수 없습니다(%v). 원래 오류로 처리합니다", taskID, altErr)
 				}
 				if streamErr != nil && !committed && ctx.Err() == nil &&
 					attempt < retries && isRetryableStreamError(streamErr) {
 					backoff := retryBackoffFor(streamErr, attempt, backoffOf)
-					log.Printf("[task-llm] task %s 提交前流失败,%v 后同 provider 重试 (%d/%d): %v",
+					log.Printf("[task-llm] task %s 제출 전 스트림 실패, %v 후 동일 provider로 재시도 (%d/%d): %v",
 						taskID, backoff, attempt+1, retries, streamErr)
 					if sleepCtx(ctx, backoff) {
 						break // 退避期间 ctx 取消 → 停止重试
@@ -810,7 +810,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	var programProfile *db.ProgramProfile
 	if s.m.pg != nil {
 		if p, found, err := s.m.pg.GetTaskProgramProfile(t.ID); err != nil {
-			log.Printf("[program] task %s 读取 profile 失败: %v", t.ID, err)
+			log.Printf("[program] task %s에서 profile 읽기 실패: %v", t.ID, err)
 		} else if found {
 			programProfile = p
 		}
@@ -840,7 +840,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 		if id64, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
 			creds, cerr := s.m.PG().ListTaskCredentials(context.Background(), id64)
 			if cerr != nil {
-				log.Printf("[credentials] task %s 读取多角色凭据失败: %v", t.ID, cerr)
+				log.Printf("[credentials] task %s 다중 역할 자격 증명 읽기 실패: %v", t.ID, cerr)
 			} else if len(creds) > 0 {
 				authBlock = taskCredentialsPromptBlock(creds)
 			}
@@ -884,7 +884,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	// bundle 生效(putSettings 里 invalidateTaskAgents 让运行中任务的下一轮也拿到)。
 	compactorRuntime := &taskLLMRuntime{s: s, taskID: t.ID, agentKey: "planner", pin: s.m.CompactorProfileID()}
 	if compactorRuntime.pin > 0 {
-		log.Printf("[compactor] task %s: 压缩器钉在 profile #%d", t.ID, compactorRuntime.pin)
+		log.Printf("[compactor] task %s: 압축기가 profile #%d에 고정됨", t.ID, compactorRuntime.pin)
 	}
 	compactor := agent.NewCompactor(compactorRuntime, "task-router")
 	// 压缩的输出预算与墙钟上限从设置读(0=用包内默认)。这两个值必须给足:
@@ -944,13 +944,13 @@ func (s *Server) emitTaskLLMTransition(t *Task, agentKey string, transition db.T
 	}
 	mode := "automatic"
 	kind := "llm_switch"
-	summary := fmt.Sprintf("%s 额度不足", llmAuditProfileLabel(previous))
+	summary := fmt.Sprintf("%s 쿼터가 부족합니다", llmAuditProfileLabel(previous))
 	if transition.NextProfileID != nil {
-		summary += fmt.Sprintf("，后续调用切换到 %s", llmAuditProfileLabel(next))
+		summary += fmt.Sprintf(", 이후 호출은 %s(으)로 전환됩니다", llmAuditProfileLabel(next))
 	} else {
 		mode = "exhausted"
 		kind = "llm_failover"
-		summary += "，配置链已耗尽"
+		summary += ", 구성 체인이 소진되었습니다"
 	}
 	metadata, _ := json.Marshal(llmActivityMetadata{LLMTransition: llmTransitionAudit{
 		AgentKey: agentKey, Mode: mode, Reason: cause.Error(), Previous: previous, Next: next,
@@ -972,7 +972,7 @@ func (s *Server) llmAuditProfileFor(agentKey string, id int64) *llmAuditProfile 
 	}
 	p, err := s.m.pg.ProfileByID(id)
 	if err != nil || p == nil {
-		return &llmAuditProfile{ID: id, Name: fmt.Sprintf("配置 #%d", id)}
+		return &llmAuditProfile{ID: id, Name: fmt.Sprintf("구성 #%d", id)}
 	}
 	out := &llmAuditProfile{ID: p.ID, Name: p.Name, Format: p.Format, Model: p.Model}
 	if agentKey != "" {
@@ -983,11 +983,11 @@ func (s *Server) llmAuditProfileFor(agentKey string, id int64) *llmAuditProfile 
 
 func llmAuditProfileLabel(profile *llmAuditProfile) string {
 	if profile == nil {
-		return "默认配置"
+		return "기본 설정"
 	}
 	name := profile.Name
 	if name == "" {
-		name = fmt.Sprintf("配置 #%d", profile.ID)
+		name = fmt.Sprintf("구성 #%d", profile.ID)
 	}
 	detail := []string{}
 	if profile.Format != "" {
@@ -1018,9 +1018,9 @@ func (s *Server) emitManualTaskLLMSwitch(t *Task, previousID, nextID *int64) db.
 	if nextID != nil {
 		next = s.llmAuditProfile(*nextID)
 	}
-	summary := fmt.Sprintf("用户手动将任务 LLM 从 %s 切换到 %s", llmAuditProfileLabel(previous), llmAuditProfileLabel(next))
+	summary := fmt.Sprintf("사용자가 작업 LLM을 %s에서 %s로 수동 전환", llmAuditProfileLabel(previous), llmAuditProfileLabel(next))
 	metadata, _ := json.Marshal(llmActivityMetadata{LLMTransition: llmTransitionAudit{
-		Mode: "manual", Reason: "用户手动切换任务 LLM", Previous: previous, Next: next,
+		Mode: "manual", Reason: "사용자가 작업 LLM을 수동으로 전환", Previous: previous, Next: next,
 	}})
 	return s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "llm_switch", Summary: summary, Detail: summary, Metadata: metadata})
 }

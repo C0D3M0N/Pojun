@@ -119,7 +119,7 @@ type Manager struct {
 func New(dataDir string) (*Manager, error) {
 	dir := filepath.Join(dataDir, "tls")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("创建 TLS 目录: %w", err)
+		return nil, fmt.Errorf("TLS 디렉터리 생성: %w", err)
 	}
 	_ = os.Chmod(dir, 0o700)
 	m := &Manager{dir: dir, settings: Settings{Mode: ModeOff, HTTPSAddr: ":8787"}}
@@ -177,13 +177,13 @@ func (m *Manager) ApplySettings(s Settings) error {
 	switch s.Mode {
 	case ModeOff, ModeSelfSigned, ModeImport, ModeACME:
 	default:
-		return fmt.Errorf("未知 TLS 模式: %s", s.Mode)
+		return fmt.Errorf("알 수 없는 TLS 모드: %s", s.Mode)
 	}
 	if strings.TrimSpace(s.HTTPSAddr) == "" {
 		s.HTTPSAddr = ":8787"
 	}
 	if _, _, err := splitHostPort(s.HTTPSAddr); err != nil {
-		return fmt.Errorf("HTTPS 监听地址无效: %w", err)
+		return fmt.Errorf("HTTPS 수신 주소가 잘못됨: %w", err)
 	}
 	// TLS-ALPN-01 由 lego 自己独占 443 起挑战监听；面板若也监听 443，重启后
 	// 每次续期都会 bind 失败（6 小时一轮，静默消耗重试）。保存时就拒绝，
@@ -191,7 +191,7 @@ func (m *Manager) ApplySettings(s Settings) error {
 	if s.Mode == ModeACME && strings.EqualFold(strings.TrimSpace(s.ACME.Challenge), "tls-alpn-01") {
 		if _, port, err := splitHostPort(s.HTTPSAddr); err == nil {
 			if n, convErr := strconv.Atoi(port); convErr == nil && n == 443 {
-				return errors.New("TLS-ALPN-01 需要独占 443 端口，但 HTTPS 监听也配置为 443；请改用 HTTP-01 或把 HTTPS 监听换到其它端口")
+				return errors.New("TLS-ALPN-01은 443 포트를 독점해야 하지만 HTTPS 리스너도 443으로 구성되어 있습니다. HTTP-01로 변경하거나 HTTPS 리스너를 다른 포트로 옮기세요")
 			}
 		}
 	}
@@ -223,15 +223,15 @@ func (m *Manager) Load() error {
 	}
 	keyPEM, err := os.ReadFile(m.path("key.pem"))
 	if err != nil {
-		return fmt.Errorf("读取私钥: %w", err)
+		return fmt.Errorf("개인 키 읽기: %w", err)
 	}
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
-		return fmt.Errorf("证书/私钥不匹配或格式错误: %w", err)
+		return fmt.Errorf("인증서/개인 키가 일치하지 않거나 형식이 잘못되었습니다: %w", err)
 	}
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil {
-		return fmt.Errorf("解析证书: %w", err)
+		return fmt.Errorf("인증서 파싱: %w", err)
 	}
 	cert.Leaf = leaf
 	source := "file"
@@ -280,10 +280,10 @@ func (m *Manager) Ensure(ctx context.Context) error {
 		}
 		info := m.CertInfo()
 		if info == nil {
-			return errors.New("导入模式没有证书，请先上传证书与私钥")
+			return errors.New("가져오기 모드에 인증서가 없습니다. 먼저 인증서와 개인 키를 업로드하세요")
 		}
 		if info.NotAfter.Before(time.Now()) {
-			return fmt.Errorf("导入证书已过期（NotAfter=%s），请重新导入", info.NotAfter.Format(time.RFC3339))
+			return fmt.Errorf("가져온 인증서가 만료되었습니다(NotAfter=%s). 다시 가져오세요", info.NotAfter.Format(time.RFC3339))
 		}
 		return nil
 	case ModeACME:
@@ -312,13 +312,13 @@ func (m *Manager) Ensure(ctx context.Context) error {
 					_, err = m.IssueACME(ctx, s.ACME)
 				}
 				if err != nil {
-					log.Printf("[tls] 启动时 ACME 申请/续期失败（已用现有证书继续服务）：%v", err)
+					log.Printf("[tls] 시작 시 ACME 발급/갱신 실패(기존 인증서로 계속 서비스 중): %v", err)
 				}
 			}(plan)
 		}
 		return nil
 	default:
-		return fmt.Errorf("未知 TLS 模式: %s", s.Mode)
+		return fmt.Errorf("알 수 없는 TLS 모드: %s", s.Mode)
 	}
 }
 
@@ -417,7 +417,7 @@ func (m *Manager) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if m.cert == nil {
-		return nil, errors.New("TLS 证书尚未就绪")
+		return nil, errors.New("TLS 인증서가 아직 준비되지 않았습니다")
 	}
 	return m.cert, nil
 }
@@ -492,7 +492,7 @@ func (m *Manager) StartRenewLoop(ctx context.Context, settingsFn func() (Setting
 				case ModeSelfSigned:
 					// 覆盖主机名/网卡 IP 变化；未到轮换期且 SAN 未变时是 no-op。
 					if err := m.EnsureSelfSigned(s.SelfSignedSANs); err != nil {
-						m.setLastErr("自签证书检查失败: " + err.Error())
+						m.setLastErr("자체 서명 인증서 검사 실패: " + err.Error())
 					}
 				case ModeACME:
 					// 首次申请失败后如果停在自签兜底，RenewDue 对 397 天
@@ -509,7 +509,7 @@ func (m *Manager) StartRenewLoop(ctx context.Context, settingsFn func() (Setting
 						_, err = m.IssueACME(ctx, s.ACME)
 					}
 					if err != nil {
-						m.setLastErr("ACME 申请/续期失败: " + err.Error())
+						m.setLastErr("ACME 신청/갱신 실패: " + err.Error())
 					}
 				}
 			}
@@ -576,15 +576,15 @@ func splitHostPort(addr string) (host, port string, err error) {
 		return "", "", err
 	}
 	if port == "" {
-		return "", "", errors.New("端口为空")
+		return "", "", errors.New("포트가 비어 있습니다")
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
-		return "", "", fmt.Errorf("端口无效: %s", port)
+		return "", "", fmt.Errorf("잘못된 포트: %s", port)
 	}
 	if host != "" {
 		if ip := net.ParseIP(host); ip == nil && !validDNSName(host) {
-			return "", "", fmt.Errorf("监听地址主机无效: %s", host)
+			return "", "", fmt.Errorf("리스닝 주소 호스트가 유효하지 않음: %s", host)
 		}
 	}
 	return host, port, nil

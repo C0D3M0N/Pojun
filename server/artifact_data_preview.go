@@ -272,7 +272,7 @@ func (s *Server) serveArtifactDataPreview(w http.ResponseWriter, r *http.Request
 	}
 	pg := s.m.PG()
 	if pg == nil {
-		writeErr(w, 500, "PG 不可用")
+		writeErr(w, 500, "PG 사용 불가")
 		return
 	}
 	a, err := pg.GetTaskArtifact(aid)
@@ -288,7 +288,7 @@ func (s *Server) serveArtifactDataPreview(w http.ResponseWriter, r *http.Request
 	}
 	raw, innerName, zipRes, err := expandArtifact(abs, a.Name)
 	if err != nil {
-		writeErr(w, 500, "解析失败: "+err.Error())
+		writeErr(w, 500, "파싱 실패: "+err.Error())
 		return
 	}
 	var res *dataParseResult
@@ -344,7 +344,7 @@ func expandArtifact(abs string, name string) (string, string, *dataParseResult, 
 			// 不是合法 zip → 当文本
 			return string(raw), name, nil, nil
 		}
-		res := &dataParseResult{Type: "zip", Columns: []string{"文件名", "大小", "修改时间"}}
+		res := &dataParseResult{Type: "zip", Columns: []string{"파일 이름", "크기", "수정 시간"}}
 		res.TotalRows = len(zr.File)
 		res.Truncated = len(zr.File) > dataPreviewMaxRows
 		n := len(zr.File)

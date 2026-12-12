@@ -85,7 +85,7 @@ func NewClient(proxy string) *http.Client {
 		Timeout:   30 * time.Minute, // 下载整包，不能按请求级超时卡死
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
-				return fmt.Errorf("重定向次数过多")
+				return fmt.Errorf("리디렉션이 너무 많음")
 			}
 			// 校验器随请求携带：官方链路默认白名单；镜像链路放行镜像主机、
 			// 但要求内嵌原始 GitHub 地址过白名单（见 mirror.go）。
@@ -97,17 +97,17 @@ func NewClient(proxy string) *http.Client {
 // checkURL 强制 https + 域名白名单。
 func checkURL(u *url.URL) error {
 	if u.Scheme != "https" {
-		return fmt.Errorf("拒绝非 HTTPS 地址: %s", u.Scheme+"://"+u.Host)
+		return fmt.Errorf("HTTPS가 아닌 주소 거부: %s", u.Scheme+"://"+u.Host)
 	}
 	if !allowedHosts[strings.ToLower(u.Hostname())] {
-		return fmt.Errorf("拒绝非 GitHub 域名: %s", u.Hostname())
+		return fmt.Errorf("GitHub 외 도메인 거부: %s", u.Hostname())
 	}
 	return nil
 }
 
 // FetchLatest 查询最新正式版。
 func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
-	return fetchRelease(ctx, c, latestURL(), "最新正式版")
+	return fetchRelease(ctx, c, latestURL(), "최신 정식 버전")
 }
 
 // FetchByTag 查询指定 tag 的 Release（伴随二进制自我换装时按主程序版本对齐用）。
@@ -118,7 +118,7 @@ func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 func FetchByTag(ctx context.Context, c *http.Client, tag string) (*Release, error) {
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
-		return nil, fmt.Errorf("缺少版本号")
+		return nil, fmt.Errorf("버전 번호 누락")
 	}
 	rel, err := fetchRelease(ctx, c, tagURL(tag), tag)
 	if err == nil {
@@ -184,28 +184,28 @@ func fetchReleaseOnce(ctx context.Context, c *http.Client, apiURL, what string) 
 	setAPIHeaders(req)
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, true, fmt.Errorf("访问 GitHub 失败: %w", err)
+		return nil, true, fmt.Errorf("GitHub 접근 실패: %w", err)
 	}
 	defer resp.Body.Close()
 
 	switch {
 	case resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusTooManyRequests:
 		// 未认证的 GitHub API 是每 IP 每小时 60 次，共用出口 IP 时很容易撞上。
-		return nil, false, fmt.Errorf("GitHub 接口限流（每小时 60 次），请稍后再试")
+		return nil, false, fmt.Errorf("GitHub API 속도 제한(시간당 60회), 잠시 후 다시 시도하세요")
 	case resp.StatusCode == http.StatusNotFound:
-		return nil, false, fmt.Errorf("仓库 %s 没有 %s", Repo, what)
+		return nil, false, fmt.Errorf("저장소 %s에 %s가 없습니다", Repo, what)
 	case resp.StatusCode >= 500:
-		return nil, true, fmt.Errorf("GitHub 返回 %d", resp.StatusCode)
+		return nil, true, fmt.Errorf("GitHub 반환 %d", resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
-		return nil, false, fmt.Errorf("GitHub 返回 %d", resp.StatusCode)
+		return nil, false, fmt.Errorf("GitHub 반환 %d", resp.StatusCode)
 	}
 
 	var rel Release
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
-		return nil, false, fmt.Errorf("解析 Release 失败: %w", err)
+		return nil, false, fmt.Errorf("Release 파싱 실패: %w", err)
 	}
 	if strings.TrimSpace(rel.TagName) == "" {
-		return nil, false, fmt.Errorf("Release 缺少 tag")
+		return nil, false, fmt.Errorf("Release에 tag가 없음")
 	}
 	return &rel, false, nil
 }

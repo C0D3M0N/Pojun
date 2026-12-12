@@ -271,7 +271,7 @@ Payload blocked by WAF?
 ---
 
 
-## 附件：WAF_PRODUCT_MATRIX
+## 부록: WAF_PRODUCT_MATRIX
 
 # WAF Product Bypass Matrix
 

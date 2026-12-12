@@ -23,19 +23,19 @@ import (
 func chainNext(dim string) (string, string) {
 	switch dim {
 	case dimInjection:
-		return dimDataExport, "用已确认的注入点导出数据/凭据（只读取证）：拿到可交付的库表、账号或配置证据，并评估影响范围"
+		return dimDataExport, "확인된 인젝션 포인트로 데이터/자격 증명을 추출(읽기 전용 포렌식): 전달 가능한 DB 테이블, 계정 또는 구성 증거를 확보하고 영향 범위를 평가합니다."
 	case dimUpload, dimRCE:
-		return dimCredReuse, "利用已确认的命令执行/上传点在目标主机收集凭据与配置（只读），确认权限级别与内网可达面"
+		return dimCredReuse, "확인된 명령 실행/업로드 지점을 이용해 대상 호스트에서 자격 증명과 구성을 수집(읽기 전용)하고, 권한 수준과 내부 네트워크 접근 가능 범위를 확인"
 	case dimAuthz:
-		return dimDataExport, "用已确认的越权点回读他人数据（限证明所需），并验证改状态/改价的业务影响"
+		return dimDataExport, "확인된 권한 초과 지점으로 타인 데이터를 다시 읽고(증명에 필요한 범위 내), 상태/가격 변경의 비즈니스 영향을 검증"
 	case dimSSRF:
-		return dimRecon, "用 SSRF 探测内网服务与云元数据，找出下一跳可打的服务"
+		return dimRecon, "SSRF로 내부 서비스와 클라우드 메타데이터를 탐색해 다음 홉에서 공격할 수 있는 서비스를 찾습니다"
 	case dimCredReuse:
-		return dimLateral, "用已拿到的凭据尝试横向下一个系统（先确认授权边界内的目标）"
+		return dimLateral, "확보한 자격 증명으로 다음 시스템으로 횡적 이동을 시도하세요(먼저 권한 경계 내 대상인지 확인)."
 	case dimPayment:
-		return dimDataExport, "验证支付/订单状态机被篡改后能产生多少实际影响（测试订单、金额、回调），取证后停止"
+		return dimDataExport, "결제/주문 상태 머신 변조 시 실제 영향 범위 검증(테스트 주문, 금액, 콜백), 증거 확보 후 중지"
 	case dimPrivesc:
-		return dimDataExport, "提权后只读取证：确认可访问的敏感数据与持久化位置，不做破坏性操作"
+		return dimDataExport, "권한 상승 후 읽기 전용 조사: 접근 가능한 민감 데이터와 지속성 위치를 확인하고 파괴적 작업은 수행하지 않음"
 	default:
 		return "", ""
 	}
@@ -57,12 +57,12 @@ func (t *ToolSet) dispatchChainIntent(vulnclass, name, summary, severity string,
 		// 维度不在续跳表里（如信息泄露/未知类），但证据缺口很明确：
 		// 仍然派一条取数/影响证明意图，避免高危 finding 停在存在性。
 		nextDim = dimDataExport
-		goal = "补齐该漏洞的完整危害证据"
+		goal = "해당 취약점의 완전한 피해 증거를 보완하세요"
 	}
 	// 证据缺口优先：高/危漏洞只有“存在性”时，续跳第一目标是把危害证明补齐。
 	if len(missing) > 0 {
-		goal = "补齐该漏洞的完整危害证据：" + strings.Join(missing, "、") +
-			"；要求原始请求/响应、真实数据条数与敏感字段、权限矩阵或自建测试对象的写测试回读，不脱敏；补不齐就明确记录阻塞原因。"
+		goal = "이 취약점의 완전한 피해 증거를 보완하세요:" + strings.Join(missing, "、") +
+			"; 원본 요청/응답, 실제 데이터 건수와 민감 필드, 권한 매트릭스 또는 자체 구축 테스트 객체의 쓰기 테스트 재읽기를 마스킹 없이 요구합니다; 보완할 수 없으면 차단 사유를 명확히 기록하십시오."
 	}
 	// 摘要必须具体：带上漏洞名与维度，避免和别的意图撞车被 dedupe 掉。
 	// name 可能为空（模型只给了 summary），回落到 summary 前 40 字。
@@ -70,7 +70,7 @@ func (t *ToolSet) dispatchChainIntent(vulnclass, name, summary, severity string,
 	if label == "" {
 		label = trimForSummary(strings.TrimSpace(summary), 40)
 	}
-	sum := fmt.Sprintf("利用「%s」继续打穿：%s", trimForSummary(label, 40), goal)
+	sum := fmt.Sprintf("「%s」을 활용해 계속 돌파: %s", trimForSummary(label, 40), goal)
 	it := intentItem{Summary: sum, Dimension: nextDim, Priority: 8}
 	for _, id := range assetIDs {
 		if raw, err := json.Marshal(id); err == nil {
@@ -84,9 +84,9 @@ func (t *ToolSet) dispatchChainIntent(vulnclass, name, summary, severity string,
 	}
 	id, err := t.addOneIntent(it)
 	if err != nil {
-		return 0, "攻击链续跳未派： " + err.Error()
+		return 0, "공격 체인 연속 점프가 할당되지 않음: " + err.Error()
 	}
-	return id, fmt.Sprintf("已自动派继任意图 #%d（维度=%s）：从「漏洞存在」推进到「拿到影响」。", id, nextDim)
+	return id, fmt.Sprintf("자동으로 후속 의도 #%d(차원=%s)를 파견했습니다: 「취약점 존재」에서 「영향 확보」로 진행합니다.", id, nextDim)
 }
 
 func trimForSummary(s string, max int) string {

@@ -34,13 +34,13 @@ func RunRCE(ctx context.Context, client *http.Client, targetURL, param, token st
 			body, _, _, err := probeGet(ctx, client, u)
 			name := "echo_token"
 			if err != nil {
-				probes = append(probes, ProbeResult{Name: name, Injected: v, Detail: "请求失败: " + err.Error()})
+				probes = append(probes, ProbeResult{Name: name, Injected: v, Detail: "요청 실패: " + err.Error()})
 				continue
 			}
 			hit := containsToken(body, token)
 			probes = append(probes, ProbeResult{
 				Name: name, Injected: v, Hit: hit,
-				Detail: verdictText(hit, "响应回显了探针 token（命令拼接生效）", "响应未包含探针 token"),
+				Detail: verdictText(hit, "응답에 프로브 token이 에코되었습니다(명령 연결이 적용됨)", "응답에 프로브 token이 포함되지 않음"),
 			})
 			if hit {
 				return joinProbes("rce", token, probes, "")
@@ -59,12 +59,12 @@ func RunRCE(ctx context.Context, client *http.Client, targetURL, param, token st
 			probes = append(probes, ProbeResult{
 				Name: "sleep_timing", Injected: v, Hit: hit,
 				Detail: verdictText(hit,
-					"时延差异 "+diff.Truncate(time.Millisecond).String()+"（基线 "+base.Truncate(time.Millisecond).String()+"），盲注型执行信号",
-					"时延差异不足（"+diff.Truncate(time.Millisecond).String()+"）",
+					"지연 차이 "+diff.Truncate(time.Millisecond).String()+"(기준선 "+base.Truncate(time.Millisecond).String()+"), 블라인드 인젝션형 실행 신호",
+					"지연 차이 부족 ("+diff.Truncate(time.Millisecond).String()+"）",
 				),
 			})
 			if hit {
-				return joinProbes("rce", token, probes, "盲注型命中：无回显，按时延判定；建议再用带外（OOB）探针补强证据。")
+				return joinProbes("rce", token, probes, "블라인드 인젝션형 적중: 반응 없음, 지연으로 판정; 대역 외(OOB) 프로브로 증거 보강 권장.")
 			}
 		}
 	}

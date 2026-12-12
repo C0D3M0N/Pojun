@@ -72,16 +72,16 @@ func warnIfExposed(addr string) {
 	}
 	desc := host
 	if desc == "" {
-		desc = "所有接口"
+		desc = "모든 인터페이스"
 	}
-	log.Printf("WARN: HTTP 控制台监听 %s 非回环（%s），将对其他主机可达；如非必要请使用 127.0.0.1:8787 或置于反向代理之后", addr, desc)
+	log.Printf("WARN: HTTP 콘솔이 %s에서 비루프백(%s)으로 수신 대기 중이라 다른 호스트에서 접근 가능합니다. 필요 없다면 127.0.0.1:8787을 사용하거나 리버스 프록시 뒤에 두십시오", addr, desc)
 }
 
 // printBanner writes the startup banner + version/runtime info to stdout.
 func printBanner(addr string) {
 	fmt.Print(banner)
-	fmt.Println("  AI 自主渗透测试系统")
-	fmt.Printf("  版本 %s  ·  %s/%s  ·  %s  ·  监听 %s\n\n",
+	fmt.Println("  AI 자율 침투 테스트 시스템")
+	fmt.Printf("  버전 %s  ·  %s/%s  ·  %s  ·  수신 대기 %s\n\n",
 		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), addr)
 }
 
@@ -121,10 +121,10 @@ func run() int {
 	// 里的设置重新推导并应用；探测失败只降级对应维度，不阻断启动。
 	resource.Init(*dataDir)
 	c, _, _ := resource.Snapshot()
-	log.Printf("[resource] 容量: CPU=%.2f 核 内存=%dMB 可用=%dMB 磁盘剩余=%dMB 负载=%.2f cgroup_v2=%v 容器=%v",
+	log.Printf("[resource] 용량: CPU=%.2f 코어 메모리=%dMB 사용 가능=%dMB 디스크 잔여=%dMB 부하=%.2f cgroup_v2=%v 컨테이너=%v",
 		c.CPUCores, c.MemTotal>>20, c.MemAvailable>>20, c.DiskFree>>20, c.Load1, c.CgroupV2, c.InContainer)
 	if len(c.Warnings) > 0 {
-		log.Printf("[resource] 探测降级（不影响启动）: %s", strings.Join(c.Warnings, "；"))
+		log.Printf("[resource] 프로브 저하(시작에는 영향 없음): %s", strings.Join(c.Warnings, "；"))
 	}
 
 	// Self-update bootstrap: swap in a staged binary, or count a post-swap boot
@@ -144,9 +144,9 @@ func run() int {
 		cfgPath = abs
 	}
 	if _, e := os.Stat(cfgPath); e == nil {
-		log.Printf("[config] 配置文件: %s", cfgPath)
+		log.Printf("[config] 설정 파일: %s", cfgPath)
 	} else {
-		log.Printf("[config] 配置文件: %s (不存在 — 将仅尝试环境变量 POJUN_PG_DSN)", cfgPath)
+		log.Printf("[config] 구성 파일: %s (없음 — 환경 변수 POJUN_PG_DSN만 시도합니다)", cfgPath)
 	}
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -172,7 +172,7 @@ func run() int {
 	if abs, err := filepath.Abs(skillDir); err == nil {
 		skillDir = abs
 	}
-	log.Printf("[config] skill 目录: %s", skillDir)
+	log.Printf("[config] skill 디렉터리: %s", skillDir)
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
 	defer srv.Close()
 
@@ -210,7 +210,7 @@ func run() int {
 		if _, err := tm.GetCertificate(nil); err != nil {
 			// 证书不可用（例如导入文件被删）时宁可明文启动也不让面板打不开；
 			// 状态页会显示 last_error，修好后点“重启”即可切回 HTTPS。
-			log.Printf("[tls] 证书不可用，回落明文 HTTP：%v", err)
+			log.Printf("[tls] 인증서를 사용할 수 없어 평문 HTTP로 폴백: %v", err)
 		} else {
 			httpSrv.Handler = tlsmgr.RedirectHandler(srv.Handler(), listenAddr, tlsRedirectHosts(tm)...)
 			httpSrv.TLSConfig = &tls.Config{
@@ -223,19 +223,19 @@ func run() int {
 				log.Fatalf("listen %s: %v", listenAddr, err)
 			}
 			if actualAddr != listenAddr {
-				log.Printf("[tls] 监听 %s 失败（被占用/无权限），回退到启动参数 %s", listenAddr, actualAddr)
+				log.Printf("[tls] %s 수신 대기 실패(사용 중/권한 없음), 시작 인수 %s로 폴백", listenAddr, actualAddr)
 				listenAddr = actualAddr
 				httpSrv.Handler = tlsmgr.RedirectHandler(srv.Handler(), listenAddr, tlsRedirectHosts(tm)...)
 			}
 			sniff := &tlsmgr.SniffListener{Listener: ln, TLSConfig: httpSrv.TLSConfig}
 			if err := http2.ConfigureServer(httpSrv, &http2.Server{}); err != nil {
-				log.Printf("[tls] HTTP/2 配置失败（继续用 HTTP/1.1）：%v", err)
+				log.Printf("[tls] HTTP/2 구성 실패(HTTP/1.1 계속 사용): %v", err)
 			}
 			srv.SetTLSRuntime(listenAddr)
 			tm.StartRenewLoop(ctx, func() (tlsmgr.Settings, bool) {
 				return srv.TLSSettings(), true // 自签 SAN 刷新与 ACME 续期都走这条循环
 			})
-			log.Printf("POJUN %s backend listening on %s (HTTPS+HTTP 同端口, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
+			log.Printf("POJUN %s backend listening on %s (HTTPS+HTTP 동일 포트, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
 			go func() { serveErr(httpSrv.Serve(sniff)) }()
 			startedTLS = true
 		}
@@ -245,7 +245,7 @@ func run() int {
 		// TLS 配置了但证书不可用：不要在保存端口上静默起明文，
 		// 回退到启动参数端口（默认 8787），状态页会显示 tls_active=false。
 		if tm != nil && tlsModeValue != tlsmgr.ModeOff && *addr != "" && *addr != listenAddr {
-			log.Printf("[tls] 证书不可用，明文回退到启动参数 %s（避免在 %s 上明文提供服务）", *addr, listenAddr)
+			log.Printf("[tls] 인증서를 사용할 수 없어 시작 인수 %s로 평문 폴백합니다(%s에서 평문으로 서비스를 제공하지 않도록)", *addr, listenAddr)
 			listenAddr = *addr
 		}
 		ln, actualAddr, err := listenTCP(listenAddr, *addr)
@@ -253,7 +253,7 @@ func run() int {
 			log.Fatalf("listen %s: %v", listenAddr, err)
 		}
 		if actualAddr != listenAddr {
-			log.Printf("[tls] 监听 %s 失败（被占用/无权限），回退到启动参数 %s", listenAddr, actualAddr)
+			log.Printf("[tls] %s 수신 대기 실패(사용 중/권한 없음), 시작 인수 %s로 폴백", listenAddr, actualAddr)
 			listenAddr = actualAddr
 		}
 		srv.SetPlainRuntime(listenAddr)

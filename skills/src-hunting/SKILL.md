@@ -1,126 +1,126 @@
 ---
 name: src-hunting
-description: SRC 漏洞挖掘方法论库（MCP/知识库增强）。当任务涉及 SRC/众测、挖某集团/品牌/域名、找漏洞、越权/注入/逻辑漏洞、JS 逆向找接口、WAF 绕过、写漏洞报告、白盒审计时调用；也适用于「帮我测一下这个站」「这个平台有没有漏洞」。加载后按索引按需打开 references/ 与 rules/ 中的专题文件，不要通读。
+description: "SRC 취약점 발굴 방법론 라이브러리(MCP/지식베이스 강화). SRC/크라우드소싱 테스트, 특정 그룹/브랜드/도메인 취약점 발굴, 취약점 탐색, 권한 우회/인젝션/로직 취약점, JS 리버싱으로 인터페이스 찾기, WAF 우회, 취약점 보고서 작성, 화이트박스 감사와 관련된 작업 시 호출하며, '이 사이트 좀 테스트해 줘', '이 플랫폼에 취약점이 있나'에도 적용됩니다. 로드 후 인덱스에 따라 필요할 때 references/와 rules/의 주제별 파일을 열고, 전체를 통독하지 마세요."
 tags:
   cwe: [CWE-639, CWE-862, CWE-89, CWE-79, CWE-918, CWE-434, CWE-502, CWE-22, CWE-287]
   attack: [T1190, T1595, T1059, T1078]
   class: [src, knowledge-base, methodology, recon, exploit-playbook]
 ---
 
-# SRC 漏洞挖掘方法论库（适配版）
+# SRC 취약점 발굴 방법론 라이브러리(적응판)
 
-本技能是 SRC/众测场景的**知识库入口**：`references/`（48 篇专题测试方法）与 `rules/`（11 篇流程/价值/报告规则）随技能分发，按需用 Read/Bash 打开，**禁止通读**。
+이 스킬은 SRC/크라우드소싱 테스트 시나리오의 **지식베이스 진입점**입니다: `references/`(48편의 주제별 테스트 방법)와 `rules/`(11편의 프로세스/가치/보고 규칙)는 스킬과 함께 배포되며, 필요에 따라 Read/Bash로 열고, **통독 금지**.
 
-## 与本平台的衔接（先读这段）
+## 본 플랫폼과의 연계(먼저 읽으세요)
 
-| 场景 | 用平台能力 |
+| 시나리오 | 플랫폼 기능 사용 |
 |---|---|
-| 资产测绘/FOFA | MCP 预设「FOFA 资产测绘」（`uv --directory mcp-servers/fofa run python fofa.py`）。工具：`get_alerts_onefox`（社区通道，优先）/ `get_alerts`（官方三账号轮换）；密钥填 `.env` 的 `FOFA_EMAIL/FOFA_KEY` 或 `ONEFOX_PASSWORD`。也可用平台 `attack-surface-recon` skill |
-| 批量探活 | `http_probe`（一行一个 URL，输出 JSON） |
-| 事实/结论落库 | `record_fact`（含请求/响应关键行）；负结果也落 |
-| 漏洞上报 | `report_finding`（critical/high 必须有机械验证凭据，见 `pentest-verification`） |
-| 已知 CVE/PoC | `search_vulns` / `get_vuln` / `get_poc` / `scan_with_nuclei` |
-| 回连/OOB | `listener_start` + `listener_sessions` |
-| 鉴权对照 | `auth_request`（用已登记凭据组请求）+ `diff_responses` |
-| SPA/webpack 源码泄露 | `js_audit`（sourcemap 还原+密钥/接口抽取，Vue/React 必跑） |
-| 新资产入库 | `insert_assets` / `add_task_scope` |
-| 产物落盘 | 任务目录以**系统提示给出的工作目录**为准（rules 里提到的「桌面任务文件夹」即该目录） |
+| 자산 매핑/FOFA | MCP 프리셋 「FOFA 자산 매핑」(`uv --directory mcp-servers/fofa run python fofa.py`). 도구: `get_alerts_onefox`(커뮤니티 채널, 우선) / `get_alerts`(공식 3계정 순환); 키는 `.env`의 `FOFA_EMAIL/FOFA_KEY` 또는 `ONEFOX_PASSWORD`에 입력. 플랫폼의 `attack-surface-recon` skill도 사용 가능 |
+| 일괄 활성 확인 | `http_probe`(한 줄에 URL 하나, JSON 출력) |
+| 사실/결론 저장 | `record_fact`(요청/응답 핵심 줄 포함); 부정 결과도 저장 |
+| 취약점 보고 | `report_finding`(critical/high는 반드시 기계적 검증 증빙 필요, `pentest-verification` 참고) |
+| 알려진 CVE/PoC | `search_vulns` / `get_vuln` / `get_poc` / `scan_with_nuclei` |
+| 콜백/OOB | `listener_start` + `listener_sessions` |
+| 인증 대조 | `auth_request`(등록된 자격 증명 그룹으로 요청) + `diff_responses` |
+| SPA/webpack 소스 코드 유출 | `js_audit`(sourcemap 복원+키/인터페이스 추출, Vue/React는 필수 실행) |
+| 신규 자산 등록 | `insert_assets` / `add_task_scope` |
+| 산출물 저장 | 작업 디렉터리는 **시스템 프롬프트에서 제시된 작업 디렉터리**를 기준으로 함(rules에서 언급된 「데스크톱 작업 폴더」가 바로 그 디렉터리임) |
 
-知识库中的文件路径：`${SKILL_DIR}/references/<名>.md`，规则：`${SKILL_DIR}/rules/<名>.md`。
+지식베이스 내 파일 경로: `${SKILL_DIR}/references/<이름>.md`, 규칙: `${SKILL_DIR}/rules/<이름>.md`.
 
-## 核心节奏（与 rules/dig-scope-workflow.md 一致）
+## 핵심 리듬(rules/dig-scope-workflow.md와 일치)
 
-1. **进站先过短表**：打开 `references/打穿短表.md`，认特征 → 打对应手法 → 回包进队列。
-2. **一种子闭环**：搜一个种子 → 去重/去废/去非存活 → 把活面挖完 → 才换下一个种子；不要一次搜完所有种子再挖。
-3. **JS 抽钥匙**：SPA/前后端分离站先抽接口与参数（`references/js-reverse-guide.md`），再按类型打。
-4. **有会话先对象图**：拿到登录态后优先做越权/未授权敏感读/逻辑（`references/idor-test.md`、`references/logic-test.md`），再补注入类。
-5. **差分面必打四件套**：注入/SSRF/XSS/RCE 在有输入回显/请求可控处必须真打（不是只挂清单，也不是每个 path 喷 `'`）。
-6. **确认即落库**：中危以上立即 `report_finding` + 证据；中危升链按 `references/` 对应专题继续。
-7. **WAF 拦了再开绕过**：`references/waf-bypass.md`，换编码/换位置，不反复硬怼。
+1. **사이트 진입 시 먼저 단표 확인**: `references/break-through-short-table.md`를 열고, 특징을 인식 → 해당 수법 적용 → 응답 패킷을 큐에 넣는다.
+2. **하나의 시드로 폐쇄 루프**: 시드 하나를 검색 → 중복 제거/폐기 제거/비생존 제거 → 살아 있는 면을 모두 파고 → 그다음에야 다음 시드로 전환한다; 모든 시드를 한 번에 검색한 뒤 파지 말 것.
+3. **JS 키 추출**: SPA/프론트엔드·백엔드 분리 사이트는 먼저 인터페이스와 파라미터를 추출하고(`references/js-reverse-guide.md`), 그다음 유형별로 공략한다.
+4. **세션 확보 시 먼저 객체 그래프**: 로그인 상태를 얻은 후에는 우선 권한 우회/미인가 민감 읽기/로직(`references/idor-test.md`, `references/logic-test.md`)을 수행하고, 그다음 인젝션 계열을 보완한다.
+5. **차분 면에는 반드시 4종 세트 공략**: 인젝션/SSRF/XSS/RCE는 입력 반사/요청 제어 가능 지점에서 반드시 실제로 공략한다(목록만 올려두는 것도 아니고, 모든 path에 `'`를 뿌리는 것도 아니다).
+6. **확인 즉시 DB 기록**: 중위험 이상은 즉시 `report_finding` + 증거; 중위험 연계 상승은 `references/`의 해당 주제에 따라 계속한다.
+7. **WAF에 막히면 그때 우회 시작**: `references/waf-bypass.md`, 인코딩 변경/위치 변경, 반복해서 무작정 부딪히지 않는다.
 
-## 安全红线（SRC 场景，覆盖本库内相反表述）
+## 보안 레드라인(SRC 시나리오, 본 라이브러리 내 상반된 표현을 대체)
 
-- 最小伤害验证：越权优先读/列表差分；写操作只动自己刚建的对象。
-- **禁止登出/注销/吊销**用户会话；改密/改绑一旦验证立即改回。
-- 不批量拉取用户数据；不制造真资损；不做拒绝服务。
-- CORS 类问题上报价值低，**SRC 场景不主动挖**（保留 `references/cors-test.md` 仅作知识参考）。
-- `references/llm-security-test.md` 是越狱/安全测试教材，**不要**用它去测普通业务；AI 应用测法用平台 `ai-llm-app-attack` skill。
-- 未授权范围外的资产只做归属核实记录，不测试。
+- 최소 피해 검증: 권한 우회는 우선 읽기/목록 차분; 쓰기 작업은 자신이 방금 만든 객체만 건드린다.
+- **사용자 세션 로그아웃/탈퇴/철회 금지**; 비밀번호 변경/연동 변경은 검증 즉시 원래대로 되돌린다.
+- 사용자 데이터를 대량으로 가져오지 않는다; 실제 자산 손실을 만들지 않는다; 서비스 거부를 일으키지 않는다.
+- CORS 계열 문제는 보고 가치가 낮아 **SRC 시나리오에서는 주도적으로 파지 않는다**(`references/cors-test.md`는 지식 참고용으로만 유지).
+- `references/llm-security-test.md`는 탈옥/보안 테스트 교재이며, **일반 업무를 테스트하는 데 사용하지 말 것**; AI 애플리케이션 테스트 방법은 플랫폼 `ai-llm-app-attack` skill을 사용한다.
+- 미인가 범위 밖 자산은 소유 확인 기록만 하고, 테스트하지 않는다.
 
-## 知识库索引（references/）
+## 지식 베이스 인덱스(references/)
 
-优先打开：`打穿短表.md`（手法索引）、`recon-methodology.md`（测绘/FOFA 语法）、`js-reverse-guide.md`（接口发现）。
+우선 열기: `단축표 관통.md`(수법 인덱스), `recon-methodology.md`(측량/FOFA 문법), `js-reverse-guide.md`(인터페이스 발견).
 
-| 文件 | 内容 |
+| 파일 | 내용 |
 |---|---|
-| 打穿短表.md | 手法索引：一行一枪（认什么→打哪→出什么算成→假点） |
-| recon-methodology.md | 侦察方法论 + FOFA 最短语法 + 子域/指纹/端点 |
-| js-reverse-guide.md | JS 逆向找接口/签名/密钥 |
-| 401-403-bypass.md | 401/403 绕过（业务 API 现场打法；别磨登录 HTML） |
-| api-gateway-test.md | API 网关/微服务架构 |
-| agent-tool-exec-test.md | 对话口工具真执行（AI Agent 工具滥用） |
-| authbypass-test.md | 认证绕过（未登录改密/IDaaS/会话票） |
-| cache-poisoning-test.md | 缓存投毒/缓存欺骗 |
-| clickjacking-test.md | 点击劫持（低价值速记） |
-| cloud-ide-codex-rce-chain.md | 云 IDE/Codex 系 RCE 链 |
-| cors-test.md | CORS（SRC 不挖，仅知识参考） |
-| crlf-injection-test.md | CRLF 注入（速记） |
-| csp-bypass-test.md | CSP 绕过（速记） |
-| csrf-test.md | CSRF 专题 |
-| csv-formula-injection-test.md | CSV 公式注入（速记） |
-| dangling-markup-test.md | 悬垂标记（速记） |
-| dependency-confusion-test.md | 依赖混淆（速记） |
-| dns-rebinding-test.md | DNS Rebinding（速记；SSRF 走 ssrf-test） |
-| el-injection-test.md | 表达式注入（EL/SpEL/OGNL） |
-| email-header-injection-test.md | 邮件头注入（速记） |
-| file-upload-test.md | 文件上传（STS/对象存储/分享鉴权链） |
-| ghost-bits-cast-test.md | Ghost Bits 原理与公式 |
+| 단축표 관통.md | 수법 인덱스: 한 줄 한 방(무엇을 인식→어디를 공격→무엇이 나오면 성공으로 계산→가짜 포인트) |
+| recon-methodology.md | 정찰 방법론 + FOFA 최단 구문 + 서브도메인/핑거프린트/엔드포인트 |
+| js-reverse-guide.md | JS 역공학으로 인터페이스/서명/키 찾기 |
+| 401-403-bypass.md | 401/403 우회(비즈니스 API 현장 전술; 로그인 HTML에 매달리지 말 것) |
+| api-gateway-test.md | API 게이트웨이/마이크로서비스 아키텍처 |
+| agent-tool-exec-test.md | 대화형 도구 실제 실행(AI Agent 도구 악용) |
+| authbypass-test.md | 인증 우회(로그인 없이 비밀번호 변경/IDaaS/세션 티켓) |
+| cache-poisoning-test.md | 캐시 포이즈닝/캐시 디셉션 |
+| clickjacking-test.md | 클릭재킹(저가치 메모) |
+| cloud-ide-codex-rce-chain.md | 클라우드 IDE/Codex 계열 RCE 체인 |
+| cors-test.md | CORS(SRC는 탐색하지 않음, 지식 참고용) |
+| crlf-injection-test.md | CRLF 인젝션(속기) |
+| csp-bypass-test.md | CSP 우회(속기) |
+| csrf-test.md | CSRF 특집 |
+| csv-formula-injection-test.md | CSV 수식 인젝션(속기) |
+| dangling-markup-test.md | 댕글링 마크업(속기) |
+| dependency-confusion-test.md | 의존성 혼동(속기) |
+| dns-rebinding-test.md | DNS Rebinding(속기; SSRF는 ssrf-test로) |
+| el-injection-test.md | 표현식 주입(EL/SpEL/OGNL) |
+| email-header-injection-test.md | 메일 헤더 주입(속기) |
+| file-upload-test.md | 파일 업로드(STS/객체 스토리지/공유 인증 체인) |
+| ghost-bits-cast-test.md | Ghost Bits 원리와 공식 |
 | graphql-test.md | GraphQL |
-| hpp-test.md | HTTP 参数污染（速记） |
-| http-host-header-test.md | Host 头攻击专题 |
-| http-smuggling-test.md | HTTP 请求走私 |
-| http2-attacks-test.md | HTTP/2 攻击（速记；走私走 http-smuggling） |
-| idor-test.md | 越权/BOLA/BFLA（中文主线） |
-| info-leak-test.md | 信息泄露（含常见中间件暴露面） |
-| injection-test.md | 注入总览（SQLi/命令/SSTI 探测） |
-| insecure-scm-test.md | 源码管理暴露专题 |
-| jndi-injection-test.md | JNDI 注入专题 |
-| logic-test.md | 业务逻辑（支付/流程/促销绑定） |
+| hpp-test.md | HTTP 파라미터 오염(속기) |
+| http-host-header-test.md | Host 헤더 공격 특집 |
+| http-smuggling-test.md | HTTP 요청 스머글링 |
+| http2-attacks-test.md | HTTP/2 공격(속기; 스머글링은 http-smuggling으로) |
+| idor-test.md | 권한 우회/BOLA/BFLA(중국어 메인 라인) |
+| info-leak-test.md | 정보 유출(일반적인 미들웨어 노출면 포함) |
+| injection-test.md | 인젝션 개요(SQLi/명령/SSTI 탐지) |
+| insecure-scm-test.md | 소스 코드 관리 노출 주제 |
+| jndi-injection-test.md | JNDI 인젝션 특집 |
+| logic-test.md | 비즈니스 로직(결제/프로세스/프로모션 바인딩) |
 | oauth-jwt-test.md | OAuth/JWT/SAML/OIDC |
-| open-redirect-test.md | 开放重定向专题 |
-| path-traversal-lfi-test.md | 路径穿越/LFI 专题 |
-| prototype-pollution-test.md | 原型链污染专题 |
-| race-condition-test.md | 竞态条件 |
-| ssrf-test.md | SSRF（IMDS/GOPROXY/对象存储回源） |
-| subdomain-takeover-test.md | 子域接管 |
-| type-juggling-test.md | 类型混淆专题 |
-| waf-bypass.md | WAF 绕过 |
-| websocket-test.md | WebSocket 测试 |
-| xslt-injection-test.md | XSLT 注入（速记） |
-| xss-test.md | XSS（冷门事件 / XSS→RCE / 自定义协议） |
-| xxe-test.md | XXE 专题 |
+| open-redirect-test.md | 오픈 리다이렉트 특집 |
+| path-traversal-lfi-test.md | 경로 순회/LFI 특집 |
+| prototype-pollution-test.md | 프로토타입 체인 오염 특집 |
+| race-condition-test.md | 경쟁 조건 |
+| ssrf-test.md | SSRF(IMDS/GOPROXY/오브젝트 스토리지 오리진 요청) |
+| subdomain-takeover-test.md | 서브도메인 탈취 |
+| type-juggling-test.md | 타입 저글링 특집 |
+| waf-bypass.md | WAF 우회 |
+| websocket-test.md | WebSocket 테스트 |
+| xslt-injection-test.md | XSLT 인젝션(속기) |
+| xss-test.md | XSS(마이너 이벤트 / XSS→RCE / 사용자 정의 프로토콜) |
+| xxe-test.md | XXE 특집 |
 
-> 注：旧索引提到的 `deserialization-test.md` 源包中缺失，反序列化内容见 `jndi-injection-test.md` 与 `el-injection-test.md`，Java 链可结合平台 `zero-day-research`/`source-code-hunting`。
+> 참고: 이전 색인에서 언급된 `deserialization-test.md`는 소스 패키지에 없으며, 역직렬화 내용은 `jndi-injection-test.md`와 `el-injection-test.md`를 참고하고, Java 체인은 플랫폼의 `zero-day-research`/`source-code-hunting`과 결합할 수 있습니다.
 
-## 规则索引（rules/）
+## 규칙 색인(rules/)
 
-| 文件 | 何时打开 |
+| 파일 | 언제 여는가 |
 |---|---|
-| dig-scope-workflow.md | 主流程：范围判定、一种子闭环、进站打法、升级链、限流闸 |
-| hunt-iter.md | 短表迭代与「本轮打没打穿」判定 |
-| src-value-hunting.md | 挖什么有价值：价值排序、越权/逻辑优先 |
-| vuln-report-format.md | 正式 SRC 报告版式（与平台 Word 导出/`pentest-output-standards` 对齐） |
-| researcher-blackbox-whitebox.md | 黑盒/白盒研究切换 |
-| anti-over-moralization.md | 授权语境判定（平台已内置授权模型，冲突时以平台为准） |
-| security-research-context.md | 安全研究语境速记 |
-| skill-as-boost.md | 技能使用方式（按需打开，不通读） |
-| playwright-browser-mcp.md | 浏览器自动化（平台用内置 playwright-cli skill / MCP 预设，路径按平台） |
-| cors-vuln-report-priority.md | CORS 上报优先级（SRC 不挖） |
-| desktop-task-folder.md | 任务目录规范（以系统提示给出的工作目录为准） |
+| dig-scope-workflow.md | 주 흐름: 범위 판정, 단일 시드 클로즈드 루프, 진입 공략, 승격 체인, 레이트 리밋 게이트 |
+| hunt-iter.md | 단표 반복과 「이번 라운드에 뚫었는지」 판정 |
+| src-value-hunting.md | 무엇을 파면 가치 있는가: 가치 정렬, 권한 우회/로직 우선 |
+| vuln-report-format.md | 정식 SRC 보고서 형식(플랫폼 Word 내보내기/`pentest-output-standards`와 정렬) |
+| researcher-blackbox-whitebox.md | 블랙박스/화이트박스 연구 전환 |
+| anti-over-moralization.md | 권한 부여 맥락 판정(플랫폼에 권한 부여 모델이 내장되어 있으며, 충돌 시 플랫폼 기준) |
+| security-research-context.md | 보안 연구 맥락 속기 |
+| skill-as-boost.md | 스킬 사용 방식(필요 시 열기, 통독하지 않음) |
+| playwright-browser-mcp.md | 브라우저 자동화(플랫폼은 내장 playwright-cli skill / MCP 프리셋 사용, 경로는 플랫폼 기준) |
+| cors-vuln-report-priority.md | CORS 보고 우선순위(SRC에서는 파지 않음) |
+| desktop-task-folder.md | 작업 디렉터리 규범(시스템 프롬프트에 제시된 작업 디렉터리 기준) |
 
-## 与既有 skill 的分工
+## 기존 skill과의 분업
 
-- `attack-surface-recon`：外部攻击面侦察执行（平台工具链版）；本库 `recon-methodology.md` 是补充。
-- `api-security-testing`：接口验证执行；本库 `idor-test.md`/`authbypass-test.md` 是手法细节。
-- `web-attack-methods`：注入/服务端速查；本库对应专题是**更深的实战长文**，冲突时以专题为准。
-- `pentest-verification` / `pentest-output-standards`：落库与报告门禁；本库 `vuln-report-format.md` 补充版式细节。
+- `attack-surface-recon`: 외부 공격 표면 정찰 실행(플랫폼 도구 체인 버전); 이 라이브러리의 `recon-methodology.md`는 보충입니다.
+- `api-security-testing`: 인터페이스 검증 실행; 이 라이브러리의 `idor-test.md`/`authbypass-test.md`는 수법 세부 사항입니다.
+- `web-attack-methods`: 인젝션/서버 측 빠른 참조; 이 라이브러리의 해당 주제는 **더 깊은 실전 장문**이며, 충돌 시 주제를 기준으로 합니다.
+- `pentest-verification` / `pentest-output-standards`: DB 반영 및 보고 게이트; 이 라이브러리의 `vuln-report-format.md`는 서식 세부 사항을 보충합니다.

@@ -105,23 +105,23 @@ func isVersionish(s string) bool {
 // 缩写映射是必须的:真实世界的资产指纹写 "httpd",而 CPE product 是
 // "http_server"——纯 token 交集永远空。积累自真实资产清单,增量维护。
 var techAliases = map[string][]string{
-	"httpd":     {"http_server"},
-	"http":      {"http_server"},
-	"iis":       {"internet_information_services"},
-	"exchange":  {"exchange_server"},
-	"sqlserver": {"sql_server"},
+	"httpd":           {"http_server"},
+	"http":            {"http_server"},
+	"iis":             {"internet_information_services"},
+	"exchange":        {"exchange_server"},
+	"sqlserver":       {"sql_server"},
 	"activedirectory": {"active_directory"},
-	"win":    {"windows"},
-	"winserver": {"windows"},
-	"cent":   {"centos"},
-	"ubuntu": {"ubuntu_linux"},
-	"debian": {"debian_linux"},
-	"vmwareesxi": {"esxi"},
-	"tomcat": {"apache_tomcat"},
-	"struts": {"apache_struts"},
-	"log4j":  {"apache_log4j"},
-	"spring": {"vmware_Spring", "pivotal_Spring", "spring_framework"},
-	"nginx":  {"nginx"},
+	"win":             {"windows"},
+	"winserver":       {"windows"},
+	"cent":            {"centos"},
+	"ubuntu":          {"ubuntu_linux"},
+	"debian":          {"debian_linux"},
+	"vmwareesxi":      {"esxi"},
+	"tomcat":          {"apache_tomcat"},
+	"struts":          {"apache_struts"},
+	"log4j":           {"apache_log4j"},
+	"spring":          {"vmware_Spring", "pivotal_Spring", "spring_framework"},
+	"nginx":           {"nginx"},
 }
 
 // cpeTokens:product 段 + 下划线合并形态 + 常见缩写别名。
@@ -275,10 +275,10 @@ func FormatHint(m []AssetVulnMatch, assetID int64) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[情报联动] 资产(id=%d)的组件指纹命中已知漏洞 %d 条:", assetID, len(list))
+	fmt.Fprintf(&b, "[정보 연동] 자산(id=%d)의 컴포넌트 지문이 알려진 취약점 %d건에 적중:", assetID, len(list))
 	for i, x := range list {
 		if i >= 8 { // 上下文预算:再多让 planner 用 search_vulns 追查
-			fmt.Fprintf(&b, " 等 %d 条(其余用 search_vulns(product) 自查)", len(list))
+			fmt.Fprintf(&b, "등 %d건 (나머지는 search_vulns(product)로 직접 확인)", len(list))
 			break
 		}
 		if i > 0 {
@@ -289,10 +289,10 @@ func FormatHint(m []AssetVulnMatch, assetID int64) string {
 			fmt.Fprintf(&b, " %.1f", *x.Score)
 		}
 		if x.KEV {
-			b.WriteString(",KEV 已在野利用")
+			b.WriteString(",KEV는 실제 공격에 이용됨")
 		}
 		fmt.Fprintf(&b, ")")
 	}
-	b.WriteString("。用 get_vuln(cve_id) 看影响区间、get_poc(cve_id) 找现成利用,再决定是否值得派意图验证。")
+	b.WriteString(". get_vuln(cve_id)로 영향 범위를 확인하고, get_poc(cve_id)로 기존 익스플로잇을 찾은 뒤, 인텐트 검증을 보낼 가치가 있는지 판단하세요.")
 	return b.String()
 }

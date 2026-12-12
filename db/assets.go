@@ -322,8 +322,8 @@ func ValidateAssetIP(value string) error {
 		return nil
 	}
 	return fmt.Errorf(
-		"%w: ip 必须是 IPv4/IPv6 地址，收到 %q。若这是主机名，请改用 type=subdomain 并填 domain 字段；"+
-			"若确实要登记地址，请先解析出 A/AAAA 记录，再用解析出的地址填 ip",
+		"%w: ip는 IPv4/IPv6 주소여야 하며, %q를 받았습니다. 이것이 호스트 이름이라면 type=subdomain으로 변경하고 domain 필드를 채우세요;"+
+			"주소를 실제로 등록해야 한다면 먼저 A/AAAA 레코드를 조회한 후, 조회된 주소로 ip를 입력하세요",
 		ErrAssetIPInvalid, value)
 }
 

@@ -380,7 +380,7 @@ func (s *ExplorationStore) UpdateGoalPayload(id int64, text, vulnclass string) e
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("目标不存在")
+		return fmt.Errorf("대상이 존재하지 않음")
 	}
 	return nil
 }
@@ -395,7 +395,7 @@ func (s *ExplorationStore) DeleteGoal(id int64) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("目标不存在")
+		return fmt.Errorf("대상이 존재하지 않음")
 	}
 	return nil
 }
@@ -540,7 +540,7 @@ type IntentHygiene struct {
 
 // premiseNegationRe 识别「后续事实明确否定前一条」的措辞。#NNN 引用 + 否定词
 // 同时出现才算命中——只认这一种强信号，避免把「部分成立」「不排除」误判成作废。
-const premiseNegationRe = `(不成立|已推翻|推翻|否定|证伪|已过期|死目标|不可用|无效|与事实不符)`
+const premiseNegationRe = `(불성립|뒤집힘|반박|부정|반증됨|만료됨|죽은 목표|사용 불가|무효|사실과 다름)`
 
 // OpenIntentHygiene 列出「排太久」或「前提疑似失效」的 open 意图。
 func (s *ExplorationStore) OpenIntentHygiene(staleAfter time.Duration, limit int) ([]IntentHygiene, error) {
@@ -600,7 +600,7 @@ WHERE exploration_id=$1 AND kind='fact' AND id > $2
   AND payload->>'summary' ~ $3
 ORDER BY id DESC LIMIT 1`, s.expID, pid, premiseNegationRe).Scan(&newer)
 			if err == nil && newer != "" {
-				it.Warnings = append(it.Warnings, fmt.Sprintf("锚点 fact#%d 疑似被后续 fact 否定：%s", pid, clampRunes(newer, 80)))
+				it.Warnings = append(it.Warnings, fmt.Sprintf("앵커 fact#%d이(가) 이후 fact에 의해 부정된 것으로 의심됩니다: %s", pid, clampRunes(newer, 80)))
 			} else if err != nil && err != sql.ErrNoRows {
 				return nil, err
 			}
@@ -820,7 +820,7 @@ func (s *ExplorationStore) CancelIntent(id int64) (IntentCleanup, error) {
 				exploration_id, worker, kind, summary, metadata,
 				input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, created_at)
 				VALUES ($1,'token-ledger','result',$2,$3,$4,$5,$6,$7,$8)`,
-				s.expID, fmt.Sprintf("已取消意图 #%d 的 Token 计量", iid), metadata,
+				s.expID, fmt.Sprintf("의도 #%d의 Token 계량을 취소했습니다", iid), metadata,
 				bucket.Usage.InputTokens, bucket.Usage.OutputTokens,
 				bucket.Usage.CacheReadTokens, bucket.Usage.CacheWriteTokens, bucket.Day); err != nil {
 				return out, err

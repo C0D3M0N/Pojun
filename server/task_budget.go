@@ -154,7 +154,7 @@ FROM tasks WHERE id=$1 AND first_run_at IS NOT NULL`, t.ID).Scan(&secs)
 	}
 	st.Detail = strings.Join(parts, "；")
 	if st.Unpriced {
-		st.Detail += "；部分模型无定价，USD 为下限"
+		st.Detail += "; 일부 모델은 가격 정보가 없어 USD는 하한값입니다"
 	}
 	return st
 }
@@ -178,20 +178,20 @@ func (e *Engine) enforceTaskBudget(t *Task) bool {
 			}
 		}
 		_ = e.m.pg.SetSetting(key, strconv.FormatInt(time.Now().Unix(), 10))
-		msg := fmt.Sprintf("【任务预算预警】已达任务预算的 %.0f%%（%s）。立即收敛：停止开新长链/新方向，"+
-			"优先把已有线索打穿并写回 fact/finding；预算耗尽时任务会被强制收尾。", st.Pct, st.Detail)
+		msg := fmt.Sprintf("【작업 예산 경고】작업 예산의 %.0f%%(%s)에 도달했습니다. 즉시 수렴: 새 장기 체인/새 방향 시작 중지,"+
+			"기존 단서를 우선 철저히 파고들어 fact/finding에 기록합니다. 예산이 소진되면 작업은 강제로 마무리됩니다.", st.Pct, st.Detail)
 		t.trigMu.Lock()
 		t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "budget_warn", Detail: msg})
 		t.trigMu.Unlock()
-		log.Printf("[budget] task %s 任务预算 %.0f%%（%s），已注入收敛提醒", t.ID, st.Pct, st.Detail)
+		log.Printf("[budget] task %s 작업 예산 %.0f%%(%s), 수렴 알림 주입됨", t.ID, st.Pct, st.Detail)
 		t.Notify()
 		return false
 	case "exceeded":
-		log.Printf("[budget] task %s 任务预算耗尽（%s），强制收尾", t.ID, st.Detail)
+		log.Printf("[budget] task %s 작업 예산 소진(%s), 강제 마무리", t.ID, st.Detail)
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-			Summary: fmt.Sprintf("任务预算耗尽：%s；停止新增探索并收尾", st.Detail)})
+			Summary: fmt.Sprintf("작업 예산 소진: %s; 추가 탐색 중지 및 마무리", st.Detail)})
 		// 预算收尾不再跑终局 planner（那会再烧一轮 token）；直接按已有目标/证据落终态。
-		e.settleTaskWithReason(context.Background(), t, "budget", "任务预算耗尽："+st.Detail)
+		e.settleTaskWithReason(context.Background(), t, "budget", "태스크 예산 소진:"+st.Detail)
 		return true
 	}
 	return false

@@ -53,7 +53,7 @@ func verifyFile(path, hash string, length int64) error {
 		return err
 	}
 	if n != length || hex.EncodeToString(h.Sum(nil)) != hash {
-		return fmt.Errorf("证据正文校验失败: %s", hash)
+		return fmt.Errorf("증거 본문 검증 실패: %s", hash)
 	}
 	return nil
 }
@@ -77,10 +77,10 @@ func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string
 	}
 	hash = hex.EncodeToString(h.Sum(nil))
 	if n != expectedLength {
-		return "", fmt.Errorf("正文不完整: 预期 %d 字节，读取 %d 字节", expectedLength, n)
+		return "", fmt.Errorf("본문 불완전: 예상 %d바이트, 읽음 %d바이트", expectedLength, n)
 	}
 	if expectedHash != "" && expectedHash != hash {
-		return "", errors.New("原始流量正文哈希不匹配")
+		return "", errors.New("원본 트래픽 본문 해시 불일치")
 	}
 	if err = f.Sync(); err != nil {
 		return "", err
@@ -212,10 +212,10 @@ func (s *Store) prepare(ctx context.Context, refs []db.TrafficRef) ([]db.Prepare
 			// The exchange row is gone: the id simply does not exist. A body that
 			// exists but cannot be read is a storage fault, not a bad reference.
 			if !errors.Is(err, sql.ErrNoRows) {
-				return nil, nil, fmt.Errorf("流量 %s 读取失败: %w", id, err)
+				return nil, nil, fmt.Errorf("트래픽 %s 읽기 실패: %w", id, err)
 			}
 			skipped = append(skipped, ref)
-			log.Printf("[evidence] 流量 %s 不存在，跳过该引用", id)
+			log.Printf("[evidence] 트래픽 %s이(가) 존재하지 않아 해당 참조를 건너뜁니다", id)
 			continue
 		}
 	}
@@ -313,7 +313,7 @@ func (s *Store) OpenBody(snapshot db.TrafficEvidenceSnapshot, side string) (*os.
 	if side == "response" {
 		hash, length = snapshot.RespHash, snapshot.RespLen
 	} else if side != "request" {
-		return nil, 0, errors.New("side 必须为 request 或 response")
+		return nil, 0, errors.New("side는 request 또는 response여야 합니다")
 	}
 	path, err := hashPath(s.Dir, hash)
 	if err != nil {
@@ -381,7 +381,7 @@ func (s *Store) WithInstalledSnapshots(ctx context.Context, snapshots []db.Traff
 	return s.DB.WithEvidenceTx(ctx, func(*sql.Tx) error {
 		for _, v := range snapshots {
 			if v.ID != db.TrafficSnapshotID(v) {
-				return errors.New("归档证据快照元数据哈希不匹配")
+				return errors.New("아카이브 증거 스냅샷 메타데이터 해시가 일치하지 않습니다")
 			}
 			for _, body := range []struct {
 				hash   string

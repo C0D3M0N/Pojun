@@ -12,8 +12,8 @@ Subdomain takeover occurs when:
 3. The attacker can **register/claim** that exact resource name on the provider
 4. The attacker now controls content served under `sub.target.com`
 
-**Impact**: cookie theft (parent domain cookies), OAuth token interception, phishing under trusted domain, CSP bypass via whitelisted subdomain.  
-（历史文案里的 CORS bypass：仅作危害链理解；**SRC 不单独挖/写 CORS**。）
+**영향**: 쿠키 탈취(상위 도메인 쿠키), OAuth 토큰 가로채기, 신뢰 도메인 하의 피싱, 화이트리스트 하위 도메인을 통한 CSP 우회.  
+(기존 문서의 CORS bypass: 위험 체인 이해용으로만; **SRC에서는 CORS를 단독으로 발굴/기재하지 않음**.)
 
 ---
 
@@ -41,13 +41,13 @@ Subdomain takeover occurs when:
 
 ### 2.3 Automated Tools
 
-| Tool | Purpose |
+| 도구 | 목적 |
 |---|---|
-| `subjack` | Automated CNAME takeover checking |
-| `nuclei -t takeovers/ ${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}` | Nuclei takeover detection templates（配置出口代理时必须带 `-proxy`） |
-| `can-i-take-over-xyz` (GitHub) | Reference for which services are vulnerable |
-| `dnsreaper` | Multi-provider takeover scanner |
-| `subzy` | Fast subdomain takeover verification |
+| `subjack` | 자동 CNAME 탈취 검사 |
+| `nuclei -t takeovers/ ${EGRESS_PROXY:+-proxy "$EGRESS_PROXY"}` | Nuclei 탈취 탐지 템플릿(출구 프록시 구성 시 `-proxy` 필수 포함) |
+| `can-i-take-over-xyz` (GitHub) | 어떤 서비스가 취약한지에 대한 참고 |
+| `dnsreaper` | 멀티 프로바이더 탈취 스캐너 |
+| `subzy` | 빠른 하위 도메인 탈취 검증 |
 
 ---
 
@@ -198,7 +198,7 @@ Subdomain discovered (sub.target.com)?
 │
 └── Post-takeover impact assessment
     ├── Shared cookies with parent domain? → Session hijacking
-    ├── （勿单独报 CORS）子域 XSS / 接管后的敏感读/写 → 写主业务洞
+    ├── (CORS 단독 보고 금지) 서브도메인 XSS / 탈취 후 민감 읽기/쓰기 → 메인 비즈니스 취약점으로 작성
     ├── CSP whitelists *.target.com? → XSS via taken-over subdomain
     ├── OAuth redirect_uri allows sub.target.com? → Token theft
     └── Can issue TLS cert for sub.target.com? → Full MITM

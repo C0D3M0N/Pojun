@@ -129,9 +129,9 @@ func cpeVersionPinned(criteria string) bool {
 // 措辞很关键：必须说清「**不代表不受影响**」。否则模型会把「版本区间未知」
 // 读成「版本不在影响范围」，直接跳过——而这正是新披露 CVE 最容易丢的地方。
 func VersionUndeterminedNote() string {
-	return "受影响版本区间未确认（NVD 尚未填写）：这不代表目标版本不受影响，" +
-		"请按「该组件近期有高危漏洞」处理——查厂商 advisory（refs 里的 GHSA/" +
-		"安全公告）确认受影响版本与修复版本，再决定是否验证。"
+	return "영향받는 버전 범위 미확인(NVD 아직 입력되지 않음): 대상 버전이 영향을 받지 않는다는 뜻은 아닙니다," +
+		"「해당 구성 요소에 최근 고위험 취약점이 있음」으로 처리하세요——제조사 advisory(refs의 GHSA/)를 확인하세요" +
+		"보안 공지) 영향을 받는 버전과 수정 버전을 확인한 후 검증 여부를 결정하세요."
 }
 
 // FastLaneConfig 是快通道的配置。
@@ -217,7 +217,7 @@ func RunFastLane(ctx context.Context, st *Store, cfg FastLaneConfig) (FastLaneRe
 			page, err := client.FetchPublished(ctx, startIndex, fastLanePageSize, winStart, winEnd)
 			if err != nil {
 				// 窗口拉不动（NVD 侧偶发超时）不算失败：游标保留，下轮重试。
-				log.Printf("[vulnintel] 快通道窗口 %s 第 %d 页失败: %v",
+				log.Printf("[vulnintel] 고속 채널 윈도우 %s의 %d번째 페이지 실패: %v",
 					winStart.Format("2006-01-02"), startIndex, err)
 				break
 			}
@@ -237,7 +237,7 @@ func RunFastLane(ctx context.Context, st *Store, cfg FastLaneConfig) (FastLaneRe
 					continue
 				}
 				if err := st.UpsertCVE(ctx, c); err != nil {
-					log.Printf("[vulnintel] 快通道落库 %s 失败: %v", c.ID, err)
+					log.Printf("[vulnintel] 빠른 채널 저장 %s 실패: %v", c.ID, err)
 					continue
 				}
 				res.Stored++
@@ -278,7 +278,7 @@ func RunFastLane(ctx context.Context, st *Store, cfg FastLaneConfig) (FastLaneRe
 	if res.Truncated {
 		// 没拉完：游标留在当前窗口起点，下轮从那儿续（加重叠）。
 		state.Cursor = from.UTC().Format(time.RFC3339)
-		state.LastError = "快通道本轮未拉完（页数或时间上限），游标已保留"
+		state.LastError = "패스트 채널이 이번 라운드에서 다 가져오지 못함(페이지 수 또는 시간 상한), 커서는 보존됨"
 		if err := st.SaveSyncState(ctx, state); err != nil {
 			return res, err
 		}

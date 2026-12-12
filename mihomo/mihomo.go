@@ -140,9 +140,9 @@ func (m *Manager) FindBinary(configured string) (string, error) {
 		}
 	}
 	if configured != "" {
-		return "", fmt.Errorf("配置的 mihomo 路径不存在: %s", configured)
+		return "", fmt.Errorf("설정된 mihomo 경로가 존재하지 않습니다: %s", configured)
 	}
-	return "", fmt.Errorf("未找到 mihomo 内核：可点「安装 mihomo」自动下载，或把 mihomo 放到 %s，或设置 POJUN_MIHOMO_PATH", filepath.Join(m.dir, "mihomo"))
+	return "", fmt.Errorf("mihomo 커널을 찾을 수 없습니다: 「mihomo 설치」를 눌러 자동으로 다운로드하거나, mihomo를 %s에 넣거나, POJUN_MIHOMO_PATH를 설정하세요", filepath.Join(m.dir, "mihomo"))
 }
 
 func (m *Manager) Status() Status {
@@ -218,7 +218,7 @@ const autoGroupName = "POJUN-AUTO"
 // requestedPort=0 时自动选一个空闲端口。
 func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, requestedPort int, opts StartOptions) (Status, error) {
 	if strings.TrimSpace(yamlText) == "" {
-		return m.Status(), fmt.Errorf("Clash 配置为空")
+		return m.Status(), fmt.Errorf("Clash 구성이 비어 있음")
 	}
 	// 串行化启动：测速自动启动与「启动并应用策略」可能同时进来。
 	m.startMu.Lock()
@@ -237,7 +237,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 	}
 	if port <= 0 || !portFree(port) {
 		if opts.StrictPort && requestedPort > 0 {
-			return m.Status(), fmt.Errorf("mixed-port %d 仍被占用，拒绝改用其他端口（代理池条目指向旧端口）", requestedPort)
+			return m.Status(), fmt.Errorf("mixed-port %d이(가) 여전히 점유 중이라 다른 포트 사용을 거부합니다(프록시 풀 항목이 이전 포트를 가리킴)", requestedPort)
 		}
 		// 优先复用上次成功监听的端口：每次重启都换随机端口会让代理池条目、
 		// 外部脚本和「检测本机代理」的端口配置立即失效。
@@ -249,7 +249,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 		if port <= 0 || !portFree(port) {
 			port, err = freePort()
 			if err != nil {
-				return m.Status(), fmt.Errorf("选择 mixed-port 失败: %w", err)
+				return m.Status(), fmt.Errorf("mixed-port 선택 실패: %w", err)
 			}
 		}
 	}
@@ -259,7 +259,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 	// 节点测速需要 mihomo 的 RESTful API：只绑回环 + 每次随机 secret。
 	ctrlPort, err := freePort()
 	if err != nil {
-		return m.Status(), fmt.Errorf("分配 external-controller 端口失败: %w", err)
+		return m.Status(), fmt.Errorf("external-controller 포트 할당 실패: %w", err)
 	}
 	opts.ControllerAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(ctrlPort))
 	opts.ControllerSecret = randomSecret()
@@ -270,14 +270,14 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 
 	logFile, err := os.OpenFile(m.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return m.Status(), fmt.Errorf("打开 mihomo 日志失败: %w", err)
+		return m.Status(), fmt.Errorf("mihomo 로그 열기 실패: %w", err)
 	}
 	cmd := exec.Command(binary, "-d", m.dir, "-f", configPath)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
-		return m.Status(), fmt.Errorf("启动 mihomo 失败: %w", err)
+		return m.Status(), fmt.Errorf("mihomo 시작 실패: %w", err)
 	}
 	_ = logFile.Close()
 
@@ -304,7 +304,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 			m.ctrlAddr = ""
 			m.ctrlSecret = ""
 			if err != nil {
-				m.lastErr = "mihomo 已退出: " + err.Error()
+				m.lastErr = "mihomo가 종료되었습니다: " + err.Error()
 			}
 		}
 		m.mu.Unlock()
@@ -316,14 +316,14 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 	for time.Now().Before(deadline) {
 		select {
 		case err := <-done:
-			return m.Status(), fmt.Errorf("mihomo 启动后立即退出: %v；日志尾部: %s", err, tail(m.logPath, 2048))
+			return m.Status(), fmt.Errorf("mihomo가 시작 직후 종료되었습니다: %v; 로그 끝부분: %s", err, tail(m.logPath, 2048))
 		default:
 		}
 		if portOpen("127.0.0.1", port, 300*time.Millisecond) {
 			// 端口开了还不算可用：经它请求一次，确认规则/节点至少有一条能出网。
 			if probeErr := probeViaHTTPProxy(ctx, fmt.Sprintf("http://127.0.0.1:%d", port)); probeErr != nil {
 				m.mu.Lock()
-				m.lastErr = "mixed-port 已监听，但出口探测失败: " + probeErr.Error()
+				m.lastErr = "mixed-port은(는) 수신 대기 중이지만 출구 프로브에 실패했습니다: " + probeErr.Error()
 				m.mu.Unlock()
 			}
 			m.rememberPort(port)
@@ -342,7 +342,7 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 	if stillMine {
 		_ = m.Stop()
 	}
-	return m.Status(), fmt.Errorf("mihomo 端口 %d 在 %s 内未监听；日志尾部: %s", port, defaultStartTimeout, tail(m.logPath, 2048))
+	return m.Status(), fmt.Errorf("mihomo 포트 %d이(가) %s 내에서 수신 대기하지 않음; 로그 끝부분: %s", port, defaultStartTimeout, tail(m.logPath, 2048))
 }
 
 func (m *Manager) Stop() error {
@@ -367,14 +367,14 @@ func (m *Manager) Stop() error {
 func (m *Manager) writeConfig(yamlText string, port int, opts StartOptions) (string, error) {
 	var cfg map[string]any
 	if err := yaml.Unmarshal([]byte(yamlText), &cfg); err != nil {
-		return "", fmt.Errorf("解析 Clash YAML 失败: %w", err)
+		return "", fmt.Errorf("Clash YAML 파싱 실패: %w", err)
 	}
 	if cfg == nil {
-		return "", fmt.Errorf("Clash 配置为空")
+		return "", fmt.Errorf("Clash 구성이 비어 있음")
 	}
 	if _, ok := cfg["proxies"]; !ok {
 		if _, ok := cfg["proxy-providers"]; !ok {
-			return "", fmt.Errorf("不是 Clash 配置：缺少 proxies / proxy-providers")
+			return "", fmt.Errorf("Clash 구성이 아님: proxies / proxy-providers 누락")
 		}
 	}
 	cfg["mixed-port"] = port
@@ -432,13 +432,13 @@ func (m *Manager) writeConfig(yamlText string, port int, opts StartOptions) (str
 
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
-		return "", fmt.Errorf("生成 mihomo 配置失败: %w", err)
+		return "", fmt.Errorf("mihomo 설정 생성 실패: %w", err)
 	}
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
-		return "", fmt.Errorf("创建 mihomo 数据目录失败: %w", err)
+		return "", fmt.Errorf("mihomo 데이터 디렉터리 생성 실패: %w", err)
 	}
 	if err := os.WriteFile(m.configPath, out, 0o600); err != nil {
-		return "", fmt.Errorf("写 mihomo 配置失败: %w", err)
+		return "", fmt.Errorf("mihomo 설정 쓰기 실패: %w", err)
 	}
 	return m.configPath, nil
 }
@@ -452,10 +452,10 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 	case "node":
 		name := strings.TrimSpace(opts.Preferred)
 		if name == "" {
-			return "", fmt.Errorf("指定节点模式缺少节点名")
+			return "", fmt.Errorf("지정 노드 모드에 노드 이름이 없습니다")
 		}
 		if !proxyNameSet(cfg)[name] {
-			return "", fmt.Errorf("订阅里没有节点 %q（可能已改名，重新拉取订阅）", name)
+			return "", fmt.Errorf("구독에 노드 %q가 없습니다(이름이 변경됐을 수 있으니 구독을 다시 가져오세요)", name)
 		}
 		return name, nil
 	case "load-balance", "url-test", "fallback":
@@ -468,7 +468,7 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 			}
 		}
 		if len(valid) == 0 {
-			return "", fmt.Errorf("所选模式需要至少一个订阅节点（勾选后重试）")
+			return "", fmt.Errorf("선택한 모드에는 최소 하나의 구독 노드가 필요합니다(선택 후 재시도)")
 		}
 		g := map[string]any{"name": autoGroupName, "type": mode}
 		if mode == "load-balance" {
@@ -498,7 +498,7 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 		cfg["proxy-groups"] = append(groups, g)
 		return autoGroupName, nil
 	default:
-		return "", fmt.Errorf("未知出口模式 %q（可选 group/node/load-balance/url-test/fallback）", opts.Mode)
+		return "", fmt.Errorf("알 수 없는 아웃바운드 모드 %q (선택 가능: group/node/load-balance/url-test/fallback)", opts.Mode)
 	}
 }
 
@@ -508,14 +508,14 @@ func applyOutboundPlan(cfg map[string]any, opts StartOptions) (string, error) {
 // 出口失效 6 小时）。
 func (m *Manager) RestartFromConfig(ctx context.Context, port int) (Status, error) {
 	if m == nil {
-		return Status{}, fmt.Errorf("mihomo 管理器未初始化")
+		return Status{}, fmt.Errorf("mihomo 관리자가 초기화되지 않았습니다")
 	}
 	if st := m.Status(); st.Running {
 		return st, nil
 	}
 	raw, err := os.ReadFile(m.configPath)
 	if err != nil {
-		return m.Status(), fmt.Errorf("读取 mihomo 配置失败: %w", err)
+		return m.Status(), fmt.Errorf("mihomo 설정 읽기 실패: %w", err)
 	}
 	outbound, mode, nodes := readActivePlan(m.configPath)
 	if port <= 0 {
@@ -535,7 +535,7 @@ func waitPortFree(port int, timeout time.Duration) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("端口 %d 在 %s 内未释放", port, timeout)
+			return fmt.Errorf("포트 %d가 %s 내에서 해제되지 않았습니다", port, timeout)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -595,7 +595,7 @@ func readActivePlan(configPath string) (outbound, mode string, nodes []string) {
 // isDisplayNoiseName 过滤订阅里夹带的「伪节点」（官网/剩余流量/到期）——它们
 // 不是可用出口，只在状态页展示时排除。
 func isDisplayNoiseName(name string) bool {
-	for _, kw := range []string{"官网", "剩余流量", "到期时间", "下次重置", "订阅地址"} {
+	for _, kw := range []string{"공식 웹사이트", "잔여 트래픽", "만료 시간", "다음 초기화", "구독 주소"} {
 		if strings.Contains(name, kw) {
 			return true
 		}
@@ -683,25 +683,25 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 	req.Header.Set("User-Agent", "pojun-mihomo-installer")
 	resp, err := client.Do(req)
 	if err != nil {
-		return InstallResult{}, fmt.Errorf("查询 mihomo 最新版本失败: %w", err)
+		return InstallResult{}, fmt.Errorf("mihomo 최신 버전 조회 실패: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return InstallResult{}, fmt.Errorf("查询 mihomo 最新版本返回 %d", resp.StatusCode)
+		return InstallResult{}, fmt.Errorf("mihomo 최신 버전 조회가 %d을(를) 반환했습니다", resp.StatusCode)
 	}
 	var rel struct {
 		TagName string         `json:"tag_name"`
 		Assets  []releaseAsset `json:"assets"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
-		return InstallResult{}, fmt.Errorf("解析 mihomo release 失败: %w", err)
+		return InstallResult{}, fmt.Errorf("mihomo release 파싱 실패: %w", err)
 	}
 	asset := pickAsset(rel.Assets)
 	if asset.URL == "" {
-		return InstallResult{}, fmt.Errorf("release %s 里没有适配 %s/%s 的 mihomo 包", rel.TagName, runtime.GOOS, runtime.GOARCH)
+		return InstallResult{}, fmt.Errorf("release %s에 %s/%s용 mihomo 패키지가 없습니다", rel.TagName, runtime.GOOS, runtime.GOARCH)
 	}
 	if asset.Size > downloadLimit {
-		return InstallResult{}, fmt.Errorf("mihomo 包异常大（%d 字节）", asset.Size)
+		return InstallResult{}, fmt.Errorf("mihomo 패킷이 비정상적으로 큼(%d 바이트)", asset.Size)
 	}
 	// GitHub API 的 asset.digest 是压缩包 SHA-256；有它就能安全地走第三方加速镜像
 	// （镜像只搬运字节，哈希对不上直接换下一个源）。API 没给时退回 .sha256 资产。
@@ -756,13 +756,13 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 			continue
 		}
 		if asset.Size > 0 && int64(len(d)) != asset.Size {
-			lastErr = fmt.Errorf("%s 下载大小不符：%d 字节，release 标注 %d 字节", src, len(d), asset.Size)
+			lastErr = fmt.Errorf("%s 다운로드 크기 불일치: %d바이트, release 표기 %d바이트", src, len(d), asset.Size)
 			continue
 		}
 		if wantSHA != "" {
 			sum := sha256.Sum256(d)
 			if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, wantSHA) {
-				lastErr = fmt.Errorf("%s 校验失败：期望 %s，实际 %s", src, wantSHA, got)
+				lastErr = fmt.Errorf("%s 검증 실패: 예상 %s, 실제 %s", src, wantSHA, got)
 				continue
 			}
 		}
@@ -771,9 +771,9 @@ func (m *Manager) Install(ctx context.Context, proxyURL string, mirrors []string
 	}
 	if data == nil {
 		if lastErr == nil {
-			lastErr = errors.New("所有下载源均失败")
+			lastErr = errors.New("모든 다운로드 소스 실패")
 		}
-		return InstallResult{}, fmt.Errorf("%w；可配置镜像加速（设置项 proxypool_mihomo_mirrors）或用「从服务器文件安装」", lastErr)
+		return InstallResult{}, fmt.Errorf("%w; 미러 가속을 구성(설정 항목 proxypool_mihomo_mirrors)하거나 '서버 파일에서 설치'를 사용할 수 있음", lastErr)
 	}
 	checksumVerified := wantSHA != ""
 
@@ -876,7 +876,7 @@ func downloadText(ctx context.Context, client *http.Client, url string, max int6
 func unzipBinary(data []byte) ([]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, fmt.Errorf("解压 mihomo zip 失败: %w", err)
+		return nil, fmt.Errorf("mihomo zip 압축 해제 실패: %w", err)
 	}
 	for _, f := range zr.File {
 		base := strings.ToLower(filepath.Base(f.Name))
@@ -891,13 +891,13 @@ func unzipBinary(data []byte) ([]byte, error) {
 		defer rc.Close()
 		return io.ReadAll(io.LimitReader(rc, downloadLimit))
 	}
-	return nil, fmt.Errorf("mihomo zip 里没有 mihomo 可执行文件")
+	return nil, fmt.Errorf("mihomo zip에 mihomo 실행 파일이 없습니다")
 }
 
 func gunzip(data []byte) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("解压 mihomo gz 失败: %w", err)
+		return nil, fmt.Errorf("mihomo gz 압축 해제 실패: %w", err)
 	}
 	defer zr.Close()
 	return io.ReadAll(io.LimitReader(zr, downloadLimit))
@@ -978,7 +978,7 @@ func probeViaHTTPProxy(ctx context.Context, proxy string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("经 mixed-port 请求验活目标失败")
+	return fmt.Errorf("mixed-port를 통한 대상 활성 확인 요청 실패")
 }
 
 func detectVersion(binary string) string {
@@ -1080,7 +1080,7 @@ func unknownNames(requested, running []string) int {
 func (m *Manager) Delay(ctx context.Context, names []string, target string, timeout time.Duration) ([]DelayResult, error) {
 	addr, secret, ok := m.Controller()
 	if !ok {
-		return nil, fmt.Errorf("mihomo 未运行或控制器不可用：先启动内核再测速")
+		return nil, fmt.Errorf("mihomo가 실행 중이 아니거나 컨트롤러를 사용할 수 없습니다: 먼저 코어를 시작한 후 속도를 측정하세요")
 	}
 	if strings.TrimSpace(target) == "" {
 		target = "https://www.gstatic.com/generate_204"
@@ -1095,10 +1095,10 @@ func (m *Manager) Delay(ctx context.Context, names []string, target string, time
 	if len(names) == 0 {
 		names = running
 	} else if unknownNames(names, running) == len(names) {
-		return nil, fmt.Errorf("运行中的内核配置里没有这些节点：订阅更新后请先「启动并应用策略」再测速")
+		return nil, fmt.Errorf("실행 중인 커널 구성에 해당 노드가 없습니다: 구독 업데이트 후 먼저 「시작 및 정책 적용」을 실행한 뒤 속도를 측정하세요")
 	}
 	if len(names) > MaxDelayNodes {
-		return nil, fmt.Errorf("一次最多测速 %d 个节点（当前 %d），请缩小范围", MaxDelayNodes, len(names))
+		return nil, fmt.Errorf("한 번에 최대 %d개 노드 속도 측정(현재 %d), 범위를 좁혀 주세요", MaxDelayNodes, len(names))
 	}
 	known := make(map[string]bool, len(running))
 	for _, n := range running {
@@ -1112,7 +1112,7 @@ func (m *Manager) Delay(ctx context.Context, names []string, target string, time
 	for i, name := range names {
 		if !known[name] {
 			// 订阅新增/改名的节点：直接给出原因，别发一次注定 404 的请求（会被当成超时）。
-			results[i] = DelayResult{Name: name, Error: "节点不在当前内核配置中（订阅已更新？）"}
+			results[i] = DelayResult{Name: name, Error: "노드가 현재 커널 구성에 없습니다(구독이 업데이트되었나요?)"}
 			continue
 		}
 		// 先占坑再起 goroutine：并发上限同时约束 goroutine 数量。
@@ -1149,11 +1149,11 @@ func (m *Manager) proxyNames(addr, secret string) ([]string, error) {
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取 mihomo 节点列表失败: %w", err)
+		return nil, fmt.Errorf("mihomo 노드 목록 읽기 실패: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("读取 mihomo 节点列表失败: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("mihomo 노드 목록 읽기 실패: HTTP %d", resp.StatusCode)
 	}
 	var payload struct {
 		Proxies map[string]struct {
@@ -1161,7 +1161,7 @@ func (m *Manager) proxyNames(addr, secret string) ([]string, error) {
 		} `json:"proxies"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("解析 mihomo 节点列表失败: %w", err)
+		return nil, fmt.Errorf("mihomo 노드 목록 파싱 실패: %w", err)
 	}
 	skipTypes := map[string]bool{
 		"selector": true, "urltest": true, "fallback": true, "loadbalance": true,
@@ -1211,7 +1211,7 @@ func delayOne(ctx context.Context, client *http.Client, addr, secret, name, targ
 		Delay int64 `json:"delay"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		res.Error = "解析延迟结果失败"
+		res.Error = "지연 결과 파싱 실패"
 		return res
 	}
 	res.DelayMS = payload.Delay

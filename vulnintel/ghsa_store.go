@@ -363,10 +363,10 @@ func GhsaVersionNote(f GhsaFinding) string {
 			s += " " + p.Range
 		}
 		if p.PatchedVersion != "" {
-			s += "（修复于 " + p.PatchedVersion + "）"
+			s += "（수정됨: " + p.PatchedVersion + "）"
 		}
 		parts = append(parts, s)
 	}
-	return fmt.Sprintf("GitHub Advisory Database 补充的受影响版本：%s（GHSA %s）",
+	return fmt.Sprintf("GitHub Advisory Database에서 추가로 제공된 영향받는 버전: %s(GHSA %s)",
 		strings.Join(parts, "；"), f.GHSID)
 }

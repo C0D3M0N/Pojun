@@ -73,20 +73,20 @@ func (s *Server) planReviewCreate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) planReviewEnsure(w http.ResponseWriter, r *http.Request, create bool) {
 	t := s.m.ResolveTask(r.PathValue("id"))
 	if t == nil {
-		writeErr(w, http.StatusNotFound, "任务不存在或未加载")
+		writeErr(w, http.StatusNotFound, "작업이 존재하지 않거나 로드되지 않았습니다")
 		return
 	}
 	if s.engine.IsDeleting(t.ID) {
-		writeErr(w, http.StatusConflict, "任务正在删除，无法开启规划纠偏")
+		writeErr(w, http.StatusConflict, "작업이 삭제 중이므로 계획 교정을 시작할 수 없습니다")
 		return
 	}
 	taskID, err := strconv.ParseInt(t.ID, 10, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "任务 ID 非法")
+		writeErr(w, http.StatusBadRequest, "작업 ID가 잘못되었습니다")
 		return
 	}
 	if s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	c, err := s.m.pg.FindTaskConversation(taskID, planReviewAgentKey, planReviewOrigin)
@@ -95,7 +95,7 @@ func (s *Server) planReviewEnsure(w http.ResponseWriter, r *http.Request, create
 		return
 	}
 	if create && isTerminalStatus(t.Status) {
-		writeErr(w, http.StatusConflict, "任务已结束，不能再开启规划纠偏；如需继续请先恢复任务")
+		writeErr(w, http.StatusConflict, "작업이 종료되어 계획 보정을 추가로 켤 수 없습니다. 계속하려면 먼저 작업을 복원하세요")
 		return
 	}
 	if c == nil && create {
@@ -103,7 +103,7 @@ func (s *Server) planReviewEnsure(w http.ResponseWriter, r *http.Request, create
 			writeErr(w, http.StatusServiceUnavailable, s.chatUnavailableReason())
 			return
 		}
-		c, err = s.m.pg.CreateTaskConversation(planReviewAgentKey, "规划纠偏 · "+firstLine(t.Goal, 40), nil, taskID, planReviewOrigin)
+		c, err = s.m.pg.CreateTaskConversation(planReviewAgentKey, "계획 교정 · "+firstLine(t.Goal, 40), nil, taskID, planReviewOrigin)
 		if err != nil {
 			writeInternalError(w, "api", err)
 			return

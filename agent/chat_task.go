@@ -83,11 +83,11 @@ func (c *ChatAgent) ChatInTask(ctx context.Context, agentKey string, spec TaskCh
 	sysPrompt := planReviewSystem(agentKey, spec.Goal, c.workDir, spec.WorkDir)
 	system, boundary := deferredSystem(sysPrompt, DeferredInfo{})
 	opts := agentcore.Options{
-		Provider:       c.prov,
-		SystemPrompt:   system,
+		Provider:        c.prov,
+		SystemPrompt:    system,
 		DynamicBoundary: boundary,
-		Tools:          base,
-		PermissionMode: permission.ModeBypass,
+		Tools:           base,
+		PermissionMode:  permission.ModeBypass,
 		// 只读+控制面：WebFetch/联网搜索一律关闭（能读任意目标 URL 并落盘的工具
 		// 等价于执行面）。
 		EnableWebFetch:  false,
@@ -142,5 +142,5 @@ var errChatInTaskUnsupported = errChatUnsupported{}
 type errChatUnsupported struct{}
 
 func (errChatUnsupported) Error() string {
-	return "任务绑定会话当前仅支持规划纠偏（planreview）"
+	return "작업에 바인딩된 세션은 현재 계획 교정(planreview)만 지원합니다"
 }

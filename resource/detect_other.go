@@ -12,7 +12,7 @@ import (
 func Detect(dataDir string) Capacity {
 	return Capacity{
 		CPUCores:   float64(runtime.NumCPU()),
-		Warnings:   []string{"非 Linux 平台：未探测内存/磁盘/负载，内存按 8G 保守估算；资源计划仅供参考"},
+		Warnings:   []string{"Linux 이외 플랫폼: 메모리/디스크/부하를 탐지하지 않았으며, 메모리는 8G로 보수적으로 추정; 리소스 계획은 참고용입니다"},
 		DetectedAt: time.Now(),
 	}
 }

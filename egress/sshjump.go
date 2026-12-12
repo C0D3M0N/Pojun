@@ -55,13 +55,13 @@ type Auth struct {
 // Start 建立 SSH 连接并在本地起 SOCKS5；返回本地代理地址（socks5://127.0.0.1:port）。
 func (m *Manager) Start(ctx context.Context, p Provider, a Auth) (string, error) {
 	if p.Host == "" || p.Port <= 0 || p.User == "" {
-		return "", errors.New("跳板 host/port/user 必填")
+		return "", errors.New("점프 호스트 host/port/user 필수")
 	}
 	var methods []ssh.AuthMethod
 	if a.PrivateKey != "" {
 		signer, err := ssh.ParsePrivateKey([]byte(a.PrivateKey))
 		if err != nil {
-			return "", fmt.Errorf("私钥解析失败: %w", err)
+			return "", fmt.Errorf("개인 키 파싱 실패: %w", err)
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 	}
@@ -69,7 +69,7 @@ func (m *Manager) Start(ctx context.Context, p Provider, a Auth) (string, error)
 		methods = append(methods, ssh.Password(a.Password))
 	}
 	if len(methods) == 0 {
-		return "", errors.New("缺少密码或私钥")
+		return "", errors.New("비밀번호 또는 개인 키가 없습니다")
 	}
 	cfg := &ssh.ClientConfig{
 		User:            p.User,
@@ -82,12 +82,12 @@ func (m *Manager) Start(ctx context.Context, p Provider, a Auth) (string, error)
 	d := net.Dialer{}
 	conn, err := d.DialContext(dialCtx, "tcp", net.JoinHostPort(p.Host, strconv.Itoa(p.Port)))
 	if err != nil {
-		return "", fmt.Errorf("连接跳板失败: %w", err)
+		return "", fmt.Errorf("점프 호스트 연결 실패: %w", err)
 	}
 	c, chans, reqs, err := ssh.NewClientConn(conn, net.JoinHostPort(p.Host, strconv.Itoa(p.Port)), cfg)
 	if err != nil {
 		_ = conn.Close()
-		return "", fmt.Errorf("SSH 握手失败: %w", err)
+		return "", fmt.Errorf("SSH 핸드셰이크 실패: %w", err)
 	}
 	client := ssh.NewClient(c, chans, reqs)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

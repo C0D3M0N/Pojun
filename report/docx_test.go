@@ -98,7 +98,7 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 		Retests: map[int64][]*db.FindingRetest{
 			42: {{FindingID: 42, Verdict: "reproduced", Summary: "PoC 复现成功", CreatedAt: time.Now()}},
 		},
-		Customer:       "示例客户",
+		Customer:       "예시 고객",
 		AppendixAssets: map[string][]string{"ip": {"10.0.0.5", "10.0.0.6"}},
 	}
 	var buf bytes.Buffer
@@ -124,9 +124,9 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 		}
 	}
 	for _, frag := range []string{
-		"影响资产:10.0.0.5, admin.example.com", // A8 可读名
-		"最近复测:已复现",                         // A9 复测小节
-		"<w:color w:val=\"C00000\"/>",      // A2 critical 标题着色
+		"영향 자산:10.0.0.5, admin.example.com", // A8 可读名
+		"최근 재테스트:재현됨",                       // A9 复测小节
+		"<w:color w:val=\"C00000\"/>",       // A2 critical 标题着色
 	} {
 		if !strings.Contains(doc, frag) {
 			t.Errorf("document.xml missing %q", frag)
@@ -136,13 +136,13 @@ func TestBuildTaskDocxAndFindingDocx(t *testing.T) {
 		t.Error("legacy 影响资产 id: 形态仍在（A8 未生效）")
 	}
 	// A3/A12/A16
-	for _, frag := range []string{"委托方:示例客户", "附录 A 资产清单", "internal 集别"} {
+	for _, frag := range []string{"의뢰자:예시 고객", "부록 A 자산 목록", "internal 集别"} {
 		_ = frag // 占位防误改；实际断言在下方
 	}
-	if !strings.Contains(doc, "委托方:示例客户") {
+	if !strings.Contains(doc, "의뢰자:예시 고객") {
 		t.Error("missing cover customer line (A12)")
 	}
-	if !strings.Contains(doc, "附录 A 资产清单") {
+	if !strings.Contains(doc, "부록 A 자산 목록") {
 		t.Error("missing appendix A (A16)")
 	}
 	if !strings.Contains(doc, "10.0.0.6") {
@@ -283,8 +283,8 @@ func TestTaskDocxAggregation(t *testing.T) {
 	}
 	// 已知漏洞组(3 条,变体已折叠)排第一组;注入组(2 条)次之
 	for _, frag := range []string{
-		"3.1 已知漏洞(共 3 条)", "3.2 注入(共 2 条)", "3.3 未授权访问(共 1 条)",
-		"漏洞类别分布", "涉及资产数",
+		"3.1 알려진 취약점(총 3건)", "3.2 주입(총 2건)", "3.3 권한 없는 접근(총 1건)",
+		"취약점 유형 분포", "관련 자산 수",
 	} {
 		if !strings.Contains(doc, frag) {
 			t.Errorf("document.xml missing %q", frag)

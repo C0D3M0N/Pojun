@@ -1,9 +1,9 @@
 <!--
-  由 scripts/sync-rea-skills.sh 生成的上游原文镜像（勿手改，下次同步会覆盖）。
-  来源: https://github.com/morluto/rea (MIT License)
-  上游技能: .agents/skills/reverse-engineer-anything/references/native-and-artifacts.md
-  上游提交: eac728f39d5daa45654ba29363b13fe45a383973
-  上游 blob sha1: 6969154a599f74d9d3a4b7ae53dcf1c6e731f459
+  scripts/sync-rea-skills.sh에 의해 생성된 업스트림 원문 미러(직접 수정하지 말 것, 다음 동기화 시 덮어씀).
+  출처: https://github.com/morluto/rea (MIT License)
+  업스트림 스킬: .agents/skills/reverse-engineer-anything/references/native-and-artifacts.md
+  업스트림 커밋: eac728f39d5daa45654ba29363b13fe45a383973
+  업스트림 blob sha1: 6969154a599f74d9d3a4b7ae53dcf1c6e731f459
 -->
 
 # Native, managed, and packaged artifacts

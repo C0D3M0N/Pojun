@@ -1,38 +1,38 @@
 ---
 name: cloud-k8s-hunting
-description: K8s/容器面快速入口：发现 6443/10250/2375/2379 或拿到容器壳时，按本页枚举控制面/节点面；云元数据、凭据、逃逸全链见 cloud-attack-methods。
+description: "K8s/컨테이너 측 빠른 진입점: 6443/10250/2375/2379를 발견하거나 컨테이너 셸을 확보한 경우, 이 페이지에 따라 컨트롤 플레인/노드 측을 열거하세요; 클라우드 메타데이터, 자격 증명, 탈출 전체 체인은 cloud-attack-methods를 참조하세요."
 tags:
   cwe: [CWE-918, CWE-306, CWE-269]
   attack: [T1552.005, T1611, T1613]
   class: [cloud, kubernetes, container, metadata]
 ---
 
-# K8s / 容器面入口
+# K8s / 컨테이너 영역 진입점
 
-先加载 `cloud-attack-methods`：元数据、STS/IAM、对象存储、容器逃逸、CI/CD 都在那里。
-本页只补控制面/节点面的枚举顺序与判据。
+먼저 `cloud-attack-methods`를 로드합니다: 메타데이터, STS/IAM, 객체 스토리지, 컨테이너 탈출, CI/CD가 모두 거기에 있습니다.
+이 페이지에서는 제어 평면/노드 평면의 열거 순서와 판별 기준만 보완합니다.
 
-## 枚举顺序
+## 열거 순서
 
-1. **API Server**：`:6443/version`、`/api/v1/namespaces`、`/apis`；
-   有 token 时 `kubectl --token=<t> --server=https://<host>:6443 auth can-i --list`。
-2. **Kubelet**：`:10250/pods`、`:10250/runningpods/`、`:10250/metrics`；
-   匿名可列 pod 即节点面打开。
-3. **etcd**：`:2379/v2/keys`、`:2379/health`；`etcdctl --endpoints=<host>:2379 endpoint health`。
-4. **Docker API**：`:2375/version`、`:2375/containers/json`；`docker -H tcp://<host>:2375 ps`。
-5. **容器内**：`/var/run/secrets/kubernetes.io/serviceaccount/token`、`env | grep -i kube`；
-   `capsh --print`、`mount`、`/proc/1/root`、`/var/run/docker.sock`。
+1. **API Server**: `:6443/version`, `/api/v1/namespaces`, `/apis`;
+   토큰이 있을 때 `kubectl --token=<t> --server=https://<host>:6443 auth can-i --list`.
+2. **Kubelet**: `:10250/pods`, `:10250/runningpods/`, `:10250/metrics`;
+   익명으로 pod를 나열할 수 있으면 노드 평면이 열린 것입니다.
+3. **etcd**: `:2379/v2/keys`, `:2379/health`; `etcdctl --endpoints=<host>:2379 endpoint health`.
+4. **Docker API**: `:2375/version`, `:2375/containers/json`; `docker -H tcp://<host>:2375 ps`.
+5. **컨테이너 내부**: `/var/run/secrets/kubernetes.io/serviceaccount/token`, `env | grep -i kube`;
+   `capsh --print`, `mount`, `/proc/1/root`, `/var/run/docker.sock`.
 
-## 通过判据
+## 통과 기준
 
-- 能列出 namespace/pod/secret/configmap，或能读到 SA token 对应的 API 权限；
-- Kubelet 匿名 `/pods` 返回真实 pod 列表（不是 401/403）；
-- etcd 能读 keys；Docker API 能列容器/镜像；容器内能读宿主文件或宿主进程；
-- 只是端口开放/证书错误/统一 403，不算面打开。
+- namespace/pod/secret/configmap을 나열할 수 있거나 SA 토큰에 해당하는 API 권한을 읽을 수 있음;
+- Kubelet 익명 `/pods`가 실제 pod 목록을 반환함(401/403이 아님);
+- etcd에서 keys를 읽을 수 있음; Docker API에서 컨테이너/이미지를 나열할 수 있음; 컨테이너 내부에서 호스트 파일 또는 호스트 프로세스를 읽을 수 있음;
+- 단순히 포트가 열려 있거나/인증서 오류가 있거나/일괄 403인 경우는 평면이 열린 것으로 간주하지 않습니다.
 
-## 常见假点
+## 흔한 오탐 지점
 
-- 6443 返回 401 但换 SA token 后有权限；先枚举 token 再判死。
-- 10250 需要客户端证书；`/pods` 403 不代表 `/metrics` 也关。
-- 2375 只开 TLS 版（2376）或被网络策略挡住；先看握手。
-- 云元数据 401/403 多为 IMDSv2/加固，换 PUT token 再试。
+- 6443은 401을 반환하지만 SA token을 바꾸면 권한이 있음; 먼저 token을 열거한 뒤 죽은 것으로 판단.
+- 10250은 클라이언트 인증서가 필요함; `/pods` 403이 `/metrics`도 닫혔다는 뜻은 아님.
+- 2375는 TLS 버전(2376)만 열려 있거나 네트워크 정책에 막혀 있음; 먼저 핸드셰이크를 확인.
+- 클라우드 메타데이터 401/403은 대부분 IMDSv2/강화 때문이므로 PUT token으로 바꿔 다시 시도.

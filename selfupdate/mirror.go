@@ -58,7 +58,7 @@ func mirrorChecker(mirror *url.URL) func(*url.URL) error {
 			return nil
 		}
 		if u.Scheme != "https" || !strings.EqualFold(u.Hostname(), mirror.Hostname()) {
-			return fmt.Errorf("拒绝非白名单且非镜像域名: %s", u.Hostname())
+			return fmt.Errorf("화이트리스트도 미러 도메인도 아닌 도메인 거부: %s", u.Hostname())
 		}
 		if _, err := embeddedGitHubURL(u); err != nil {
 			return err
@@ -79,11 +79,11 @@ func embeddedGitHubURL(u *url.URL) (*url.URL, error) {
 	raw := u.String()
 	i := strings.Index(raw[len(u.Scheme)+3:], "https://") // 跳过镜像自身的 scheme+host
 	if i < 0 {
-		return nil, fmt.Errorf("镜像 URL 未内嵌 GitHub 原始地址: %s", raw)
+		return nil, fmt.Errorf("미러 URL에 GitHub 원본 주소가 포함되어 있지 않습니다: %s", raw)
 	}
 	emb, err := url.Parse(raw[len(u.Scheme)+3+i:])
 	if err != nil {
-		return nil, fmt.Errorf("镜像 URL 内嵌地址无法解析: %w", err)
+		return nil, fmt.Errorf("미러 URL에 내장된 주소를 구문 분석할 수 없습니다: %w", err)
 	}
 	if err := checkURL(emb); err != nil {
 		return nil, err
@@ -194,7 +194,7 @@ func mirrorWrap(mirror, raw string) (string, error) {
 	}
 	mu, err := url.Parse(mirror)
 	if err != nil || mu.Scheme != "https" || mu.Hostname() == "" {
-		return "", fmt.Errorf("镜像前缀必须是 https://host 形式")
+		return "", fmt.Errorf("이미지 접두사는 https://host 형식이어야 함")
 	}
 	return strings.TrimRight(mirror, "/") + "/" + raw, nil
 }

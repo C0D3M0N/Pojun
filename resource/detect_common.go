@@ -70,13 +70,13 @@ func readCapacity(procRoot, sysRoot string, hostCPU float64) Capacity {
 		c.MemAvailable = c.MemTotal
 	}
 	if c.MemTotal == 0 {
-		c.Warnings = append(c.Warnings, "未读到内存总量（缺少 /proc/meminfo 或为非常规内核），计划将按 8G 保守估算")
+		c.Warnings = append(c.Warnings, "총 메모리를 읽지 못했습니다(/proc/meminfo 누락 또는 비표준 커널). 계획은 8G로 보수적으로 추정합니다")
 	}
 	if c.InContainer && c.MemTotal > 0 && !c.MemFromCgroup {
-		c.Warnings = append(c.Warnings, "容器内未读到 cgroup 内存限额，按宿主内存估算（可能高估）；建议为容器设置 mem_limit")
+		c.Warnings = append(c.Warnings, "컨테이너 내 cgroup 메모리 제한을 읽지 못해 호스트 메모리로 추정합니다(과대평가 가능). 컨테이너에 mem_limit 설정을 권장합니다")
 	}
 	if c.InContainer && !c.CPUFromCgroup {
-		c.Warnings = append(c.Warnings, "容器内未读到 cgroup CPU 限额，按宿主核数估算（可能高估）；建议为容器设置 cpus 配额")
+		c.Warnings = append(c.Warnings, "컨테이너 내에서 cgroup CPU 한도를 읽지 못해 호스트 코어 수로 추정합니다(과대 추정 가능). 컨테이너에 cpus 할당량 설정을 권장합니다")
 	}
 	if raw, err := os.ReadFile(filepath.Join(procRoot, "loadavg")); err == nil {
 		if f := strings.Fields(string(raw)); len(f) > 0 {

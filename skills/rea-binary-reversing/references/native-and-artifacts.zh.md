@@ -1,38 +1,39 @@
-# 原生与打包产物深挖速查（rea 翻译版）
+# 네이티브 및 패키징 산출물 심층 분석 빠른 참조(rea 번역판)
 
-> 翻译并浓缩自 morluto/rea（MIT License）`reverse-engineer-anything` 技能的
-> `references/native-and-artifacts.md`（上游提交 eac728f39d5daa45654ba29363b13fe45a383973），
-> 已把 rea MCP 工具名映射为平台可用的 Bash/宿主工具。原文镜像见 `references/upstream/`。
+> morluto/rea(MIT License) `reverse-engineer-anything` 스킬의
+> `references/native-and-artifacts.md`(업스트림 커밋 eac728f39d5daa45654ba29363b13fe45a383973)를
+> 번역·압축한 것. rea MCP 도구 이름을 플랫폼에서 사용 가능한 Bash/호스트 도구로 매핑했다.
+> 원문 미러는 `references/upstream/` 참고.
 
-## 0. 通用纪律
+## 0. 일반 원칙
 
-- 每个样本先定 **SHA-256 身份**（`sha256sum` → `save_evidence`）；后续所有结论都挂这个身份，
-  换文件/重打包后身份变了，旧结论不得混用。
-- **摘要优先**：大二进制先拿「文件头 + 段表 + 导入导出摘要」，聚焦时再取单函数/字节区间；
-  不要一次摊开整个反汇编。
-- 静态结论 ≠ 运行事实：本文件全部是静态手法；「运行时是否真走到」是
-  `rea-app-behavior-analysis` 的职责，静态侧只写候选。
+- 각 샘플은 먼저 **SHA-256 아이덴티티**를 정한다(`sha256sum` → `save_evidence`); 이후 모든 결론은 이 아이덴티티에 연결하며,
+  파일을 바꾸거나 다시 패키징하면 아이덴티티가 바뀌므로 이전 결론을 혼용해서는 안 된다.
+- **요약 우선**: 큰 바이너리는 먼저 「파일 헤더 + 섹션 테이블 + 임포트/익스포트 요약」을 얻고, 집중할 때 단일 함수/바이트 구간을 취한다;
+  전체 디스어셈블리를 한 번에 펼치지 않는다.
+- 정적 결론 ≠ 런타임 사실: 이 문서는 전부 정적 기법이다; 「런타임에 실제로 도달하는지」는
+  `rea-app-behavior-analysis`의 책임이며, 정적 측면에서는 후보만 적는다.
 
-## 1. 按格式路由（快速表）
+## 1. 형식별 라우팅(빠른 표)
 
-| 目标 | 首选工具链 | 要点 |
+| 목표 | 우선 도구 체인 | 요점 |
 |---|---|---|
-| ELF（Linux 二进制/.so） | `readelf -hW/-SW/-lW`、`objdump -d -M intel` | 看 `init_array`（main 之前跑什么）、PLT/GOT、`-z` 段权限 |
-| PE（Windows exe/dll） | `objdump -x` 或 pefile 脚本 | 导入表、TLS 回调、覆盖层（overlay：`certutil -dump` 或按节表尾部算偏移）、Authenticode |
-| Mach-O | `lipo -thin` 后 `otool -l/-tv` | 通用二进制先 thin；LC_* 与 `__objc` 段 |
-| 固件/ESP | `binwalk -e`、`unblob` | ESP 看 `0xE9` magic；解出文件系统再逐层递归 |
-| Go 二进制 | `go version -m target.bin`；readelf 找 `go.buildinfo` | 符号表自带函数名（非 strip 时）；字符串是 `(ptr,len)` 无 NUL |
-| Rust | `readelf -S` 找 `.dep-v0` 段（cargo-auditable） | 依赖清单可用于 CVE 匹配（→ `search_vulns`） |
-| .NET NativeAOT | 按原生 PE/ELF 走，元数据另查 | 伪代码可能可用；元数据恢复受限，参考 upstream 原文 NativeAOT 节 |
-| PyInstaller | pyinstxtractor 思路解 CArchive | bootloader 只是壳，应用层在 CArchive 里 |
-| Bun 单文件 | 模块图是应用层 | 抽取内嵌 JS 后走 js_audit |
-| Deno 单文件 | 内嵌 vfs 是应用层 | 抽出文件与兼容 JS 再分析；env 值与 CA 字节按计数/长度记录，不跑程序 |
-| IL2CPP | `global-metadata.dat` + 配对二进制 | 恢复类/方法名后再进反汇编 |
-| 内核模块 (.ko) | `modinfo`、`readelf` | 版本与 `CONFIG_*` 一起记录 |
-| 崩溃转储 core | gdb `-batch -ex bt` 载入回放 | 历史 PID 不选活进程；`.ips` 用符号化工具 |
-| 证书/签名类 | `osslsigncode`/`codesign`/`apksigner` | 只取身份与完整性事实，不下「可信」结论 |
+| ELF(Linux 바이너리/.so) | `readelf -hW/-SW/-lW`, `objdump -d -M intel` | `init_array`(main 이전에 무엇이 실행되는지), PLT/GOT, `-z` 섹션 권한 확인 |
+| PE(Windows exe/dll) | `objdump -x` 또는 pefile 스크립트 | 임포트 테이블, TLS 콜백, 오버레이(overlay: `certutil -dump` 또는 섹션 테이블 끝 기준으로 오프셋 계산), Authenticode |
+| Mach-O | `lipo -thin` 후 `otool -l/-tv` | 유니버설 바이너리는 먼저 thin; LC_*와 `__objc` 섹션 |
+| 펌웨어/ESP | `binwalk -e`, `unblob` | ESP는 `0xE9` magic 확인; 파일 시스템을 풀어낸 뒤 계층별 재귀 |
+| Go 바이너리 | `go version -m target.bin`; readelf로 `go.buildinfo` 찾기 | 심볼 테이블에 함수명 내장(strip되지 않은 경우); 문자열은 `(ptr,len)`이며 NUL 없음 |
+| Rust | `readelf -S`로 `.dep-v0` 섹션 찾기(cargo-auditable) | 의존성 목록을 CVE 매칭에 사용 가능(→ `search_vulns`) |
+| .NET NativeAOT | 네이티브 PE/ELF로 진행, 메타데이터는 별도 확인 | 의사코드 사용 가능성 있음; 메타데이터 복구 제한, 업스트림 원문 NativeAOT 절 참고 |
+| PyInstaller | pyinstxtractor 방식으로 CArchive 풀기 | bootloader는 껍데기일 뿐, 애플리케이션 계층은 CArchive 안에 있음 |
+| Bun 단일 파일 | 모듈 그래프가 애플리케이션 계층 | 내장 JS를 추출한 뒤 js_audit 진행 |
+| Deno 단일 파일 | 내장 vfs가 애플리케이션 계층 | 파일과 호환 JS를 추출해 다시 분석; env 값과 CA 바이트는 카운트/길이로 기록하고 프로그램은 실행하지 않음 |
+| IL2CPP | `global-metadata.dat` + 짝이 맞는 바이너리 | 클래스/메서드 이름 복구 후 디스어셈블리로 진입 |
+| 커널 모듈(.ko) | `modinfo`, `readelf` | 버전과 `CONFIG_*`를 함께 기록 |
+| 크래시 덤프 core | gdb `-batch -ex bt`로 로드해 재생 | 과거 PID는 활성 프로세스로 선택하지 않음; `.ips`는 심볼화 도구 사용 |
+| 인증서/서명류 | `osslsigncode`/`codesign`/`apksigner` | 아이덴티티와 무결성 사실만 취하고 「신뢰」 결론은 내리지 않음 |
 
-## 2. 加固检查（`inspect_binary_hardening` 等价）
+## 2. 강화 검사 (`inspect_binary_hardening` 동등)
 
 ```bash
 checksec --file=target.bin
@@ -40,37 +41,37 @@ readelf -lW target.bin | grep -E 'GNU_STACK|GNU_RELRO'   # NX / RELRO
 readelf -hW target.bin | grep Type                        # PIE
 ```
 
-产出「缓解开/关清单」→ 弱缓解（如栈可执行、无 RELRO）是 finding 素材（带原始输出证据）。
+「완화 켜기/끄기 목록」 산출 → 약한 완화(예: 스택 실행 가능, RELRO 없음)는 finding 소재(원시 출력 증거 포함).
 
-## 3. 元数据与符号恢复
+## 3. 메타데이터 및 심볼 복구
 
-- **Go**：`go version -m`（编译版本、模块版本、构建设置）；`include_string_literals` 思路 =
-  read-only 段里找字对齐 `(ptr,len)` UTF-8 串（`strings -n8 -el` 或 `r2 /az`）。
-- **Rust**：cargo-auditable 依赖清单 → 生成 CycloneDX 思路 → 直接 `search_vulns`。
-- **Maven/Gradle 元数据**：pom.xml / .module 里的依赖版本 → CVE 匹配。
-- **PE 证书/导入/加载配置**：分别记录，不推断「签名=可信」。
-- **导出表**：`objdump -T`（ELF）/ `dumpbin /exports` 思路（PE）——API 面清单。
+- **Go**: `go version -m`(컴파일 버전, 모듈 버전, 빌드 설정); `include_string_literals` 아이디어 =
+  read-only 세그먼트에서 워드 정렬된 `(ptr,len)` UTF-8 문자열 찾기(`strings -n8 -el` 또는 `r2 /az`).
+- **Rust**: cargo-auditable 의존성 목록 → CycloneDX 생성 아이디어 → 바로 `search_vulns`.
+- **Maven/Gradle 메타데이터**: pom.xml / .module 내 의존성 버전 → CVE 매칭.
+- **PE 인증서/가져오기/로드 구성**: 각각 기록, 「서명=신뢰」로 추론하지 않음.
+- **내보내기 테이블**: `objdump -T`(ELF) / `dumpbin /exports` 아이디어(PE) — API 표면 목록.
 
-## 4. 聚焦反汇编（只回答当前问题）
+## 4. 집중 디스어셈블리(현재 질문에만 답변)
 
-1. 函数列表：`r2 -A target.bin -c 'afl'` 或 `nm`；
-2. 定位入口/回调：main、init_array、导出函数、事件回调（GUI 消息表）；
-3. 交叉引用：`axt <addr>`（r2）或 Ghidra references；
-4. 伪代码：ghidra headless `analyzeHeadless` + 反编译脚本（宿主按需装），或直接读汇编；
-5. 密码学识别：AES 轮常量、SHA 初始向量、Base64 表；签名校验前找 `memcmp/strcmp`。
+1. 함수 목록: `r2 -A target.bin -c 'afl'` 또는 `nm`;
+2. 진입점/콜백 찾기: main, init_array, 내보내기 함수, 이벤트 콜백(GUI 메시지 테이블);
+3. 교차 참조: `axt <addr>`(r2) 또는 Ghidra references;
+4. 의사 코드: ghidra headless `analyzeHeadless` + 디컴파일 스크립트(호스트에 필요 시 설치), 또는 어셈블리 직접 읽기;
+5. 암호학 식별: AES 라운드 상수, SHA 초기 벡터, Base64 테이블; 서명 검증 전에 `memcmp/strcmp` 찾기.
 
-Ghidra 跨进程可编辑分析（上游的 checkpoint 工作流）在平台侧的等价做法：
-项目目录固定到任务 runDir，`save_evidence` 登记分析数据库路径，后续意图复用，
-不重复冷导入。
+Ghidra의 프로세스 간 편집 가능한 분석(업스트림의 checkpoint 워크플로)에 대한 플랫폼 측 등가 방식:
+프로젝트 디렉터리를 작업 runDir에 고정하고, `save_evidence`로 분석 데이터베이스 경로를 등록하며, 후속 인텐트에서 재사용하고,
+콜드 임포트를 반복하지 않는다.
 
-## 5. 包与抽取（Packages and extraction）
+## 5. 패키지와 추출(Packages and extraction)
 
-- 先看容器身份（ZIP/APK/IPA/MSIX/DMG/PyInstaller），再用对应解包器；
-- 解包产物每个文件登记哈希（`save_evidence`），保持「源文件范围」可追溯；
-- 部分解包失败 ≠ 该文件不存在（coverage 声明写清）。
+- 먼저 컨테이너 정체성(ZIP/APK/IPA/MSIX/DMG/PyInstaller)을 확인한 뒤 해당 언패커를 사용한다;
+- 언패킹 산출물의 각 파일에 해시를 등록하고(`save_evidence`), 「원본 파일 범위」를 추적 가능하게 유지한다;
+- 일부 언패킹 실패 ≠ 해당 파일이 존재하지 않음(coverage 선언에 명확히 기재).
 
-## 6. 版本对比（native function matching 等价）
+## 6. 버전 비교(native function matching 등가)
 
-- 两版本各取函数列表 + 命中函数的字节/伪代码，先按唯一名配对，再对比字节；
-- 只为「匹配」而反编译所有函数 = 浪费；只对选中函数做；
-- 差异 = 「静态差异（行为候选）」，行为差异需 `rea-app-behavior-analysis` 运行对照确认。
+- 두 버전에서 각각 함수 목록 + 매칭된 함수의 바이트/의사 코드를 가져와, 먼저 고유 이름으로 페어링한 뒤 바이트를 비교한다;
+- 「매칭」만을 위해 모든 함수를 디컴파일하는 것 = 낭비; 선택된 함수에만 수행한다;
+- 차이 = 「정적 차이(행동 후보)」이며, 행동 차이는 `rea-app-behavior-analysis` 실행 대조로 확인해야 한다.

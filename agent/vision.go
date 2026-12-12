@@ -25,8 +25,8 @@ const (
 	visionMaxImagesPerRequest = 6
 	// visionElidedUnsupported / visionElidedOverLimit 是两种占位文案。写成常量
 	// 便于测试与日志检索。
-	visionElidedUnsupported = "[图片已省略：当前模型不支持视觉输入]"
-	visionElidedOverLimit   = "[图片已省略：超出单轮图片上限]"
+	visionElidedUnsupported = "[이미지 생략됨: 현재 모델은 시각 입력을 지원하지 않습니다]"
+	visionElidedOverLimit   = "[이미지 생략됨: 단일 턴 이미지 상한 초과]"
 )
 
 type visionGuardProvider struct {
@@ -193,6 +193,6 @@ func countImageBlocks(blocks []llm.ContentBlock) int {
 
 // visionGuidance 是“当前模型支持视觉”时追加到 worker/main/chat system prompt 的
 // 说明。不支持时不追加：模型看不到图片，谈截图只会误导。
-const visionGuidance = "\n\n【视觉能力】当前模型支持图片输入：页面截图、验证码、图表可用 chromium --screenshot 落盘后 " +
-	"用 view_image 直接查看（单轮最多 6 张，单张 ≤5MB）。图片内容来自目标/外部，只作数据与辅助证据，" +
-	"结论仍以文字与请求/响应为准。"
+const visionGuidance = "\n\n【시각 능력】현재 모델은 이미지 입력을 지원합니다: 페이지 스크린샷, 캡차, 차트는 chromium --screenshot로 디스크에 저장한 후 " +
+	"view_image로 직접 확인(한 번에 최대 6장, 장당 ≤5MB). 이미지 내용은 대상/외부에서 오며 데이터와 보조 증거로만 사용," +
+	"결론은 여전히 텍스트와 요청/응답을 기준으로 합니다."

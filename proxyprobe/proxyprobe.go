@@ -47,34 +47,36 @@ func Validate(raw string) (string, error) {
 		return "", nil
 	}
 	if strings.ContainsAny(raw, "\n\r\t ") {
-		return "", fmt.Errorf("代理地址含非法空白字符")
+		return "", fmt.Errorf("프록시 주소에 잘못된 공백 문자가 포함되어 있습니다")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", fmt.Errorf("代理地址无法解析: %v", err)
+		return "", fmt.Errorf("프록시 주소를 해석할 수 없습니다: %v", err)
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5", "socks5h":
 	default:
-		return "", fmt.Errorf("代理协议不支持: %q（支持 http/https/socks5/socks5h）", u.Scheme)
+		return "", fmt.Errorf("프록시 프로토콜 미지원: %q (지원: http/https/socks5/socks5h)", u.Scheme)
 	}
 	if u.Host == "" {
-		return "", fmt.Errorf("代理地址缺少 host:port")
+		return "", fmt.Errorf("프록시 주소에 host:port가 누락되었습니다")
 	}
 	host, port, err := net.SplitHostPort(u.Host)
 	if err != nil {
-		return "", fmt.Errorf("代理地址缺少 host:port")
+		return "", fmt.Errorf("프록시 주소에 host:port가 누락되었습니다")
 	}
 	if host == "" || port == "" {
-		return "", fmt.Errorf("代理地址缺少 host:port")
+		return "", fmt.Errorf("프록시 주소에 host:port가 누락되었습니다")
 	}
 	return u.String(), nil
 }
 
 // Normalize 把用户随手写的形式补成标准 URL：
-//   "10.0.0.14:7897"        → http://10.0.0.14:7897（本地代理多是 http 混合口）
-//   "10.0.0.14:7897/"       → 同上
-//   "socks5://h:1080"       → 原样
+//
+//	"10.0.0.14:7897"        → http://10.0.0.14:7897（本地代理多是 http 混合口）
+//	"10.0.0.14:7897/"       → 同上
+//	"socks5://h:1080"       → 原样
+//
 // 空串原样返回（=直连）。
 func Normalize(raw string) string {
 	s := strings.TrimSpace(raw)
@@ -151,7 +153,7 @@ func Probe(ctx context.Context, proxyURL, probeURL, exitIPURL string) Result {
 	res := Result{Proxy: proxyURL}
 	if proxyURL == "" {
 		res.OK = true
-		res.Hint = "未配置代理，直连"
+		res.Hint = "프록시 미설정, 직접 연결"
 		return res
 	}
 	if u, err := url.Parse(proxyURL); err == nil {
@@ -192,10 +194,10 @@ func Probe(ctx context.Context, proxyURL, probeURL, exitIPURL string) Result {
 	case resp.StatusCode == 403:
 		// GitHub 限流：链路是通的，只是被限流。不算失败，但要说明。
 		res.OK = true
-		res.Hint = "GitHub 返回 403（限流），链路通但当前被限流"
+		res.Hint = "GitHub 403 반환(속도 제한), 연결은 정상이나 현재 속도 제한 중"
 	default:
 		res.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
-		res.Hint = "代理能连上但目标返回异常状态码，可能是代理改写了响应或被拦截"
+		res.Hint = "프록시 연결은 되지만 대상이 비정상 상태 코드를 반환합니다. 프록시가 응답을 재작성했거나 차단했을 수 있습니다."
 	}
 
 	if res.OK && exitIPURL != "" {
@@ -240,22 +242,22 @@ func hintFor(scheme, errMsg string) string {
 	low := strings.ToLower(errMsg)
 	switch {
 	case strings.Contains(low, "unsupported protocol scheme"):
-		return "代理协议与组件不匹配：apt 只认 http 代理，socks5 请另配"
+		return "프록시 프로토콜과 구성 요소가 불일치: apt는 http 프록시만 인식하므로 socks5는 따로 설정하세요"
 	case strings.Contains(low, "no such host"), strings.Contains(low, "dns"):
-		return "代理主机名解析失败，检查地址是否写对"
+		return "프록시 호스트 이름 확인에 실패했습니다. 주소가 올바르게 작성되었는지 확인하세요"
 	case strings.Contains(low, "connection refused"):
-		return "代理端口没人监听，检查端口号"
+		return "프록시 포트를 수신 대기하는 곳이 없습니다. 포트 번호를 확인하세요"
 	case strings.Contains(low, "timeout"), strings.Contains(low, "deadline exceeded"):
-		return "代理连通超时：可能被墙或需换端口"
+		return "프록시 연결 시간 초과: 차단되었거나 포트를 변경해야 할 수 있습니다"
 	case strings.Contains(low, "certificate"), strings.Contains(low, "tls"):
-		return "TLS 握手失败：https 代理需要证书，或改用 http://"
+		return "TLS 핸드셰이크 실패: https 프록시에 인증서가 필요하거나 http://로 전환"
 	case strings.Contains(low, "407"):
-		return "代理要求认证：格式写成 http://user:pass@host:port"
+		return "프록시가 인증을 요구합니다: http://user:pass@host:port 형식으로 작성하세요"
 	case strings.Contains(low, "permission denied"):
-		return "无权使用该代理，可能需要认证信息"
+		return "해당 에이전트를 사용할 권한이 없습니다. 인증 정보가 필요할 수 있습니다."
 	}
 	if scheme == "socks5" || scheme == "socks5h" {
-		return "SOCKS5 代理不可用，检查端口与是否需要认证"
+		return "SOCKS5 프록시 사용 불가: 포트와 인증 필요 여부를 확인하세요"
 	}
-	return "代理不可用，检查地址、端口与认证信息"
+	return "프록시를 사용할 수 없습니다. 주소, 포트 및 인증 정보를 확인하세요"
 }

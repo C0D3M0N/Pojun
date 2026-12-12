@@ -39,21 +39,21 @@ func hostFixFirstMessage() string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("请诊断并修复当前宿主环境。体检结果：缺失且可自动安装 ")
+	b.WriteString("현재 호스트 환경을 진단하고 복구하세요. 검사 결과: 누락되었으며 자동 설치 가능 ")
 	b.WriteString(hosttoolsSummaryCount(missing))
-	b.WriteString(" 项，缺手工安装 ")
+	b.WriteString(" 항목, 수동 설치 누락 ")
 	b.WriteString(hosttoolsSummaryCount(manual))
-	b.WriteString(" 项。\n\n修复要求：\n1. 先 hostenv_inventory 核对缺失清单与安装方式；\n")
-	b.WriteString("2. 按修复价值分批 hostenv_install（一批 ≤10），装完用 hostenv_job 逐个确认；\n")
-	b.WriteString("3. manual 类不安装，把手工命令汇总给用户；失败项读 job 输出讲清原因（网络类提示配装机代理/镜像源）；\n")
-	b.WriteString("4. 全部确认后按「已装好 / 装失败+原因 / 需手工」三组用中文汇报，附验证命令。\n")
+	b.WriteString(" 항목.\n\n수정 요구 사항:\n1. 먼저 hostenv_inventory로 누락 목록과 설치 방식을 확인하고;\n")
+	b.WriteString("2. 수정 가치에 따라 hostenv_install을 배치로 실행하고(배치당 ≤10), 설치 후 hostenv_job으로 하나씩 확인하세요;\n")
+	b.WriteString("3. manual 유형은 설치하지 않고, 수동 명령을 요약해 사용자에게 제공한다; 실패 항목은 job 출력을 읽어 원인을 명확히 설명한다(네트워크 유형은 설치 에이전트 프록시/미러 소스 구성을 안내한다);\n")
+	b.WriteString("4. 모두 확인한 후 「설치 완료 / 설치 실패+사유 / 수동 필요」 세 그룹으로 중국어로 보고하고, 검증 명령을 첨부한다.\n")
 	if len(missing) > 0 {
-		b.WriteString("\n缺失（可自动安装）：")
+		b.WriteString("\n누락됨(자동 설치 가능):")
 		b.WriteString(joinToolIDs(missing))
 		b.WriteString("\n")
 	}
 	if len(manual) > 0 {
-		b.WriteString("缺失（仅手工）：")
+		b.WriteString("누락(수동만):")
 		b.WriteString(joinToolIDs(manual))
 		b.WriteString("\n")
 	}
@@ -78,7 +78,7 @@ func joinToolIDs(list []map[string]any) string {
 // create=true（POST）时会话不存在则创建，并回传组装好的首条消息。
 func (s *Server) hostFixEnsure(w http.ResponseWriter, r *http.Request, create bool) {
 	if s.m.pg == nil {
-		writeErr(w, http.StatusServiceUnavailable, "数据库未就绪")
+		writeErr(w, http.StatusServiceUnavailable, "데이터베이스가 준비되지 않았습니다")
 		return
 	}
 	c, err := s.m.pg.FindOriginConversation(hostFixAgentKey, hostFixOrigin)
@@ -91,7 +91,7 @@ func (s *Server) hostFixEnsure(w http.ResponseWriter, r *http.Request, create bo
 			writeErr(w, http.StatusServiceUnavailable, s.chatUnavailableReason())
 			return
 		}
-		c, err = s.m.pg.CreateOriginConversation(hostFixAgentKey, "AI 环境修复", nil, hostFixOrigin)
+		c, err = s.m.pg.CreateOriginConversation(hostFixAgentKey, "AI 환경 복구", nil, hostFixOrigin)
 		if err != nil {
 			writeInternalError(w, "api", err)
 			return
@@ -166,7 +166,7 @@ func (s *Server) hostFixInstall(ctx context.Context, ids []string) (any, error) 
 		seen[id] = true
 		tool, ok := hosttools.Lookup(id)
 		if !ok {
-			skipped = append(skipped, skip{ToolID: id, Reason: "未知工具"})
+			skipped = append(skipped, skip{ToolID: id, Reason: "알 수 없는 도구"})
 			continue
 		}
 		body, code, err := s.forwardHostInstall(ctx, tool, proxy, sources)
@@ -182,7 +182,7 @@ func (s *Server) hostFixInstall(ctx context.Context, ids []string) (any, error) 
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(body, &j) != nil || j.ID == "" {
-			skipped = append(skipped, skip{ToolID: id, Reason: "助手响应缺少任务 id"})
+			skipped = append(skipped, skip{ToolID: id, Reason: "어시스턴트 응답에 작업 id가 없음"})
 			continue
 		}
 		started = append(started, jobOK{JobID: j.ID, ToolID: id})
@@ -202,7 +202,7 @@ func parseHostdError(body []byte, code int) error {
 
 type errHostFixEmpty struct{}
 
-func (errHostFixEmpty) Error() string { return "工具 id 列表为空" }
+func (errHostFixEmpty) Error() string { return "도구 id 목록이 비어 있습니다" }
 
 type errHostFixJob struct{ msg string }
 

@@ -55,19 +55,19 @@ func (hostdFirewall) Open(ctx context.Context, port int, ttl time.Duration) (str
 	code, err := hostdPost(ctx, "/firewall/lease", body, &out)
 	if err != nil {
 		if isHostdUnavailable(err) {
-			log.Printf("[tls] 宿主助手不可用，跳过防火墙临时放行（%d/tcp）：%v", port, err)
+			log.Printf("[tls] 호스트 도우미를 사용할 수 없어 방화벽 임시 허용(%d/tcp)을 건너뜁니다: %v", port, err)
 			return "", false, nil
 		}
 		return "", false, err
 	}
 	if code == http.StatusNotFound {
 		// 老版本 hostd 没有防火墙接口：跳过放行，照常尝试申请（端口可能本来就通）。
-		log.Printf("[tls] 宿主助手版本过旧（无 /firewall 接口），跳过临时放行；建议重跑 install.sh 升级助手")
+		log.Printf("[tls] 호스트 도우미 버전이 너무 오래됨(/firewall 인터페이스 없음), 임시 허용 건너뜀; install.sh 재실행하여 도우미 업그레이드 권장")
 		return "", false, nil
 	}
 	if code != http.StatusOK {
 		if out.Error == "" {
-			out.Error = fmt.Sprintf("宿主助手返回 HTTP %d", code)
+			out.Error = fmt.Sprintf("호스트 도우미가 HTTP %d를 반환했습니다", code)
 		}
 		return "", false, fmt.Errorf("%s", out.Error)
 	}
@@ -83,7 +83,7 @@ func (hostdFirewall) Close(ctx context.Context, leaseID string) error {
 func (s *Server) initTLS() {
 	tm, err := tlsmgr.New(s.dataDir)
 	if err != nil {
-		log.Printf("[tls] 初始化证书管理器失败：%v", err)
+		log.Printf("[tls] 인증서 관리자 초기화 실패: %v", err)
 		return
 	}
 	tm.SetFirewall(hostdFirewall{})
@@ -132,10 +132,10 @@ func (s *Server) loadTLSSettings() {
 		// 配置无效时不要直接关 HTTPS：磁盘上可能还有可用证书。
 		// 有证书就按导入模式继续提供 TLS，页面显示 last_error 让管理员修正。
 		if tm.CertInfo() != nil {
-			log.Printf("[tls] 设置无效，保留现有证书并按导入模式启动：%v", err)
+			log.Printf("[tls] 설정이 유효하지 않으므로 기존 인증서를 유지하고 가져오기 모드로 시작합니다: %v", err)
 			set.Mode = tlsmgr.ModeImport
 		} else {
-			log.Printf("[tls] 设置无效，回落 off：%v", err)
+			log.Printf("[tls] 설정이 유효하지 않아 off로 폴백: %v", err)
 			set.Mode = tlsmgr.ModeOff
 		}
 		_ = tm.ApplySettings(set)
@@ -147,7 +147,7 @@ func (s *Server) loadTLSSettings() {
 // 否则自定义 `-addr` 启动的实例在只改 HSTS 时会被默认值覆盖。
 func (s *Server) saveTLSSettings(set tlsmgr.Settings, writeAddr bool) error {
 	if s.m == nil || s.m.pg == nil {
-		return fmt.Errorf("数据库未就绪")
+		return fmt.Errorf("데이터베이스가 준비되지 않았습니다")
 	}
 	pg := s.m.pg
 	sans, _ := json.Marshal(set.SelfSignedSANs)
@@ -193,7 +193,7 @@ func (s *Server) TLSSettings() tlsmgr.Settings {
 // 恢复明文（-tls=off），修好后再从页面切换。
 func (s *Server) OverrideTLSMode(mode string) error {
 	if s.tlsMgr == nil {
-		return fmt.Errorf("证书管理器未初始化")
+		return fmt.Errorf("인증서 관리자가 초기화되지 않음")
 	}
 	set := s.tlsMgr.Settings()
 	set.Mode = tlsmgr.Mode(strings.ToLower(strings.TrimSpace(mode)))
@@ -203,7 +203,7 @@ func (s *Server) OverrideTLSMode(mode string) error {
 	if set.Mode == tlsmgr.ModeOff {
 		s.tlsActive.Store(false)
 	}
-	log.Printf("[tls] 命令行覆盖证书模式：%s（不写入设置表）", set.Mode)
+	log.Printf("[tls] 명령줄이 인증서 모드를 재정의합니다: %s (설정 테이블에 기록하지 않음)", set.Mode)
 	return nil
 }
 
@@ -213,10 +213,10 @@ func (s *Server) EnsureTLS(ctx context.Context) {
 		return
 	}
 	if err := s.tlsMgr.Ensure(ctx); err != nil {
-		log.Printf("[tls] 证书准备失败：%v", err)
+		log.Printf("[tls] 인증서 준비 실패: %v", err)
 		// 启动期失败必须留痕：main 会回落明文、active=false，状态页否则只能显示
 		// “待重启生效”，用户看不到“导入证书过期/私钥不匹配”这类真实原因。
-		s.tlsMgr.SetLastError("启动时证书准备失败: " + err.Error())
+		s.tlsMgr.SetLastError("시작 시 인증서 준비 실패: " + err.Error())
 	}
 }
 
@@ -266,7 +266,7 @@ func (s *Server) TLSEffectiveAddr(fallback string) string {
 
 func (s *Server) tlsStatus(w http.ResponseWriter, r *http.Request) {
 	if s.tlsMgr == nil {
-		writeErr(w, http.StatusServiceUnavailable, "证书管理器未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "인증서 관리자가 초기화되지 않음")
 		return
 	}
 	st := s.tlsMgr.Status()
@@ -294,12 +294,12 @@ func (s *Server) tlsStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tlsSaveSettings(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 3<<20)
 	if s.tlsMgr == nil {
-		writeErr(w, http.StatusServiceUnavailable, "证书管理器未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "인증서 관리자가 초기화되지 않음")
 		return
 	}
 	var in tlsmgr.Settings
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求体不是合法 JSON")
+		writeErr(w, http.StatusBadRequest, "요청 본문이 유효한 JSON이 아닙니다")
 		return
 	}
 	prev := s.tlsMgr.Settings()
@@ -333,7 +333,7 @@ func (s *Server) tlsSaveSettings(w http.ResponseWriter, r *http.Request) {
 			ln, err := net.Listen("tcp", next.HTTPSAddr)
 			if err != nil {
 				_ = s.tlsMgr.ApplySettings(prev)
-				writeErr(w, http.StatusBadRequest, "无法监听 "+next.HTTPSAddr+": "+err.Error())
+				writeErr(w, http.StatusBadRequest, "수신 대기할 수 없음 "+next.HTTPSAddr+": "+err.Error())
 				return
 			}
 			_ = ln.Close()
@@ -342,7 +342,7 @@ func (s *Server) tlsSaveSettings(w http.ResponseWriter, r *http.Request) {
 	if err := s.saveTLSSettings(next, writeAddr); err != nil {
 		// 回滚内存设置，避免“页面显示已保存但重启后还原”。
 		_ = s.tlsMgr.ApplySettings(prev)
-		writeErr(w, http.StatusInternalServerError, "保存设置失败: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "설정 저장 실패: "+err.Error())
 		return
 	}
 	tlsHSTS.Store(next.HSTS)
@@ -361,7 +361,7 @@ func (s *Server) tlsSaveSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tlsImport(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 3<<20)
 	if s.tlsMgr == nil {
-		writeErr(w, http.StatusServiceUnavailable, "证书管理器未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "인증서 관리자가 초기화되지 않음")
 		return
 	}
 	var in struct {
@@ -369,7 +369,7 @@ func (s *Server) tlsImport(w http.ResponseWriter, r *http.Request) {
 		KeyPEM  string `json:"key_pem"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求体不是合法 JSON")
+		writeErr(w, http.StatusBadRequest, "요청 본문이 유효한 JSON이 아닙니다")
 		return
 	}
 	info, err := s.tlsMgr.Import([]byte(in.CertPEM), []byte(in.KeyPEM))
@@ -381,7 +381,7 @@ func (s *Server) tlsImport(w http.ResponseWriter, r *http.Request) {
 	set.Mode = tlsmgr.ModeImport
 	_ = s.tlsMgr.ApplySettings(set)
 	if err := s.saveTLSSettings(set, false); err != nil {
-		writeErr(w, http.StatusInternalServerError, "证书已导入但保存模式失败: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "인증서를 가져왔지만 저장 모드 실패: "+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cert": info, "needs_restart": !s.tlsActive.Load()})
@@ -389,7 +389,7 @@ func (s *Server) tlsImport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tlsSelfSigned(w http.ResponseWriter, r *http.Request) {
 	if s.tlsMgr == nil {
-		writeErr(w, http.StatusServiceUnavailable, "证书管理器未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "인증서 관리자가 초기화되지 않음")
 		return
 	}
 	var in struct {
@@ -406,7 +406,7 @@ func (s *Server) tlsSelfSigned(w http.ResponseWriter, r *http.Request) {
 	set.SelfSignedSANs = in.SANs
 	_ = s.tlsMgr.ApplySettings(set)
 	if err := s.saveTLSSettings(set, false); err != nil {
-		writeErr(w, http.StatusInternalServerError, "证书已生成但保存设置失败: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, "인증서가 생성되었지만 설정 저장에 실패했습니다: "+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cert": info, "needs_restart": !s.tlsActive.Load()})
@@ -415,12 +415,12 @@ func (s *Server) tlsSelfSigned(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tlsACMECreate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 3<<20)
 	if s.tlsMgr == nil {
-		writeErr(w, http.StatusServiceUnavailable, "证书管理器未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "인증서 관리자가 초기화되지 않음")
 		return
 	}
 	var cfg tlsmgr.ACMEConfig
 	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, "请求体不是合法 JSON")
+		writeErr(w, http.StatusBadRequest, "요청 본문이 유효한 JSON이 아닙니다")
 		return
 	}
 	cfg = tlsmgr.NormalizeACME(cfg)
@@ -434,14 +434,14 @@ func (s *Server) tlsACMECreate(w http.ResponseWriter, r *http.Request) {
 		checkAddr = activeAddr
 	}
 	if _, port, err := net.SplitHostPort(checkAddr); err == nil && port == challengePort {
-		writeErr(w, http.StatusBadRequest, "面板已监听 "+challengePort+"，ACME 挑战无法再绑定同一端口；请换挑战方式或把面板换到其它端口")
+		writeErr(w, http.StatusBadRequest, "패널이 이미 수신 대기 중 "+challengePort+", ACME 챌린지는 더 이상 같은 포트에 바인딩할 수 없습니다. 챌린지 방식을 변경하거나 패널을 다른 포트로 옮기세요.")
 		return
 	}
 	// 先占单飞锁，再改设置：并发的第二个请求不会覆盖正在使用的配置。
 	s.tlsMu.Lock()
 	if s.tlsCancel != nil || s.tlsMgr.Status().ACME.Running {
 		s.tlsMu.Unlock()
-		writeErr(w, http.StatusConflict, "已有一个 ACME 申请在进行中")
+		writeErr(w, http.StatusConflict, "이미 진행 중인 ACME 신청이 있습니다.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -463,7 +463,7 @@ func (s *Server) tlsACMECreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.saveTLSSettings(set, false); err != nil {
-		abort(http.StatusInternalServerError, "保存 ACME 配置失败: "+err.Error())
+		abort(http.StatusInternalServerError, "ACME 구성 저장 실패: "+err.Error())
 		return
 	}
 	go func() {
@@ -474,7 +474,7 @@ func (s *Server) tlsACMECreate(w http.ResponseWriter, r *http.Request) {
 			s.tlsMu.Unlock()
 		}()
 		if _, err := s.tlsMgr.IssueACME(ctx, cfg); err != nil {
-			log.Printf("[tls] ACME 申请失败：%v", err)
+			log.Printf("[tls] ACME 신청 실패: %v", err)
 		}
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{
@@ -493,7 +493,7 @@ func (s *Server) tlsACMECancel(w http.ResponseWriter, r *http.Request) {
 	cancel := s.tlsCancel
 	s.tlsMu.Unlock()
 	if cancel == nil {
-		writeErr(w, http.StatusConflict, "没有正在进行的 ACME 申请")
+		writeErr(w, http.StatusConflict, "진행 중인 ACME 신청이 없습니다")
 		return
 	}
 	cancel()
@@ -502,16 +502,16 @@ func (s *Server) tlsACMECancel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tlsCA(w http.ResponseWriter, r *http.Request) {
 	if s.tlsMgr == nil {
-		writeErr(w, http.StatusServiceUnavailable, "证书管理器未初始化")
+		writeErr(w, http.StatusServiceUnavailable, "인증서 관리자가 초기화되지 않음")
 		return
 	}
 	if s.tlsMgr.Settings().Mode != tlsmgr.ModeSelfSigned {
-		writeErr(w, http.StatusNotFound, "当前不是自签模式，没有可下载的本地 CA")
+		writeErr(w, http.StatusNotFound, "현재 자체 서명 모드가 아니어서 다운로드할 수 있는 로컬 CA가 없습니다")
 		return
 	}
 	ca := s.tlsMgr.CA()
 	if len(ca) == 0 {
-		writeErr(w, http.StatusNotFound, "当前没有本地 CA（仅自签模式会生成）")
+		writeErr(w, http.StatusNotFound, "현재 로컬 CA가 없습니다(자체 서명 모드에서만 생성됨)")
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-pem-file")
@@ -523,7 +523,7 @@ func (s *Server) tlsCA(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tlsRestart(w http.ResponseWriter, r *http.Request) {
 	// 申请进行中重启会直接 cancel ACME goroutine，用户看到的是“申请失败”。
 	if s.tlsMgr != nil && s.tlsMgr.Status().ACME.Running {
-		writeErr(w, http.StatusConflict, "ACME 申请进行中，完成或取消后再重启")
+		writeErr(w, http.StatusConflict, "ACME 신청 진행 중, 완료 또는 취소 후 다시 시작하세요")
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "restarting": true})
@@ -543,15 +543,15 @@ func (s *Server) firewallStatus(ctx context.Context) map[string]any {
 	}
 	resp, err := hostdClient().Do(req)
 	if err != nil {
-		return map[string]any{"available": false, "error": "宿主助手不可用（未安装 pojun-hostd 或 Docker 部署）"}
+		return map[string]any{"available": false, "error": "호스트 도우미를 사용할 수 없습니다(pojun-hostd 미설치 또는 Docker 배포)"}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return map[string]any{"available": false, "error": "宿主助手版本过旧（无 /firewall 接口），请重跑 install.sh 升级"}
+		return map[string]any{"available": false, "error": "호스트 어시스턴트 버전이 너무 오래되었습니다(/firewall 인터페이스 없음). install.sh를 다시 실행하여 업그레이드하세요"}
 	}
 	var out map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return map[string]any{"available": false, "error": "宿主助手响应异常"}
+		return map[string]any{"available": false, "error": "호스트 도우미 응답 이상"}
 	}
 	return out
 }

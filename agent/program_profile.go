@@ -30,7 +30,7 @@ func ProgramProfileBlock(p *db.ProgramProfile) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【SRC/众测 Program Profile（任务级元数据；不是授权范围的替代品）】")
+	b.WriteString("\n\n【SRC/크라우드소싱 테스트 Program Profile(작업 수준 메타데이터; 권한 부여 범위의 대체물이 아님)】")
 	if p.Platform != "" || p.Handle != "" {
 		b.WriteString("\n- Program: ")
 		if p.Platform != "" {
@@ -44,59 +44,59 @@ func ProgramProfileBlock(p *db.ProgramProfile) string {
 		}
 	}
 	if p.RPS > 0 {
-		b.WriteString(fmt.Sprintf("\n- 目标速率上限：%.2f req/s（原生 http_request/session_login 已按此硬限速；Bash/MCP 不受硬限速，按同样节奏自律，不要突发）。", p.RPS))
+		b.WriteString(fmt.Sprintf("\n- 목표 속도 상한: %.2f req/s (네이티브 http_request/session_login은 이에 따라 하드 속도 제한됨; Bash/MCP는 하드 속도 제한을 받지 않으므로 동일한 리듬으로 자율 준수하고, 버스트하지 말 것).", p.RPS))
 	}
 	if p.DryRun {
-		b.WriteString("\n- **dry-run**：只做只读验证，不执行状态变更。原生 http_request 的 POST/PUT/PATCH/DELETE 会被拒绝（session_login 例外，用于建立会话）；Bash/MCP 不在硬拦截范围，必须自觉避免写/删/改。")
+		b.WriteString("\n- **dry-run**: 읽기 전용 검증만 수행하고 상태 변경은 실행하지 않습니다. 네이티브 http_request의 POST/PUT/PATCH/DELETE는 거부됩니다(session_login 예외, 세션 수립용). Bash/MCP는 하드 차단 범위가 아니므로 쓰기/삭제/수정을 자발적으로 피해야 합니다.")
 	}
 	if p.AllowRace {
-		b.WriteString("\n- 该 program 允许竞态/条件竞争类验证；仍要控制请求量并保留可复现证据。")
+		b.WriteString("\n- 해당 program은 레이스/조건 경쟁 유형 검증을 허용합니다; 그래도 요청량을 제어하고 재현 가능한 증거를 보존해야 합니다.")
 	} else {
-		b.WriteString("\n- 未声明允许竞态：不要主动制造并发竞态或重复提交副作用请求。")
+		b.WriteString("\n- 경쟁 상태가 허용된다고 선언되지 않은 경우: 능동적으로 동시 경쟁 상태를 만들거나 부작용이 있는 요청을 중복 제출하지 마세요.")
 	}
 	if len(p.Scope) > 0 {
-		b.WriteString("\n- Program 公开 scope（仅作上下文，实际可测范围仍以 task_scope 为准）：")
+		b.WriteString("\n- Program 공개 scope(참고용 문맥일 뿐이며, 실제 테스트 가능 범위는 여전히 task_scope를 기준으로 합니다):")
 		for i, s := range p.Scope {
 			if i >= 30 {
-				b.WriteString(fmt.Sprintf("\n  - …另有 %d 条（见任务 profile）", len(p.Scope)-i))
+				b.WriteString(fmt.Sprintf("\n  - …추가로 %d건(작업 profile 참조)", len(p.Scope)-i))
 				break
 			}
 			b.WriteString("\n  - " + s)
 		}
 	}
 	if len(p.Excluded) > 0 {
-		b.WriteString("\n- **永不可测（excluded）**：")
+		b.WriteString("\n- **영원히 테스트 불가(excluded)**：")
 		for i, s := range p.Excluded {
 			if i >= 30 {
-				b.WriteString(fmt.Sprintf("\n  - …另有 %d 条（见任务 profile）", len(p.Excluded)-i))
+				b.WriteString(fmt.Sprintf("\n  - …추가로 %d건(작업 profile 참조)", len(p.Excluded)-i))
 				break
 			}
 			b.WriteString("\n  - " + s)
 		}
-		b.WriteString("\n  即使 task_scope 里出现了匹配 excluded 的资产，也不得测试、不得为其派意图。")
+		b.WriteString("\n  task_scope에 excluded와 일치하는 자산이 나타나더라도 테스트해서는 안 되며, 해당 자산에 대한 의도를 파견해서도 안 됩니다.")
 	}
 	if len(p.AllowedHosts) > 0 {
-		b.WriteString("\n- 原生 HTTP 出口 allowlist（host）：" + strings.Join(p.AllowedHosts, ", ") +
-			"；未列出的 host 会被硬拒绝（Bash/MCP 不在硬边界内）。")
+		b.WriteString("\n- 기본 HTTP 외부 연결 allowlist(host):" + strings.Join(p.AllowedHosts, ", ") +
+			"; 목록에 없는 host는 강제 거부됩니다(Bash/MCP는 하드 경계에 포함되지 않습니다).")
 	}
 	if len(p.DeniedHosts) > 0 {
-		b.WriteString("\n- 原生 HTTP 出口 denylist（host）：" + strings.Join(p.DeniedHosts, ", ") +
-			"；deny 优先于 allow，命中即拒绝。")
+		b.WriteString("\n- 네이티브 HTTP 이그레스 denylist(host):" + strings.Join(p.DeniedHosts, ", ") +
+			"; deny가 allow보다 우선하며, 일치하면 거부합니다.")
 	}
 	if p.WindowStart != "" && p.WindowEnd != "" {
 		tz := p.Timezone
 		if tz == "" {
-			tz = "服务器本地时区"
+			tz = "서버 로컬 시간대"
 		}
-		b.WriteString(fmt.Sprintf("\n- 允许测试时间窗：%s-%s（%s）；窗口外原生 HTTP 请求会被拒绝，Bash/MCP 仅提示自律。",
+		b.WriteString(fmt.Sprintf("\n- 허용 테스트 시간 창: %s-%s(%s); 창 외부의 네이티브 HTTP 요청은 거부되며, Bash/MCP는 자율 준수만 안내합니다.",
 			p.WindowStart, p.WindowEnd, tz))
 	}
 	if p.MaxConcurrent > 0 {
-		b.WriteString(fmt.Sprintf("\n- 原生 HTTP 并发上限：%d（超出会等待，不会丢弃请求）。", p.MaxConcurrent))
+		b.WriteString(fmt.Sprintf("\n- 네이티브 HTTP 동시성 상한: %d (초과하면 대기하며 요청을 버리지 않습니다).", p.MaxConcurrent))
 	}
 	if len(p.ScannersAllowed) > 0 {
-		b.WriteString("\n- 允许的扫描器/工具族：" + strings.Join(p.ScannersAllowed, ", ") +
-			"；未列出的扫描器不要主动使用（手工 curl/单请求验证不受此限，但仍受速率与范围约束）。")
+		b.WriteString("\n- 허용되는 스캐너/도구 계열:" + strings.Join(p.ScannersAllowed, ", ") +
+			"; 목록에 없는 스캐너는 임의로 사용하지 마세요(수동 curl/단일 요청 검증은 이 제한을 받지 않지만 속도와 범위 제약은 계속 적용됩니다).")
 	}
 	return b.String()
 }
@@ -132,20 +132,20 @@ func hostInList(host string, list []string) bool {
 func checkProgramEgress(host string, now time.Time, allowed, denied []string, start, end string, loc *time.Location) error {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if host == "" {
-		return fmt.Errorf("目标 host 为空")
+		return fmt.Errorf("대상 host가 비어 있음")
 	}
 	if hostInList(host, denied) {
-		return fmt.Errorf("目标 host %s 命中 program denylist，已拒绝（原生 HTTP 硬边界）", host)
+		return fmt.Errorf("대상 host %s이(가) program denylist에 일치하여 거부됨(네이티브 HTTP 하드 경계)", host)
 	}
 	if len(allowed) > 0 && !hostInList(host, allowed) {
-		return fmt.Errorf("目标 host %s 不在 program allowlist 内，已拒绝（原生 HTTP 硬边界）", host)
+		return fmt.Errorf("대상 host %s가 program allowlist에 없어 거부되었습니다 (네이티브 HTTP 하드 경계)", host)
 	}
 	if start != "" && end != "" {
 		if loc == nil {
 			loc = time.Local
 		}
 		if !inTimeWindow(now.In(loc), start, end) {
-			return fmt.Errorf("当前不在 program 允许的测试时间窗 %s-%s（%s），已拒绝原生 HTTP 请求", start, end, loc.String())
+			return fmt.Errorf("현재 program에서 허용된 테스트 시간 창 %s-%s(%s)이 아니므로 네이티브 HTTP 요청을 거부했습니다", start, end, loc.String())
 		}
 	}
 	return nil

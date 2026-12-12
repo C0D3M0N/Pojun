@@ -81,16 +81,16 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	d.CoverLine(in.Title, 52, true)
 	d.CoverLine("", 0, false)
 	if in.Customer != "" {
-		d.CoverLine("委托方:"+in.Customer, 28, false)
+		d.CoverLine("의뢰자:"+in.Customer, 28, false)
 	}
 	classification := in.Classification
 	if classification == "" {
-		classification = "内部资料 · 仅限授权方"
+		classification = "내부 자료 · 인가된 측만"
 	}
 	d.CoverLine(classification, 24, false)
 	d.CoverLine("", 0, false)
-	d.CoverLine("报告生成时间:"+FormatTimeUTC(in.GeneratedAt), 24, false)
-	d.CoverLine(fmt.Sprintf("漏洞总数:%d(严重 %d / 高危 %d / 中危 %d / 低危 %d)",
+	d.CoverLine("보고서 생성 시간:"+FormatTimeUTC(in.GeneratedAt), 24, false)
+	d.CoverLine(fmt.Sprintf("취약점 총계:%d(심각 %d / 높음 %d / 중간 %d / 낮음 %d)",
 		len(in.Findings), countSev(in.Findings, "critical"), countSev(in.Findings, "high"),
 		countSev(in.Findings, "medium"), countSev(in.Findings, "low")), 24, false)
 	d.PageBreak()
@@ -100,7 +100,7 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	d.PageBreak()
 
 	// ── 一、评估概览 ──
-	d.H1("一、评估概览")
+	d.H1("1. 평가 개요")
 	if len(in.AssetCounts) > 0 {
 		types := make([]string, 0, len(in.AssetCounts))
 		for k := range in.AssetCounts {
@@ -113,11 +113,11 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 			rows = append(rows, []string{assetTypeCN(ty), fmt.Sprint(in.AssetCounts[ty])})
 			total += in.AssetCounts[ty]
 		}
-		d.Table([]string{"资产类型", "数量"}, rows)
-		d.P(fmt.Sprintf("资产合计:%d", total))
+		d.Table([]string{"자산 유형", "수량"}, rows)
+		d.P(fmt.Sprintf("자산 합계:%d", total))
 	}
 	// 严重度分布表（行底色随严重度，A2）
-	d.H2("漏洞严重度分布")
+	d.H2("취약점 심각도 분포")
 	rows := make([][]string, 0, 4)
 	fills := make([]string, 0, 4)
 	for _, sev := range []string{"critical", "high", "medium", "low"} {
@@ -127,68 +127,68 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 			fills = append(fills, SeverityHexSoft(sev))
 		}
 	}
-	d.TableFills([]string{"严重度", "数量"}, rows, fills)
+	d.TableFills([]string{"심각도", "수량"}, rows, fills)
 
 	// 漏洞类别分布(同类别多主机上报在这里折叠成一行——"永恒之蓝×16 主机"
 	// 在总览就是一个数字,不用翻 16 页明细)
 	if groups := groupByClass(in.Findings); len(groups) > 0 {
-		d.H2("漏洞类别分布")
+		d.H2("취약점 유형 분포")
 		rows := make([][]string, 0, len(groups))
 		for _, g := range groups {
 			rows = append(rows, []string{g.class, fmt.Sprint(len(g.items)), fmt.Sprint(len(g.assets))})
 		}
-		d.Table([]string{"漏洞类别", "条数", "涉及资产数"}, rows)
+		d.Table([]string{"취약점 카테고리", "건수", "관련 자산 수"}, rows)
 	}
 	d.PageBreak()
 
 	// ── 二、测试范围与方法论（A14：数据都在，组章即可）──
-	d.H1("二、测试范围与方法论")
+	d.H1("2. 테스트 범위 및 방법론")
 	if in.Goal != "" {
-		d.H2("任务目标")
+		d.H2("작업 목표")
 		d.P(in.Goal)
 	}
 	// 目标达成情况（红队版 v0.6.31 下放）：逐条列出是否被证明，未全部达成时明确标注。
 	if len(in.Goals) > 0 {
 		met, total := GoalTally(in.Goals)
-		d.H2("目标达成情况")
+		d.H2("목표 달성 현황")
 		if met < total {
-			d.P(fmt.Sprintf("共 %d 个任务目标，已证明达成 %d 个；未达成目标如实记录，本次任务按「未完成」归档。", total, met))
+			d.P(fmt.Sprintf("총 %d개의 작업 목표 중 %d개 달성 입증됨. 미달성 목표는 사실대로 기록하고, 이번 작업은 '미완료'로 보관합니다.", total, met))
 		} else {
-			d.P(fmt.Sprintf("共 %d 个任务目标，全部已由可复现证据证明达成。", total))
+			d.P(fmt.Sprintf("총 %d개의 작업 목표, 모두 재현 가능한 증거로 달성 입증됨.", total))
 		}
 		rows := make([][]string, 0, len(in.Goals))
 		for _, g := range in.Goals {
-			state := "未达成"
+			state := "미달성"
 			if g.Met() {
-				state = "已达成"
+				state = "달성됨"
 			}
 			rows = append(rows, []string{g.Text, state, nz(g.Criteria, "—")})
 		}
-		d.Table([]string{"目标", "状态", "验收标准"}, rows)
+		d.Table([]string{"대상", "상태", "인수 기준"}, rows)
 	}
-	d.H2("测试窗口")
+	d.H2("테스트 창")
 	if in.TestWindow != "" {
-		d.P("测试执行窗口:" + in.TestWindow)
+		d.P("테스트 실행 창:" + in.TestWindow)
 	}
-	d.P("报告生成时间:" + FormatTimeUTC(in.GeneratedAt))
+	d.P("보고서 생성 시간:" + FormatTimeUTC(in.GeneratedAt))
 	// 覆盖与排除（v0.4.100）：与 planner 态势/引擎提醒同源，明确“没测什么”。
 	if c := in.Coverage; c != nil {
-		d.H2("覆盖与排除")
-		d.P(fmt.Sprintf("范围内资产 %d 个，已触达 %d 个，进行中 %d 个，确认漏洞 %d 个。", c.Assets, c.Tested, c.InProgress, c.Findings))
+		d.H2("커버리지 및 제외")
+		d.P(fmt.Sprintf("범위 내 자산 %d개, 도달 %d개, 진행 중 %d개, 확인된 취약점 %d개.", c.Assets, c.Tested, c.InProgress, c.Findings))
 		if len(c.Rows) > 0 {
 			rows := make([][]string, 0, len(c.Rows))
 			for _, r := range c.Rows {
 				rows = append(rows, []string{r.Dimension, assetTypeCN(r.AssetType), fmt.Sprint(r.Untested), nz(r.Samples, "—")})
 			}
-			d.Table([]string{"未测维度", "资产类型", "未测数量", "样本资产"}, rows)
+			d.Table([]string{"미측정 차원", "자산 유형", "미테스트 수량", "샘플 자산"}, rows)
 		}
 		if c.Note != "" {
 			d.P(c.Note)
 		}
 	}
 	if len(in.AssetCounts) > 0 {
-		d.H2("测试范围")
-		d.P("本次测试覆盖以下资产类型（明细见附录 A）:")
+		d.H2("테스트 범위")
+		d.P("이번 테스트는 다음 자산 유형을 포함합니다(세부 내용은 부록 A 참조):")
 		types := make([]string, 0, len(in.AssetCounts))
 		for k := range in.AssetCounts {
 			types = append(types, k)
@@ -200,19 +200,19 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 		}
 		d.Bullet(strings.Join(parts, "；"))
 	}
-	d.H2("方法论")
-	d.P("本次评估由 AI 多 Agent 自主渗透平台 POJUN 执行:规划 Agent 依据目标与资产态势派发探" +
-		"测意图,执行 Agent 以真实工具(nmap/httpx/nuclei/ffuf/sqlmap 等)完成侦察、漏洞验证" +
-		"与利用,全程流量经记录代理留痕;漏洞结论均要求可复现证据(PoC 命令/请求响应)支撑," +
-		"critical/high 级发现建议按复测记录进行独立复验。")
-	d.P("严重度评定参照 CVSS v3.1 结合业务影响人工校准;修复优先级建议见第四章。")
+	d.H2("방법론")
+	d.P("이번 평가는 AI 멀티 Agent 자율 침투 플랫폼 POJUN이 수행: 계획 Agent가 목표와 자산 상황에 따라 탐색을 배포" +
+		"의도 테스트, 실제 도구(nmap/httpx/nuclei/ffuf/sqlmap 등)로 Agent를 실행해 정찰·취약점 검증 완료" +
+		"및 악용, 전체 트래픽은 기록 프록시를 거쳐 흔적이 남습니다; 취약점 결론은 모두 재현 가능한 증거(PoC 명령/요청 응답)로 뒷받침되어야 합니다," +
+		"critical/high 등급 발견 사항은 재검사 기록에 따라 독립적으로 재검증할 것을 권장합니다.")
+	d.P("심각도 평가는 CVSS v3.1을 참조하고 비즈니스 영향과 함께 수동 보정; 수정 우선순위 제안은 4장 참조.")
 	d.PageBreak()
 
 	// ── 三、漏洞明细:按类别分组折叠(类内按严重度降序),类别按条数降序──
-	d.H1("三、漏洞明细")
+	d.H1("3. 취약점 상세")
 	groups := groupByClass(in.Findings)
 	for gi, g := range groups {
-		d.H2(fmt.Sprintf("3.%d %s(共 %d 条)", gi+1, g.class, len(g.items)))
+		d.H2(fmt.Sprintf("3.%d %s(총 %d건)", gi+1, g.class, len(g.items)))
 		for fi, f := range g.items {
 			// 严重度着色（A2）：标题颜色随级别，一眼分诊
 			if hex := SeverityHex(f.Severity); hex != "" {
@@ -220,21 +220,21 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 			} else {
 				d.H3(fmt.Sprintf("3.%d.%d [%s] %s", gi+1, fi+1, SeverityCN(f.Severity), findingTitle(f)))
 			}
-			d.P(fmt.Sprintf("漏洞类别:%s", nz(f.VulnClass, "未分类")))
+			d.P(fmt.Sprintf("취약점 유형:%s", nz(f.VulnClass, "미분류")))
 			if len(f.AssetIDs) > 0 {
-				d.P(fmt.Sprintf("影响资产:%s", assetNames(f.AssetIDs, in.AssetNames)))
+				d.P(fmt.Sprintf("영향 자산:%s", assetNames(f.AssetIDs, in.AssetNames)))
 			}
-			d.P(fmt.Sprintf("发现时间:%s · 发现者:%s", FormatTimeUTC(f.CreatedAt), nz(f.Worker, "-")))
+			d.P(fmt.Sprintf("발견 시간:%s · 발견자:%s", FormatTimeUTC(f.CreatedAt), nz(f.Worker, "-")))
 			if strings.TrimSpace(f.Summary) != "" {
-				d.H4("摘要")
+				d.H4("요약")
 				d.P(f.Summary)
 			}
 			if body := strings.TrimSpace(f.Report); body != "" {
-				d.H4("详细报告")
+				d.H4("상세 보고서")
 				writeMarkdownish(d, body)
 			}
 			if ev := strings.TrimSpace(f.Evidence); ev != "" {
-				d.H4("证据 / PoC")
+				d.H4("증거 / PoC")
 				d.Code(ev)
 			}
 			writeTrafficEvidenceDocx(d, f)
@@ -245,13 +245,13 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 	d.PageBreak()
 
 	// ── 四、修复优先级路线图（A15：立即/计划/择机三档）──
-	d.H1("四、修复优先级路线图")
+	d.H1("4. 수정 우선순위 로드맵")
 	writeRemediationRoadmap(d, in.Findings)
 
 	// ── 附录 A：资产清单（A16）──
 	if len(in.AppendixAssets) > 0 {
 		d.PageBreak()
-		d.H1("附录 A 资产清单")
+		d.H1("부록 A 자산 목록")
 		types := make([]string, 0, len(in.AppendixAssets))
 		for k := range in.AppendixAssets {
 			types = append(types, k)
@@ -263,7 +263,7 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 			if len(names) == 0 {
 				continue
 			}
-			d.H2(assetTypeCN(ty) + fmt.Sprintf("(共 %d)", len(names)))
+			d.H2(assetTypeCN(ty) + fmt.Sprintf("(총 %d)", len(names)))
 			shown := names
 			if len(shown) > appendixCap {
 				shown = shown[:appendixCap]
@@ -272,9 +272,9 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 			for i, n := range shown {
 				rows = append(rows, []string{fmt.Sprint(i + 1), n})
 			}
-			d.Table([]string{"#", "资产"}, rows)
+			d.Table([]string{"#", "자산"}, rows)
 			if len(names) > appendixCap {
-				d.P(fmt.Sprintf("（其余 %d 条略，可在平台「资产」页查看全部。）", len(names)-appendixCap))
+				d.P(fmt.Sprintf("(나머지 %d개는 생략, 플랫폼 '자산' 페이지에서 전체 확인 가능.)", len(names)-appendixCap))
 			}
 		}
 	}
@@ -290,14 +290,14 @@ func writeRemediationRoadmap(d *Docx, fs []*db.DBFinding) {
 		sevs   []string
 		advice string
 	}{
-		{"立即整改(建议 7 天内)", []string{"critical", "high"},
-			"存在被直接利用/造成数据泄露风险,建议立即安排修复并临时缓解(WAF 规则/下线/访问控制收紧)。",
+		{"즉시 시정(7일 이내 권장)", []string{"critical", "high"},
+			"직접 악용/데이터 유출 위험이 있으므로 즉시 수정 배정과 임시 완화(WAF 규칙/서비스 중단/접근 제어 강화)를 권장합니다.",
 		},
-		{"近期计划(建议 30 天内)", []string{"medium"},
-			"需特定条件利用或影响有限,纳入常规迭代修复,修复后走复测验证。",
+		{"단기 계획(30일 이내 권장)", []string{"medium"},
+			"특정 조건에서만 악용 가능하거나 영향이 제한적이므로 일반 반복 수정에 포함하고, 수정 후 재테스트 검증을 거칩니다.",
 		},
-		{"择机安排", []string{"low", "info"},
-			"风险较低或为加固建议,随版本迭代处理;涉及配置类项目可先行调整。",
+		{"적절한 시점에 배치", []string{"low", "info"},
+			"위험이 낮거나 보안 강화 권고 사항이므로 버전 업데이트에 따라 처리하며, 구성 관련 항목은 먼저 조정할 수 있습니다.",
 		},
 	}
 	for _, tier := range tiers {
@@ -312,7 +312,7 @@ func writeRemediationRoadmap(d *Docx, fs []*db.DBFinding) {
 		}
 		d.H2(tier.title)
 		if len(items) == 0 {
-			d.P("本档暂无。")
+			d.P("현재 항목 없음.")
 			continue
 		}
 		d.P(tier.advice)
@@ -321,7 +321,7 @@ func writeRemediationRoadmap(d *Docx, fs []*db.DBFinding) {
 		for i, f := range items {
 			rows = append(rows, []string{fmt.Sprint(i + 1), findingTitle(f), SeverityCN(f.Severity), statusCN(f.Status)})
 		}
-		d.TableFills([]string{"#", "漏洞", "严重度", "当前状态"}, rows, nil)
+		d.TableFills([]string{"#", "취약점", "심각도", "현재 상태"}, rows, nil)
 	}
 }
 
@@ -329,23 +329,23 @@ func writeRemediationRoadmap(d *Docx, fs []*db.DBFinding) {
 func statusCN(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "pending":
-		return "待处理"
+		return "처리 대기"
 	case "in_progress":
-		return "处理中"
+		return "처리 중"
 	case "confirmed":
-		return "已确认"
+		return "확인됨"
 	case "resolved":
-		return "已处理"
+		return "처리됨"
 	case "fixed":
-		return "已修复"
+		return "수정 완료"
 	case "false_positive":
-		return "误报"
+		return "오탐"
 	case "ignored":
-		return "忽略"
+		return "무시"
 	case "duplicate":
-		return "重复"
+		return "중복"
 	case "risk_accepted":
-		return "风险接受"
+		return "위험 수용"
 	default:
 		return nz(s, "-")
 	}
@@ -368,11 +368,11 @@ func assetNames(ids []int64, names map[int64]string) string {
 func retestVerdictCN(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "reproduced":
-		return "已复现"
+		return "재현됨"
 	case "fixed":
-		return "已修复"
+		return "수정 완료"
 	case "inconclusive":
-		return "无法定论"
+		return "결론을 내릴 수 없음"
 	default:
 		return nz(v, "-")
 	}
@@ -385,14 +385,14 @@ func writeRetestDocx(d *Docx, f *db.DBFinding, retests map[int64][]*db.FindingRe
 		return
 	}
 	latest := rs[0]
-	d.H4("复测记录")
-	line := fmt.Sprintf("最近复测:%s · %s", retestVerdictCN(latest.Verdict), FormatTimeUTC(latest.CreatedAt))
+	d.H4("재검증 기록")
+	line := fmt.Sprintf("최근 재테스트:%s · %s", retestVerdictCN(latest.Verdict), FormatTimeUTC(latest.CreatedAt))
 	if s := strings.TrimSpace(latest.Summary); s != "" {
 		line += " · " + s
 	}
 	d.P(line)
 	if len(rs) > 1 {
-		d.P(fmt.Sprintf("历史复测共 %d 次（可在平台「发现 → 复测」查看全过程）。", len(rs)))
+		d.P(fmt.Sprintf("과거 재테스트 총 %d회(플랫폼 「발견 → 재테스트」에서 전 과정 확인 가능).", len(rs)))
 	}
 }
 
@@ -400,13 +400,13 @@ func writeRetestDocx(d *Docx, f *db.DBFinding, retests map[int64][]*db.FindingRe
 func trafficRoleCN(role string) string {
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "baseline":
-		return "正常对照"
+		return "정상 대조"
 	case "proof":
-		return "漏洞证明"
+		return "취약점 증명"
 	case "verification":
-		return "补充验证"
+		return "추가 검증"
 	case "supporting":
-		return "辅助证据"
+		return "보조 증거"
 	default:
 		return nz(role, "-")
 	}
@@ -420,23 +420,23 @@ func writeTrafficEvidenceDocx(d *Docx, f *db.DBFinding) {
 		return
 	}
 	stale := f.Report != "" && f.EvidenceVersion != f.ReportEvidenceVersion
-	d.H4("关联流量证据")
-	d.P(fmt.Sprintf("证据版本:%d · 绑定 %d 条", f.EvidenceVersion, len(f.TrafficBindings)))
+	d.H4("연관 트래픽 증거")
+	d.P(fmt.Sprintf("증거 버전:%d · 바인딩 %d건", f.EvidenceVersion, len(f.TrafficBindings)))
 	if stale {
-		d.P("⚠ 证据已变更，详细报告待更新。")
+		d.P("⚠ 증거가 변경되어 상세 보고서 업데이트 예정입니다.")
 	}
 	for i, b := range f.TrafficBindings {
-		d.P(fmt.Sprintf("%d. 证据 #%d · %s — %s %s · 状态码 %d",
+		d.P(fmt.Sprintf("%d. 증거 #%d · %s — %s %s · 상태 코드 %d",
 			i+1, b.ID, trafficRoleCN(b.Role), nz(b.Snapshot.Method, "GET"), b.Snapshot.URL, b.Snapshot.Status))
 		if n := strings.TrimSpace(b.Note); n != "" {
-			d.PRich("   说明:" + n)
+			d.PRich("   설명:" + n)
 		}
 		if h := strings.TrimSpace(b.Snapshot.ReqHead); h != "" {
-			d.P("请求头:")
+			d.P("요청 헤더:")
 			d.Code(h)
 		}
 		if h := strings.TrimSpace(b.Snapshot.RespHead); h != "" {
-			d.P("响应头:")
+			d.P("응답 헤더:")
 			d.Code(h)
 		}
 	}
@@ -457,7 +457,7 @@ func groupByClass(fs []*db.DBFinding) []classGroup {
 	for _, f := range fs {
 		c := db.NormalizeVulnClass(f.VulnClass)
 		if c == "" {
-			c = "未分类"
+			c = "미분류"
 		}
 		g, ok := idx[c]
 		if !ok {
@@ -508,7 +508,7 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 	d := NewDocx()
 	embedGongwenFonts(d) // 公文字体随文档嵌入（GB/T 9704 全链路）
 	d.SetArtifactImageResolver(in.ArtifactImage)
-	d.SetHeaderText("渗透测试报告 — " + findingTitle(f))
+	d.SetHeaderText("침투 테스트 보고서 — " + findingTitle(f))
 
 	// 封面页（与总报告同版式）
 	for i := 0; i < 6; i++ {
@@ -521,56 +521,56 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 	}
 	d.CoverLine("", 0, false)
 	if in.Customer != "" {
-		d.CoverLine("委托方:"+in.Customer, 28, false)
+		d.CoverLine("의뢰자:"+in.Customer, 28, false)
 	}
 	classification := in.Classification
 	if classification == "" {
-		classification = "内部资料 · 仅限授权方"
+		classification = "내부 자료 · 인가된 측만"
 	}
 	d.CoverLine(classification, 24, false)
 	d.CoverLine("", 0, false)
-	d.CoverLine("报告生成时间:"+FormatTimeUTC(generatedAt), 24, false)
+	d.CoverLine("보고서 생성 시간:"+FormatTimeUTC(generatedAt), 24, false)
 	d.PageBreak()
 
 	// 目录页（与总报告一致：TOC 字段，settings updateFields 打开自动刷新）
 	d.TOC()
 	d.PageBreak()
 
-	d.P(fmt.Sprintf("漏洞类别:%s · 严重度:%s · 状态:%s", nz(f.VulnClass, "未分类"), SeverityCN(f.Severity), statusCN(f.Status)))
+	d.P(fmt.Sprintf("취약점 분류:%s · 심각도:%s · 상태:%s", nz(f.VulnClass, "미분류"), SeverityCN(f.Severity), statusCN(f.Status)))
 	if len(f.AssetIDs) > 0 {
-		d.P(fmt.Sprintf("影响资产:%s", assetNames(f.AssetIDs, in.AssetNameMap)))
+		d.P(fmt.Sprintf("영향 자산:%s", assetNames(f.AssetIDs, in.AssetNameMap)))
 	}
-	d.P(fmt.Sprintf("发现时间:%s · 发现者:%s", FormatTimeUTC(f.CreatedAt), nz(f.Worker, "-")))
+	d.P(fmt.Sprintf("발견 시간:%s · 발견자:%s", FormatTimeUTC(f.CreatedAt), nz(f.Worker, "-")))
 	if s := strings.TrimSpace(f.Summary); s != "" {
-		d.Hei1("一、漏洞概述")
+		d.Hei1("1. 취약점 개요")
 		d.P(s)
 	}
 	if body := strings.TrimSpace(f.Report); body != "" {
-		d.Hei1("二、详细报告")
+		d.Hei1("2. 상세 보고서")
 		writeMarkdownish(d, body)
 	}
 	if ev := strings.TrimSpace(f.Evidence); ev != "" {
-		d.Hei1("三、证据 / PoC")
+		d.Hei1("3. 증거 / PoC")
 		d.Code(ev)
 	}
 	// 四、流量证据 / 五、复测记录 —— 与总报告同源（A9/A10）
 	writeTrafficEvidenceDocx(d, f)
 	if len(in.Retests) > 0 {
-		d.Hei1("复测记录")
+		d.Hei1("재검증 기록")
 		latest := in.Retests[0]
-		line := fmt.Sprintf("最近复测:%s · %s", retestVerdictCN(latest.Verdict), FormatTimeUTC(latest.CreatedAt))
+		line := fmt.Sprintf("최근 재테스트:%s · %s", retestVerdictCN(latest.Verdict), FormatTimeUTC(latest.CreatedAt))
 		if s := strings.TrimSpace(latest.Summary); s != "" {
 			line += " · " + s
 		}
 		d.P(line)
 		if len(in.Retests) > 1 {
-			d.P(fmt.Sprintf("历史复测共 %d 次。", len(in.Retests)))
+			d.P(fmt.Sprintf("과거 재테스트 총 %d회.", len(in.Retests)))
 		}
 	} else {
 		// 未复测标注（v0.4.27）：pending 且没有任何复测记录的漏洞，报告里明确标出
 		// 「待人工复核」，避免读报告的人把模型结论当成已验证事实。
 		if strings.EqualFold(f.Status, "pending") {
-			d.P("复测记录:未复测（待人工复核）")
+			d.P("재테스트 기록: 미실시(수동 검토 대기)")
 		}
 	}
 	return d
@@ -654,7 +654,7 @@ func writeMarkdownish(d *Docx, md string) {
 			}
 			if !inserted {
 				// 附件缺失/非图片/环境不支持：降级成一行说明，不中断报告。
-				d.P("（证据图片：" + alt + "，附件缺失或不可嵌入）")
+				d.P("(증거 이미지:" + alt + ", 첨부 파일 누락 또는 임베드 불가)")
 			}
 			continue
 		}
@@ -752,17 +752,17 @@ func countSev(fs []*db.DBFinding, sev string) int {
 func assetTypeCN(ty string) string {
 	switch ty {
 	case "root_domain":
-		return "根域名"
+		return "루트 도메인"
 	case "subdomain":
-		return "子域名"
+		return "서브도메인"
 	case "ip":
 		return "IP"
 	case "service":
-		return "服务"
+		return "서비스"
 	case "endpoint":
-		return "端点"
+		return "엔드포인트"
 	case "app":
-		return "应用"
+		return "적용"
 	default:
 		return ty
 	}

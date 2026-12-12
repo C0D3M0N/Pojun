@@ -50,7 +50,7 @@ type Manager struct {
 	resolve SecretResolver
 	guard   *protocol.ReplayGuard
 
-	mu      sync.Mutex
+	mu sync.Mutex
 	// startMu serializes listener startup: two concurrent "start" clicks used to
 	// both pass the map check and race on net.Listen; the loser surfaced a
 	// bind-in-use error although the listener was actually up.
@@ -103,10 +103,10 @@ func (m *Manager) StartHTTP(ctx context.Context, listenerID int64) error {
 	defer m.startMu.Unlock()
 	row, err := m.pg.GetC2Listener(listenerID)
 	if err != nil || row == nil {
-		return fmt.Errorf("监听器不存在")
+		return fmt.Errorf("리스너가 존재하지 않습니다")
 	}
 	if row.Kind != "http" {
-		return fmt.Errorf("监听器 %d 不是 HTTP 类型", listenerID)
+		return fmt.Errorf("리스너 %d은(는) HTTP 타입이 아닙니다", listenerID)
 	}
 	m.mu.Lock()
 	_, exists := m.listeners[listenerID]
@@ -119,7 +119,7 @@ func (m *Manager) StartHTTP(ctx context.Context, listenerID int64) error {
 	addr := net.JoinHostPort(row.BindHost, strconv.Itoa(row.Port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("监听 %s 失败: %w", addr, err)
+		return fmt.Errorf("리스닝 %s 실패: %w", addr, err)
 	}
 	mux := http.NewServeMux()
 	prefix := "/c2/" + row.PathToken + "/"
@@ -143,10 +143,10 @@ func (m *Manager) StartHTTP(ctx context.Context, listenerID int64) error {
 	// 还留着 online。不先置 offline 的话，页面会显示一排点不动的「在线」会话，
 	// 对新会话下任务也会 401。
 	if _, err := m.pg.Exec(`UPDATE c2_sessions SET status='offline' WHERE listener_id=$1 AND status='online'`, listenerID); err != nil {
-		log.Printf("[c2] 重置监听器 %d 旧会话状态失败: %v", listenerID, err)
+		log.Printf("[c2] 리스너 %d의 이전 세션 상태 재설정 실패: %v", listenerID, err)
 	}
 	_ = m.pg.SetC2ListenerStatus(listenerID, "running")
-	m.event(listenerID, 0, "info", "listener", "HTTP 监听器已启动: "+addr)
+	m.event(listenerID, 0, "info", "listener", "HTTP 리스너가 시작됨: "+addr)
 	go func() {
 		err := srv.Serve(ln)
 		close(hl.done)
@@ -156,9 +156,9 @@ func (m *Manager) StartHTTP(ctx context.Context, listenerID int64) error {
 		}
 		m.mu.Unlock()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("[c2] HTTP listener %d 退出: %v", listenerID, err)
+			log.Printf("[c2] HTTP listener %d 종료: %v", listenerID, err)
 			_ = m.pg.SetC2ListenerStatus(listenerID, "error")
-			m.event(listenerID, 0, "error", "listener", "HTTP 监听器退出: "+err.Error())
+			m.event(listenerID, 0, "error", "listener", "HTTP 리스너 종료: "+err.Error())
 		}
 	}()
 	return nil
@@ -188,9 +188,9 @@ func (m *Manager) StopHTTP(ctx context.Context, listenerID int64) error {
 	_, err := m.pg.Exec(`UPDATE c2_sessions SET status='offline' WHERE listener_id=$1 AND status IN ('online','pending')`, listenerID)
 	// 会话已经不可用，挂在它上面的 pending/delivered 任务永远不会再有结果；
 	// 不置终态会让 UI 一直显示「待下发/已下发」，也挡住任务列表的清理。
-	_, _ = m.pg.Exec(`UPDATE c2_tasks SET status='failed', error='会话已离线，任务未完成', finished_at=now()
+	_, _ = m.pg.Exec(`UPDATE c2_tasks SET status='failed', error='세션이 오프라인 상태여서 작업이 완료되지 않았습니다', finished_at=now()
 WHERE status IN ('pending','delivered') AND session_id IN (SELECT id FROM c2_sessions WHERE listener_id=$1)`, listenerID)
-	m.event(listenerID, 0, "info", "listener", "HTTP 监听器已停止")
+	m.event(listenerID, 0, "info", "listener", "HTTP 리스너가 중지되었습니다")
 	return err
 }
 
@@ -219,7 +219,7 @@ func (m *Manager) ResumeRunning(ctx context.Context) {
 		// error；只在 status==running 时恢复会让监听器永久停摆，必须人工重启。
 		if l.Kind == "http" && (l.Status == "running" || l.Status == "error") {
 			if err := m.StartHTTP(ctx, l.ID); err != nil {
-				log.Printf("[c2] 恢复监听器 %d 失败: %v", l.ID, err)
+				log.Printf("[c2] 리스너 %d 복구 실패: %v", l.ID, err)
 				_ = m.pg.SetC2ListenerStatus(l.ID, "error")
 			}
 		}
@@ -243,11 +243,11 @@ func (m *Manager) SweepStaleSessions() int64 {
 		`UPDATE c2_sessions SET status='offline' WHERE status IN ('online','pending') AND last_seen < now() - make_interval(secs => $1)`,
 		int(sessionIdleTTL.Seconds()))
 	if err != nil {
-		log.Printf("[c2] 过期会话置离线失败: %v", err)
+		log.Printf("[c2] 만료 세션 오프라인 전환 실패: %v", err)
 		return 0
 	}
 	// 过期会话上的在途任务不可能再有结果，一并置失败（幂等）。
-	_, _ = m.pg.Exec(`UPDATE c2_tasks SET status='failed', error='会话心跳超时，任务未完成', finished_at=now()
+	_, _ = m.pg.Exec(`UPDATE c2_tasks SET status='failed', error='세션 하트비트 시간 초과, 작업 미완료', finished_at=now()
 WHERE status IN ('pending','delivered') AND session_id IN (
   SELECT id FROM c2_sessions WHERE status='offline' AND last_seen < now() - make_interval(secs => $1))`,
 		int(sessionIdleTTL.Seconds()))
@@ -302,12 +302,12 @@ func (m *Manager) ApproveSession(ctx context.Context, sessionDBID int64) error {
 	}
 	m.mu.Unlock()
 	if st == nil {
-		return errors.New("会话密钥不在内存（服务端可能已重启或会话已过期），请等待植入体重新注册后再审批")
+		return errors.New("세션 키가 메모리에 없습니다(서버 재시작 또는 세션 만료 가능). 임플란트 재등록 후 승인하세요")
 	}
 	listenerID, who, err := m.pg.ApproveC2Session(sessionDBID)
 	if err != nil {
 		if errors.Is(err, db.ErrC2SessionNotPending) {
-			return errors.New("会话不在待审批状态")
+			return errors.New("세션이 승인 대기 상태가 아닙니다")
 		}
 		return err
 	}
@@ -315,7 +315,7 @@ func (m *Manager) ApproveSession(ctx context.Context, sessionDBID int64) error {
 	st.approved = true
 	m.mu.Unlock()
 	m.event(listenerID, sessionDBID, "info", "approval",
-		fmt.Sprintf("会话 #%d (%s) 已批准上线", sessionDBID, who))
+		fmt.Sprintf("세션 #%d (%s)이(가) 서비스 배포 승인됨", sessionDBID, who))
 	return nil
 }
 
@@ -326,7 +326,7 @@ func (m *Manager) RejectSession(ctx context.Context, sessionDBID int64) error {
 	listenerID, host, err := m.pg.RejectC2Session(sessionDBID)
 	if err != nil {
 		if errors.Is(err, db.ErrC2SessionNotPending) {
-			return errors.New("会话不在待审批状态")
+			return errors.New("세션이 승인 대기 상태가 아닙니다")
 		}
 		return err
 	}
@@ -344,7 +344,7 @@ func (m *Manager) RejectSession(ctx context.Context, sessionDBID int64) error {
 		m.guard.ForgetSession(sid)
 	}
 	m.event(listenerID, sessionDBID, "warn", "approval",
-		fmt.Sprintf("会话 #%d (%s) 已拒绝（终态）", sessionDBID, host))
+		fmt.Sprintf("세션 #%d (%s) 거부됨(최종 상태)", sessionDBID, host))
 	return nil
 }
 
@@ -439,7 +439,7 @@ func (m *Manager) handleRegister(listener *db.C2Listener) http.HandlerFunc {
 			Username: req.Username, OS: req.OS, Arch: req.Arch, PID: req.PID,
 			RemoteAddr: remoteHost(r), Status: "pending"}
 		if err := m.pg.UpsertC2Session(&sess); err != nil {
-			log.Printf("[c2] 写入会话失败: %v", err)
+			log.Printf("[c2] 세션 쓰기 실패: %v", err)
 			http.Error(w, "internal", http.StatusInternalServerError)
 			return
 		}
@@ -448,7 +448,7 @@ func (m *Manager) handleRegister(listener *db.C2Listener) http.HandlerFunc {
 			Remote: remoteHost(r), LastSeen: time.Now(), approved: false}
 		m.mu.Unlock()
 		m.event(listener.ID, sess.ID, "warn", "session",
-			fmt.Sprintf("植入体注册待审批 #%d %s@%s (%s/%s)", sess.ID, req.Username, req.Host, req.OS, req.Arch))
+			fmt.Sprintf("임플란트 등록 승인 대기 #%d %s@%s (%s/%s)", sess.ID, req.Username, req.Host, req.OS, req.Arch))
 		writeJSON(w, map[string]any{"session_id": sessionID, "poll_seconds": 5,
 			"server_ts": time.Now().Unix()})
 	}
@@ -646,17 +646,17 @@ func (m *Manager) envelopeSeqOK(s *sessionState, sid string, seq int64) bool {
 func (m *Manager) EnqueueTask(ctx context.Context, sessionDBID int64, command, approval string) (int64, error) {
 	command = strings.TrimSpace(command)
 	if command == "" {
-		return 0, errors.New("command 必填")
+		return 0, errors.New("command는 필수입니다")
 	}
 	sess, err := m.pg.GetC2Session(sessionDBID)
 	if err != nil || sess == nil {
-		return 0, errors.New("C2 会话不存在")
+		return 0, errors.New("C2 세션이 존재하지 않습니다")
 	}
 	if sess.Status != "online" {
 		if sess.Status == "pending" {
-			return 0, errors.New("会话待审批：请先在 C2 页批准后再下发任务")
+			return 0, errors.New("세션 승인 대기 중: 먼저 C2 페이지에서 승인한 후 작업을 배포하세요")
 		}
-		return 0, errors.New("会话不在线")
+		return 0, errors.New("세션이 오프라인입니다")
 	}
 	if approval != "required" && approval != "rejected" {
 		approval = "approved"
@@ -665,7 +665,7 @@ func (m *Manager) EnqueueTask(ctx context.Context, sessionDBID int64, command, a
 	if err := m.pg.CreateC2Task(t); err != nil {
 		return 0, err
 	}
-	m.event(sess.ListenerID, sess.ID, "info", "task", fmt.Sprintf("任务 #%d 入队: %s", t.ID, firstLine(command, 80)))
+	m.event(sess.ListenerID, sess.ID, "info", "task", fmt.Sprintf("작업 #%d 큐에 추가됨: %s", t.ID, firstLine(command, 80)))
 	return t.ID, nil
 }
 

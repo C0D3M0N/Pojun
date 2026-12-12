@@ -128,13 +128,13 @@ func renderSystemSegments(agentKey, def string, vars any, pp ProfilePrompt) ([]P
 	} else if bodySource == "db_template" {
 		if alt, altErr := renderTmpl(def, vars); altErr == nil {
 			rendered = alt
-			warning = "DB 提示词模板渲染失败，已回退内置默认正文"
+			warning = "DB 프롬프트 템플릿 렌더링 실패, 내장 기본 본문으로 대체됨"
 		} else {
-			warning = "DB 提示词模板与内置默认均渲染失败，已回退内置默认原文"
+			warning = "DB 프롬프트 템플릿과 내장 기본값 모두 렌더링 실패, 내장 기본 원문으로 폴백함"
 		}
 		bodySource = "builtin_default"
 	} else {
-		warning = "内置默认提示词模板渲染失败，已回退原文"
+		warning = "내장 기본 프롬프트 템플릿 렌더링에 실패하여 원문으로 대체했습니다"
 	}
 
 	skill := ""
@@ -145,22 +145,22 @@ func renderSystemSegments(agentKey, def string, vars any, pp ProfilePrompt) ([]P
 	var out []PromptSegment
 	appendProfile := func(text string) {
 		out = append(out, PromptSegment{
-			Key: "profile_prompt", Title: "独立提示词（LLM 配置）", Source: "profile_prompt",
+			Key: "profile_prompt", Title: "독립 프롬프트(LLM 구성)", Source: "profile_prompt",
 			Present: true, Available: true, Text: text,
 		})
 	}
 	bodySeg := PromptSegment{
-		Key: "body", Title: "提示词正文", Source: bodySource, Editable: true,
+		Key: "body", Title: "프롬프트 본문", Source: bodySource, Editable: true,
 		Present: true, Available: true, Text: rendered,
 	}
 	skillSeg := PromptSegment{
-		Key: "skill_index", Title: "技能速查（宿主注入）", Source: "host",
-		Gate: "该 Agent 绑定了 Skill", Present: skill != "", Available: true,
+		Key: "skill_index", Title: "스킬 빠른 참조(호스트 주입)", Source: "host",
+		Gate: "이 Agent는 Skill에 바인딩되어 있습니다", Present: skill != "", Available: true,
 	}
 	if skill != "" {
 		skillSeg.Text = "\n\n" + skill
 	} else {
-		skillSeg.Reason = "该 Agent 未绑定 Skill"
+		skillSeg.Reason = "이 Agent는 Skill에 바인딩되지 않았습니다"
 	}
 
 	switch {
@@ -169,7 +169,7 @@ func renderSystemSegments(agentKey, def string, vars any, pp ProfilePrompt) ([]P
 		bodySeg.Present = false
 		bodySeg.Text = ""
 		bodySeg.OriginalChars = utf8.RuneCountInString(rendered)
-		bodySeg.Reason = fmt.Sprintf("已被独立提示词替换（原正文 %d 字符；技能索引与代码硬尾巴仍保留）", bodySeg.OriginalChars)
+		bodySeg.Reason = fmt.Sprintf("독립 프롬프트로 교체됨(원본 본문 %d자; 스킬 인덱스와 코드 하드 테일은 유지됨)", bodySeg.OriginalChars)
 		out = append(out, bodySeg, skillSeg)
 	case pp.Active() && pp.Mode == "prepend":
 		appendProfile(pp.Text + "\n\n")

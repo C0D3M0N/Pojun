@@ -24,17 +24,17 @@ func renderBacklogHygiene(ts *db.ExplorationStore) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【积压治理（本轮必须处理）】：下列排队意图已排超过 2 小时，或其锚点事实已被后续结论否定。")
-	b.WriteString("逐条裁决：仍有效→保留；前提已失效/方向已排除→调用 retire_intent（reason 里写清哪条 fact/finding 否定了它）；")
-	b.WriteString("因重复→retire_intent 必须带 superseded_by 指向存活的替代意图（open/running/done），不允许指向已退役的；")
-	b.WriteString("每轮最多退役 6 条，其余下一轮再处理——先把替代关系确认清楚，别为了清积压把整类能力删空。")
+	b.WriteString("\n\n【적체 정리(이번 라운드에서 반드시 처리)】: 다음 대기 중인 의도는 2시간 이상 대기했거나, 해당 앵커 사실이 후속 결론에 의해 부정되었습니다.")
+	b.WriteString("항목별 판정: 여전히 유효→유지; 전제가 이미 무효/방향이 배제됨→retire_intent 호출(reason에 어떤 fact/finding이 이를 부정했는지 명시);")
+	b.WriteString("중복으로 인해 → retire_intent에는 반드시 superseded_by가 있어야 하며, 이는 살아 있는 대체 의도(open/running/done)를 가리켜야 하고, 이미 은퇴한 의도를 가리키면 안 됩니다;")
+	b.WriteString("라운드당 최대 6개만 폐기하고 나머지는 다음 라운드에 처리하세요——대체 관계를 먼저 확실히 확인하고, 적체를 정리하려고 전체 범주의 기능을 비우지 마세요.")
 	const maxShow = 5
 	for i, it := range items {
 		if i == maxShow {
-			fmt.Fprintf(&b, "\n- …另有 %d 条同类积压（见 graph_overview）", len(items)-maxShow)
+			fmt.Fprintf(&b, "\n- …추가로 %d건의 동일 유형 적체가 있음(graph_overview 참조)", len(items)-maxShow)
 			break
 		}
-		fmt.Fprintf(&b, "\n- #%d（排队 %.1f 小时，优先级 %d）：%s", it.ID, it.AgeHours, it.Priority, clampForPrompt(it.Summary, 70))
+		fmt.Fprintf(&b, "\n- #%d (대기 %.1f시간, 우선순위 %d): %s", it.ID, it.AgeHours, it.Priority, clampForPrompt(it.Summary, 70))
 		for _, w := range it.Warnings {
 			b.WriteString("\n  ⚠ " + clampForPrompt(w, 100))
 		}

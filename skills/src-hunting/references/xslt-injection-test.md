@@ -1,3 +1,3 @@
-# xslt-injection-test（几乎不交）
+# xslt-injection-test（거의 제출 안 함）
 
-> XSLT 注入没入口 N/A。有模板/转换口按现场 SSTI/XXE 打，走 `injection-test.md` / `xxe-test.md`。
+> XSLT 인젝션은 진입점이 없어 N/A. 템플릿/변환 진입점이 있으면 현장에서 SSTI/XXE로 공격하고, `injection-test.md` / `xxe-test.md`를 따르세요.

@@ -84,31 +84,31 @@ type vulnDetailWithSkills struct {
 func (t *ToolSet) searchVulns() actool.CoreTool {
 	return readTool(
 		"search_vulns",
-		"按组件名检索【公开已知漏洞】库（NVD + GitHub Advisory Database + CISA KEV 在野利用清单）。"+
-			"识别出目标组件（Web 中间件/框架/服务/固件等）后先查这里：有 KEV 标记=已在野利用、优先考虑；"+
-			"结果里的 cvss_score 与 severity 用于排优先级，epss 是 30 天内被利用的概率（0–1，越高越值得打）。"+
-			"默认排序：KEV > EPSS > 版本区间命中 > CVSS。\n"+
-			"给 version 参数可做版本判定：\n"+
-			"  - version_in_range=true → 目标版本**落在受影响区间内**（该打）\n"+
-			"  - version_in_range=false → 目标版本**不在**受影响区间（通常不用打）\n"+
-			"  - 该字段缺失 → 无结构化区间，版本是否受影响需自行判断（用 get_vuln 看 cpe_criteria 的版本区间语法）\n"+
-			"**version_in_range=false 不等于安全**——有些库的版本区间本身就填错或缺失，"+
-			"拿不准时用 get_vuln 看原始区间与参考链接。\n"+
-			"source 字段标明这条来自 nvd 还是 ghsa：GHSA 的版本区间是必填的（可信度更高），"+
-			"NVD 对新披露的 CVE 常留空。\n"+
-			"返回条数有限，命中多时提高 limit 或加 vendor 收窄。",
+		"컴포넌트 이름으로 【공개된 알려진 취약점】 DB를 검색합니다(NVD + GitHub Advisory Database + CISA KEV 야생 악용 목록)."+
+			"대상 컴포넌트(Web 미들웨어/프레임워크/서비스/펌웨어 등)를 식별한 후 먼저 여기를 확인하세요: KEV 표시=이미 실제 공격에 악용됨, 우선 고려;"+
+			"결과의 cvss_score와 severity는 우선순위 지정에 사용되고, epss는 30일 내 악용될 확률(0–1, 높을수록 공략할 가치가 큼)입니다."+
+			"기본 정렬: KEV > EPSS > 버전 구간 일치 > CVSS.\n"+
+			"version 파라미터를 제공하면 버전 판별이 가능함:\n"+
+			"  - version_in_range=true → 대상 버전이**영향받는 범위 내에 있음**（공격 대상에 해당）\n"+
+			"  - version_in_range=false → 대상 버전이 영향을 받는 구간에 **없음**(보통 공격할 필요 없음)\n"+
+			"  - 해당 필드 누락 → 구조화된 구간이 없으므로 버전 영향 여부는 직접 판단해야 합니다(get_vuln으로 cpe_criteria의 버전 구간 문법 확인)\n"+
+			"**version_in_range=false가 안전을 의미하지는 않습니다** — 일부 라이브러리의 버전 범위 자체가 잘못 입력되었거나 누락되어 있습니다,"+
+			"확실하지 않을 때는 get_vuln을 사용해 원본 구간과 참고 링크를 확인하세요.\n"+
+			"source 필드는 이 항목이 nvd에서 왔는지 ghsa에서 왔는지 나타냅니다: GHSA의 버전 범위는 필수입니다(신뢰도가 더 높음),"+
+			"NVD는 새로 공개된 CVE에 종종 비워 둡니다.\n"+
+			"반환 건수가 제한적이므로 검색 결과가 많으면 limit를 높이거나 vendor를 추가해 범위를 좁히세요.",
 		obj(map[string]any{
-			"product": str("组件名，如 httpd / nginx / thinkphp / tomcat / weblogic；支持 % 通配"),
-			"vendor":  str("厂商名过滤(可选)，如 apache / oracle，用于区分同名组件"),
-			"version": str("目标版本号(可选，如 2.4.49)：命中过 CPE 版本段的结果会标记 version_seen_in_criteria"),
+			"product": str("컴포넌트명, 예: httpd / nginx / thinkphp / tomcat / weblogic; % 와일드카드 지원"),
+			"vendor":  str("벤더명 필터(선택 사항), 예: apache / oracle, 동일 이름 구성 요소 구분용"),
+			"version": str("대상 버전 번호(선택 사항, 예: 2.4.49): CPE 버전 세그먼트에 일치한 결과는 version_seen_in_criteria로 표시됩니다"),
 			// limit 是整数参数。之前误写成 obj(...)（嵌套对象），校验器于是要求
 			// 模型传 `limit: {}` —— 实测 41 次调用全部报
 			// "invalid tool input: limit: expected object"，这个工具等于废了一半。
-			"limit": intp("返回条数上限(默认 20，最大 50)"),
+			"limit": intp("반환 개수 상한(기본 20, 최대 50)"),
 		}, "product"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if vulnintelStore == nil {
-				return actool.Errorf("search_vulns 未启用: 漏洞情报库未初始化"), nil
+				return actool.Errorf("search_vulns 비활성화됨: 취약점 정보 라이브러리가 초기화되지 않음"), nil
 			}
 			var a struct {
 				Product string `json:"product"`
@@ -118,16 +118,16 @@ func (t *ToolSet) searchVulns() actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.Product) == "" {
-				return actool.Errorf("product 不能为空"), nil
+				return actool.Errorf("product는 비워 둘 수 없습니다"), nil
 			}
 			hits, err := vulnintelStore.SearchVulns(context.Background(), a.Vendor, a.Product, a.Version, a.Limit)
 			if err != nil {
-				return actool.Errorf("检索漏洞失败: " + err.Error()), nil
+				return actool.Errorf("취약점 검색 실패: " + err.Error()), nil
 			}
 			if len(hits) == 0 {
 				return jsonResult(map[string]any{
 					"count": 0,
-					"note":  "该组件名在情报库无命中（可能拼写与 CPE 命名不符，试换常见缩写如 httpd/IIS；或该组件近期无已知漏洞）",
+					"note":  "해당 컴포넌트 이름은 인텔리전스 라이브러리에서 조회되지 않습니다(CPE 명명과 철자가 다를 수 있으니 httpd/IIS 같은 일반 약어로 시도하거나, 해당 컴포넌트에 최근 알려진 취약점이 없을 수 있습니다)",
 				})
 			}
 			kev := 0
@@ -140,7 +140,7 @@ func (t *ToolSet) searchVulns() actool.CoreTool {
 				"count":           len(hits),
 				"kev_count":       kev,
 				"vulnerabilities": hits,
-				"note":            "kev=true 表示 CISA 已确认在野利用，价值最高；下一步用 get_vuln 看单条详情（影响版本区间/参考链接）",
+				"note":            "kev=true 는 CISA 가 실제 공격에서의 악용을 확인했음을 의미하며 가치가 가장 높습니다. 다음 단계로 get_vuln 을 사용해 단일 항목 상세(영향 버전 범위/참조 링크)를 확인하세요",
 			}
 			// CWE→skill 联动：命中条目带 CWE 时提示对应方法论 skill。
 			var allCWEs []string
@@ -159,36 +159,36 @@ func (t *ToolSet) searchVulns() actool.CoreTool {
 func (t *ToolSet) getVuln() actool.CoreTool {
 	return readTool(
 		"get_vuln",
-		"取单条已知漏洞的完整详情：英文原始描述、CVSS 评分与向量、是否 KEV、"+
-			"cpe_criteria（NVD 的影响范围原文，cpe:2.3:a:厂商:组件:版本:... 字符串，"+
-			"配套 versionEndExcluding / versionStartIncluding 等区间字段表达影响范围）、"+
-			"references（利用/公告/补丁链接）。用它判断目标版本是否命中、以及去哪找现成利用。",
+		"알려진 취약점 한 건의 전체 상세 정보 가져오기: 영어 원문 설명, CVSS 점수 및 벡터, KEV 여부,"+
+			"cpe_criteria(NVD의 영향 범위 원문, cpe:2.3:a:공급업체:구성요소:버전:... 문자열,"+
+			"함께 사용하는 versionEndExcluding / versionStartIncluding 등 범위 필드로 영향 범위를 표현합니다),"+
+			"references(익스플로잇/공지/패치 링크). 대상 버전이 해당되는지, 기존 익스플로잇을 어디서 찾을지 판단하는 데 사용합니다.",
 		obj(map[string]any{
-			"cve_id": str("CVE 编号，如 CVE-2021-41773"),
+			"cve_id": str("CVE 번호, 예: CVE-2021-41773"),
 		}, "cve_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if vulnintelStore == nil {
-				return actool.Errorf("get_vuln 未启用: 漏洞情报库未初始化"), nil
+				return actool.Errorf("get_vuln이 활성화되지 않음: 취약점 정보 라이브러리가 초기화되지 않았습니다"), nil
 			}
 			var a struct {
 				CVEID string `json:"cve_id"`
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.CVEID) == "" {
-				return actool.Errorf("cve_id 不能为空"), nil
+				return actool.Errorf("cve_id는 비어 있을 수 없습니다"), nil
 			}
 			d, err := vulnintelStore.GetVuln(context.Background(), a.CVEID)
 			if err != nil {
-				return actool.Errorf("查询漏洞失败: " + err.Error()), nil
+				return actool.Errorf("취약점 조회 실패: " + err.Error()), nil
 			}
 			if d == nil {
-				return actool.Errorf(a.CVEID + " 不在情报库中（库只收录公开同步的数据源）"), nil
+				return actool.Errorf(a.CVEID + " 정보 라이브러리에 없음(라이브러리는 공개 동기화된 데이터 소스만 수집)"), nil
 			}
 			if skills := relatedSkillsFor(d.Cwes); len(skills) > 0 {
 				return jsonResult(vulnDetailWithSkills{
 					VulnDetail:    d,
 					RelatedSkills: skills,
-					SkillNote:     "这些方法论 skill 打标了该漏洞的 CWE 编号——深挖验证前可用 Skill 工具加载对应维度（越权/注入/竞态等的验证步骤与证据要求）",
+					SkillNote:     "이 방법론 skill에는 해당 취약점의 CWE 번호가 태그되어 있습니다——심층 검증 전에 Skill 도구로 해당 차원(권한 우회/인젝션/경쟁 조건 등의 검증 단계와 증거 요구사항)을 로드할 수 있습니다",
 				})
 			}
 			return jsonResult(d)
@@ -213,21 +213,21 @@ func (t *ToolSet) getVuln() actool.CoreTool {
 func (t *ToolSet) searchRecentCritical() actool.CoreTool {
 	return readTool(
 		"search_recent_critical",
-		"查【最近披露的高危漏洞】（CVSS≥9.0 或 CISA KEV 已在野利用）。"+
-			"用法：扫到某个组件/资产后（指纹形如 PHP/8.1.2、Apache httpd 2.4.49），"+
-			"用它问「最近这个方向出了什么高危」——不需要事先知道 CVE 号。"+
-			"结果里的 products 字段是受影响产品（vendor/product），用它和你的目标"+
-			"指纹比对；version_undetermined=true 表示 NVD 还没填受影响版本区间，"+
-			"【不代表你的版本不受影响】——这类刚披露的漏洞通常还没补版本信息，值得优先"+
-			"查厂商 advisory（用 get_vuln 看 refs 里的 GHSA/安全公告）确认受影响版本，"+
-			"再用 scan_with_nuclei 或手工构造验证。",
+		"【최근 공개된 고위험 취약점】을 조회하세요(CVSS≥9.0 또는 CISA KEV에서 실제 공격에 악용 중)."+
+			"사용법: 특정 컴포넌트/자산을 스캔한 후(지문이 PHP/8.1.2, Apache httpd 2.4.49 같은 형태),"+
+			"이것으로 \"최근 이 방향에서 어떤 고위험 취약점이 나왔지?\"라고 물어보세요 — CVE 번호를 미리 알 필요가 없습니다."+
+			"결과의 products 필드는 영향을 받는 제품(vendor/product)이므로, 이를 당신의 목표와 함께 사용하세요"+
+			"지문 비교; version_undetermined=true는 NVD가 아직 영향을 받는 버전 범위를 채우지 않았음을 의미합니다,"+
+			"【해당 버전이 영향을 받지 않는다는 의미는 아님】— 이런 갓 공개된 취약점은 보통 아직 버전 정보가 보완되지 않으므로 우선 확인할 가치가 있음"+
+			"벤더 advisory 확인(get_vuln으로 refs의 GHSA/보안 공지 확인) 후 영향받는 버전 확인,"+
+			"그런 다음 scan_with_nuclei 또는 수동 구성으로 검증하십시오.",
 		obj(map[string]any{
-			"days":  intp("回看天数(默认 7,最大 90)。刚披露的漏洞用小值(3~14)即可"),
-			"limit": intp("返回条数上限(默认 20,最大 100)"),
+			"days":  intp("조회 일수(기본 7, 최대 90). 방금 공개된 취약점은 작은 값(3~14)이면 충분합니다"),
+			"limit": intp("반환 개수 상한(기본 20, 최대 100)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if vulnintelStore == nil {
-				return actool.Errorf("search_recent_critical 未启用: 漏洞情报库未初始化"), nil
+				return actool.Errorf("search_recent_critical이 활성화되지 않음: 취약점 인텔리전스 라이브러리가 초기화되지 않았습니다"), nil
 			}
 			var a struct {
 				Days  int `json:"days"`
@@ -235,19 +235,19 @@ func (t *ToolSet) searchRecentCritical() actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if a.Days < 0 {
-				return actool.Errorf("days 不能为负"), nil
+				return actool.Errorf("days는 음수일 수 없습니다"), nil
 			}
 			if a.Days > 90 {
 				a.Days = 90
 			}
 			hits, err := vulnintelStore.SearchRecentCritical(context.Background(), a.Days, a.Limit)
 			if err != nil {
-				return actool.Errorf("查询近期高危漏洞失败: " + err.Error()), nil
+				return actool.Errorf("최근 고위험 취약점 조회 실패: " + err.Error()), nil
 			}
 			if len(hits) == 0 {
 				return jsonResult(map[string]any{
 					"count": 0,
-					"note":  "最近窗口内情报库没有新的高危漏洞（快通道按 CVSS≥9.0 或 KEV 收录；库只收录公开同步的数据源）",
+					"note":  "최근 구간 내 인텔리전스 DB에 새로운 고위험 취약점이 없습니다(패스트 채널은 CVSS≥9.0 또는 KEV 기준으로 수록; DB는 공개 동기화된 데이터 소스만 수록)",
 				})
 			}
 			undet := 0
@@ -260,7 +260,7 @@ func (t *ToolSet) searchRecentCritical() actool.CoreTool {
 				"count":                len(hits),
 				"version_undetermined": undet,
 				"vulnerabilities":      hits,
-				"note":                 "version_undetermined=true 的条目表示 NVD 未填受影响版本区间——不等于不受影响，优先查厂商 advisory 确认",
+				"note":                 "version_undetermined=true인 항목은 NVD에 영향을 받는 버전 범위가 입력되지 않았음을 의미합니다—영향을 받지 않는다는 뜻은 아니므로, 우선 벤더 advisory를 확인하세요",
 			})
 		},
 	)
@@ -270,27 +270,27 @@ func (t *ToolSet) searchRecentCritical() actool.CoreTool {
 func (t *ToolSet) getPoc() actool.CoreTool {
 	return readTool(
 		"get_poc",
-		"取单条已知漏洞的【现成 PoC/利用】聚合：GitHub 上引用该 CVE 的公开仓库，"+
-			"按星数排序。先 search_vulns 确认漏洞存在，再 get_poc 找现成弹药；返回的是"+
-			"仓库地址与描述，不替你执行——用 Bash clone/分析仓库内容、按其说明构造利用。"+
-			"没有命中只代表公开仓库没有现成代码，不代表漏洞不可利用。",
+		"단일 알려진 취약점의 【기성 PoC/익스플로잇】 집계: GitHub에서 해당 CVE를 참조하는 공개 저장소,"+
+			"별 수 기준 정렬. 먼저 search_vulns로 취약점 존재를 확인하고, get_poc에서 바로 쓸 수 있는 익스플로잇을 찾으세요; 반환되는 것은"+
+			"저장소 주소와 설명만 제공하며 대신 실행하지 않습니다——Bash로 저장소 내용을 clone/분석하고, 설명에 따라 익스플로잇을 구성하세요."+
+			"히트가 없다는 것은 공개 저장소에 바로 쓸 코드가 없다는 의미일 뿐, 취약점을 악용할 수 없다는 의미는 아닙니다.",
 		obj(map[string]any{
-			"cve_id": str("CVE 编号，如 CVE-2021-41773"),
+			"cve_id": str("CVE 번호, 예: CVE-2021-41773"),
 		}, "cve_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if vulnintelStore == nil {
-				return actool.Errorf("get_poc 未启用: 漏洞情报库未初始化"), nil
+				return actool.Errorf("get_poc가 활성화되지 않음: 취약점 정보 라이브러리가 초기화되지 않았습니다"), nil
 			}
 			var a struct {
 				CVEID string `json:"cve_id"`
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.CVEID) == "" {
-				return actool.Errorf("cve_id 不能为空"), nil
+				return actool.Errorf("cve_id는 비어 있을 수 없습니다"), nil
 			}
 			hits, err := vulnintelStore.GetPoCs(context.Background(), a.CVEID)
 			if err != nil {
-				return actool.Errorf("查询 PoC 失败: " + err.Error()), nil
+				return actool.Errorf("PoC 조회 실패: " + err.Error()), nil
 			}
 			return jsonResult(map[string]any{
 				"count": len(hits),
@@ -357,7 +357,7 @@ func nucleiEgressNote(proxy string) string {
 	if strings.TrimSpace(proxy) == "" {
 		return ""
 	}
-	return "命令已带 -proxy(按平台出口代理注入);若长时间无输出,先看 Bash 退出码/报错并用 proxy_status 排查出口,再判定无命中。"
+	return "명령에 이미 -proxy가 포함되어 있습니다(플랫폼 출구 프록시로 주입). 오랫동안 출력이 없으면 먼저 Bash 종료 코드/오류를 확인하고 proxy_status로 출구를 점검한 뒤 무매칭으로 판정하세요."
 }
 
 // scanWithNuclei assembles a nuclei command for the worker's Bash tool. The
@@ -368,22 +368,22 @@ func nucleiEgressNote(proxy string) string {
 func (t *ToolSet) scanWithNuclei() actool.CoreTool {
 	return readTool(
 		"scan_with_nuclei",
-		"组装一条【nuclei 模板扫描】命令交给 Bash 执行(本工具只组命令不执行)。"+
-			"适合已确认目标可达、且 search_vulns 找到对应 CVE 后做批量模板验证。"+
-			"give cve_id 时只跑命中该 CVE 的模板(推荐,快且聚焦);不给则跑全模板树"+
-			"(慢,慎用,建议配合 severity 收窄)。模板库随情报同步自动更新。"+
-			"命令输出为 JSONL 结果,每行一个发现;没有输出=没有模板命中。",
+		"Bash로 실행할 【nuclei 템플릿 스캔】 명령을 조립합니다(이 도구는 명령만 조립하고 실행하지 않습니다)."+
+			"대상 도달 가능성을 확인하고 search_vulns에서 해당 CVE를 찾은 뒤 일괄 템플릿 검증을 수행하기에 적합합니다."+
+			"give cve_id가 주어지면 해당 CVE에 맞는 템플릿만 실행(권장, 빠르고 집중); 없으면 전체 템플릿 트리 실행"+
+			"(느림, 신중히 사용, severity로 범위를 좁히는 것을 권장). 템플릿 라이브러리는 인텔리전스 동기화와 함께 자동 업데이트됩니다."+
+			"명령 출력은 JSONL 결과이며 한 줄에 하나의 발견; 출력 없음=템플릿 일치 없음.",
 		obj(map[string]any{
-			"target":   str("扫描目标 URL,如 https://example.com"),
-			"cve_id":   str("CVE 编号(可选,推荐):只跑命中该 CVE 的模板,如 CVE-2021-41773"),
-			"severity": str("严重度过滤(可选):critical,high,medium,low 逗号组合"),
+			"target":   str("대상 URL 스캔, 예: https://example.com"),
+			"cve_id":   str("CVE 번호(선택 사항, 권장): 해당 CVE와 일치하는 템플릿만 실행합니다. 예: CVE-2021-41773"),
+			"severity": str("심각도 필터(선택): critical,high,medium,low를 쉼표로 조합"),
 		}, "target"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if nucleiTemplatesDir == "" {
-				return actool.Errorf("scan_with_nuclei 未启用: 模板库路径未配置"), nil
+				return actool.Errorf("scan_with_nuclei 비활성화됨: 템플릿 라이브러리 경로가 구성되지 않음"), nil
 			}
 			if !vulnintel.NucleiInstalled() {
-				return actool.Errorf("nuclei 未安装(当前运行环境不含该二进制;Docker 镜像已内置)"), nil
+				return actool.Errorf("nuclei가 설치되어 있지 않습니다(현재 실행 환경에 해당 바이너리 없음; Docker 이미지에는 내장됨)"), nil
 			}
 			var a struct {
 				Target   string `json:"target"`
@@ -395,20 +395,20 @@ func (t *ToolSet) scanWithNuclei() actool.CoreTool {
 			// 拼 shell 命令时再逐参数单引号包裹，避免 &/;/$() 改变命令含义。
 			u, uerr := url.Parse(strings.TrimSpace(a.Target))
 			if uerr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				return actool.Errorf("target 必须是 http(s) URL"), nil
+				return actool.Errorf("target은 http(s) URL이어야 합니다"), nil
 			}
 			if a.Severity != "" && !nucleiSeverityRE.MatchString(strings.TrimSpace(a.Severity)) {
-				return actool.Errorf("severity 只允许 critical/high/medium/low/info 的逗号组合"), nil
+				return actool.Errorf("severity는 critical/high/medium/low/info의 쉼표 조합만 허용합니다"), nil
 			}
 			args := t.nucleiScanArgs(a.Target, a.CVEID, a.Severity)
 			run, err := nucleiBashCommand(nucleiTemplatesDir, args)
 			if err != nil {
-				return actool.Errorf("组装扫描命令失败: " + err.Error()), nil
+				return actool.Errorf("스캔 명령어 구성 실패: " + err.Error()), nil
 			}
-			note := "用 Bash 工具执行上面这条命令(默认 10 分钟超时,超时会截断输出);" +
-				"输出为 JSONL,每行一个模板命中;空输出=无命中。发现真实漏洞后走 report_finding 走正常上报。"
+			note := "Bash 도구로 위 명령을 실행합니다(기본 10분 타임아웃, 초과 시 출력이 잘림);" +
+				"출력은 JSONL이며 각 줄이 템플릿 적중 하나입니다. 빈 출력=적중 없음. 실제 취약점 발견 후 report_finding을 통해 정상 보고하세요."
 			if args.RateLimit > 0 {
-				note = fmt.Sprintf("资源自适应已按当前机器容量限速 %d req/s（设置页可调/关闭）。", args.RateLimit) + note
+				note = fmt.Sprintf("리소스 자동 적응이 현재 머신 용량에 맞춰 %d req/s로 제한했습니다(설정 페이지에서 조정/끄기 가능).", args.RateLimit) + note
 			}
 			if pre := nucleiEgressNote(t.egressProxy); pre != "" {
 				note = pre + " " + note
@@ -429,13 +429,13 @@ func (t *ToolSet) scanWithNuclei() actool.CoreTool {
 // 容器部署时本机 IP 是容器内网地址，目标大概率连不进来，必须用宿主/公网可达地址。
 func (t *ToolSet) netContext() actool.CoreTool {
 	inDocker := selfupdate.InDocker()
-	desc := "获取本机网络上下文：全部网卡 IP、以及平台配置的【回连可达地址】。"
+	desc := "로컬 네트워크 컨텍스트 가져오기: 모든 네트워크 인터페이스 IP 및 플랫폼에 구성된 【콜백 도달 가능 주소】."
 	if inDocker {
-		desc += "当前运行在容器里：本机 IP 是容器内网地址，目标大概率连不进来——起 reverse shell / " +
-			"MSF handler 前【必须】先看本工具，用配置的宿主/公网可达地址做 LHOST，端口用已映射的端口段。"
+		desc += "현재 컨테이너에서 실행 중입니다: 로컬 IP는 컨테이너 내부 주소라 대상이 연결해 들어오기 어려울 가능성이 높습니다—reverse shell을 실행하거나 / " +
+			"MSF handler 전에 【반드시】 이 도구를 먼저 확인하고, 설정된 호스트/공인 접근 가능 주소를 LHOST로 사용하며, 포트는 매핑된 포트 범위를 사용한다."
 	} else {
-		desc += "当前是二进制(宿主)部署：interfaces 就是本机真实网卡，内网渗透直接用本机在该网段的 IP 做 LHOST 即可，" +
-			"bind/reverse shell 都不需要额外的端口映射配置。"
+		desc += "현재 바이너리(호스트) 배포입니다: interfaces는 이 머신의 실제 네트워크 카드이며, 내부망 침투에는 이 머신의 해당 서브넷 IP를 그대로 LHOST로 사용하면 됩니다," +
+			"bind/reverse shell 모두 추가 포트 매핑 설정이 필요하지 않습니다."
 	}
 	return readTool(
 		"net_context",
@@ -471,13 +471,13 @@ func (t *ToolSet) netContext() actool.CoreTool {
 			}
 			note := ""
 			if inDocker {
-				note = "interfaces 是【容器内视角】，对外大概率不可达——reverse shell 的 LHOST 要用宿主/对外可达地址" +
-					"（egress_hint 若有），监听端口必须在 port_map 声明过的映射范围内。" +
-					"两者都为空说明平台未配置：用 add_hint 请求人工提供，不要拿容器 IP 盲目回连。"
+				note = "interfaces는 [컨테이너 내부 관점]이며, 외부에서는 접근 불가능할 가능성이 높습니다. reverse shell의 LHOST에는 호스트/외부 접근 가능 주소를 사용해야 합니다." +
+					"(egress_hint가 있는 경우) 리스닝 포트는 port_map에 선언된 매핑 범위 내에 있어야 합니다." +
+					"둘 다 비어 있으면 플랫폼이 구성되지 않은 것입니다: add_hint로 수동 제공을 요청하고, 컨테이너 IP로 맹목적으로 재연결하지 마세요."
 			} else {
-				note = "这是宿主二进制部署：interfaces 就是本机真实网卡，内网渗透可直接拿本机在该网段的 IP 当 LHOST，" +
-					"端口随意绑、无需映射。目标是公网或跨网段时，挑其中一个对目标可达的地址即可。" +
-					"egress_hint / port_map 为空不影响本机直连；若不确定哪个地址对目标可达，可用 add_hint 问一句。"
+				note = "이것은 호스트 바이너리 배포입니다: interfaces는 로컬 머신의 실제 네트워크 인터페이스이고, 내부 네트워크 침투 시 로컬 머신에서 해당 네트워크 대역의 IP를 LHOST로 직접 사용할 수 있습니다," +
+					"포트는 임의로 바인딩해도 되고 매핑은 필요 없습니다. 대상이 공인 인터넷 또는 다른 서브넷에 있을 때는 대상에 도달 가능한 주소 중 하나를 고르면 됩니다." +
+					"egress_hint / port_map이 비어 있어도 로컬 직접 연결에는 영향 없음; 어떤 주소가 대상에 도달 가능한지 확실하지 않으면 add_hint로 물어보세요."
 			}
 			return jsonResult(map[string]any{
 				"interfaces":      ifaces,
