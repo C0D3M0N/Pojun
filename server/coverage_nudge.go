@@ -25,6 +25,12 @@ func (e *Engine) nudgeCoverageGaps(t *Task) {
 	if e.m.pg == nil || t == nil || t.Store == nil || e.m.assets == nil {
 		return
 	}
+	// 작업별 커버리지 기능이 꺼져 있거나 전역 커버리지 알림이 꺼져 있으면
+	// 넛지하지 않는다. RCE-first 작업에서 upload/payment 같은 앱 레이어
+	// 커버리지 공백이 본선을 끊는 것을 막기 위한 스위치다.
+	if !t.CoverageEnabled || !e.m.pg.GetBool("coverage_nudge_enabled", true) {
+		return
+	}
 	intents, err := t.Store.ListByKind(db.KindIntent, 1000)
 	if err != nil || len(intents) < 5 {
 		// 의도가 너무 적으면(초반/테스트 시나리오) 커버리지 공백은 우선 논하지 않습니다.

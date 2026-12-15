@@ -21,6 +21,11 @@ import (
 //     인젝션 지점과 연관된 후에야 결론이 나므로 초안 상태(pending)로 남겨 planner/사람이 처리하도록 한다.
 //   - task_id<=0(작업 소속 없는 시스템 테스트)은 interaction만 기록하고 초안은 만들지 않습니다.
 func (m *Manager) oastFindingDraft(it pgdb.OASTInteraction) (int64, error) {
+	// 콜백 1건이 곧 취약점은 아니므로, 자동 finding 초안 생성은 설정으로
+	// 끌 수 있다. 꺼져 있어도 oast_interactions 기록은 그대로 남는다.
+	if !m.pg.GetBool("oast_auto_finding_enabled", true) {
+		return 0, nil
+	}
 	// 기존 초안 → 재사용(멱등).
 	if existing, err := m.pg.OASTFirstFindingID(it.Token); err != nil {
 		return 0, err
